@@ -13,7 +13,6 @@ import { createSlice } from '@milkdown/ctx'
 export class ParsedSources {
   #sources = new WeakMap<Node, MarkdownSource>()
   #revision = 0
-  #quiet = 0
 
   /// A number that changes whenever a node gets or loses a source. What
   /// was worked out from the sources is good for as long as it stays the
@@ -25,26 +24,8 @@ export class ParsedSources {
   /// The source of a document, or of a top-level node of a document.
   get = (node: Node): MarkdownSource | undefined => this.#sources.get(node)
 
-  /// Whether the parser should remember what it parses.
-  get recording() {
-    return this.#quiet === 0
-  }
-
-  /// Parse something only to look at the result. What the parser makes
-  /// inside `fn` is not remembered.
-  quietly = <T>(fn: () => T): T => {
-    this.#quiet++
-    try {
-      return fn()
-    } finally {
-      this.#quiet--
-    }
-  }
-
   /// Remember the source of the document that the parser made from it.
-  record = (source: MarkdownSource): void => {
-    if (this.recording) this.attach(source.doc, source)
-  }
+  record = (source: MarkdownSource): void => this.attach(source.doc, source)
 
   /// Forget every source, also the ones of documents that an undo could
   /// bring back.

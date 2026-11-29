@@ -13,11 +13,14 @@ import {
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { Fragment, Slice } from '@milkdown/prose/model'
+import { TextSelection } from '@milkdown/prose/state'
 import { recordDetachedSource, SerializerState } from '@milkdown/transformer'
 import {
   $node,
   $remark,
   getMarkdown,
+  insert,
+  insertPos,
   parseMarkdown,
   replaceAll,
 } from '@milkdown/utils'
@@ -296,6 +299,49 @@ describe('preserveSourceCtx with an edited document', () => {
     })
   })
 
+  describe('markdown that is inserted, not loaded', () => {
+    const loaded = `${title}\n\n-   x\n\n${table}\n\nend`
+    const snippet = 'p1\n\np2\n\np3\n\np4\n\np5'
+
+    it('does not become the source, however large it is', async () => {
+      await withEditor(loaded, (editor) => {
+        const end = viewOf(editor).state.doc.content.size
+        editor.action(insertPos(snippet, end))
+
+        // Every block of the loaded document keeps its text.
+        expect(markdownOf(editor)).toBe(`${loaded}\n\n${snippet}`)
+      })
+    })
+
+    it('does not give its blank lines to the document', async () => {
+      await withEditor(loaded, (editor) => {
+        const view = viewOf(editor)
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+        )
+        editor.action(insert(`\n\n${snippet}`))
+
+        expect(markdownOf(editor).startsWith(`${title}\n\n-   x\n\n`)).toBe(
+          true
+        )
+      })
+    })
+  })
+
+  it('writes the document again when the empty paragraph at its end is removed', async () => {
+    await withEditor('a\n\n<br />\n', (editor) => {
+      const view = viewOf(editor)
+      expect(view.state.doc.childCount).toBe(2)
+      expect(markdownOf(editor)).toBe('a\n\n<br />\n')
+
+      removeBlock(editor, 1)
+      const output = markdownOf(editor)
+      // The source has text for a node that the document no longer has.
+      expect(output).toBe('a\n')
+      expect(editor.ctx.get(parserCtx)(output).childCount).toBe(1)
+    })
+  })
+
   it('takes the source that has more of the document', async () => {
     // Both sources have a thematic break, and nothing else in common.
     const source = `${title}\n\n---\n\n${list}`
@@ -494,6 +540,38 @@ describe('preserveSourceCtx with an edited document', () => {
         { plugins: [ownRoot] }
       )
     })
+  })
+
+  it('stops looking at the blocks once that did not work', async () => {
+    await withEditor(
+      '- a\n\n_b_',
+      (editor) => {
+        typeIn(editor, 1, '!')
+        const stringify = vi.spyOn(editor.ctx.get(remarkCtx), 'stringify')
+        try {
+          // The first call finds out that the blocks cannot be told apart.
+          markdownOf(editor)
+          stringify.mockClear()
+
+          typeIn(editor, 1, '!')
+          markdownOf(editor)
+          // The document is written once, not once more to look at it.
+          expect(stringify).toHaveBeenCalledTimes(1)
+        } finally {
+          stringify.mockRestore()
+        }
+      },
+      {
+        config: (ctx) =>
+          ctx.update(remarkStringifyOptionsCtx, (options) => ({
+            ...options,
+            handlers: {
+              ...options.handlers,
+              root: (node, _, state, info) => state.containerFlow(node, info),
+            },
+          })),
+      }
+    )
   })
 
   describe('a document schema that does not use injectRoot', () => {

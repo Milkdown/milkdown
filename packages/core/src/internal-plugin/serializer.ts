@@ -77,6 +77,21 @@ interface Normalized {
   segments: SerializedSegments | null
 }
 
+// The last place that is known. The places are in the order of the text.
+function lastPlace(places: readonly (SourceBlock | null)[]) {
+  for (let index = places.length - 1; index >= 0; index--) {
+    const place = places[index]
+    if (place) return place
+  }
+  return undefined
+}
+
+// How many top-level nodes of a document wrote nothing. Without the nodes
+// of the segments nobody knows, and every document counts the same.
+function silentNodes(doc: Node, segments: SerializedSegments | null) {
+  return segments?.nodes ? doc.childCount - segments.nodes.length : 0
+}
+
 // How many texts two lists have in common, counting a text as often as
 // it is in both.
 function overlap(a: readonly string[], b: readonly string[]) {
@@ -98,23 +113,27 @@ function createDocumentSerializer(
   defaultSerializer: Serializer,
   split: Segmenter
 ): DocumentSerializer {
-  // Telling the blocks apart leans on how remark writes a root. If that
-  // ever fails, write the document the plain way instead of failing, and
-  // say so once.
-  let warned = false
+  // Telling the blocks apart leans on how remark writes a root. When it
+  // does not work, for example because a plugin brings a root handler of
+  // its own, it will not work for the next document either. Stop trying
+  // then, so a document is not serialized twice on every call. If it
+  // throws, say so once.
+  let cannotSplit = false
   const segmenter: Segmenter = (doc) => {
+    if (cannotSplit) return null
+
+    let segments: SerializedSegments | null = null
     try {
-      return split(doc)
+      segments = split(doc)
     } catch (error) {
-      if (!warned)
-        console.warn(
-          '[milkdown] Cannot tell the blocks of the document apart. ' +
-            'The whole document is serialized instead.',
-          error
-        )
-      warned = true
-      return null
+      console.warn(
+        '[milkdown] Cannot tell the blocks of the document apart. ' +
+          'The whole document is serialized instead.',
+        error
+      )
     }
+    cannotSplit = segments == null
+    return segments
   }
 
   // A document that serializes to the same text as the document of a
@@ -146,8 +165,7 @@ function createDocumentSerializer(
     source: MarkdownSource,
     base: SerializedSegments,
     current: SerializedSegments,
-    serializer: Serializer,
-    known: ParsedSources
+    serializer: Serializer
   ) => {
     const { nodes } = base
     const places = source.blocks
@@ -172,9 +190,8 @@ function createDocumentSerializer(
       blocks: blocks as (SourceBlock | null)[],
       detached: source.detached,
       tail: Math.max(
-        0,
-        ...places.map((place) => place?.to ?? 0),
-        ...source.detached.map((piece) => piece.to)
+        lastPlace(places)?.to ?? 0,
+        source.detached.at(-1)?.to ?? 0
       ),
       keys: base.keys,
       current,
@@ -183,22 +200,18 @@ function createDocumentSerializer(
         : undefined,
       verify: (markdown, reused) => {
         try {
-          // These texts are parsed only to look at the result.
-          return known.quietly(() => {
-            const parsed = parser(markdown)
-            // Each reused text must give the node it gave in the source.
-            // The serialized blocks are not checked: they are what the
-            // serializer writes anyway.
-            if (parsed.childCount === reused.length)
-              return reused.every(
-                (index, at) =>
-                  index == null || parsed.child(at).eq(nodes[index]!)
-              )
+          const parsed = parser(markdown)
+          // Each reused text must give the node it gave in the source.
+          // The serialized blocks are not checked: they are what the
+          // serializer writes anyway.
+          if (parsed.childCount === reused.length)
+            return reused.every(
+              (index, at) => index == null || parsed.child(at).eq(nodes[index]!)
+            )
 
-            // A serialized block did not parse into one node. Compare
-            // what both texts are after one more load and save.
-            return serializer(parsed) === serializer(parser(current.full))
-          })
+          // A serialized block did not parse into one node. Compare what
+          // both texts are after one more load and save.
+          return serializer(parsed) === serializer(parser(current.full))
         } catch {
           return false
         }
@@ -222,9 +235,17 @@ function createDocumentSerializer(
     // Only the default serializer can tell the blocks apart.
     const current = serializer === defaultSerializer ? segmenter(doc) : null
     const markdown = current?.full ?? serializer(doc)
-    const same = candidates.filter(
-      (source) => normalize(serializer, source).markdown === markdown
-    )
+    const same = candidates.filter((source) => {
+      const loaded = normalize(serializer, source)
+      return (
+        loaded.markdown === markdown &&
+        // A node that writes nothing is not in the markdown, for example
+        // an empty paragraph at the end. The source can have text for
+        // such a node. The document must then still have the node, or
+        // giving the source back would bring the node back.
+        silentNodes(doc, current) >= silentNodes(source.doc, loaded.segments)
+      )
+    })
     if (same.length) return closest(doc, same, known).source
     if (!current) return markdown
 
@@ -254,7 +275,7 @@ function createDocumentSerializer(
     for (const { source, base, common } of ranked) {
       if (!base || common === 0) continue
 
-      const preserved = preserve(source, base, current, serializer, known)
+      const preserved = preserve(source, base, current, serializer)
       if (preserved != null) {
         output = preserved
         break

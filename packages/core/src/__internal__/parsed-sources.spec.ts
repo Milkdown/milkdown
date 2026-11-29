@@ -55,29 +55,15 @@ describe('ParsedSources', () => {
     expect(sources.get(doc)).toBeUndefined()
   })
 
-  it('does not remember what is parsed only to look at it', () => {
+  it('forgets every source', () => {
     const sources = new ParsedSources()
-    const source = sourceOf(docOf(node()), 'text')
+    const a = node()
+    const source = sourceOf(docOf(a), 'text')
+    sources.record(source)
 
-    const result = sources.quietly(() => {
-      expect(sources.recording).toBe(false)
-      sources.record(source)
-      return 'done'
-    })
+    sources.clear()
 
-    expect(result).toBe('done')
-    expect(sources.recording).toBe(true)
     expect(sources.get(source.doc)).toBeUndefined()
-  })
-
-  it('records again after a quiet call that throws', () => {
-    const sources = new ParsedSources()
-
-    expect(() =>
-      sources.quietly(() => {
-        throw new Error('failed')
-      })
-    ).toThrow('failed')
-    expect(sources.recording).toBe(true)
+    expect(sources.get(a)).toBeUndefined()
   })
 })
