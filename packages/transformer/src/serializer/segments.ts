@@ -7,6 +7,17 @@ import { defaultHandlers } from 'mdast-util-to-markdown'
 
 import type { Root } from '../utility'
 
+/// What the serializer wrote for a document.
+export interface SerializedDocument {
+  /// The whole markdown text, the same text that the serializer gives.
+  full: string
+  /// The same text, split by the top-level nodes of the document. It is
+  /// `null` when the text of this document cannot be split: the remark
+  /// instance has a root handler of its own, or a top-level node wrote
+  /// text right into the root.
+  segments: SerializedSegments | null
+}
+
 /// What the serializer wrote for a document, split by its top-level nodes.
 export interface SerializedSegments {
   /// The whole markdown text, the same text that the serializer gives.
@@ -81,7 +92,7 @@ const segmentRootHandler: Handle = (node: Watched, parent, state, info) => {
 /// It adds a handler for the root as an extension, and it has to come
 /// before the other plugins, so that it has the lowest precedence. A
 /// plugin or an option that brings a root handler of its own takes over,
-/// and `toSegments` then gives `null`.
+/// and `toSegments` then gives the whole text with no segments.
 export const remarkSegments: Plugin<[], undefined> = function () {
   const data = this.data() as { toMarkdownExtensions?: unknown[] }
   data.toMarkdownExtensions ??= []
@@ -90,13 +101,16 @@ export const remarkSegments: Plugin<[], undefined> = function () {
 
 /// @internal
 /// Serialize `root` with `stringify` and collect the text of each child.
-/// It gives `null` when the root handler is not the one of
-/// `remarkSegments`, or when the texts are not where the serializer said
-/// they are.
+/// It always gives the whole text. `split` is `null` when the root handler
+/// is not the one of `remarkSegments`, or when the texts are not where the
+/// serializer said they are.
 export function collectSegments(
   root: Root,
   stringify: (root: Root) => string
-): Pick<SerializedSegments, 'full' | 'texts' | 'separators'> | null {
+): {
+  full: string
+  split: Pick<SerializedSegments, 'texts' | 'separators'> | null
+} {
   const written: Written[] = []
   const watched = root as Watched
   watched[SINK] = written
@@ -106,8 +120,16 @@ export function collectSegments(
   } finally {
     delete watched[SINK]
   }
-  if (written.length !== root.children.length) return null
 
+  const complete = written.length === root.children.length
+  return { full, split: complete ? locate(full, written) : null }
+}
+
+// Find the text of each child in the whole text.
+function locate(
+  full: string,
+  written: Written[]
+): Pick<SerializedSegments, 'texts' | 'separators'> | null {
   // The serializer counts lines the way `String.split` does with this
   // pattern, and columns from 1.
   const lines = [0]
@@ -130,5 +152,5 @@ export function collectSegments(
   const rest = full.slice(end)
   if (rest !== '' && rest !== '\n') return null
 
-  return { full, texts: written.map(({ text }) => text), separators }
+  return { texts: written.map(({ text }) => text), separators }
 }

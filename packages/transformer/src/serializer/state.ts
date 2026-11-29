@@ -17,7 +17,7 @@ import type {
   RemarkParser,
   Root,
 } from '../utility'
-import type { SerializedSegments } from './segments'
+import type { SerializedDocument, SerializedSegments } from './segments'
 import type { Serializer } from './types'
 
 import { Stack } from '../utility'
@@ -73,20 +73,20 @@ export class SerializerState extends Stack<
   }
 
   /// Create a serializer that also gives the text of each top-level node of
-  /// the document. The serializer gives `null` when the remark instance
-  /// cannot split its text, for example because it has a root handler of
-  /// its own.
+  /// the document. It always gives the whole text. It gives no segments
+  /// when the text of a document cannot be split, for example because the
+  /// remark instance has a root handler of its own.
   ///
   /// ```typescript
   /// const serialize = SerializerState.createSegmenter(schema, remark)
-  /// const { full, texts } = serialize(prosemirrorDoc)
+  /// const { full, segments } = serialize(prosemirrorDoc)
   /// ```
   static createSegmenter = (schema: Schema, remark: RemarkParser) => {
     const state = new this(schema)
     // A node that an edit did not touch is the same object in the next
     // document, so its key is only written once.
     const keys = new WeakMap<Node, string>()
-    return (content: Node): SerializedSegments | null => {
+    return (content: Node): SerializedDocument => {
       state.run(content)
       return state.toSegments(remark, keys)
     }
@@ -465,17 +465,17 @@ export class SerializerState extends Stack<
   toSegments = (
     remark: RemarkParser,
     keys?: WeakMap<Node, string>
-  ): SerializedSegments | null => {
+  ): SerializedDocument => {
     const stringify = (root: Root) => remark.stringify(root)
-    const segments = collectSegments(this.build() as Root, stringify)
-    if (!segments) return null
+    const { full, split } = collectSegments(this.build() as Root, stringify)
+    if (!split) return { full, segments: null }
 
     // A node that wrote nothing has no text. Every other node must have
     // written exactly one markdown node to own a text. A document that was
     // not serialized through `injectRoot` has no nodes here.
     const writers = this.#topLevel.filter(({ count }) => count > 0)
     const oneEach =
-      writers.length === segments.texts.length &&
+      writers.length === split.texts.length &&
       writers.every(({ count }) => count === 1)
     const nodes = oneEach ? writers.map(({ node }) => node) : null
 
@@ -484,7 +484,7 @@ export class SerializerState extends Stack<
     // text that each one has in this document.
     const { schema } = this
     const keyOf = (index: number) => {
-      const text = segments.texts[index]!
+      const text = split.texts[index]!
       const node = nodes?.[index]
       if (!node) return text
 
@@ -494,21 +494,23 @@ export class SerializerState extends Stack<
       const alone = new SerializerState(schema)
         .run(schema.topNodeType.create(null, node))
         .build() as Root
-      const key = collectSegments(alone, stringify)?.texts[0] ?? text
+      const key = collectSegments(alone, stringify).split?.texts[0] ?? text
       keys?.set(node, key)
       return key
     }
 
     let written: string[] | undefined
-    return {
-      ...segments,
+    const segments: SerializedSegments = {
+      full,
+      ...split,
       nodes,
       // Only matching the blocks needs the keys, so they are written
       // when they are first read.
       get keys() {
-        return (written ??= segments.texts.map((_, index) => keyOf(index)))
+        return (written ??= split.texts.map((_, index) => keyOf(index)))
       },
     }
+    return { full, segments }
   }
 
   /// Transform a prosemirror node tree into remark AST.

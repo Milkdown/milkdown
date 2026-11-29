@@ -2,6 +2,7 @@ import type { Ctx, MilkdownPlugin, TimerType } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
 import type {
   MarkdownSource,
+  SerializedDocument,
   SerializedSegments,
   Serializer,
   SourceBlock,
@@ -68,13 +69,23 @@ export const documentSerializerCtx = createSlice<
   'documentSerializer'
 >(outOfScope, 'documentSerializer')
 
-type Segmenter = (doc: Node) => SerializedSegments | null
+type Segmenter = (doc: Node) => SerializedDocument
 
 /// What the serializer writes for the document of a source.
 interface Normalized {
   serializer: Serializer
   markdown: string
   segments: SerializedSegments | null
+}
+
+/// What the document serializer gave for a document, and what it gave it
+/// for.
+interface Result {
+  serializer: Serializer
+  current: MarkdownSource | null
+  previous: MarkdownSource | null
+  revision: number
+  output: string
 }
 
 // The last place that is known. The places are in the order of the text.
@@ -113,27 +124,28 @@ function createDocumentSerializer(
   defaultSerializer: Serializer,
   split: Segmenter
 ): DocumentSerializer {
-  // Telling the blocks apart leans on how remark writes a root. When it
-  // does not work, for example because a plugin brings a root handler of
-  // its own, it will not work for the next document either. Stop trying
-  // then, so a document is not serialized twice on every call. If it
-  // throws, say so once.
-  let cannotSplit = false
-  const segmenter: Segmenter = (doc) => {
-    if (cannotSplit) return null
-
-    let segments: SerializedSegments | null = null
-    try {
-      segments = split(doc)
-    } catch (error) {
-      console.warn(
-        '[milkdown] Cannot tell the blocks of the document apart. ' +
-          'The whole document is serialized instead.',
-        error
-      )
+  // Write a document once, and tell its blocks apart when that is
+  // possible. Only the default serializer can do that: it leans on how
+  // remark writes a root. A document that cannot be split is still
+  // written here, so it is not written a second time, and the next
+  // document is tried again. If the split throws, say so once and let the
+  // serializer write the document.
+  let warned = false
+  const write = (serializer: Serializer, doc: Node): SerializedDocument => {
+    if (serializer === defaultSerializer) {
+      try {
+        return split(doc)
+      } catch (error) {
+        if (!warned)
+          console.warn(
+            '[milkdown] Cannot tell the blocks of the document apart. ' +
+              'The whole document is serialized instead.',
+            error
+          )
+        warned = true
+      }
     }
-    cannotSplit = segments == null
-    return segments
+    return { full: serializer(doc), segments: null }
   }
 
   // A document that serializes to the same text as the document of a
@@ -145,20 +157,17 @@ function createDocumentSerializer(
     const cached = normalized.get(source)
     if (cached?.serializer === serializer) return cached
 
-    const segments =
-      serializer === defaultSerializer ? segmenter(source.doc) : null
-    const markdown = segments?.full ?? serializer(source.doc)
+    const { full: markdown, segments } = write(serializer, source.doc)
     const result: Normalized = { serializer, markdown, segments }
     normalized.set(source, result)
     return result
   }
 
   // The last result for a document. `getMarkdown` and the listener often
-  // ask for the same document.
-  const results = new WeakMap<
-    Node,
-    { markdown: string; sources: MarkdownSourceState; output: string }
-  >()
+  // ask for the same document, and a document that was not edited is
+  // asked for again and again. A document never changes, so with the same
+  // serializer and the same sources the result is the same.
+  const results = new WeakMap<Node, Result>()
 
   // Keep the text of the blocks that did not change. See `preserveSource`.
   const preserve = (
@@ -232,9 +241,23 @@ function createDocumentSerializer(
     const untouched = candidates.find((source) => source.doc === doc)
     if (untouched) return untouched.source
 
-    // Only the default serializer can tell the blocks apart.
-    const current = serializer === defaultSerializer ? segmenter(doc) : null
-    const markdown = current?.full ?? serializer(doc)
+    const { revision } = known
+    const last = results.get(doc)
+    if (
+      last?.serializer === serializer &&
+      last.current === sources.current &&
+      last.previous === sources.previous &&
+      last.revision === revision
+    )
+      return last.output
+
+    const remember = (output: string) => {
+      const { current, previous } = sources
+      results.set(doc, { serializer, current, previous, revision, output })
+      return output
+    }
+
+    const { full: markdown, segments } = write(serializer, doc)
     const same = candidates.filter((source) => {
       const loaded = normalize(serializer, source)
       return (
@@ -243,19 +266,11 @@ function createDocumentSerializer(
         // an empty paragraph at the end. The source can have text for
         // such a node. The document must then still have the node, or
         // giving the source back would bring the node back.
-        silentNodes(doc, current) >= silentNodes(source.doc, loaded.segments)
+        silentNodes(doc, segments) >= silentNodes(source.doc, loaded.segments)
       )
     })
-    if (same.length) return closest(doc, same, known).source
-    if (!current) return markdown
-
-    const last = results.get(doc)
-    if (
-      last?.markdown === markdown &&
-      last.sources.current === sources.current &&
-      last.sources.previous === sources.previous
-    )
-      return last.output
+    if (same.length) return remember(closest(doc, same, known).source)
+    if (!segments) return remember(markdown)
 
     // Start with the source that has more of the document. After an undo
     // of `replaceAll` that is the previous one, even when the current one
@@ -266,23 +281,18 @@ function createDocumentSerializer(
         return {
           source,
           base,
-          common: base ? overlap(base.keys, current.keys) : 0,
+          common: base ? overlap(base.keys, segments.keys) : 0,
         }
       })
       .sort((a, b) => b.common - a.common)
 
-    let output = markdown
     for (const { source, base, common } of ranked) {
       if (!base || common === 0) continue
 
-      const preserved = preserve(source, base, current, serializer)
-      if (preserved != null) {
-        output = preserved
-        break
-      }
+      const preserved = preserve(source, base, segments, serializer)
+      if (preserved != null) return remember(preserved)
     }
-    results.set(doc, { markdown, sources, output })
-    return output
+    return remember(markdown)
   }
 }
 

@@ -254,14 +254,14 @@ describe('preserveSourceCtx with an edited document', () => {
     })
 
     it('keeps a byte order mark', async () => {
-      await withEditor('﻿Title\n===\n\ntext\n', (editor) => {
+      await withEditor('\uFEFFTitle\n===\n\ntext\n', (editor) => {
         typeIn(editor, 1, '!')
-        expect(markdownOf(editor)).toBe('﻿Title\n===\n\ntext!\n')
+        expect(markdownOf(editor)).toBe('\uFEFFTitle\n===\n\ntext!\n')
       })
     })
 
     it('reads the marker of an emphasis behind a byte order mark', async () => {
-      await withEditor('﻿_a_ b\n', (editor) => {
+      await withEditor('\uFEFF_a_ b\n', (editor) => {
         expect(
           viewOf(editor).state.doc.firstChild?.firstChild?.marks[0]?.attrs
         ).toMatchObject({ marker: '_' })
@@ -542,36 +542,82 @@ describe('preserveSourceCtx with an edited document', () => {
     })
   })
 
-  it('stops looking at the blocks once that did not work', async () => {
-    await withEditor(
-      '- a\n\n_b_',
-      (editor) => {
-        typeIn(editor, 1, '!')
-        const stringify = vi.spyOn(editor.ctx.get(remarkCtx), 'stringify')
-        try {
-          // The first call finds out that the blocks cannot be told apart.
-          markdownOf(editor)
-          stringify.mockClear()
-
+  describe('a document whose blocks cannot be told apart', () => {
+    it('is written once when a root handler of the user takes over', async () => {
+      await withEditor(
+        '- a\n\n_b_',
+        (editor) => {
+          // The first call also writes the document of the source.
           typeIn(editor, 1, '!')
           markdownOf(editor)
-          // The document is written once, not once more to look at it.
-          expect(stringify).toHaveBeenCalledTimes(1)
-        } finally {
-          stringify.mockRestore()
+
+          typeIn(editor, 1, '!')
+          const written = editor.ctx.get(serializerCtx)(
+            viewOf(editor).state.doc
+          )
+          const stringify = vi.spyOn(editor.ctx.get(remarkCtx), 'stringify')
+          try {
+            expect(markdownOf(editor)).toBe(written)
+            // Once, not once more to look at its blocks.
+            expect(stringify).toHaveBeenCalledTimes(1)
+          } finally {
+            stringify.mockRestore()
+          }
+        },
+        {
+          config: (ctx) =>
+            ctx.update(remarkStringifyOptionsCtx, (options) => ({
+              ...options,
+              handlers: {
+                ...options.handlers,
+                root: (node, _, state, info) => state.containerFlow(node, info),
+              },
+            })),
         }
+      )
+    })
+
+    // A node that writes text right into the root. The root then has
+    // inline content, and its text cannot be split by block.
+    const inlineAtTop = $node('inline_at_top', () => ({
+      group: 'block',
+      atom: true,
+      toDOM: () => ['hr', { 'data-type': 'inline-at-top' }],
+      parseMarkdown: {
+        match: ({ type }) => type === 'inlineAtTop',
+        runner: (state, _node, type) => {
+          state.addNode(type)
+        },
       },
-      {
-        config: (ctx) =>
-          ctx.update(remarkStringifyOptionsCtx, (options) => ({
-            ...options,
-            handlers: {
-              ...options.handlers,
-              root: (node, _, state, info) => state.containerFlow(node, info),
-            },
-          })),
-      }
-    )
+      toMarkdown: {
+        match: (node) => node.type.name === 'inline_at_top',
+        runner: (state) => {
+          state.addNode('text', undefined, 'inline')
+        },
+      },
+    }))
+
+    it('does not stop the next document from keeping its blocks', async () => {
+      const source = `${title}\n\n${list}\n\ntext`
+
+      await withEditor(
+        source,
+        (editor) => {
+          const view = viewOf(editor)
+          const odd = view.state.schema.nodes.inline_at_top!.create()
+          view.dispatch(view.state.tr.insert(blockPos(editor, 3), odd))
+          // This document is written the plain way.
+          expect(markdownOf(editor)).toBe(
+            editor.ctx.get(serializerCtx)(view.state.doc)
+          )
+
+          removeBlock(editor, 3)
+          typeIn(editor, 2, '!')
+          expect(markdownOf(editor)).toBe(`${source}!`)
+        },
+        { plugins: [inlineAtTop] }
+      )
+    })
   })
 
   describe('a document schema that does not use injectRoot', () => {
@@ -596,7 +642,7 @@ describe('preserveSourceCtx with an edited document', () => {
       await withEditor(
         '- a\n\n_b_',
         (editor) => {
-          const segments = SerializerState.createSegmenter(
+          const { segments } = SerializerState.createSegmenter(
             editor.ctx.get(schemaCtx),
             editor.ctx.get(remarkCtx)
           )(viewOf(editor).state.doc)
@@ -616,7 +662,7 @@ describe('preserveSourceCtx with an edited document', () => {
   })
 
   it('does not look at the blocks of a document that has no source', async () => {
-    const segmenter = vi.fn(() => null)
+    const segmenter = vi.fn(() => ({ full: '', segments: null }))
     const createSegmenter = vi
       .spyOn(SerializerState, 'createSegmenter')
       .mockReturnValue(segmenter)
@@ -694,7 +740,7 @@ describe('preserveSourceCtx with an edited document', () => {
       SerializerState.createSegmenter(
         editor.ctx.get(schemaCtx),
         editor.ctx.get(remarkCtx)
-      )(viewOf(editor).state.doc)
+      )(viewOf(editor).state.doc).segments
 
     it('gives the text and the node of each block', async () => {
       await withEditor('- a\n\ntext\n\n> quote\n\n<br />\n', (editor) => {
@@ -776,7 +822,7 @@ describe('preserveSourceCtx with an edited document', () => {
 
   describe('parseMarkdown', () => {
     it('tells where each block is in the text', async () => {
-      const source = `﻿${title}\n\n   - a\n   - b\n\n${linked}\n\n${definition}\n`
+      const source = `\uFEFF${title}\n\n   - a\n   - b\n\n${linked}\n\n${definition}\n`
 
       await withEditor('', (editor) => {
         const { doc, ast, blocks, detached } = editor.action(

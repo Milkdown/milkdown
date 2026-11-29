@@ -55,6 +55,24 @@ describe('ParsedSources', () => {
     expect(sources.get(doc)).toBeUndefined()
   })
 
+  it('has another revision whenever a node gets or loses a source', () => {
+    const sources = new ParsedSources()
+    const source = sourceOf(docOf(node()), 'text')
+    const seen = [sources.revision]
+
+    sources.record(source)
+    seen.push(sources.revision)
+    sources.attach(source.doc, null)
+    seen.push(sources.revision)
+    sources.clear()
+    seen.push(sources.revision)
+
+    expect(new Set(seen).size).toBe(seen.length)
+    // Reading a source changes nothing.
+    sources.get(source.doc)
+    expect(sources.revision).toBe(seen.at(-1))
+  })
+
   it('forgets every source', () => {
     const sources = new ParsedSources()
     const a = node()

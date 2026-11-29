@@ -54,7 +54,7 @@ interface Piece {
 }
 
 // A byte order mark and the blank lines at the start of a text.
-const LEADING = /^﻿?(?:[ \t]*(?:\r\n|\n|\r))*/
+const LEADING = /^\uFEFF?(?:[ \t]*(?:\r\n|\n|\r))*/
 const TRAILING = /\s*$/
 
 /// Write the markdown of a document so that every block that still has

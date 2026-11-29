@@ -20,6 +20,7 @@ when writing syntax plugins.
 @SerializerState
 
 @Serializer
+@SerializedDocument
 @SerializedSegments
 @remarkSegments
 @NodeSerializerSpec
