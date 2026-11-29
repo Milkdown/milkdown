@@ -169,7 +169,8 @@ export const listener: MilkdownPlugin = (ctx) => {
       ctx.get(documentSerializerCtx)(doc, sourcesOf(state))
 
     let prevDoc: ProseNode | null = null
-    // The state that has the markdown sources of `prevDoc`.
+    // The state right before the first change that is not reported yet.
+    // It has the markdown sources that `prevDoc` was written with.
     let prevState: EditorState | null = null
     // The markdown of `prevDoc`. It is serialized when a listener first
     // needs it, not when the editor state is created.
@@ -209,7 +210,6 @@ export const listener: MilkdownPlugin = (ctx) => {
       }
 
       prevDoc = doc
-      prevState = latestState
       latestTr = null
       latestState = null
     }, 200)

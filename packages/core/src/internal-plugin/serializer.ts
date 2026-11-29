@@ -6,9 +6,10 @@ import { createSlice, createTimer } from '@milkdown/ctx'
 import { ctxCallOutOfScope } from '@milkdown/exception'
 import { SerializerState } from '@milkdown/transformer'
 
+import type { ParsedSources } from '../__internal__'
 import type { MarkdownSourceState } from './markdown-source'
 
-import { withMeta } from '../__internal__'
+import { parsedSourcesCtx, withMeta } from '../__internal__'
 import { remarkCtx } from './atoms'
 import { SchemaReady, schemaCtx } from './schema'
 
@@ -81,9 +82,10 @@ function createDocumentSerializer(ctx: Ctx): DocumentSerializer {
     const serializer = ctx.get(serializerCtx)
     if (!sources) return serializer(doc)
 
-    const candidates = [sources.current, sources.previous].filter(
-      (source): source is MarkdownSource => source != null
-    )
+    const known = ctx.get(parsedSourcesCtx)
+    const candidates = candidatesOf(doc, sources, known)
+    if (candidates.length === 0) return serializer(doc)
+
     const untouched = candidates.find((source) => source.doc === doc)
     if (untouched) return untouched.source
 
@@ -91,37 +93,48 @@ function createDocumentSerializer(ctx: Ctx): DocumentSerializer {
     const same = candidates.filter(
       (source) => normalize(serializer, source) === markdown
     )
-    return same.length ? closest(doc, same).source : markdown
+    return same.length ? closest(doc, same, known).source : markdown
   }
 }
 
-// Two sources can have the same content in another form, for example
-// after `replaceAll` with a reformatted text. Take the one that the
-// document has more nodes of: a block that was never touched is still the
-// node that the parser made. After an undo of `replaceAll` that is the
-// previous source.
-function closest(doc: Node, sources: MarkdownSource[]): MarkdownSource {
-  const shared = (source: MarkdownSource) => {
-    const nodes = new Set<Node>()
-    source.doc.forEach((node) => nodes.add(node))
-    let count = 0
-    doc.forEach((node) => {
-      if (nodes.has(node)) count++
-    })
-    return count
-  }
+// The sources that the document can have the content of: the ones that
+// the editor state names, and the ones that the nodes of the document
+// came from. The nodes find a source that the state no longer names,
+// for example after an undo of more than one `replaceAll`.
+function candidatesOf(
+  doc: Node,
+  sources: MarkdownSourceState,
+  known: ParsedSources
+): MarkdownSource[] {
+  const candidates = new Set<MarkdownSource>()
+  if (sources.current) candidates.add(sources.current)
+  if (sources.previous) candidates.add(sources.previous)
+  doc.forEach((node) => {
+    const source = known.get(node)
+    if (source) candidates.add(source)
+  })
+  return [...candidates]
+}
 
+// Two sources can have the same content in another form, for example
+// after `replaceAll` with a reformatted text. Take the one that more
+// nodes of the document stand for. After an undo of `replaceAll` that is
+// the source from before, and after `setMarkdownSource` it is the new one.
+function closest(
+  doc: Node,
+  sources: MarkdownSource[],
+  known: ParsedSources
+): MarkdownSource {
   let best = sources[0]!
   if (sources.length === 1) return best
 
-  let most = shared(best)
-  for (const source of sources.slice(1)) {
-    const count = shared(source)
-    if (count > most) {
-      best = source
-      most = count
-    }
-  }
+  const counts = new Map<MarkdownSource, number>()
+  doc.forEach((node) => {
+    const source = known.get(node)
+    if (source) counts.set(source, (counts.get(source) ?? 0) + 1)
+  })
+  for (const source of sources)
+    if ((counts.get(source) ?? 0) > (counts.get(best) ?? 0)) best = source
   return best
 }
 

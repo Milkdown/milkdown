@@ -5,7 +5,7 @@ import { createSlice, createTimer } from '@milkdown/ctx'
 import { ctxCallOutOfScope } from '@milkdown/exception'
 import { ParserState } from '@milkdown/transformer'
 
-import { parsedSourcesCtx, withMeta } from '../__internal__'
+import { ParsedSources, parsedSourcesCtx, withMeta } from '../__internal__'
 import { remarkCtx } from './atoms'
 import { preserveSourceCtx, sourceParserCtx } from './markdown-source'
 import { SchemaReady, schemaCtx } from './schema'
@@ -32,8 +32,8 @@ export const parser: MilkdownPlugin = (ctx) => {
   ctx
     .inject(parserCtx, outOfScope)
     .inject(preserveSourceCtx, false)
-    // A new map for each editor.
-    .inject(parsedSourcesCtx, new WeakMap())
+    // A new instance for each editor.
+    .inject(parsedSourcesCtx, new ParsedSources())
     .inject(sourceParserCtx)
     .inject(parserTimerCtx, [SchemaReady])
     .record(ParserReady)
@@ -56,8 +56,7 @@ export const parser: MilkdownPlugin = (ctx) => {
             const doc = parse(text)
             // Code without types can pass something that is not a string,
             // and remark reads it as a file. That is no markdown to keep.
-            if (typeof text === 'string')
-              sources.set(doc, { source: text, doc })
+            if (typeof text === 'string') sources.record({ source: text, doc })
             return doc
           }
         : parse
@@ -73,7 +72,7 @@ export const parser: MilkdownPlugin = (ctx) => {
       let source = sources.get(doc)
       if (!source) {
         source = { source: markdown, doc }
-        sources.set(doc, source)
+        sources.record(source)
       }
       return { doc, source }
     })

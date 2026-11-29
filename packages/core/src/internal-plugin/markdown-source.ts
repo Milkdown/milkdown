@@ -5,6 +5,8 @@ import { createSlice } from '@milkdown/ctx'
 import { ctxCallOutOfScope } from '@milkdown/exception'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 
+import type { ParsedSources } from '../__internal__'
+
 /// A slice which turns on source preservation. It is `false` by default.
 ///
 /// The serializer normalizes what it writes: `- a` becomes `* a`, a table
@@ -94,11 +96,9 @@ export const sourceParserCtx = createSlice<SourceParser, 'sourceParser'>(
 const none: MarkdownSourceState = { current: null, previous: null }
 
 /// @internal
-/// The plugin only holds state. It never changes the document. `sources`
-/// has the markdown of the documents that this editor parsed.
-export function createMarkdownSourcePlugin(
-  sources: WeakMap<Node, MarkdownSource>
-) {
+/// The plugin never changes the document. `sources` has the markdown of
+/// the documents of this editor.
+export function createMarkdownSourcePlugin(sources: ParsedSources) {
   return new Plugin<MarkdownSourceState>({
     key: markdownSourceKey,
     state: {
@@ -112,8 +112,26 @@ export function createMarkdownSourcePlugin(
           | undefined
         if (!meta) return value
         if (!meta.source) return none
-        return { current: meta.source, previous: value.current }
+        return {
+          current: meta.source,
+          // An undo can only bring back a document that a change replaced.
+          // A source that is set for the document as it is replaces none.
+          previous: tr.docChanged ? value.current : value.previous,
+        }
       },
     },
+    view: () => ({
+      // A source can be set for a document that stays as it is, with
+      // `setMarkdownSource`. The nodes of the document then stand for that
+      // source, and no longer for the markdown they were parsed from.
+      update: (view, prevState) => {
+        const { state } = view
+        if (state.doc !== prevState.doc) return
+
+        const current = markdownSourceKey.getState(state)?.current ?? null
+        const before = markdownSourceKey.getState(prevState)?.current ?? null
+        if (current !== before) sources.attach(state.doc, current)
+      },
+    }),
   })
 }

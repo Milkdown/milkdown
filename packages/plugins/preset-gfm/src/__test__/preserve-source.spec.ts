@@ -248,14 +248,15 @@ describe('preserveSourceCtx', () => {
       })
     })
 
-    it('keeps the source it had as the previous one', async () => {
-      await withEditor('- a', (editor) => {
-        editor.action(setMarkdownSource('+ other'))
+    it('replaces the source that the document had', async () => {
+      await withEditor(setext, (editor) => {
+        editor.action(setMarkdownSource('other'))
         const sources = markdownSourceKey.getState(viewOf(editor).state)
-        expect(sources?.current?.source).toBe('+ other')
-        expect(sources?.previous?.source).toBe('- a')
-        // The document still has the content of the previous source.
-        expect(editor.action(getMarkdown())).toBe('- a')
+        expect(sources?.current?.source).toBe('other')
+        expect(sources?.previous).toBeNull()
+        // The document does not have the content of the new source, and
+        // its nodes no longer stand for the old one.
+        expect(editor.action(getMarkdown())).toBe('# Title\n')
       })
     })
   })
@@ -281,6 +282,43 @@ describe('preserveSourceCtx', () => {
         )
       )
       expect(editor.action(getMarkdown())).toBe(before)
+    })
+  })
+
+  it('takes a source that is set for the same content in another form', async () => {
+    const loaded = '- a\n\n\n\npara\n'
+    const declared = '-   a\n\npara\n'
+
+    await withEditor(loaded, (editor) => {
+      expect(editor.action(getMarkdown())).toBe(loaded)
+
+      // Nothing changes in the document. The editor is told that this
+      // text is its source from now on.
+      editor.action(setMarkdownSource(declared))
+      expect(editor.action(getMarkdown())).toBe(declared)
+    })
+  })
+
+  it('finds the source again after more than one replacement is undone', async () => {
+    const loaded = '- a\n\n\n\npara\n'
+
+    await withEditor(loaded, (editor) => {
+      const view = viewOf(editor)
+      const before = view.state.doc
+
+      editor.action(replaceAll('+ b'))
+      editor.action(replaceAll('+ c'))
+      // What an undo of both does: the first content comes back, made of
+      // the nodes it had.
+      view.dispatch(
+        view.state.tr.replace(
+          0,
+          view.state.doc.content.size,
+          new Slice(before.content, 0, 0)
+        )
+      )
+
+      expect(editor.action(getMarkdown())).toBe(loaded)
     })
   })
 
