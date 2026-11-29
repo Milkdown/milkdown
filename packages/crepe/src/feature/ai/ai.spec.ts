@@ -937,3 +937,69 @@ describe('public AI feature surface', () => {
     }
   })
 })
+
+describe('AI diff of list markers', () => {
+  // The marker of a list is how the list is written in markdown. A model
+  // often answers with another one, and that is no change to review.
+  async function changesOf(
+    before: string,
+    after: string,
+    prepare?: (crepe: Crepe) => void
+  ) {
+    const crepe = new Crepe({
+      defaultValue: before,
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider: async function* () {
+            yield 'unused'
+          },
+        },
+      },
+    })
+    await crepe.create()
+    try {
+      prepare?.(crepe)
+      crepe.editor.action((ctx) => {
+        ctx.get(commandsCtx).call(startDiffReviewCmd.key, after)
+      })
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      return diffPluginKey.getState(view.state)?.changes ?? []
+    } finally {
+      await crepe.destroy()
+    }
+  }
+
+  test.each([
+    ['a bullet list', '* a\n* b', '- a\n- b'],
+    ['an ordered list', '1. a\n2. b', '1) a\n2) b'],
+    ['a nested list', '- a\n  - b', '* a\n  + b'],
+  ])('sees no change in %s with another marker', async (_name, a, b) => {
+    expect(await changesOf(a, b)).toHaveLength(0)
+  })
+
+  test('sees no change in a list with no marker that is read back with one', async () => {
+    // A list that the editor made has no marker. It is written with `*`
+    // and read back with it. The paragraph at the end keeps the editor
+    // from adding one of its own.
+    const markdown = '* text\n\nend'
+    const changes = await changesOf(markdown, markdown, (crepe) => {
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const list = view.state.doc.firstChild!
+        view.dispatch(
+          view.state.tr.setNodeMarkup(0, undefined, {
+            ...list.attrs,
+            marker: null,
+          })
+        )
+        expect(view.state.doc.firstChild?.attrs.marker).toBeNull()
+      })
+    })
+    expect(changes).toHaveLength(0)
+  })
+
+  test('still sees a change in the text of a list', async () => {
+    expect(await changesOf('* a\n* b', '- a\n- c')).not.toHaveLength(0)
+  })
+})

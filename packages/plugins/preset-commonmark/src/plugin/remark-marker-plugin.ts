@@ -1,18 +1,12 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/transformer'
-import type { Handle, Options } from 'mdast-util-to-markdown'
+import type { Handle } from 'mdast-util-to-markdown'
 
 import { $remark } from '@milkdown/utils'
 import { defaultHandlers } from 'mdast-util-to-markdown'
 import { visit } from 'unist-util-visit'
 
-import { withMeta } from '../__internal__'
-import {
-  defaultBullet,
-  defaultDelimiter,
-  isBulletMarker,
-  isOrderedDelimiter,
-} from '../__internal__/list-marker'
+import { isBulletMarker, isOrderedDelimiter, withMeta } from '../__internal__'
 
 /// The options of `remarkMarker`.
 export interface RemarkMarkerOptions {
@@ -29,54 +23,36 @@ type ListNode = Node & {
   delimiter?: string
 }
 
-type ListOptions = Pick<Options, 'bullet' | 'bulletOther' | 'bulletOrdered'>
-
 // The number of an ordered list item has at most nine digits.
 const ORDERED_ITEM_START = /^\d{1,9}(.)/
 
-// The handler keeps the list options of the editor on the state of the
-// serializer, for the time of one serialization.
-const BASE = Symbol.for('milkdown.listMarker.options')
-
 // Write a list with the marker it has: `marker` for a bullet list and
-// `delimiter` for an ordered list. A list with none is written with the
-// options of the editor, also when it is inside a list that has one. The
-// handler of remark takes both from the options, so set them for the time
-// it runs.
+// `delimiter` for an ordered list. The handler of remark takes both from
+// the options, so set them for the time it runs. A list inside this one
+// that has no marker of its own gets the same marker.
 const listHandler: Handle = (node, parent, state, info) => {
-  const { options } = state
-  const { bullet, bulletOther, bulletOrdered } = options
-  // The first list that is written sees the options before any list
-  // changed them.
-  const base = ((state as { [BASE]?: ListOptions })[BASE] ??= {
-    bullet,
-    bulletOther,
-    bulletOrdered,
-  })
+  const { bullet, bulletOther, bulletOrdered } = state.options
   const { marker, delimiter } = node as {
     marker?: unknown
     delimiter?: unknown
   }
 
-  if (node.ordered) {
-    options.bulletOrdered = isOrderedDelimiter(delimiter)
-      ? delimiter
-      : base.bulletOrdered
-  } else {
-    options.bullet = isBulletMarker(marker) ? marker : base.bullet
+  if (!node.ordered && isBulletMarker(marker)) {
+    state.options.bullet = marker
     // Remark takes `bulletOther` for a list that comes right after another
     // list, and wants it to differ from `bullet`. Without the option it
     // picks one that does.
-    options.bulletOther =
-      base.bulletOther === options.bullet ? undefined : base.bulletOther
+    if (bulletOther === marker) state.options.bulletOther = undefined
   }
+  if (node.ordered && isOrderedDelimiter(delimiter))
+    state.options.bulletOrdered = delimiter
 
   try {
     return defaultHandlers.list(node, parent, state, info)
   } finally {
-    options.bullet = bullet
-    options.bulletOther = bulletOther
-    options.bulletOrdered = bulletOrdered
+    state.options.bullet = bullet
+    state.options.bulletOther = bulletOther
+    state.options.bulletOrdered = bulletOrdered
   }
 }
 
@@ -96,18 +72,22 @@ export const keepsListMarker = (ctx: Ctx) =>
 /// for lists is an extension, so a list handler from another remark plugin
 /// or from `remarkStringifyOptionsCtx` takes over.
 ///
-/// A list keeps its marker only when that is not the marker that the
-/// serializer writes anyway, the `bullet` or `bulletOrdered` option. So
-/// with these options set, a list that was written with them stays as it
-/// is, and a list with another marker keeps that one. To write every list
-/// with the options, turn the list markers off:
+/// A list keeps the marker that the markdown has, whatever the `bullet`
+/// and `bulletOrdered` options of `remarkStringifyOptionsCtx` are. These
+/// options are for a list with no marker, for example one that a command
+/// made. To write every list with the options, turn the list markers off:
 ///
 /// ```typescript
 /// ctx.set(remarkMarker.options.key, { list: false })
 /// ```
+///
+/// The marker says how a list is written, not what is in it. Leave the
+/// `marker` attribute of a bullet list and the `delimiter` attribute of
+/// an ordered list out when two documents are compared, as the diff and
+/// the streaming plugin do by default.
 export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
   'remarkMarker',
-  (ctx) =>
+  () =>
     function (options) {
       const list = options?.list !== false
       if (list) {
@@ -118,8 +98,6 @@ export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
 
       return (tree, file) => {
         const source = file.value as string
-        const bullet = defaultBullet(ctx)
-        const delimiter = defaultDelimiter(ctx)
 
         // One walk over the tree for every kind of marker.
         visit(tree, (node: Node) => {
@@ -138,18 +116,13 @@ export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
           const offset = listNode.children[0]?.position?.start.offset
           if (offset == null) return
 
-          // The marker that the serializer writes anyway is not kept.
-          // A list that the editor made has none either, so both read
-          // back as the same list.
           if (listNode.ordered) {
             const start = source.slice(offset, offset + 10)
-            const found = ORDERED_ITEM_START.exec(start)?.[1]
-            if (isOrderedDelimiter(found) && found !== delimiter)
-              listNode.delimiter = found
+            const delimiter = ORDERED_ITEM_START.exec(start)?.[1]
+            if (isOrderedDelimiter(delimiter)) listNode.delimiter = delimiter
           } else {
-            const found = source.charAt(offset)
-            if (isBulletMarker(found) && found !== bullet)
-              listNode.marker = found
+            const marker = source.charAt(offset)
+            if (isBulletMarker(marker)) listNode.marker = marker
           }
         })
       }

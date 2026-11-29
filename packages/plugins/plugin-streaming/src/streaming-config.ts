@@ -10,7 +10,11 @@ export const streamingConfig = $ctx<StreamingConfig, 'streamingConfig'>(
     throttleMs: 100,
     scrollFollow: true,
     diffReviewOnEnd: false,
-    ignoreAttrs: { heading: ['id'] },
+    ignoreAttrs: {
+      heading: ['id'],
+      bullet_list: ['marker'],
+      ordered_list: ['delimiter'],
+    },
   },
   'streamingConfig'
 )

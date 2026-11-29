@@ -10,7 +10,7 @@ import {
   $useKeymap,
 } from '@milkdown/utils'
 
-import { defaultBullet, isBulletMarker, withMeta } from '../__internal__'
+import { isBulletMarker, withMeta } from '../__internal__'
 import { keepsListMarker } from '../plugin/remark-marker-plugin'
 
 /// HTML attributes for bullet list node.
@@ -25,10 +25,10 @@ withMeta(bulletListAttr, {
 ///
 /// The `marker` attribute is the character that starts each item in
 /// markdown: `-`, `*` or `+`. A list keeps the marker it was parsed or
-/// typed with. A list has no marker when it is the one that the serializer
-/// writes anyway, the `bullet` option of `remarkStringifyOptionsCtx`, and
-/// when the editor made the list, for example with a command.
-/// `remarkMarker` is what reads and writes the marker.
+/// typed with. A list with no marker, for example one that a command made,
+/// is written with the marker of the list around it, or else with the
+/// `bullet` option of `remarkStringifyOptionsCtx`. `remarkMarker` is what
+/// reads and writes the marker.
 export const bulletListSchema = $nodeSchema('bullet_list', (ctx) => {
   return {
     content: 'listItem+',
@@ -103,22 +103,14 @@ withMeta(bulletListSchema.ctx, {
 })
 
 /// Input rule for wrapping a block in bullet list node.
-/// The list keeps the marker that was typed: `-`, `+` or `*`. Below a
-/// bullet list with the same marker the typed item goes on with that list.
-/// With another marker it starts a list of its own, as it does in
-/// markdown.
-export const wrapInBulletListInputRule = $inputRule((ctx) => {
-  // The marker that the serializer writes anyway needs no attribute.
-  const markerOf = (typed: string | undefined) =>
-    keepsListMarker(ctx) && typed !== defaultBullet(ctx) ? typed : null
-
-  return wrappingInputRule(
-    /^\s*([-+*])\s$/,
-    bulletListSchema.type(ctx),
-    (match) => ({ marker: markerOf(match[1]) }),
-    (match, node) => node.attrs.marker === markerOf(match[1])
-  )
-})
+/// A list that it starts keeps the marker that was typed: `-`, `+` or `*`.
+/// Right below a bullet list the typed item goes on with that list, as it
+/// always did, and the list keeps the marker it has.
+export const wrapInBulletListInputRule = $inputRule((ctx) =>
+  wrappingInputRule(/^\s*([-+*])\s$/, bulletListSchema.type(ctx), (match) => ({
+    marker: keepsListMarker(ctx) ? match[1] : null,
+  }))
+)
 
 withMeta(wrapInBulletListInputRule, {
   displayName: 'InputRule<wrapInBulletListInputRule>',

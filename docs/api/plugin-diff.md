@@ -87,7 +87,13 @@ Editor.make()
   .config((ctx) => {
     ctx.update(diffConfig.key, (prev) => ({
       ...prev,
-      ignoreAttrs: { heading: ['id'] }, // Ignore these attrs when diffing (default: { heading: ['id'] })
+      // Ignore these attrs when diffing. This is the default: the id of a
+      // heading, and the marker of a list.
+      ignoreAttrs: {
+        heading: ['id'],
+        bullet_list: ['marker'],
+        ordered_list: ['delimiter'],
+      },
     }))
   })
   .use(diff)
