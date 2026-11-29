@@ -65,30 +65,31 @@ export const remarkMarker = $remark(
 
       return (tree, file) => {
         const source = file.value as string
-        const getMarker = (node: Node) => {
-          return source.charAt(node.position!.start.offset!)
-        }
-        visit(
-          tree,
-          (node: Node) => ['strong', 'emphasis'].includes(node.type),
-          (node: Node) => {
-            ;(node as Node & { marker: string }).marker = getMarker(node)
+
+        // One walk over the tree for every kind of marker.
+        visit(tree, (node: Node) => {
+          if (node.type === 'strong' || node.type === 'emphasis') {
+            ;(node as Node & { marker: string }).marker = source.charAt(
+              node.position!.start.offset!
+            )
+            return
           }
-        )
-        visit(tree, 'list', (node: ListNode) => {
+          if (node.type !== 'list') return
+
           // A list starts with the marker of its first item. A list item
           // that a plugin made has no position, and such a list has no
           // marker.
-          const offset = node.children[0]?.position?.start.offset
+          const list = node as ListNode
+          const offset = list.children[0]?.position?.start.offset
           if (offset == null) return
 
-          if (node.ordered) {
+          if (list.ordered) {
             const start = source.slice(offset, offset + 10)
             const delimiter = ORDERED_ITEM_START.exec(start)?.[1]
-            if (isOrderedDelimiter(delimiter)) node.delimiter = delimiter
+            if (isOrderedDelimiter(delimiter)) list.delimiter = delimiter
           } else {
             const marker = source.charAt(offset)
-            if (isBulletMarker(marker)) node.marker = marker
+            if (isBulletMarker(marker)) list.marker = marker
           }
         })
       }
