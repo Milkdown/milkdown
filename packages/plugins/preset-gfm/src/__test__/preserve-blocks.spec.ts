@@ -178,6 +178,30 @@ describe('preserveSourceCtx with an edited document', () => {
       })
     })
 
+    it('keeps a definition where it is when the block before it changes', async () => {
+      const source = 'one [x][ref]\n\ntwo\n\n[ref]: /url\n'
+      await withEditor(source, (editor) => {
+        typeIn(editor, 1, '!')
+        expect(markdownOf(editor)).toBe(source.replace('two', 'two!'))
+      })
+    })
+
+    it('keeps a definition between a changed block and the block after it', async () => {
+      const source = 'one\n\ntwo\n\n[ref]: /url\n\n[x][ref]\n'
+      await withEditor(source, (editor) => {
+        typeIn(editor, 1, '!')
+        expect(markdownOf(editor)).toBe(source.replace('two', 'two!'))
+      })
+    })
+
+    it('keeps a definition that nothing refers to', async () => {
+      const source = 'one\n\ntwo\n\n[unused]: /url\n'
+      await withEditor(source, (editor) => {
+        typeIn(editor, 1, '!')
+        expect(markdownOf(editor)).toBe(source.replace('two', 'two!'))
+      })
+    })
+
     it('leaves no definition behind when everything is replaced', async () => {
       await withEditor(markdown, (editor) => {
         const view = viewOf(editor)
@@ -306,6 +330,29 @@ describe('preserveSourceCtx with an edited document', () => {
       })
     })
 
+    it('only loses the block that has no place in the text', async () => {
+      // A plugin that makes a node of its own for a thematic break and
+      // does not say where it is in the text.
+      const noRulePosition = $remark('noRulePosition', () => () => (tree) => {
+        tree.children.forEach((node) => {
+          if (node.type === 'thematicBreak') delete node.position
+        })
+      })
+
+      await withEditor(
+        'Title\n===\n\n---\n\n_b_\n\n|x|\n|-|\n|1|',
+        (editor) => {
+          typeIn(editor, 2, '!')
+          // The rule is written by the serializer. Every other block that
+          // did not change keeps its text.
+          expect(markdownOf(editor)).toBe(
+            'Title\n===\n\n***\n\n_b!_\n\n|x|\n|-|\n|1|'
+          )
+        },
+        { plugins: [noRulePosition] }
+      )
+    })
+
     it('writes the whole document when a block has no place in the text', async () => {
       const noPosition = $remark('noPosition', () => () => (tree) => {
         tree.children.forEach((node) => delete node.position)
@@ -314,7 +361,11 @@ describe('preserveSourceCtx with an edited document', () => {
       await withEditor(
         '- a\n\n_b_',
         (editor) => {
-          expect(editor.action(parseMarkdown('- a\n\n_b_')).blocks).toBeNull()
+          // No block has a place, so no block has a text to keep.
+          expect(editor.action(parseMarkdown('- a\n\n_b_')).blocks).toEqual([
+            null,
+            null,
+          ])
           expect(markdownOf(editor)).toBe('- a\n\n_b_')
 
           typeIn(editor, 1, '!')
@@ -486,6 +537,39 @@ describe('preserveSourceCtx with an edited document', () => {
     })
   })
 
+  it('does not look at the blocks of a document that has no source', async () => {
+    const segmenter = vi.fn(() => null)
+    const createSegmenter = vi
+      .spyOn(SerializerState, 'createSegmenter')
+      .mockReturnValue(segmenter)
+
+    try {
+      const json = await withEditor('- a', (editor) =>
+        viewOf(editor).state.doc.toJSON()
+      )
+      segmenter.mockClear()
+
+      const editor = Editor.make()
+        .config((ctx) => {
+          ctx.set(defaultValueCtx, { type: 'json', value: json })
+          ctx.set(preserveSourceCtx, true)
+        })
+        .use(commonmark)
+        .use(gfm)
+      await editor.create()
+      try {
+        expect(markdownOf(editor)).toBe(
+          editor.ctx.get(serializerCtx)(viewOf(editor).state.doc)
+        )
+        expect(segmenter).not.toHaveBeenCalled()
+      } finally {
+        await editor.destroy().catch(() => {})
+      }
+    } finally {
+      createSegmenter.mockRestore()
+    }
+  })
+
   it('says once that it cannot tell the blocks apart, and writes the document', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const createSegmenter = vi
@@ -565,6 +649,26 @@ describe('preserveSourceCtx with an edited document', () => {
       })
     })
 
+    it('writes the keys only when they are read', async () => {
+      await withEditor('- a\n\ntext\n\n> quote', (editor) => {
+        const remark = editor.ctx.get(remarkCtx)
+        const stringify = vi.spyOn(remark, 'stringify')
+        try {
+          const segments = segmentsOf(editor)!
+          // One call for the whole document.
+          expect(stringify).toHaveBeenCalledTimes(1)
+
+          expect(segments.keys).toEqual(segments.texts)
+          // And one for each block on its own, once.
+          expect(stringify).toHaveBeenCalledTimes(4)
+          expect(segments.keys).toHaveLength(3)
+          expect(stringify).toHaveBeenCalledTimes(4)
+        } finally {
+          stringify.mockRestore()
+        }
+      })
+    })
+
     it('gives nothing when the remark instance has another root handler', async () => {
       await withEditor(
         '- a\n\ntext',
@@ -605,8 +709,12 @@ describe('preserveSourceCtx with an edited document', () => {
 
         expect(ast?.children).toHaveLength(3)
         expect(doc.childCount).toBe(3)
-        expect(blocks?.map(text)).toEqual([title, '   - a\n   - b', linked])
-        expect(blocks?.map((block) => block.requires)).toEqual([
+        expect(blocks?.map((block) => block && text(block))).toEqual([
+          title,
+          '   - a\n   - b',
+          linked,
+        ])
+        expect(blocks?.map((block) => block?.requires)).toEqual([
           [],
           [],
           ['ref'],

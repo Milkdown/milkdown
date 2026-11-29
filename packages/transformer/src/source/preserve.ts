@@ -6,11 +6,13 @@ export interface PreserveSourceOptions {
   /// The markdown text that the document was loaded from.
   source: string
   /// Where each top-level block of the loaded document is in `source`.
-  blocks: readonly SourceBlock[]
+  /// An entry is `null` for a block whose place in the text is not known.
+  /// Such a block is always written by the serializer.
+  blocks: readonly (SourceBlock | null)[]
   /// The pieces of `source` that have no node in the loaded document.
   detached: readonly DetachedSource[]
-  /// The offset in `source` after its last block or detached piece. The text
-  /// from there on ends the result.
+  /// The offset in `source` after its last block or detached piece. The
+  /// blank text from there on ends the result.
   tail: number
   /// What the serializer writes for each block of the loaded document on
   /// its own: `SerializedSegments.keys` of that document.
@@ -28,9 +30,13 @@ export interface PreserveSourceOptions {
   verify: (markdown: string, reused: readonly (number | null)[]) => boolean
 }
 
+/// A part of the source, in the order of the text: a block or a detached
+/// piece.
 interface Item {
-  from: number
-  to: number
+  /// Where the item is in the source. A block with no known place has
+  /// none.
+  from?: number
+  to?: number
   /// The index of the block, for a block.
   block?: number
   /// The id of the piece, for a detached piece.
@@ -47,6 +53,10 @@ interface Piece {
   reused?: number
 }
 
+// A byte order mark and the blank lines at the start of a text.
+const LEADING = /^﻿?(?:[ \t]*(?:\r\n|\n|\r))*/
+const TRAILING = /\s*$/
+
 /// Write the markdown of a document so that every block that still has
 /// the content it was loaded with keeps the text it had in the source.
 /// Only the blocks that changed are written by the serializer.
@@ -57,7 +67,10 @@ interface Piece {
 /// A block keeps its text when it serializes to the same text as a block
 /// of the loaded document. The blank lines between two blocks stay as
 /// they were when both blocks are kept and they were next to each other.
-/// A detached piece of the source stays as long as a kept block needs it.
+///
+/// A detached piece of the source stays where it is. It only goes when
+/// blocks needed it and every one of them was written by the serializer,
+/// because what the serializer writes needs nothing outside of the block.
 export function preserveSource({
   source,
   blocks,
@@ -75,78 +88,86 @@ export function preserveSource({
   const fresh = (text: string) =>
     eol === '\n' ? text : text.replace(/\r?\n/g, eol)
 
-  const items: Item[] = [
-    ...blocks.map(({ from, to }, block) => ({ from, to, block })),
-    ...detached.map(({ from, to, id }) => ({ from, to, id })),
-  ].sort((a, b) => a.from - b.from)
+  // The items in the order of the text. A block with no known place still
+  // has its place in that order.
+  const items: Item[] = []
+  const pieces = [...detached].sort((a, b) => a.from - b.from)
+  let nextPiece = 0
+  const addPiecesBefore = (offset: number) => {
+    while (nextPiece < pieces.length && pieces[nextPiece]!.from < offset) {
+      const { from, to, id } = pieces[nextPiece++]!
+      items.push({ from, to, id })
+    }
+  }
+  blocks.forEach((place, block) => {
+    if (!place) {
+      items.push({ block })
+      return
+    }
+    addPiecesBefore(place.from)
+    items.push({ from: place.from, to: place.to, block })
+  })
+  addPiecesBefore(Infinity)
+
   const itemOfBlock: number[] = []
   items.forEach((item, position) => {
     if (item.block != null) itemOfBlock[item.block] = position
   })
-  const everRequired = new Set(blocks.flatMap((block) => block.requires))
+  const firstKnown = items.find((item) => item.from != null)
+  if (!firstKnown) return null
+
+  const everRequired = new Set(blocks.flatMap((place) => place?.requires ?? []))
+  const count = current.texts.length
 
   const assemble = (reuse: readonly (number | null)[]) => {
-    const reusedBlocks = new Set(reuse.filter((index) => index != null))
     const required = new Set(
-      [...reusedBlocks].flatMap((index) => blocks[index]!.requires)
+      reuse.flatMap((index) =>
+        index == null ? [] : (blocks[index]?.requires ?? [])
+      )
     )
-    const isReused = (item: Item | undefined) =>
-      item?.block != null && reusedBlocks.has(item.block)
-    // The nearest block before or after a position, for every block or
-    // only for the reused ones.
-    const findBlock = (from: number, step: 1 | -1, reusedOnly: boolean) => {
-      for (let at = from + step; at >= 0 && at < items.length; at += step) {
-        const item = items[at]!
-        if (item.block == null) continue
-        if (!reusedOnly || isReused(item)) return item
-      }
-      return undefined
-    }
-
-    // A detached piece stays when a reused block needs it. A piece that
-    // no block ever needed stays next to the block it was next to. Any
-    // other piece goes: the blocks that needed it were serialized, and
-    // what the serializer writes for a block needs nothing outside of it.
-    const before = new Map<number, number[]>()
-    const after = new Map<number, number[]>()
-    items.forEach((item, position) => {
-      if (item.id == null) return
-
-      const keep =
-        required.has(item.id) ||
-        (!everRequired.has(item.id) &&
-          (isReused(findBlock(position, -1, false)) ||
-            isReused(findBlock(position, 1, false))))
-      if (!keep) return
-
-      const previous = findBlock(position, -1, true)
-      const anchors = previous ? after : before
-      const anchor = previous ?? findBlock(position, 1, true)
-      if (anchor?.block == null) return
-      anchors.set(anchor.block, [
-        ...(anchors.get(anchor.block) ?? []),
-        position,
-      ])
+    // Where each reused block of the source is in the document now.
+    const placeOf = new Map<number, number>()
+    reuse.forEach((index, block) => {
+      if (index != null) placeOf.set(index, block)
     })
 
-    const pieces: Piece[] = []
+    const out: Piece[] = []
     const take = (position: number): Piece => {
       const { from, to } = items[position]!
       return { text: source.slice(from, to), item: position }
     }
-    reuse.forEach((index, block) => {
-      if (index == null) {
-        pieces.push({ text: fresh(current.texts[block]!), current: block })
+    const write = (block: number) => {
+      const index = reuse[block]
+      out.push(
+        index == null
+          ? { text: fresh(current.texts[block]!), current: block }
+          : { ...take(itemOfBlock[index]!), current: block, reused: index }
+      )
+    }
+
+    // Walk the source and the document side by side. A reused block says
+    // where the walk is in the document. A block of the source that is
+    // not reused was changed or removed: when the next block of the
+    // document is a new one, that is the block that took its place. This
+    // keeps a detached piece between the blocks it was between.
+    let next = 0
+    items.forEach((item, position) => {
+      if (item.id != null) {
+        // The piece goes when only serialized blocks needed it.
+        if (required.has(item.id) || !everRequired.has(item.id))
+          out.push(take(position))
         return
       }
-      before.get(index)?.forEach((position) => pieces.push(take(position)))
-      pieces.push({
-        ...take(itemOfBlock[index]!),
-        current: block,
-        reused: index,
-      })
-      after.get(index)?.forEach((position) => pieces.push(take(position)))
+
+      const place = placeOf.get(item.block!)
+      if (place == null) {
+        if (next < count && reuse[next] == null) write(next++)
+        return
+      }
+      // A block that moved up was written on the way to an earlier one.
+      while (next <= place) write(next++)
     })
+    while (next < count) write(next++)
 
     // Two pieces that were next to each other in the source keep what was
     // between them.
@@ -160,12 +181,14 @@ export function preserveSource({
       return eol + eol
     }
 
-    let markdown = source.slice(0, items[0]!.from)
+    // The text before the first item with a known place is blank, or it
+    // belongs to a block with no known place. Only the blank part stays.
+    let markdown = LEADING.exec(source.slice(0, firstKnown.from))![0]
     // A reused block is at a seam when a neighbor is not the one it had.
     const seams: number[] = []
-    pieces.forEach((piece, at) => {
-      const left = pieces[at - 1]
-      const right = pieces[at + 1]
+    out.forEach((piece, at) => {
+      const left = out[at - 1]
+      const right = out[at + 1]
       if (left) markdown += separate(left, piece)
       markdown += piece.text
       if (
@@ -175,16 +198,16 @@ export function preserveSource({
       )
         seams.push(piece.current!)
     })
-    markdown += source.slice(tail)
+    markdown += TRAILING.exec(source.slice(tail))![0]
 
-    const reused = pieces
+    const reused = out
       .filter((piece) => piece.current != null)
       .map((piece) => piece.reused ?? null)
 
     return { markdown, reused, seams }
   }
 
-  let reuse = matchBlocks(keys, current.keys, sameBlock)
+  let reuse = matchBlocks(blocks, keys, current.keys, sameBlock)
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!reuse.some((index) => index != null)) return null
 
@@ -203,8 +226,9 @@ export function preserveSource({
 
 /// Find for each block of the document as it is now a block of the loaded
 /// document that serializes to the same text. Each loaded block is used
-/// once.
+/// once. A loaded block with no known place has no text to give.
 function matchBlocks(
+  blocks: readonly (SourceBlock | null)[],
   keys: readonly string[],
   currentKeys: readonly string[],
   sameBlock?: (index: number) => number | undefined
@@ -216,14 +240,15 @@ function matchBlocks(
   // first, so two blocks with the same text do not swap their sources.
   currentKeys.forEach((key, block) => {
     const index = sameBlock?.(block)
-    if (index == null || used.has(index) || keys[index] !== key) return
+    if (index == null || !blocks[index] || used.has(index)) return
+    if (keys[index] !== key) return
     reuse[block] = index
     used.add(index)
   })
 
   const byKey = new Map<string, number[]>()
   keys.forEach((key, index) => {
-    if (used.has(index)) return
+    if (used.has(index) || !blocks[index]) return
     byKey.set(key, [...(byKey.get(key) ?? []), index])
   })
 

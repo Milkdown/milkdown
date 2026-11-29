@@ -30,13 +30,16 @@ export interface DetachedSource {
 
 /// Where the parts of a parsed document are in the markdown text.
 export interface SourceLayout {
-  /// One entry for each top-level node of the document, in order.
-  /// It is `null` when the parser cannot tell which part of the text made
-  /// which node. That happens when a remark plugin adds a top-level node
-  /// with no `position`, when a markdown node does not make exactly one
-  /// top-level node, or when text between two blocks has no node and no
-  /// plugin recorded it as detached.
-  readonly blocks: readonly SourceBlock[] | null
+  /// One entry for each top-level node of the document, in order. An
+  /// entry is `null` for a node with no known place in the text: a remark
+  /// plugin made its markdown node without a `position`.
+  ///
+  /// The whole list is `null` when the parser cannot tell which part of
+  /// the text made which node. That happens when the markdown nodes are
+  /// not in the order of the text, when a markdown node does not make
+  /// exactly one top-level node, or when text between two blocks has no
+  /// node and no plugin recorded it as detached.
+  readonly blocks: readonly (SourceBlock | null)[] | null
   /// The pieces of the text that have no node in the document.
   readonly detached: readonly DetachedSource[]
 }

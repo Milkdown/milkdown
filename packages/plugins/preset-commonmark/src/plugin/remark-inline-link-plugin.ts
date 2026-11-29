@@ -18,7 +18,11 @@ const isReference = (node: Node): node is Identified =>
 // a definition has no node in the document. Tell the parser where that
 // text is and which references need it. Source preservation then keeps a
 // definition for as long as a block still refers to it.
-function recordDefinitions(tree: Node) {
+function recordDefinitions(tree: Node & { children?: Node[] }) {
+  // Only a definition at the top level has text of its own. Most
+  // documents have none, and then there is nothing to look for.
+  if (!tree.children?.some(isDefinition)) return
+
   const detached: DetachedSource[] = []
   const uses: SourceUse[] = []
 

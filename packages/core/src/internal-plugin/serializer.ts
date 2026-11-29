@@ -4,6 +4,7 @@ import type {
   MarkdownSource,
   SerializedSegments,
   Serializer,
+  SourceBlock,
 } from '@milkdown/transformer'
 
 import { createSlice, createTimer } from '@milkdown/ctx'
@@ -145,19 +146,22 @@ function createDocumentSerializer(
     source: MarkdownSource,
     base: SerializedSegments,
     current: SerializedSegments,
-    serializer: Serializer
+    serializer: Serializer,
+    known: ParsedSources
   ) => {
     const { nodes } = base
-    if (!nodes || !source.blocks) return null
+    const places = source.blocks
+    if (!nodes || !places) return null
 
     // The serializer tells which node of the source document each text
     // was written for, and the parser tells where that node is in the
     // markdown. A node that wrote nothing has no text, for example an
     // empty paragraph at the end.
-    const places = new Map<Node, number>()
-    source.doc.forEach((node, _offset, index) => places.set(node, index))
-    const blocks = nodes.map((node) => source.blocks?.[places.get(node) ?? -1])
-    if (!blocks.every((block) => block != null)) return null
+    const indexOf = new Map<Node, number>()
+    source.doc.forEach((node, _offset, index) => indexOf.set(node, index))
+    const blocks = nodes.map((node) => places[indexOf.get(node) ?? -1])
+    // `undefined` is a node that is not in the document of the source.
+    if (blocks.some((block) => block === undefined)) return null
 
     const indexes = new Map(nodes.map((node, index) => [node, index]))
     const currentNodes = current.nodes
@@ -165,11 +169,12 @@ function createDocumentSerializer(
     const parser = ctx.get(parserCtx)
     return preserveSource({
       source: source.source,
-      blocks,
+      blocks: blocks as (SourceBlock | null)[],
       detached: source.detached,
       tail: Math.max(
-        source.blocks.at(-1)?.to ?? 0,
-        source.detached.at(-1)?.to ?? 0
+        0,
+        ...places.map((place) => place?.to ?? 0),
+        ...source.detached.map((piece) => piece.to)
       ),
       keys: base.keys,
       current,
@@ -178,18 +183,22 @@ function createDocumentSerializer(
         : undefined,
       verify: (markdown, reused) => {
         try {
-          const parsed = parser(markdown)
-          // Each reused text must give the node it gave in the source.
-          // The serialized blocks are not checked: they are what the
-          // serializer writes anyway.
-          if (parsed.childCount === reused.length)
-            return reused.every(
-              (index, at) => index == null || parsed.child(at).eq(nodes[index]!)
-            )
+          // These texts are parsed only to look at the result.
+          return known.quietly(() => {
+            const parsed = parser(markdown)
+            // Each reused text must give the node it gave in the source.
+            // The serialized blocks are not checked: they are what the
+            // serializer writes anyway.
+            if (parsed.childCount === reused.length)
+              return reused.every(
+                (index, at) =>
+                  index == null || parsed.child(at).eq(nodes[index]!)
+              )
 
-          // A serialized block did not parse into one node. Compare what
-          // both texts are after one more load and save.
-          return serializer(parsed) === serializer(parser(current.full))
+            // A serialized block did not parse into one node. Compare
+            // what both texts are after one more load and save.
+            return serializer(parsed) === serializer(parser(current.full))
+          })
         } catch {
           return false
         }
@@ -245,7 +254,7 @@ function createDocumentSerializer(
     for (const { source, base, common } of ranked) {
       if (!base || common === 0) continue
 
-      const preserved = preserve(source, base, current, serializer)
+      const preserved = preserve(source, base, current, serializer, known)
       if (preserved != null) {
         output = preserved
         break

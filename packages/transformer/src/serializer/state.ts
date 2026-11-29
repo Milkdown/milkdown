@@ -467,8 +467,7 @@ export class SerializerState extends Stack<
     keys?: WeakMap<Node, string>
   ): SerializedSegments | null => {
     const stringify = (root: Root) => remark.stringify(root)
-    const root = this.build() as Root
-    const segments = collectSegments(root, stringify)
+    const segments = collectSegments(this.build() as Root, stringify)
     if (!segments) return null
 
     // A node that wrote nothing has no text. Every other node must have
@@ -481,23 +480,34 @@ export class SerializerState extends Stack<
     const nodes = oneEach ? writers.map(({ node }) => node) : null
 
     // The key of a node is what the serializer writes for a document
-    // with nothing but that node.
+    // with nothing but that node. Without the nodes there is only the
+    // text that each one has in this document.
+    const { schema } = this
     const keyOf = (index: number) => {
+      const text = segments.texts[index]!
       const node = nodes?.[index]
-      const known = node && keys?.get(node)
+      if (!node) return text
+
+      const known = keys?.get(node)
       if (known != null) return known
 
-      const alone = { type: 'root', children: [root.children[index]] } as Root
-      const key =
-        collectSegments(alone, stringify)?.texts[0] ?? segments.texts[index]!
-      if (node) keys?.set(node, key)
+      const alone = new SerializerState(schema)
+        .run(schema.topNodeType.create(null, node))
+        .build() as Root
+      const key = collectSegments(alone, stringify)?.texts[0] ?? text
+      keys?.set(node, key)
       return key
     }
 
+    let written: string[] | undefined
     return {
       ...segments,
-      keys: segments.texts.map((_, index) => keyOf(index)),
       nodes,
+      // Only matching the blocks needs the keys, so they are written
+      // when they are first read.
+      get keys() {
+        return (written ??= segments.texts.map((_, index) => keyOf(index)))
+      },
     }
   }
 

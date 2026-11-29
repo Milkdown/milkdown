@@ -16,8 +16,9 @@ export interface SerializedSegments {
   /// The text of each top-level node when it is the only node of a
   /// document. The serializer can write a node in another way after some
   /// other node, so the entry in `texts` depends on what comes before the
-  /// node, and this one does not.
-  keys: string[]
+  /// node, and this one does not. The keys are written when they are
+  /// first read. Without `nodes` they are the same as `texts`.
+  readonly keys: string[]
   /// The text between each top-level node and the next one. It has one
   /// entry less than `texts`.
   separators: string[]

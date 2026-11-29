@@ -36,13 +36,19 @@ export function layoutOf(
   shift: number
 ): SourceLayout {
   const unknown: SourceLayout = { blocks: null, detached: [] }
-  const ranges: Range[] = []
+  // A node that a plugin made without a `position` has no known place.
+  // Its text is somewhere between the blocks around it.
+  const ranges: (Range | null)[] = []
   let end = 0
 
   for (const node of tree.children ?? []) {
     const range = rangeOf(node)
+    if (!range) {
+      ranges.push(null)
+      continue
+    }
     // The plugins must keep the nodes in the order of the text.
-    if (!range || range.from < end || range.to < range.from) return unknown
+    if (range.from < end || range.to < range.from) return unknown
 
     ranges.push({ from: lineStart(text, range.from, end), to: range.to })
     end = range.to
@@ -54,10 +60,11 @@ export function layoutOf(
 
   // Between two blocks there may be blank text, and text that a plugin
   // said it took out of the tree. Anything else is text that no node
-  // stands for, and it would get lost.
+  // stands for, and it would get lost. Where a block with no known place
+  // lies in between, the text can be its text, so anything may be there.
   const detached: DetachedSource[] = []
   let next = 0
-  const isGap = (from: number, to: number) => {
+  const isGap = (from: number, to: number, loose: boolean) => {
     let pos = from
     while (next < pieces.length) {
       const piece = pieces[next]!
@@ -65,25 +72,34 @@ export function layoutOf(
       // A piece that is not in a gap is inside a block, and it is part
       // of the text of that block.
       if (piece.from >= pos && piece.to <= to) {
-        if (!isBlank(text.slice(pos, piece.from))) return false
+        if (!loose && !isBlank(text.slice(pos, piece.from))) return false
         detached.push({ ...piece, from: lineStart(text, piece.from, pos) })
         pos = piece.to
       }
       next++
     }
-    return isBlank(text.slice(pos, to))
+    return loose || isBlank(text.slice(pos, to))
   }
 
   let pos = 0
+  let loose = false
   for (const range of ranges) {
-    if (!isGap(pos, range.from)) return unknown
+    if (!range) {
+      loose = true
+      continue
+    }
+    if (!isGap(pos, range.from, loose)) return unknown
     pos = range.to
+    loose = false
   }
-  if (!isGap(pos, text.length)) return unknown
+  if (!isGap(pos, text.length, loose)) return unknown
 
   // The uses are in the order of the text, and so are the blocks.
   let at = 0
-  const blocks: SourceBlock[] = ranges.map(({ from, to }) => {
+  const blocks = ranges.map((range): SourceBlock | null => {
+    if (!range) return null
+
+    const { from, to } = range
     const requires: string[] = []
     while (at < uses.length && uses[at]!.offset < from) at++
     while (at < uses.length && uses[at]!.offset < to)

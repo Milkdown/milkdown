@@ -231,7 +231,13 @@ export class ParserState extends Stack<Node, ParserStackElement> {
 
   /// Build the current state into a
   /// [prosemirror document](https://prosemirror.net/docs/ref/#model.Document_Structure).
-  toDoc = () => this.build()
+  toDoc = () => {
+    // What `run` read is only for `toResult`. Let go of the text and the
+    // tree, so a parser that lives as long as the editor does not keep
+    // the last document it parsed.
+    this.#parsed = null
+    return this.build()
+  }
 
   /// Build the current state into a document, and say where each top-level
   /// node of the document is in the markdown text of the last `run`.
@@ -244,7 +250,6 @@ export class ParserState extends Stack<Node, ParserStackElement> {
   /// ```
   toResult = (): ParseResult => {
     const parsed = this.#parsed
-    this.#parsed = null
     const doc = this.toDoc()
     if (!parsed) return { doc, ast: null, blocks: null, detached: [] }
 

@@ -190,7 +190,10 @@ describe('preserveSource', () => {
         verify: accept,
       })
 
-      expect(result).toBe('[a][x]\n\n[x]: /url\n\ntext changed\n')
+      // The piece that nothing needs stays where it is.
+      expect(result).toBe(
+        '[a][x]\n\n[x]: /url\n\ntext changed\n\n[unused]: /url\n'
+      )
     })
 
     it('drops a piece when no kept block needs it', () => {
@@ -229,6 +232,134 @@ describe('preserveSource', () => {
       })
 
       expect(result).toBe('a changed\n\n[x]: /url\n\n[b][x]')
+    })
+  })
+
+  describe('the place of a detached piece', () => {
+    it('stays after a block that changed', () => {
+      const source = sourceOf(
+        ['[a][x]', '[a](/url)', ['x']],
+        '\n\n',
+        ['two', 'two'],
+        '\n\n',
+        { detach: 'x' },
+        '\n'
+      )
+
+      const result = preserveSource({
+        ...source,
+        current: segmentsOf('[a](/url)', 'two changed'),
+        verify: accept,
+      })
+
+      expect(result).toBe('[a][x]\n\ntwo changed\n\n[x]: /url\n')
+    })
+
+    it('stays between a block that changed and the block after it', () => {
+      const source = sourceOf(
+        ['one', 'one'],
+        '\n\n',
+        ['two', 'two'],
+        '\n\n',
+        { detach: 'x' },
+        '\n\n',
+        ['[a][x]', '[a](/url)', ['x']]
+      )
+
+      const result = preserveSource({
+        ...source,
+        current: segmentsOf('one', 'two changed', '[a](/url)'),
+        verify: accept,
+      })
+
+      expect(result).toBe('one\n\ntwo changed\n\n[x]: /url\n\n[a][x]')
+    })
+
+    it('stays when nothing needs it and the blocks around it changed', () => {
+      const source = sourceOf(
+        ['one', 'one'],
+        '\n\n',
+        ['two', 'two'],
+        '\n\n',
+        { detach: 'unused' },
+        '\n'
+      )
+
+      const result = preserveSource({
+        ...source,
+        current: segmentsOf('one', 'two changed'),
+        verify: accept,
+      })
+
+      expect(result).toBe('one\n\ntwo changed\n\n[unused]: /url\n')
+    })
+
+    it('stays when the block before it is removed', () => {
+      const source = sourceOf(
+        ['one', 'one'],
+        '\n\n',
+        ['two', 'two'],
+        '\n\n',
+        { detach: 'unused' },
+        '\n\n',
+        ['three', 'three']
+      )
+
+      const result = preserveSource({
+        ...source,
+        current: segmentsOf('one', 'three'),
+        verify: accept,
+      })
+
+      expect(result).toBe('one\n\n[unused]: /url\n\nthree')
+    })
+  })
+
+  describe('a block with no known place in the source', () => {
+    // The second block has no place. Its text is `???` in the source.
+    const source = sourceOf(['- a', '* a'], '\n\n???\n\n', ['_c_', '*c*'], '\n')
+    const withUnknown = {
+      ...source,
+      blocks: [source.blocks[0]!, null, source.blocks[1]!],
+      keys: ['* a', 'b', '*c*'],
+    }
+
+    it('is written by the serializer, and the text around it is not kept', () => {
+      const verify = vi.fn(accept)
+
+      const result = preserveSource({
+        ...withUnknown,
+        current: segmentsOf('* a', 'b', '*c* changed'),
+        verify,
+      })
+
+      expect(result).toBe('- a\n\nb\n\n*c* changed\n')
+      expect(verify).toHaveBeenCalledWith(result, [0, null, null])
+    })
+
+    it('does not take the text between the blocks around it', () => {
+      const result = preserveSource({
+        ...withUnknown,
+        current: segmentsOf('new', '* a', 'b', '*c*'),
+        verify: accept,
+      })
+
+      expect(result).toBe('new\n\n- a\n\nb\n\n_c_\n')
+    })
+
+    it('keeps only the blank text at the ends when it is first or last', () => {
+      const edges = sourceOf('\n', ['_a_', '*a*'], '\n\n???\n\n')
+      const result = preserveSource({
+        ...edges,
+        blocks: [null, edges.blocks[0]!, null],
+        keys: ['x', '*a*', 'y'],
+        // The source ends after its last block with a known place.
+        tail: edges.blocks[0]!.to,
+        current: segmentsOf('x', '*a*', 'y changed'),
+        verify: accept,
+      })
+
+      expect(result).toBe('\nx\n\n_a_\n\ny changed\n\n')
     })
   })
 
