@@ -322,6 +322,42 @@ describe('preserveSourceCtx', () => {
     })
   })
 
+  it('forgets every source, also the one of a document that an undo brings back', async () => {
+    const loaded = 'Title\n=====\n\n- a'
+
+    await withEditor(loaded, (editor) => {
+      const view = viewOf(editor)
+      const before = view.state.doc
+
+      editor.action(replaceAll('+ b'))
+      editor.action(setMarkdownSource(null))
+      view.dispatch(
+        view.state.tr.replace(
+          0,
+          view.state.doc.content.size,
+          new Slice(before.content, 0, 0)
+        )
+      )
+
+      expect(editor.action(getMarkdown())).toBe(
+        editor.ctx.get(serializerCtx)(view.state.doc)
+      )
+    })
+  })
+
+  it('keeps no source for a text that is parsed but not loaded', async () => {
+    await withEditor(setext, (editor) => {
+      const view = viewOf(editor)
+      // The parser is the plain one. Only the source parser, which the
+      // editor loads markdown with, tells the editor about a source.
+      const doc = editor.ctx.get(parserCtx)('Other\n-----')
+      view.updateState(EditorState.create({ doc, plugins: view.state.plugins }))
+
+      expect(markdownSourceKey.getState(view.state)?.current).toBeNull()
+      expect(editor.action(getMarkdown())).toBe('## Other\n')
+    })
+  })
+
   describe('a parser that does not record what it parsed', () => {
     // The parser of a plugin that gives a document of its own.
     const Wrapped = createTimer('WrappedParserReady')
@@ -469,7 +505,7 @@ describe('preserveSourceCtx', () => {
   it('finds the source of a state that the user created', async () => {
     await withEditor('', (editor) => {
       const view = viewOf(editor)
-      const doc = editor.ctx.get(parserCtx)('- a\n- b')
+      const { doc } = editor.ctx.get(sourceParserCtx)('- a\n- b')
       view.updateState(EditorState.create({ doc, plugins: view.state.plugins }))
       expect(editor.action(getMarkdown())).toBe('- a\n- b')
     })

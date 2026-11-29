@@ -45,35 +45,24 @@ export const parser: MilkdownPlugin = (ctx) => {
     const preserveSource = ctx.get(preserveSourceCtx)
     const sources = ctx.get(parsedSourcesCtx)
 
+    // The parser keeps nothing. It also parses what never becomes the
+    // document: a paste, an inserted snippet, a chunk of a stream.
     const parse = ParserState.create(schema, remark)
-    // With source preservation on, the parser remembers the text of every
-    // document it makes. Otherwise it is the plain parser, and it keeps
-    // nothing.
-    ctx.set(
-      parserCtx,
-      preserveSource
-        ? (text) => {
-            const doc = parse(text)
-            // Code without types can pass something that is not a string,
-            // and remark reads it as a file. That is no markdown to keep.
-            if (typeof text === 'string') sources.record({ source: text, doc })
-            return doc
-          }
-        : parse
-    )
+    ctx.set(parserCtx, parse)
+    // The source parser is for markdown that is loaded as the document.
+    // With source preservation on, it remembers the text of what it
+    // parses.
     ctx.set(sourceParserCtx, (markdown) => {
       // Read the slice on every call, so a parser that a plugin replaced
       // or wrapped is the one that runs.
       const doc = ctx.get(parserCtx)(markdown)
+      // Code without types can pass something that is not a string, and
+      // remark reads it as a file. That is no markdown to keep.
       if (!preserveSource || typeof markdown !== 'string')
         return { doc, source: null }
 
-      // A parser from a plugin may give a document that was not recorded.
-      let source = sources.get(doc)
-      if (!source) {
-        source = { source: markdown, doc }
-        sources.record(source)
-      }
+      const source = { source: markdown, doc }
+      sources.record(source)
       return { doc, source }
     })
     ctx.done(ParserReady)

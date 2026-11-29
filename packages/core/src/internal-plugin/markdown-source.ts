@@ -73,9 +73,11 @@ const outOfScope = (() => {
   throw ctxCallOutOfScope()
 }) as SourceParser
 
-/// A slice which contains the source parser. Use it instead of the parser
-/// in `parserCtx` to load markdown into the editor in a way of your own,
-/// when the editor should keep that markdown.
+/// A slice which contains the source parser. The editor loads markdown
+/// with it. Use it instead of the parser in `parserCtx` to load markdown
+/// in a way of your own, when the editor should keep that markdown. The
+/// parser in `parserCtx` keeps nothing: it also parses text that never
+/// becomes the document, such as a paste or an inserted snippet.
 ///
 /// The sources belong to one editor. Another editor on the same page has
 /// a source parser and sources of its own.
@@ -121,16 +123,20 @@ export function createMarkdownSourcePlugin(sources: ParsedSources) {
       },
     },
     view: () => ({
-      // A source can be set for a document that stays as it is, with
-      // `setMarkdownSource`. The nodes of the document then stand for that
-      // source, and no longer for the markdown they were parsed from.
       update: (view, prevState) => {
         const { state } = view
-        if (state.doc !== prevState.doc) return
-
         const current = markdownSourceKey.getState(state)?.current ?? null
         const before = markdownSourceKey.getState(prevState)?.current ?? null
-        if (current !== before) sources.attach(state.doc, current)
+        if (current === before) return
+
+        // Without a source the editor forgets all of them, also the ones
+        // of documents that an undo could bring back.
+        if (!current) sources.clear()
+        // A source can be set for a document that stays as it is, with
+        // `setMarkdownSource`. The nodes of the document then stand for
+        // that source, and no longer for the markdown they were parsed
+        // from.
+        else if (state.doc === prevState.doc) sources.attach(state.doc, current)
       },
     }),
   })
