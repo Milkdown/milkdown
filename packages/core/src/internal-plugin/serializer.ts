@@ -58,6 +58,16 @@ export const documentSerializerCtx = createSlice<
   'documentSerializer'
 >(outOfScope, 'documentSerializer')
 
+/// What the document serializer gave for a document, and what it gave it
+/// for.
+interface Result {
+  serializer: Serializer
+  current: MarkdownSource | null
+  previous: MarkdownSource | null
+  revision: number
+  output: string
+}
+
 function createDocumentSerializer(ctx: Ctx): DocumentSerializer {
   // What the serializer writes for the document of a source. A document
   // that serializes to the same text has the content of the source.
@@ -76,6 +86,12 @@ function createDocumentSerializer(ctx: Ctx): DocumentSerializer {
     return markdown
   }
 
+  // The last result for a document. `getMarkdown` and the listener often
+  // ask for the same document, and a document that was not edited is
+  // asked for again and again. A document never changes, so with the same
+  // serializer and the same sources the result is the same.
+  const results = new WeakMap<Node, Result>()
+
   return (doc, sources) => {
     // Read the slice on every call, so a serializer that a plugin replaced
     // or wrapped is the one that runs.
@@ -89,11 +105,24 @@ function createDocumentSerializer(ctx: Ctx): DocumentSerializer {
     const untouched = candidates.find((source) => source.doc === doc)
     if (untouched) return untouched.source
 
+    const { current, previous } = sources
+    const { revision } = known
+    const last = results.get(doc)
+    if (
+      last?.serializer === serializer &&
+      last.current === current &&
+      last.previous === previous &&
+      last.revision === revision
+    )
+      return last.output
+
     const markdown = serializer(doc)
     const same = candidates.filter(
       (source) => normalize(serializer, source) === markdown
     )
-    return same.length ? closest(doc, same, known).source : markdown
+    const output = same.length ? closest(doc, same, known).source : markdown
+    results.set(doc, { serializer, current, previous, revision, output })
+    return output
   }
 }
 

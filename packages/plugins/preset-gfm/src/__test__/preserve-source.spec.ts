@@ -10,6 +10,7 @@ import {
   parserCtx,
   ParserReady,
   preserveSourceCtx,
+  remarkCtx,
   serializerCtx,
   sourceParserCtx,
 } from '@milkdown/core'
@@ -18,7 +19,7 @@ import { commonmark } from '@milkdown/preset-commonmark'
 import { Slice } from '@milkdown/prose/model'
 import { EditorState } from '@milkdown/prose/state'
 import { getMarkdown, replaceAll, setMarkdownSource } from '@milkdown/utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { gfm } from '..'
 
@@ -54,7 +55,7 @@ const sources = [
   ['no newline at the end', 'a\n\nb'],
   ['blank lines at both ends', '\n\na\n\n\n'],
   ['windows line endings', 'a\r\n\r\n- b\r\n- c\r\n'],
-  ['a byte order mark', '﻿# Title\n\ntext\n'],
+  ['a byte order mark', '\uFEFF# Title\n\ntext\n'],
   ['a footnote', 'a[^1]\n\n[^1]: note\n'],
   ['a task list', '- [ ] a\n- [x] b\n'],
   ['a trailing space', 'a \n\nb\n'],
@@ -181,7 +182,77 @@ describe('preserveSourceCtx', () => {
     })
   })
 
+  describe('how often the document is written', () => {
+    const countWrites = (editor: Editor, fn: () => void) => {
+      const stringify = vi.spyOn(editor.ctx.get(remarkCtx), 'stringify')
+      try {
+        fn()
+        return stringify.mock.calls.length
+      } finally {
+        stringify.mockRestore()
+      }
+    }
+
+    it('writes a document that was not edited once', async () => {
+      // The heading gets its id on load, so the document is not the
+      // parsed one and has to be compared with it.
+      await withEditor('Title\n=====\n\n- a\n', (editor) => {
+        editor.action(getMarkdown())
+        const writes = countWrites(editor, () => {
+          expect(editor.action(getMarkdown())).toBe('Title\n=====\n\n- a\n')
+        })
+        expect(writes).toBe(0)
+      })
+    })
+
+    it('writes a document that was edited once', async () => {
+      await withEditor(setext, (editor) => {
+        type(editor, '!')
+        const first = editor.action(getMarkdown())
+        const writes = countWrites(editor, () => {
+          expect(editor.action(getMarkdown())).toBe(first)
+        })
+        expect(writes).toBe(0)
+      })
+    })
+
+    it('writes the document again when its source is another one', async () => {
+      await withEditor(setext, (editor) => {
+        type(editor, '!')
+        expect(editor.action(getMarkdown())).toBe('# Title!\n')
+
+        editor.action(setMarkdownSource('Title!\n======'))
+        expect(editor.action(getMarkdown())).toBe('Title!\n======')
+
+        editor.action(setMarkdownSource(null))
+        expect(editor.action(getMarkdown())).toBe('# Title!\n')
+      })
+    })
+  })
+
   describe('replaceAll', () => {
+    it.each([
+      ['off', false, true],
+      ['on', true, false],
+    ])(
+      'changes the transaction only when the option is on (%s)',
+      async (_name, preserveSource, generic) => {
+        await withEditor(
+          '- a',
+          (editor) => {
+            const view = viewOf(editor)
+            const dispatch = vi.spyOn(view, 'dispatch')
+            editor.action(replaceAll('+ b'))
+
+            // With the option off the transaction has no metadata, the
+            // same as before the option was there.
+            expect(dispatch.mock.calls[0]?.[0].isGeneric).toBe(generic)
+          },
+          preserveSource
+        )
+      }
+    )
+
     it.each([false, true])(
       'takes the new markdown as the source (flush: %s)',
       async (flush) => {

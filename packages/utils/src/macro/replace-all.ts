@@ -25,12 +25,18 @@ export function replaceAll(markdown: string, flush = false) {
 
     if (!flush) {
       const { state } = view
-      const meta: MarkdownSourceMeta = { source }
-      return view.dispatch(
-        state.tr
-          .replace(0, state.doc.content.size, new Slice(doc.content, 0, 0))
-          .setMeta(markdownSourceKey, meta)
+      const tr = state.tr.replace(
+        0,
+        state.doc.content.size,
+        new Slice(doc.content, 0, 0)
       )
+      // Without source preservation nobody keeps a source, and the
+      // transaction is the one it always was, with no metadata.
+      if (markdownSourceKey.getState(state)) {
+        const meta: MarkdownSourceMeta = { source }
+        tr.setMeta(markdownSourceKey, meta)
+      }
+      return view.dispatch(tr)
     }
 
     const schema = ctx.get(schemaCtx)

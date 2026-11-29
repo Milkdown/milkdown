@@ -16,6 +16,11 @@ import {
 /// `replaceAll`. Use this macro when the document comes from somewhere
 /// else, for example from JSON or from a collaboration provider.
 ///
+/// The document stays as it is, so no `updated` or `markdownUpdated`
+/// listener is called, even though `getMarkdown` now gives another text.
+/// The next call of a `markdownUpdated` listener has the markdown that was
+/// set here as its previous markdown.
+///
 /// It only has an effect when `preserveSourceCtx` is on.
 export function setMarkdownSource(markdown: string | null) {
   return (ctx: Ctx): void => {
