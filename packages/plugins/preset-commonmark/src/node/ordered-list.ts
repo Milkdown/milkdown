@@ -24,8 +24,9 @@ withMeta(orderedListAttr, {
 ///
 /// The `delimiter` attribute is the character after the number of each
 /// item in markdown: `.` or `)`. A list keeps the delimiter it was parsed
-/// with. A list with no delimiter is written with the `bulletOrdered`
-/// option of `remarkStringifyOptionsCtx`.
+/// with. A list has no delimiter when it is the one that the serializer
+/// writes anyway, the `bulletOrdered` option of
+/// `remarkStringifyOptionsCtx`, and when the editor made the list.
 export const orderedListSchema = $nodeSchema('ordered_list', (ctx) => ({
   content: 'listItem+',
   group: 'block',

@@ -120,7 +120,7 @@ describe('list markers', () => {
       )
     })
 
-    it('takes the marker of the list around it', async () => {
+    it('does not take the marker of the list around it', async () => {
       await withEditor('', (editor) => {
         const schema = editor.ctx.get(schemaCtx)
         const { bullet_list, list_item, paragraph } = schema.nodes
@@ -139,7 +139,7 @@ describe('list markers', () => {
           view.state.tr.replaceWith(0, view.state.doc.content.size, outer)
         )
 
-        expect(editor.action(getMarkdown())).toBe('- a\n  - b\n')
+        expect(editor.action(getMarkdown())).toBe('- a\n  * b\n')
       })
     })
   })
@@ -184,13 +184,108 @@ describe('list markers', () => {
     )
   })
 
+  describe('a list that is made in the editor', () => {
+    it('has the marker it will have when it is read back', async () => {
+      await withEditor('text', (editor) => {
+        const view = viewOf(editor)
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+        )
+        editor.action(callCommand(wrapInBulletListCommand.key))
+
+        const made = viewOf(editor).state.doc.firstChild
+        const output = editor.action(getMarkdown())
+        const reparsed = editor.ctx.get(parserCtx)(output).firstChild
+
+        // No marker on either side, so a comparison of the two documents
+        // sees no change in the list.
+        expect(made?.attrs.marker).toBeNull()
+        expect(reparsed?.attrs.marker).toBeNull()
+        expect(reparsed?.type).toBe(made?.type)
+      })
+    })
+
+    it('has no marker for the marker that the options name', async () => {
+      await withEditor(
+        '- a\n\ntext\n\n* b\n\n1. c\n\ntext\n\n1) d',
+        (editor) => {
+          const { doc } = viewOf(editor).state
+          expect(doc.child(0).attrs.marker).toBeNull()
+          expect(doc.child(2).attrs.marker).toBe('*')
+          expect(doc.child(3).attrs.delimiter).toBe('.')
+          expect(doc.child(5).attrs.delimiter).toBeNull()
+          expect(editor.action(getMarkdown())).toBe(
+            '- a\n\ntext\n\n* b\n\n1. c\n\ntext\n\n1) d\n'
+          )
+        },
+        commonmark,
+        withOptions({ bullet: '-', bulletOrdered: ')' })
+      )
+    })
+  })
+
+  it('writes every list with the options when the list markers are off', async () => {
+    const off = $ctx(null, 'listMarkerTestOff')
+    const turnOff = [
+      off,
+      (ctx: Parameters<typeof off>[0]) => {
+        ctx.set(remarkMarker.options.key, { list: false })
+        return () => {}
+      },
+    ]
+
+    await withEditor(
+      '- a\n\ntext _b_\n\n1) c',
+      (editor) => {
+        expect(viewOf(editor).state.doc.firstChild?.attrs.marker).toBeNull()
+        // The marker of an emphasis is still kept.
+        expect(editor.action(getMarkdown())).toBe('* a\n\ntext _b_\n\n1. c\n')
+      },
+      commonmark,
+      turnOff
+    )
+  })
+
+  describe('typing a list below another list', () => {
+    const typeBelow = async (editor: Editor, text: string) => {
+      const view = viewOf(editor)
+      view.focus()
+      // The caret goes into the empty paragraph after the list. A click
+      // would move it, so the typing starts without one.
+      const pos = view.state.doc.firstChild!.nodeSize + 1
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+      )
+      await userEvent.setup().type(view.dom, text, { skipClick: true })
+    }
+
+    it('starts a list of its own with another marker', async () => {
+      await withEditor('- a\n\n<br />', async (editor) => {
+        await typeBelow(editor, '+ b')
+        expect(viewOf(editor).state.doc.childCount).toBe(2)
+        expect(editor.action(getMarkdown())).toBe('- a\n\n+ b\n')
+      })
+    })
+
+    it('goes on with the list above with the same marker', async () => {
+      await withEditor('- a\n\n<br />', async (editor) => {
+        await typeBelow(editor, '- b')
+        expect(viewOf(editor).state.doc.childCount).toBe(1)
+        expect(editor.action(getMarkdown())).toBe('- a\n- b\n')
+      })
+    })
+  })
+
   describe('typing a list', () => {
     it.each(['-', '+', '*'])('keeps the marker %s', async (marker) => {
       await withEditor('', async (editor) => {
         const user = userEvent.setup()
         await user.type(viewOf(editor).dom, `${marker} item`)
 
-        expect(viewOf(editor).state.doc.firstChild?.attrs.marker).toBe(marker)
+        // The marker that the serializer writes anyway is not kept.
+        expect(viewOf(editor).state.doc.firstChild?.attrs.marker).toBe(
+          marker === '*' ? null : marker
+        )
         expect(editor.action(getMarkdown())).toBe(`${marker} item\n`)
       })
     })
@@ -204,9 +299,9 @@ describe('list markers', () => {
         const [paren, dot] = dom.querySelectorAll('ol')
 
         expect(plus).toHaveAttribute('data-marker', '+')
-        expect(star).toHaveAttribute('data-marker', '*')
+        expect(star).not.toHaveAttribute('data-marker')
         expect(paren).toHaveAttribute('data-delimiter', ')')
-        expect(dot).toHaveAttribute('data-delimiter', '.')
+        expect(dot).not.toHaveAttribute('data-delimiter')
       })
     })
 

@@ -10,7 +10,8 @@ import {
   $useKeymap,
 } from '@milkdown/utils'
 
-import { isBulletMarker, withMeta } from '../__internal__'
+import { defaultBullet, isBulletMarker, withMeta } from '../__internal__'
+import { keepsListMarker } from '../plugin/remark-marker-plugin'
 
 /// HTML attributes for bullet list node.
 export const bulletListAttr = $nodeAttr('bulletList')
@@ -24,8 +25,9 @@ withMeta(bulletListAttr, {
 ///
 /// The `marker` attribute is the character that starts each item in
 /// markdown: `-`, `*` or `+`. A list keeps the marker it was parsed or
-/// typed with. A list with no marker, for example one that a command made,
-/// is written with the `bullet` option of `remarkStringifyOptionsCtx`.
+/// typed with. A list has no marker when it is the one that the serializer
+/// writes anyway, the `bullet` option of `remarkStringifyOptionsCtx`, and
+/// when the editor made the list, for example with a command.
 /// `remarkMarker` is what reads and writes the marker.
 export const bulletListSchema = $nodeSchema('bullet_list', (ctx) => {
   return {
@@ -101,12 +103,22 @@ withMeta(bulletListSchema.ctx, {
 })
 
 /// Input rule for wrapping a block in bullet list node.
-/// The list keeps the marker that was typed: `-`, `+` or `*`.
-export const wrapInBulletListInputRule = $inputRule((ctx) =>
-  wrappingInputRule(/^\s*([-+*])\s$/, bulletListSchema.type(ctx), (match) => ({
-    marker: match[1],
-  }))
-)
+/// The list keeps the marker that was typed: `-`, `+` or `*`. Below a
+/// bullet list with the same marker the typed item goes on with that list.
+/// With another marker it starts a list of its own, as it does in
+/// markdown.
+export const wrapInBulletListInputRule = $inputRule((ctx) => {
+  // The marker that the serializer writes anyway needs no attribute.
+  const markerOf = (typed: string | undefined) =>
+    keepsListMarker(ctx) && typed !== defaultBullet(ctx) ? typed : null
+
+  return wrappingInputRule(
+    /^\s*([-+*])\s$/,
+    bulletListSchema.type(ctx),
+    (match) => ({ marker: markerOf(match[1]) }),
+    (match, node) => node.attrs.marker === markerOf(match[1])
+  )
+})
 
 withMeta(wrapInBulletListInputRule, {
   displayName: 'InputRule<wrapInBulletListInputRule>',
