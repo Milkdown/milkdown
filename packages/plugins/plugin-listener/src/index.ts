@@ -201,12 +201,15 @@ export const listener: MilkdownPlugin = (ctx) => {
             sources,
             markdown: serialize(prevDoc, prevState),
           }
+        // A listener can change the sources, with `setMarkdownSource`.
+        // Keep the ones that this markdown was written with.
+        const written = sourcesOf(latestState)
         const markdown = serialize(doc, latestState)
         const before = prevMarkdown.markdown
         listeners.markdownUpdated.forEach((fn) => {
           fn(ctx, markdown, before)
         })
-        prevMarkdown = { doc, sources: sourcesOf(latestState), markdown }
+        prevMarkdown = { doc, sources: written, markdown }
       }
 
       prevDoc = doc

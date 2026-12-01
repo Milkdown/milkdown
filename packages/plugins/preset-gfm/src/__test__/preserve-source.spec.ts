@@ -416,6 +416,28 @@ describe('preserveSourceCtx', () => {
     })
   })
 
+  it('forgets a source that was parsed but never shown', async () => {
+    await withEditor(
+      {
+        type: 'json',
+        value: { type: 'doc', content: [{ type: 'paragraph' }] },
+      },
+      (editor) => {
+        const view = viewOf(editor)
+        expect(markdownSourceKey.getState(view.state)?.current).toBeNull()
+
+        const { doc } = editor.ctx.get(sourceParserCtx)(setext)
+        editor.action(setMarkdownSource(null))
+        view.updateState(
+          EditorState.create({ doc, plugins: view.state.plugins })
+        )
+
+        expect(markdownSourceKey.getState(view.state)?.current).toBeNull()
+        expect(editor.action(getMarkdown())).toBe('# Title\n')
+      }
+    )
+  })
+
   it('keeps no source for a text that is parsed but not loaded', async () => {
     await withEditor(setext, (editor) => {
       const view = viewOf(editor)

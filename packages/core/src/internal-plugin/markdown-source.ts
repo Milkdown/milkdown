@@ -113,7 +113,9 @@ export function createMarkdownSourcePlugin(sources: ParsedSources) {
           | MarkdownSourceMeta
           | undefined
         if (!meta) return value
-        if (!meta.source) return none
+        // A new object every time, so the view below sees each request
+        // to forget, also when there was no current source.
+        if (!meta.source) return { current: null, previous: null }
         return {
           current: meta.source,
           // An undo can only bring back a document that a change replaced.
@@ -125,18 +127,20 @@ export function createMarkdownSourcePlugin(sources: ParsedSources) {
     view: () => ({
       update: (view, prevState) => {
         const { state } = view
-        const current = markdownSourceKey.getState(state)?.current ?? null
-        const before = markdownSourceKey.getState(prevState)?.current ?? null
-        if (current === before) return
+        const now = markdownSourceKey.getState(state)
+        // The plugin state only changes when a transaction names a source.
+        if (!now || now === markdownSourceKey.getState(prevState)) return
 
-        // Without a source the editor forgets all of them, also the ones
-        // of documents that an undo could bring back.
-        if (!current) sources.clear()
+        // Without a source the editor forgets all of them: the ones of
+        // documents that an undo could bring back, and the ones of
+        // documents that were parsed but never shown.
+        if (!now.current) sources.clear()
         // A source can be set for a document that stays as it is, with
         // `setMarkdownSource`. The nodes of the document then stand for
         // that source, and no longer for the markdown they were parsed
         // from.
-        else if (state.doc === prevState.doc) sources.attach(state.doc, current)
+        else if (state.doc === prevState.doc)
+          sources.attach(state.doc, now.current)
       },
     }),
   })

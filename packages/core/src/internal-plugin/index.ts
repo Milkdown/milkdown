@@ -8,5 +8,15 @@ export * from './parser'
 export * from './schema'
 export * from './serializer'
 export * from './keymap'
-export * from './markdown-source'
+export type {
+  MarkdownSourceMeta,
+  MarkdownSourceState,
+  ParsedMarkdown,
+  SourceParser,
+} from './markdown-source'
+export {
+  markdownSourceKey,
+  preserveSourceCtx,
+  sourceParserCtx,
+} from './markdown-source'
 export * from './paste-rule'

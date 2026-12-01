@@ -143,6 +143,43 @@ describe('preserveSource', () => {
       }
     )
   })
+  it('reports the previous markdown with a source that a listener set', async () => {
+    const calls: [markdown: string, prevMarkdown: string][] = []
+    let crepe!: Crepe
+    const insert = (text: string, pos: number) =>
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        view.dispatch(view.state.tr.insertText(text, pos))
+      })
+
+    await withCrepe(
+      { defaultValue: '- a\n\nend', preserveSource: true },
+      async () => {
+        insert('!', 4)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        expect(crepe.getMarkdown()).toBe('- a!\n\nend')
+
+        insert('?', 5)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+
+        expect(calls).toHaveLength(2)
+        // The markdown that `getMarkdown` gave between the two reports.
+        expect(calls[1]?.[1]).toBe('- a!\n\nend')
+      },
+      (created) => {
+        crepe = created
+        crepe.on((listener) => {
+          listener.markdownUpdated((_ctx, next, prev) => {
+            calls.push([next, prev])
+            // The first report saves the text in a form of its own.
+            if (calls.length === 1)
+              crepe.editor.action(setMarkdownSource('- a!\n\nend'))
+          })
+        })
+      }
+    )
+  })
+
   it('keeps the sources of two editors on one page apart', async () => {
     const other = '- a\n- b\n\n|x|y|\n|-|-|\n|1|2|'
 
