@@ -26,8 +26,14 @@ export interface PreserveSourceOptions {
   /// block of the document as it is now: the index of the block of the
   /// loaded document whose text was taken, or `null` for a block that was
   /// serialized. A check parses `markdown` and makes sure that each reused
-  /// text still gives the node it gave in `source`.
-  verify: (markdown: string, reused: readonly (number | null)[]) => boolean
+  /// text still gives the node it gave in `source`. `rewritten` says that
+  /// a serialized block got the line endings of the source: the check
+  /// then also makes sure that the content of those blocks is the same.
+  verify: (
+    markdown: string,
+    reused: readonly (number | null)[],
+    rewritten: boolean
+  ) => boolean
 }
 
 /// A part of the source, in the order of the text: a block or a detached
@@ -87,6 +93,10 @@ export function preserveSource({
   // The serializer writes `\n`. Follow the line endings of the source.
   const fresh = (text: string) =>
     eol === '\n' ? text : text.replace(/\r?\n/g, eol)
+  // Whether the result has line endings that the serializer did not
+  // write. They can be inside literal content, such as a code block, so
+  // a result with them is checked by what it reads back as.
+  const converted = (text: string) => eol !== '\n' && text.includes('\n')
 
   // The items in the order of the text. A block with no known place still
   // has its place in that order.
@@ -204,15 +214,22 @@ export function preserveSource({
       .filter((piece) => piece.current != null)
       .map((piece) => piece.reused ?? null)
 
-    return { markdown, reused, seams }
+    const rewritten = out.some(
+      (piece) =>
+        piece.reused == null &&
+        piece.current != null &&
+        converted(current.texts[piece.current]!)
+    )
+    return { markdown, reused, seams, rewritten }
   }
 
   let reuse = matchBlocks(blocks, keys, current.keys, sameBlock)
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!reuse.some((index) => index != null)) return null
 
-    const { markdown, reused, seams } = assemble(reuse)
-    if (markdown === current.full || verify(markdown, reused)) return markdown
+    const { markdown, reused, seams, rewritten } = assemble(reuse)
+    if (markdown === current.full || verify(markdown, reused, rewritten))
+      return markdown
 
     // A reused text can read differently next to a new neighbor: two
     // lists with the same marker merge, an open code fence swallows what

@@ -17,11 +17,16 @@ import type { ParsedSources } from '../__internal__'
 ///
 /// - A document that was not edited comes back as the markdown it was
 ///   loaded from, byte for byte.
-/// - In a document that was edited, the serializer writes only the
-///   top-level blocks that changed. Every other block keeps the text it
-///   had, and so do the blank lines between two blocks that are both
-///   kept. Text that has no node of its own, such as a link definition,
-///   stays as long as a kept block needs it.
+/// - In a document that was edited, the serializer writes the top-level
+///   blocks that changed. Every other block keeps the text it had where
+///   that is possible, and so do the blank lines between two blocks that
+///   are both kept. Text that has no node of its own, such as a link
+///   definition, stays as long as a kept block needs it.
+///
+///   A block is written again when its place in the markdown is not
+///   known, or when its text would read differently next to a new
+///   neighbor. When no result reads back as the document, the whole
+///   document is written in its normalized form.
 ///
 /// The markdown that comes out depends on the markdown that the editor
 /// was loaded from. Editors that share a document through a collaboration

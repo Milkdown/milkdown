@@ -55,6 +55,7 @@ export class SerializerState extends Stack<
   /// The top-level nodes that `injectRoot` ran, each with the number of
   /// markdown nodes it wrote.
   #topLevel: { node: Node; count: number }[] = []
+  #tree: Node | null = null
   /// Get the schema of state.
   readonly schema: Schema
 
@@ -483,6 +484,10 @@ export class SerializerState extends Stack<
     // with nothing but that node. Without the nodes there is only the
     // text that each one has in this document.
     const { schema } = this
+    // A document type can have attributes that it needs. The document
+    // with one node gets the ones of the document that was serialized.
+    const tree = this.#tree
+    const attrs = tree?.type === schema.topNodeType ? tree.attrs : null
     const keyOf = (index: number) => {
       const text = split.texts[index]!
       const node = nodes?.[index]
@@ -492,7 +497,7 @@ export class SerializerState extends Stack<
       if (known != null) return known
 
       const alone = new SerializerState(schema)
-        .run(schema.topNodeType.create(null, node))
+        .run(schema.topNodeType.create(attrs, node))
         .build() as Root
       const key = collectSegments(alone, stringify).split?.texts[0] ?? text
       keys?.set(node, key)
@@ -517,6 +522,7 @@ export class SerializerState extends Stack<
   run = (tree: Node) => {
     this.#openMarks = []
     this.#topLevel = []
+    this.#tree = tree
     this.next(tree)
 
     return this

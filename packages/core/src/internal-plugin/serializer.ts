@@ -82,6 +82,7 @@ interface Normalized {
 /// for.
 interface Result {
   serializer: Serializer
+  parser: unknown
   current: MarkdownSource | null
   previous: MarkdownSource | null
   revision: number
@@ -131,18 +132,21 @@ function createDocumentSerializer(
   // document is tried again. If the split throws, say so once and let the
   // serializer write the document.
   let warned = false
+  const warn = (error: unknown) => {
+    if (!warned)
+      console.warn(
+        '[milkdown] Cannot tell the blocks of the document apart. ' +
+          'The whole document is serialized instead.',
+        error
+      )
+    warned = true
+  }
   const write = (serializer: Serializer, doc: Node): SerializedDocument => {
     if (serializer === defaultSerializer) {
       try {
         return split(doc)
       } catch (error) {
-        if (!warned)
-          console.warn(
-            '[milkdown] Cannot tell the blocks of the document apart. ' +
-              'The whole document is serialized instead.',
-            error
-          )
-        warned = true
+        warn(error)
       }
     }
     return { full: serializer(doc), segments: null }
@@ -189,6 +193,17 @@ function createDocumentSerializer(
     const blocks = nodes.map((node) => places[indexOf.get(node) ?? -1])
     // `undefined` is a node that is not in the document of the source.
     if (blocks.some((block) => block === undefined)) return null
+    // A node that wrote nothing can still have text in the source. Only
+    // at the end of the document is that text out of the way. Anywhere
+    // else it is between two blocks, and keeping what is between them
+    // would bring the node back after it was removed.
+    const writers = new Set(nodes)
+    let lastWriter = -1
+    source.doc.forEach((node, _offset, index) => {
+      if (writers.has(node)) lastWriter = index
+    })
+    for (let index = 0; index < lastWriter; index++)
+      if (!writers.has(source.doc.child(index)) && places[index]) return null
 
     const indexes = new Map(nodes.map((node, index) => [node, index]))
     const currentNodes = current.nodes
@@ -207,13 +222,14 @@ function createDocumentSerializer(
       sameBlock: currentNodes
         ? (index) => indexes.get(currentNodes[index]!)
         : undefined,
-      verify: (markdown, reused) => {
+      verify: (markdown, reused, rewritten) => {
         try {
           const parsed = parser(markdown)
           // Each reused text must give the node it gave in the source.
           // The serialized blocks are not checked: they are what the
-          // serializer writes anyway.
-          if (parsed.childCount === reused.length)
+          // serializer writes anyway. Only when they got other line
+          // endings is the whole result compared below.
+          if (!rewritten && parsed.childCount === reused.length)
             return reused.every(
               (index, at) => index == null || parsed.child(at).eq(nodes[index]!)
             )
@@ -242,9 +258,13 @@ function createDocumentSerializer(
     if (untouched) return untouched.source
 
     const { revision } = known
+    // The parser checks a result, so a result is only good for the
+    // parser it was checked with.
+    const parser = ctx.get(parserCtx)
     const last = results.get(doc)
     if (
       last?.serializer === serializer &&
+      last.parser === parser &&
       last.current === sources.current &&
       last.previous === sources.previous &&
       last.revision === revision
@@ -253,7 +273,14 @@ function createDocumentSerializer(
 
     const remember = (output: string) => {
       const { current, previous } = sources
-      results.set(doc, { serializer, current, previous, revision, output })
+      results.set(doc, {
+        serializer,
+        parser,
+        current,
+        previous,
+        revision,
+        output,
+      })
       return output
     }
 
@@ -272,25 +299,32 @@ function createDocumentSerializer(
     if (same.length) return remember(closest(doc, same, known).source)
     if (!segments) return remember(markdown)
 
-    // Start with the source that has more of the document. After an undo
-    // of `replaceAll` that is the previous one, even when the current one
-    // happens to share a block with the document.
-    const ranked = candidates
-      .map((source) => {
-        const base = normalize(serializer, source).segments
-        return {
-          source,
-          base,
-          common: base ? overlap(base.keys, segments.keys) : 0,
-        }
-      })
-      .sort((a, b) => b.common - a.common)
+    try {
+      // Start with the source that has more of the document. After an
+      // undo of `replaceAll` that is the previous one, even when the
+      // current one happens to share a block with the document.
+      const ranked = candidates
+        .map((source) => {
+          const base = normalize(serializer, source).segments
+          return {
+            source,
+            base,
+            common: base ? overlap(base.keys, segments.keys) : 0,
+          }
+        })
+        .sort((a, b) => b.common - a.common)
 
-    for (const { source, base, common } of ranked) {
-      if (!base || common === 0) continue
+      for (const { source, base, common } of ranked) {
+        if (!base || common === 0) continue
 
-      const preserved = preserve(source, base, segments, serializer)
-      if (preserved != null) return remember(preserved)
+        const preserved = preserve(source, base, segments, serializer)
+        if (preserved != null) return remember(preserved)
+      }
+    } catch (error) {
+      // The key of a block is what the serializer writes for the block
+      // on its own, and a handler of a plugin can fail on that. The
+      // document is already written, so give that.
+      warn(error)
     }
     return remember(markdown)
   }

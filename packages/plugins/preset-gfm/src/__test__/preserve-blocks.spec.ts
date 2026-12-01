@@ -243,6 +243,20 @@ describe('preserveSourceCtx with an edited document', () => {
   })
 
   describe('the form of the source', () => {
+    it('does not change the line endings inside a code block that it writes', async () => {
+      // A code block with a line ending of its own kind in it.
+      await withEditor('a\r\n\r\n```\r\nx\r\n```\r\n\r\nd\r\n', (editor) => {
+        const view = viewOf(editor)
+        const pos = blockPos(editor, 1) + 2
+        view.dispatch(view.state.tr.insertText('\ny', pos))
+        const code = view.state.doc.child(1).textContent
+        expect(code).toBe('x\ny')
+
+        const reloaded = editor.ctx.get(parserCtx)(markdownOf(editor))
+        expect(reloaded.child(1).textContent).toBe(code)
+      })
+    })
+
     it('follows windows line endings', async () => {
       await withEditor('a\r\n\r\n- b\r\n- c\r\n\r\nd\r\n', (editor) => {
         typeIn(editor, 0, '!')
@@ -321,9 +335,14 @@ describe('preserveSourceCtx with an edited document', () => {
         )
         editor.action(insert(`\n\n${snippet}`))
 
-        expect(markdownOf(editor).startsWith(`${title}\n\n-   x\n\n`)).toBe(
+        // The blocks of the snippet are there, and the loaded blocks
+        // before them have the text they had.
+        expect(viewOf(editor).state.doc.textContent).toContain('p1')
+        const output = markdownOf(editor)
+        expect(output.startsWith(`${title}\n\n-   x\n\n${table}\n\n`)).toBe(
           true
         )
+        expect(output.endsWith(snippet)).toBe(true)
       })
     })
   })
@@ -540,6 +559,117 @@ describe('preserveSourceCtx with an edited document', () => {
         { plugins: [ownRoot] }
       )
     })
+  })
+
+  it('writes the document when a block cannot be written on its own', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await withEditor(
+        `${title}\n\n> quote\n\ntext`,
+        (editor) => {
+          typeIn(editor, 2, '!')
+          expect(markdownOf(editor)).toBe(
+            editor.ctx.get(serializerCtx)(viewOf(editor).state.doc)
+          )
+          expect(warn).toHaveBeenCalledTimes(1)
+        },
+        {
+          config: (ctx) =>
+            ctx.update(remarkStringifyOptionsCtx, (options) => ({
+              ...options,
+              handlers: {
+                ...options.handlers,
+                // Fails for a quote that is the only block of a document.
+                blockquote: (node, parent, state, info) => {
+                  if (
+                    (parent as { children?: unknown[] }).children?.length === 1
+                  )
+                    throw new Error('alone')
+                  return state.containerFlow(node, info)
+                },
+              },
+            })),
+        }
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('does not bring back a removed node that wrote nothing', async () => {
+    // A thematic break that this editor reads but does not write.
+    const silentRule = $node('hr', () => ({
+      group: 'block',
+      toDOM: () => ['hr'],
+      parseMarkdown: {
+        match: ({ type }) => type === 'thematicBreak',
+        runner: (state, _node, type) => {
+          state.addNode(type)
+        },
+      },
+      toMarkdown: {
+        match: (node) => node.type.name === 'hr',
+        runner: () => {},
+      },
+    }))
+
+    await withEditor(
+      'one\n\n---\n\nthree\n\nfour',
+      (editor) => {
+        expect(viewOf(editor).state.doc.child(1).type.name).toBe('hr')
+        removeBlock(editor, 1)
+        typeIn(editor, 2, '!')
+
+        const output = markdownOf(editor)
+        expect(output).not.toContain('---')
+        expect(editor.ctx.get(parserCtx)(output).childCount).toBe(3)
+      },
+      { plugins: [silentRule] }
+    )
+  })
+
+  it('asks the parser again when the parser is another one', async () => {
+    await withEditor(`${title}\n\n${list}`, (editor) => {
+      typeIn(editor, 0, '!')
+      expect(markdownOf(editor)).toBe(`# Title!\n\n${list}`)
+
+      // A parser that reads the kept list as another list, so its text
+      // no longer reads back as the node it was.
+      const parse = editor.ctx.get(parserCtx)
+      editor.ctx.set(parserCtx, (text) => parse(text.replace('- a', '- z')))
+      expect(markdownOf(editor)).toBe(
+        editor.ctx.get(serializerCtx)(viewOf(editor).state.doc)
+      )
+    })
+  })
+
+  it('keeps the attributes of the document when it writes a block on its own', async () => {
+    const docWithId = $node('doc', () => ({
+      content: 'block+',
+      attrs: { documentId: {} },
+      parseMarkdown: {
+        match: ({ type }) => type === 'root',
+        runner: (state, node, type) => {
+          state.injectRoot(node, type, { documentId: 'id' })
+        },
+      },
+      toMarkdown: {
+        match: (node) => node.type.name === 'doc',
+        runner: (state, node) => {
+          state.injectRoot('root', node.content)
+        },
+      },
+    }))
+
+    await withEditor(
+      `${title}\n\n${list}`,
+      (editor) => {
+        expect(viewOf(editor).state.doc.attrs.documentId).toBe('id')
+        typeIn(editor, 0, '!')
+        expect(markdownOf(editor)).toBe(`# Title!\n\n${list}`)
+      },
+      { plugins: [docWithId] }
+    )
   })
 
   describe('a document whose blocks cannot be told apart', () => {

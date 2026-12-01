@@ -124,7 +124,11 @@ describe('preserveSource', () => {
       verify,
     })
 
-    expect(verify).toHaveBeenCalledWith('new\n\ntext\n\n- a', [null, 2, 0])
+    expect(verify).toHaveBeenCalledWith(
+      'new\n\ntext\n\n- a',
+      [null, 2, 0],
+      false
+    )
   })
 
   it('follows the line endings of the source', () => {
@@ -167,7 +171,7 @@ describe('preserveSource', () => {
       })
 
       expect(result).toBe('text\n\n* * *')
-      expect(verify).toHaveBeenCalledWith('text\n\n* * *', [1, 2])
+      expect(verify).toHaveBeenCalledWith('text\n\n* * *', [1, 2], false)
     })
   })
 
@@ -334,7 +338,7 @@ describe('preserveSource', () => {
       })
 
       expect(result).toBe('- a\n\nb\n\n*c* changed\n')
-      expect(verify).toHaveBeenCalledWith(result, [0, null, null])
+      expect(verify).toHaveBeenCalledWith(result, [0, null, null], false)
     })
 
     it('does not take the text between the blocks around it', () => {

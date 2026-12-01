@@ -10,10 +10,10 @@ import { ParserState } from '@milkdown/transformer'
 ///
 /// ```typescript
 /// const { doc, ast, blocks } = editor.action(parseMarkdown(markdown))
-/// if (blocks) {
-///   const { from, to } = blocks[0]
-///   markdown.slice(from, to) // the text of doc.child(0)
-/// }
+/// // `blocks` is `null` when the places are not known, and so is the
+/// // entry of a node with no known place. An empty document has none.
+/// const first = blocks?.[0]
+/// if (first) markdown.slice(first.from, first.to) // the text of doc.child(0)
 /// ```
 export function parseMarkdown(markdown: string) {
   return (ctx: Ctx): ParseResult =>
