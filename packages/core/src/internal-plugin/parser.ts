@@ -1,5 +1,5 @@
 import type { MilkdownPlugin, TimerType } from '@milkdown/ctx'
-import type { Parser } from '@milkdown/transformer'
+import type { MarkdownSource, Parser } from '@milkdown/transformer'
 
 import { createSlice, createTimer } from '@milkdown/ctx'
 import { ctxCallOutOfScope } from '@milkdown/exception'
@@ -51,19 +51,33 @@ export const parser: MilkdownPlugin = (ctx) => {
     ctx.set(parserCtx, parse)
     // The source parser is for markdown that is loaded as the document.
     // With source preservation on, it remembers the text of what it
-    // parses.
+    // parses, and where each block is in that text.
+    const state = new ParserState(schema)
     ctx.set(sourceParserCtx, (markdown) => {
       // Read the slice on every call, so a parser that a plugin replaced
       // or wrapped is the one that runs.
-      const doc = ctx.get(parserCtx)(markdown)
+      const parser = ctx.get(parserCtx)
       // Code without types can pass something that is not a string, and
       // remark reads it as a file. That is no markdown to keep.
       if (!preserveSource || typeof markdown !== 'string')
-        return { doc, source: null }
+        return { doc: parser(markdown), source: null }
 
-      const source = { source: markdown, doc }
+      // Only the parser of the editor can tell where the blocks are. A
+      // parser from a plugin gives the document and nothing more.
+      let source: MarkdownSource
+      if (parser === parse) {
+        const { doc, blocks, detached } = state.run(remark, markdown).toResult()
+        source = { source: markdown, doc, blocks, detached }
+      } else {
+        source = {
+          source: markdown,
+          doc: parser(markdown),
+          blocks: null,
+          detached: [],
+        }
+      }
       sources.record(source)
-      return { doc, source }
+      return { doc: source.doc, source }
     })
     ctx.done(ParserReady)
     return () => {

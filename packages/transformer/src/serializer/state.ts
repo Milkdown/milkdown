@@ -17,9 +17,11 @@ import type {
   RemarkParser,
   Root,
 } from '../utility'
+import type { SerializedDocument, SerializedSegments } from './segments'
 import type { Serializer } from './types'
 
 import { Stack } from '../utility'
+import { collectSegments } from './segments'
 import { SerializerStackElement } from './stack-element'
 
 const isFragment = (x: Node | Fragment): x is Fragment =>
@@ -41,6 +43,9 @@ const isEmptyMark = (element: SerializerStackElement) =>
   !element.value &&
   !element.children?.some((child) => child.type !== 'text' || child.value)
 
+// The key of a node, and the attributes of the document it was written in.
+type KeyCache = WeakMap<Node, { scope: string; key: string }>
+
 /// State for serializer.
 /// Transform prosemirror state into remark AST.
 export class SerializerState extends Stack<
@@ -49,6 +54,11 @@ export class SerializerState extends Stack<
 > {
   /// @internal
   #openMarks: OpenMark[] = []
+  /// @internal
+  /// The top-level nodes that `injectRoot` ran, each with the number of
+  /// markdown nodes it wrote.
+  #topLevel: { node: Node; count: number }[] = []
+  #tree: Node | null = null
   /// Get the schema of state.
   readonly schema: Schema
 
@@ -63,6 +73,26 @@ export class SerializerState extends Stack<
     return (content: Node) => {
       state.run(content)
       return state.toString(remark)
+    }
+  }
+
+  /// Create a serializer that also gives the text of each top-level node of
+  /// the document. It always gives the whole text. It gives no segments
+  /// when the text of a document cannot be split, for example because the
+  /// remark instance has a root handler of its own.
+  ///
+  /// ```typescript
+  /// const serialize = SerializerState.createSegmenter(schema, remark)
+  /// const { full, segments } = serialize(prosemirrorDoc)
+  /// ```
+  static createSegmenter = (schema: Schema, remark: RemarkParser) => {
+    const state = new this(schema)
+    // A node that an edit did not touch is the same object in the next
+    // document, so its key is only written once.
+    const keys: KeyCache = new WeakMap()
+    return (content: Node): SerializedDocument => {
+      state.run(content)
+      return state.toSegments(remark, keys)
     }
   }
 
@@ -388,6 +418,32 @@ export class SerializerState extends Stack<
     return doc
   }
 
+  /// Open the root markdown node and serialize the top-level nodes of a
+  /// document into it. The serializer of a document node should use this
+  /// instead of `openNode` and `next`: the state then knows which node
+  /// wrote which markdown node, and `toSegments` can tell them apart.
+  ///
+  /// ```typescript
+  /// runner: (state, node) => {
+  ///   state.injectRoot('root', node.content)
+  /// }
+  /// ```
+  injectRoot = (type: string, content: Fragment, props?: JSONRecord) => {
+    this.openNode(type, undefined, props)
+
+    const root = this.top()
+    content.forEach((node, _offset, index) => {
+      const before = root?.children?.length ?? 0
+      this.#runNode(node, content, index)
+      this.#topLevel.push({
+        node,
+        count: (root?.children?.length ?? 0) - before,
+      })
+    })
+
+    return this
+  }
+
   /// Give the node or node list back to the state and the state will find a
   /// proper runner (by `match` method in serializer spec) to handle it. When a
   /// node list is given, marks shared between adjacent nodes are kept open
@@ -407,9 +463,73 @@ export class SerializerState extends Stack<
   override toString = (remark: RemarkParser): string =>
     remark.stringify(this.build() as Root)
 
+  /// Use a remark parser to serialize current AST stored, and give the
+  /// text of each top-level node next to the whole text. `keys` can hold
+  /// the keys of nodes from earlier calls, so they are not written again.
+  toSegments = (remark: RemarkParser, keys?: KeyCache): SerializedDocument => {
+    const stringify = (root: Root) => remark.stringify(root)
+    const { full, split } = collectSegments(this.build() as Root, stringify)
+    if (!split) return { full, segments: null }
+
+    // A node that wrote nothing has no text. Every other node must have
+    // written exactly one markdown node to own a text. A document that was
+    // not serialized through `injectRoot` has no nodes here.
+    const writers = this.#topLevel.filter(({ count }) => count > 0)
+    const oneEach =
+      writers.length === split.texts.length &&
+      writers.every(({ count }) => count === 1)
+    const nodes = oneEach ? writers.map(({ node }) => node) : null
+
+    // The key of a node is what the serializer writes for a document
+    // with nothing but that node. Without the nodes there is only the
+    // text that each one has in this document.
+    const { schema } = this
+    // A document type can have attributes that it needs. The document
+    // with one node gets the ones of the document that was serialized.
+    const tree = this.#tree
+    const attrs = tree?.type === schema.topNodeType ? tree.attrs : null
+    // A handler can write a node in another way for other attributes of
+    // the document, so a key is only good for the attributes it was
+    // written with.
+    const scope = JSON.stringify(attrs)
+    const keyOf = (index: number) => {
+      const text = split.texts[index]!
+      const node = nodes?.[index]
+      if (!node) return text
+
+      const known = keys?.get(node)
+      if (known?.scope === scope) return known.key
+
+      const alone = new SerializerState(schema)
+        .run(schema.topNodeType.create(attrs, node))
+        .build() as Root
+      const key = collectSegments(alone, stringify).split?.texts[0] ?? text
+      keys?.set(node, { scope, key })
+      return key
+    }
+
+    let written: string[] | undefined
+    const segments: SerializedSegments = {
+      full,
+      ...split,
+      nodes,
+      // Only matching the blocks needs the keys, so they are written
+      // when they are first read.
+      get keys() {
+        return (written ??= split.texts.map((_, index) => keyOf(index)))
+      },
+    }
+    return { full, segments }
+  }
+
   /// Transform a prosemirror node tree into remark AST.
   run = (tree: Node) => {
+    // A run that failed can leave nodes open. Start with none, so they
+    // do not end up in this document.
+    this.elements = []
     this.#openMarks = []
+    this.#topLevel = []
+    this.#tree = tree
     this.next(tree)
 
     return this
