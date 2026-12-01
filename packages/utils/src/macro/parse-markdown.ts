@@ -8,6 +8,10 @@ import { ParserState } from '@milkdown/transformer'
 /// document it gives the markdown tree and the place of each top-level
 /// node of the document in the string.
 ///
+/// It parses with the schema and the remark instance of the editor. A
+/// parser that a plugin put into `parserCtx` is not used, so the document
+/// can differ from the one that such a parser gives.
+///
 /// ```typescript
 /// const { doc, ast, blocks } = editor.action(parseMarkdown(markdown))
 /// // `blocks` is `null` when the places are not known, and so is the

@@ -43,6 +43,9 @@ const isEmptyMark = (element: SerializerStackElement) =>
   !element.value &&
   !element.children?.some((child) => child.type !== 'text' || child.value)
 
+// The key of a node, and the attributes of the document it was written in.
+type KeyCache = WeakMap<Node, { scope: string; key: string }>
+
 /// State for serializer.
 /// Transform prosemirror state into remark AST.
 export class SerializerState extends Stack<
@@ -86,7 +89,7 @@ export class SerializerState extends Stack<
     const state = new this(schema)
     // A node that an edit did not touch is the same object in the next
     // document, so its key is only written once.
-    const keys = new WeakMap<Node, string>()
+    const keys: KeyCache = new WeakMap()
     return (content: Node): SerializedDocument => {
       state.run(content)
       return state.toSegments(remark, keys)
@@ -463,10 +466,7 @@ export class SerializerState extends Stack<
   /// Use a remark parser to serialize current AST stored, and give the
   /// text of each top-level node next to the whole text. `keys` can hold
   /// the keys of nodes from earlier calls, so they are not written again.
-  toSegments = (
-    remark: RemarkParser,
-    keys?: WeakMap<Node, string>
-  ): SerializedDocument => {
+  toSegments = (remark: RemarkParser, keys?: KeyCache): SerializedDocument => {
     const stringify = (root: Root) => remark.stringify(root)
     const { full, split } = collectSegments(this.build() as Root, stringify)
     if (!split) return { full, segments: null }
@@ -488,19 +488,23 @@ export class SerializerState extends Stack<
     // with one node gets the ones of the document that was serialized.
     const tree = this.#tree
     const attrs = tree?.type === schema.topNodeType ? tree.attrs : null
+    // A handler can write a node in another way for other attributes of
+    // the document, so a key is only good for the attributes it was
+    // written with.
+    const scope = JSON.stringify(attrs)
     const keyOf = (index: number) => {
       const text = split.texts[index]!
       const node = nodes?.[index]
       if (!node) return text
 
       const known = keys?.get(node)
-      if (known != null) return known
+      if (known?.scope === scope) return known.key
 
       const alone = new SerializerState(schema)
         .run(schema.topNodeType.create(attrs, node))
         .build() as Root
       const key = collectSegments(alone, stringify).split?.texts[0] ?? text
-      keys?.set(node, key)
+      keys?.set(node, { scope, key })
       return key
     }
 
@@ -520,6 +524,9 @@ export class SerializerState extends Stack<
 
   /// Transform a prosemirror node tree into remark AST.
   run = (tree: Node) => {
+    // A run that failed can leave nodes open. Start with none, so they
+    // do not end up in this document.
+    this.elements = []
     this.#openMarks = []
     this.#topLevel = []
     this.#tree = tree

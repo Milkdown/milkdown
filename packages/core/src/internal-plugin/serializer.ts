@@ -98,10 +98,29 @@ function lastPlace(places: readonly (SourceBlock | null)[]) {
   return undefined
 }
 
-// How many top-level nodes of a document wrote nothing. Without the nodes
-// of the segments nobody knows, and every document counts the same.
+// The top-level nodes of a document that wrote nothing. Without the
+// nodes of the segments nobody knows which they are.
 function silentNodes(doc: Node, segments: SerializedSegments | null) {
-  return segments?.nodes ? doc.childCount - segments.nodes.length : 0
+  if (!segments?.nodes) return []
+
+  const writers = new Set(segments.nodes)
+  const silent: Node[] = []
+  doc.forEach((node) => {
+    if (!writers.has(node)) silent.push(node)
+  })
+  return silent
+}
+
+// Whether each node of `wanted` has a node of its own in `given` with the
+// same content.
+function hasEach(given: readonly Node[], wanted: readonly Node[]) {
+  const left = [...given]
+  return wanted.every((node) => {
+    const at = left.findIndex((other) => other.eq(node))
+    if (at < 0) return false
+    left.splice(at, 1)
+    return true
+  })
 }
 
 // How many texts two lists have in common, counting a text as often as
@@ -291,40 +310,50 @@ function createDocumentSerializer(
         loaded.markdown === markdown &&
         // A node that writes nothing is not in the markdown, for example
         // an empty paragraph at the end. The source can have text for
-        // such a node. The document must then still have the node, or
-        // giving the source back would bring the node back.
-        silentNodes(doc, segments) >= silentNodes(source.doc, loaded.segments)
+        // such a node. The document must then still have that node, and
+        // not just as many of them, or giving the source back would
+        // bring the node back.
+        hasEach(
+          silentNodes(doc, segments),
+          silentNodes(source.doc, loaded.segments)
+        )
       )
     })
     if (same.length) return remember(closest(doc, same, known).source)
     if (!segments) return remember(markdown)
 
-    try {
-      // Start with the source that has more of the document. After an
-      // undo of `replaceAll` that is the previous one, even when the
-      // current one happens to share a block with the document.
-      const ranked = candidates
-        .map((source) => {
-          const base = normalize(serializer, source).segments
-          return {
-            source,
-            base,
-            common: base ? overlap(base.keys, segments.keys) : 0,
-          }
-        })
-        .sort((a, b) => b.common - a.common)
-
-      for (const { source, base, common } of ranked) {
-        if (!base || common === 0) continue
-
-        const preserved = preserve(source, base, segments, serializer)
-        if (preserved != null) return remember(preserved)
+    // The key of a block is what the serializer writes for the block on
+    // its own, and a handler of a plugin can fail on that. Without the
+    // keys of the document there is nothing to match: the document is
+    // already written, so give that. A source whose keys fail is left
+    // out, and the other sources are still tried.
+    const keysOf = (written: SerializedSegments) => {
+      try {
+        return written.keys
+      } catch (error) {
+        warn(error)
+        return null
       }
-    } catch (error) {
-      // The key of a block is what the serializer writes for the block
-      // on its own, and a handler of a plugin can fail on that. The
-      // document is already written, so give that.
-      warn(error)
+    }
+    const keys = keysOf(segments)
+    if (!keys) return remember(markdown)
+
+    // Start with the source that has more of the document. After an undo
+    // of `replaceAll` that is the previous one, even when the current one
+    // happens to share a block with the document.
+    const ranked = candidates
+      .map((source) => {
+        const base = normalize(serializer, source).segments
+        const baseKeys = base && keysOf(base)
+        return { source, base, common: baseKeys ? overlap(baseKeys, keys) : 0 }
+      })
+      .sort((a, b) => b.common - a.common)
+
+    for (const { source, base, common } of ranked) {
+      if (!base || common === 0) continue
+
+      const preserved = preserve(source, base, segments, serializer)
+      if (preserved != null) return remember(preserved)
     }
     return remember(markdown)
   }

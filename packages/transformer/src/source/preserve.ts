@@ -126,6 +126,28 @@ export function preserveSource({
   const firstKnown = items.find((item) => item.from != null)
   if (!firstKnown) return null
 
+  // A block with no known place has its text somewhere between the
+  // blocks around it. Nothing between those two blocks is kept, also not
+  // around a detached piece that lies there: it can be the text of that
+  // block. `loose` has the position of the item before each such gap.
+  const loose = new Set<number>()
+  let lastKnown = -1
+  let sawUnknown = false
+  const markLoose = (end: number) => {
+    for (let at = Math.max(lastKnown, 0); at < end; at++) loose.add(at)
+  }
+  items.forEach((item, position) => {
+    if (item.block == null) return
+    if (item.from == null) {
+      sawUnknown = true
+      return
+    }
+    if (sawUnknown) markLoose(position)
+    sawUnknown = false
+    lastKnown = position
+  })
+  if (sawUnknown) markLoose(items.length)
+
   const everRequired = new Set(blocks.flatMap((place) => place?.requires ?? []))
   const count = current.texts.length
 
@@ -182,7 +204,7 @@ export function preserveSource({
     // Two pieces that were next to each other in the source keep what was
     // between them.
     const wereNeighbors = (left: Piece, right: Piece) =>
-      left.item != null && right.item === left.item + 1
+      left.item != null && right.item === left.item + 1 && !loose.has(left.item)
     const separate = (left: Piece, right: Piece) => {
       if (wereNeighbors(left, right))
         return source.slice(items[left.item!]!.to, items[right.item!]!.from)

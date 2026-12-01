@@ -626,6 +626,102 @@ describe('preserveSourceCtx with an edited document', () => {
       },
       { plugins: [silentRule] }
     )
+
+    // Another node that writes nothing takes the place of the rule. The
+    // markdown is the same, and so is the number of such nodes.
+    await withEditor(
+      'one\n\n---',
+      (editor) => {
+        expect(markdownOf(editor)).toBe('one\n\n---')
+        removeBlock(editor, 1)
+        const view = viewOf(editor)
+        view.dispatch(
+          view.state.tr.insert(
+            view.state.doc.content.size,
+            view.state.schema.nodes.paragraph!.create()
+          )
+        )
+        expect(view.state.doc.childCount).toBe(2)
+
+        // The paragraph keeps its text, and the rule is gone.
+        expect(markdownOf(editor)).toBe('one')
+      },
+      { plugins: [silentRule] }
+    )
+  })
+
+  it('tries the other source when a block of one source cannot be written on its own', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await withEditor(
+        '> quote\n\ntext',
+        (editor) => {
+          editor.action(replaceAll(`${title}\n\n${list}`))
+          typeIn(editor, 0, '!')
+          // The source from before has the quote. The current one is
+          // still used.
+          expect(markdownOf(editor)).toBe(`# Title!\n\n${list}`)
+        },
+        {
+          config: (ctx) =>
+            ctx.update(remarkStringifyOptionsCtx, (options) => ({
+              ...options,
+              handlers: {
+                ...options.handlers,
+                blockquote: (node, parent, state, info) => {
+                  if (
+                    (parent as { children?: unknown[] }).children?.length === 1
+                  )
+                    throw new Error('alone')
+                  return state.containerFlow(node, info)
+                },
+              },
+            })),
+        }
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('writes a document after a document that failed to serialize', async () => {
+    const failing = $node('failing', () => ({
+      group: 'block',
+      atom: true,
+      toDOM: () => ['hr', { 'data-type': 'failing' }],
+      parseMarkdown: {
+        match: ({ type }) => type === 'failing',
+        runner: (state, _node, type) => {
+          state.addNode(type)
+        },
+      },
+      toMarkdown: {
+        match: (node) => node.type.name === 'failing',
+        runner: () => {
+          throw new Error('cannot write')
+        },
+      },
+    }))
+
+    await withEditor(
+      `${title}\n\n${list}`,
+      (editor) => {
+        const view = viewOf(editor)
+        const odd = view.state.schema.nodes.failing!.create()
+        view.dispatch(view.state.tr.insert(blockPos(editor, 2), odd))
+        expect(() => markdownOf(editor)).toThrow('cannot write')
+        expect(() => editor.ctx.get(serializerCtx)(view.state.doc)).toThrow()
+
+        removeBlock(editor, 2)
+        typeIn(editor, 0, '!')
+        // Nothing of the failed runs is in here.
+        expect(markdownOf(editor)).toBe(`# Title!\n\n${list}`)
+        // One heading and one list, not the blocks of the failed runs.
+        const plain = editor.ctx.get(serializerCtx)(view.state.doc)
+        expect(editor.ctx.get(parserCtx)(plain).childCount).toBe(2)
+      },
+      { plugins: [failing] }
+    )
   })
 
   it('asks the parser again when the parser is another one', async () => {

@@ -341,6 +341,27 @@ describe('preserveSource', () => {
       expect(verify).toHaveBeenCalledWith(result, [0, null, null], false)
     })
 
+    it('does not keep the text around a detached piece next to it', () => {
+      // The text of the block with no place is `old`, after the piece.
+      const parts = sourceOf(
+        ['Title\n===', '# Title'],
+        '\n\n',
+        { detach: 'unused' },
+        '\n\nold\n\n',
+        ['end', 'end']
+      )
+
+      const result = preserveSource({
+        ...parts,
+        blocks: [parts.blocks[0]!, null, parts.blocks[1]!],
+        keys: ['# Title', 'old', 'end'],
+        current: segmentsOf('# Title', 'new', 'end'),
+        verify: accept,
+      })
+
+      expect(result).toBe('Title\n===\n\nnew\n\n[unused]: /url\n\nend')
+    })
+
     it('does not take the text between the blocks around it', () => {
       const result = preserveSource({
         ...withUnknown,
