@@ -1,0 +1,130 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+early_access: false
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+
+  # Keep the PR thread short. Other bots already comment on every PR.
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  collapse_walkthrough: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  poem: false
+  review_status: true
+
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+    ignore_usernames:
+      - renovate[bot]
+      - dependabot[bot]
+      - github-actions[bot]
+      - autofix-ci[bot]
+      - changeset-bot[bot]
+    ignore_title_keywords:
+      - 'chore: version packages'
+      - 'chore: bump up'
+      - WIP
+
+  path_filters:
+    - '!pnpm-lock.yaml'
+    - '!**/CHANGELOG.md'
+    - '!docs/api/**'
+    - '!.changeset/**'
+    - '!**/dist/**'
+    - '!**/lib/**'
+
+  path_instructions:
+    - path: 'packages/**/*.{ts,tsx,vue}'
+      instructions: |
+        - Write all code, comments, identifiers and string literals in
+          English only.
+        - Flag mutable state at module scope (a `WeakMap`, `Map`, `Set`,
+          array or `let` outside a function). A page often holds several
+          editors. State belongs to one editor: a ctx slice injected per
+          editor, ProseMirror plugin state, or data on the tree.
+        - A disabled feature must leave no trace in the document, the
+          schema or the markdown output.
+        - Prefer an explicit contract over inference from the call stack
+          or from the document shape.
+        - Comments explain a constraint, an invariant or a browser bug.
+          Flag comments that narrate the next line or record review
+          history. `///` comments are the public API reference, so check
+          that they stay accurate.
+
+    - path: 'packages/{transformer,core,utils,ctx}/src/**'
+      instructions: |
+        These are generic packages. Flag any logic for one specific node or
+        mark, for example an mdast or schema type name such as `'list'`,
+        `'definition'`, `'strong'` or a check on `node.marker`. The generic
+        package offers a protocol, and the preset that owns the node
+        implements the node-specific half.
+        Flag new keys in the top-level `remarkStringifyOptionsCtx` handlers.
+        Such a handler shadows handlers from remark plugins. Register it as
+        a serializer extension inside a remark plugin instead.
+        Flag `export *` of a file that holds `@internal` helpers.
+
+    - path: 'packages/crepe/src/**'
+      instructions: |
+        Crepe sits above `@milkdown/kit`. Flag imports from internal
+        packages such as `@milkdown/core`, `@milkdown/exception` or
+        `@milkdown/preset-commonmark`. Import from `@milkdown/kit/*`
+        instead, and add a re-export to kit when one is missing.
+
+    - path: 'packages/{plugins,components}/**/src/**'
+      instructions: |
+        Check that DOM listeners, timers, observers and debounced calls are
+        cleaned up in `destroy` or on unmount. Check that async results
+        (image loads, `proxyDomURL`, uploads) are ignored when the node or
+        the selection changed while they were pending.
+
+    - path: 'packages/**/src/**/*.{spec,test}.ts'
+      instructions: |
+        A regression test may state the bug it pins in one sentence. For
+        markdown changes, prefer a round trip test (parse, then serialize)
+        that asserts the exact output string.
+
+    - path: 'e2e/**'
+      instructions: |
+        Flag fixed timeouts (`waitForTimeout`) where a locator assertion
+        can wait for the state instead.
+
+  tools:
+    # oxlint, oxfmt and autofix.ci already cover lint and format.
+    biome:
+      enabled: false
+    eslint:
+      enabled: false
+    oxc:
+      enabled: false
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+    github-checks:
+      enabled: false
+    actionlint:
+      enabled: true
+    gitleaks:
+      enabled: true
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - CONTRIBUTING.md
+      - .claude/skills/review-code-style/SKILL.md
