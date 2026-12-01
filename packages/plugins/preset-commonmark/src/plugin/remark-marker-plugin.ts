@@ -93,7 +93,10 @@ export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
       if (list) {
         const data = this.data() as { toMarkdownExtensions?: unknown[] }
         data.toMarkdownExtensions ??= []
-        data.toMarkdownExtensions.push({ handlers: { list: listHandler } })
+        // A later extension wins. Put this one first, so a list handler
+        // from any other remark plugin takes over, also from one that
+        // was added before this plugin.
+        data.toMarkdownExtensions.unshift({ handlers: { list: listHandler } })
       }
 
       return (tree, file) => {

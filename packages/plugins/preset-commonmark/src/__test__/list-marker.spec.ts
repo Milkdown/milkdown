@@ -9,7 +9,7 @@ import {
 } from '@milkdown/core'
 import { DOMParser } from '@milkdown/prose/model'
 import { TextSelection } from '@milkdown/prose/state'
-import { $ctx, callCommand, getMarkdown } from '@milkdown/utils'
+import { $ctx, $remark, callCommand, getMarkdown } from '@milkdown/utils'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -170,6 +170,27 @@ describe('list markers', () => {
         expect(editor.action(getMarkdown())).toBe('* a\n\n1. b\n')
       },
       withoutMarker
+    )
+  })
+
+  it('gives way to a list handler from a remark plugin that came first', async () => {
+    const custom = $remark(
+      'listMarkerTestHandler',
+      () =>
+        function () {
+          const data = this.data() as { toMarkdownExtensions?: unknown[] }
+          data.toMarkdownExtensions ??= []
+          data.toMarkdownExtensions.push({ handlers: { list: () => 'LIST' } })
+        }
+    )
+
+    await withEditor(
+      '- a',
+      (editor) => {
+        expect(editor.action(getMarkdown())).toBe('LIST\n')
+      },
+      custom,
+      commonmark
     )
   })
 
