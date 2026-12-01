@@ -27,8 +27,14 @@ import { streamingIndicatorPlugin } from './streaming-indicator'
 /// Default node types in Crepe that use custom node views.
 const CREPE_CUSTOM_BLOCK_TYPES = ['table', 'image-block', 'code_block']
 
-/// Default attrs to ignore in Crepe's diff and streaming features.
-const CREPE_IGNORE_ATTRS: Record<string, string[]> = { heading: ['id'] }
+/// Default attrs to ignore in Crepe's diff and streaming features: the
+/// id of a heading, and the marker of a list, which is only how the list
+/// is written in markdown.
+const CREPE_IGNORE_ATTRS: Record<string, string[]> = {
+  heading: ['id'],
+  bullet_list: ['marker'],
+  ordered_list: ['delimiter'],
+}
 
 export type {
   AIDiffActionsConfig,

@@ -203,5 +203,6 @@ Editor.make()
 @remarkAddOrderInListPlugin
 @remarkLineBreak
 @remarkMarker
+@RemarkMarkerOptions
 @remarkPreserveEmptyLinePlugin
 @blockContainerTypes
