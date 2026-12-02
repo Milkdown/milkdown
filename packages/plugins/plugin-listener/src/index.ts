@@ -9,21 +9,71 @@ import {
   documentSerializerCtx,
   markdownSourceKey,
   prosePluginsCtx,
+  transactionOriginMeta,
 } from '@milkdown/core'
 import { createSlice } from '@milkdown/ctx'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { debounce } from 'lodash-es'
 
+/// What is known about the transactions behind one report.
+export interface UpdateInfo {
+  /// The origins of the reported transactions, each once, in the order they
+  /// first appeared. `undefined` stands for a transaction without an origin.
+  /// The origin of a transaction is its `transactionOriginMeta`.
+  ///
+  /// A transaction that a plugin appends to another one, with
+  /// `appendTransaction`, counts for the origin of the transaction it
+  /// follows, unless it names an origin itself. So an origin tells who
+  /// set the change off, not who made every part of it: the plugin can
+  /// have changed the document further. To know whether the editor has
+  /// the markdown that you gave it, compare the markdown.
+  origins: readonly (string | undefined)[]
+}
+
+/// A listener of the updated event.
+export type UpdatedListener = (
+  ctx: Ctx,
+  doc: ProseNode,
+  prevDoc: ProseNode,
+  info: UpdateInfo
+) => void
+
+/// A listener of the markdownUpdated event.
+export type MarkdownUpdatedListener = (
+  ctx: Ctx,
+  markdown: string,
+  prevMarkdown: string,
+  info: UpdateInfo
+) => void
+
+/// The configuration of the listener plugin.
+export interface ListenerConfig {
+  /// Milliseconds to wait after the last change before `updated` and
+  /// `markdownUpdated` are called. `0` calls them synchronously, right
+  /// after the view has updated. Default: 200.
+  debounce: number
+}
+
+/// The ctx key of the [listener config](#interface-listenerconfig). The
+/// plugin reads it once, when the editor is created. Set it in
+/// `editor.config`:
+///
+/// ```typescript
+/// Editor.make().config((ctx) => {
+///   ctx.set(listenerConfigCtx, { debounce: 0 })
+/// })
+/// ```
+export const listenerConfigCtx = createSlice<ListenerConfig>(
+  { debounce: 200 },
+  'listenerConfig'
+)
+
 /// The dictionary of subscribers of each event.
 export interface Subscribers {
   beforeMount: ((ctx: Ctx) => void)[]
   mounted: ((ctx: Ctx) => void)[]
-  updated: ((ctx: Ctx, doc: ProseNode, prevDoc: ProseNode) => void)[]
-  markdownUpdated: ((
-    ctx: Ctx,
-    markdown: string,
-    prevMarkdown: string
-  ) => void)[]
+  updated: UpdatedListener[]
+  markdownUpdated: MarkdownUpdatedListener[]
   blur: ((ctx: Ctx) => void)[]
   focus: ((ctx: Ctx) => void)[]
   destroy: ((ctx: Ctx) => void)[]
@@ -38,18 +88,19 @@ export interface Subscribers {
 export class ListenerManager {
   private beforeMountedListeners: Array<(ctx: Ctx) => void> = []
   private mountedListeners: Array<(ctx: Ctx) => void> = []
-  private updatedListeners: Array<
-    (ctx: Ctx, doc: ProseNode, prevDoc: ProseNode) => void
-  > = []
+  private updatedListeners: UpdatedListener[] = []
   private selectionUpdatedListeners: Array<
     (ctx: Ctx, selection: Selection, prevDoc: Selection | null) => void
   > = []
-  private markdownUpdatedListeners: Array<
-    (ctx: Ctx, markdown: string, prevMarkdown: string) => void
-  > = []
+  private markdownUpdatedListeners: MarkdownUpdatedListener[] = []
   private blurListeners: Array<(ctx: Ctx) => void> = []
   private focusListeners: Array<(ctx: Ctx) => void> = []
   private destroyListeners: Array<(ctx: Ctx) => void> = []
+
+  /// @internal
+  /// Delivers the pending report. The plugin sets it when the editor is
+  /// created and clears it when the editor is destroyed.
+  flusher: (() => void) | null = null
 
   /// A getter for all [subscribers](#interface-subscribers). Do not call
   /// it directly.
@@ -83,9 +134,13 @@ export class ListenerManager {
   /// Subscribe to the updated event. The event fires after the editor
   /// state updates and **the document changes**. The second parameter is
   /// the current document. The third parameter is the previous document.
-  updated = (
-    fn: (ctx: Ctx, doc: ProseNode, prevDoc: ProseNode | null) => void
-  ) => {
+  /// The fourth parameter tells where the changes came from, see
+  /// [UpdateInfo](#interface-updateinfo).
+  ///
+  /// Changes are collected and reported together after
+  /// `listenerConfigCtx.debounce` milliseconds without a change. A
+  /// transaction with `addToHistory` set to `false` is not reported.
+  updated = (fn: UpdatedListener) => {
     this.updatedListeners.push(fn)
     return this
   }
@@ -93,12 +148,25 @@ export class ListenerManager {
   /// Subscribe to the markdownUpdated event. The event fires after the
   /// editor state updates and **the document changes**. The second
   /// parameter is the current markdown. The third parameter is the
-  /// previous markdown.
-  markdownUpdated(
-    fn: (ctx: Ctx, markdown: string, prevMarkdown: string) => void
-  ) {
+  /// previous markdown. The fourth parameter tells where the changes came
+  /// from, see [UpdateInfo](#interface-updateinfo).
+  ///
+  /// It is reported at the same time as the updated event.
+  markdownUpdated(fn: MarkdownUpdatedListener) {
     this.markdownUpdatedListeners.push(fn)
     return this
+  }
+
+  /// Call the `updated` and `markdownUpdated` listeners now, synchronously,
+  /// for the changes that wait to be reported. They are then not reported
+  /// a second time when the wait is over. It does nothing when no change
+  /// waits, and when the editor is not created or was destroyed. It can be
+  /// called from inside a listener.
+  ///
+  /// Call it, for example, before saving, so the host has the latest
+  /// markdown.
+  flush() {
+    this.flusher?.()
   }
 
   /// Subscribe to the blur event.
@@ -149,11 +217,13 @@ export const key = new PluginKey('MILKDOWN_LISTENER')
 /// The listener plugin.
 export const listener: MilkdownPlugin = (ctx) => {
   ctx.inject(listenerCtx, new ListenerManager())
+  ctx.inject(listenerConfigCtx, { debounce: 200 })
 
   return async () => {
     await ctx.wait(InitReady)
     const listener = ctx.get(listenerCtx)
     const { listeners } = listener
+    const { debounce: wait } = ctx.get(listenerConfigCtx)
 
     listeners.beforeMount.forEach((fn) => fn(ctx))
 
@@ -183,46 +253,90 @@ export const listener: MilkdownPlugin = (ctx) => {
     let latestTr: Transaction | null = null
     let latestState: EditorState | null = null
 
-    const debouncedHandler = debounce(() => {
+    // The origins of the transactions that wait to be reported.
+    let origins: (string | undefined)[] = []
+
+    const deliver = () => {
       if (!latestTr) return
       const { doc } = latestTr
-
-      if (listeners.updated.length > 0 && prevDoc && !prevDoc.eq(doc)) {
-        listeners.updated.forEach((fn) => {
-          fn(ctx, doc, prevDoc!)
-        })
-      }
-
-      if (listeners.markdownUpdated.length > 0 && prevDoc && !prevDoc.eq(doc)) {
-        const sources = sourcesOf(prevState)
-        if (prevMarkdown?.doc !== prevDoc || prevMarkdown.sources !== sources)
-          prevMarkdown = {
-            doc: prevDoc,
-            sources,
-            markdown: serialize(prevDoc, prevState),
-          }
-        // A listener can change the sources, with `setMarkdownSource`.
-        // Keep the ones that this markdown was written with.
-        const written = sourcesOf(latestState)
-        const markdown = serialize(doc, latestState)
-        const before = prevMarkdown.markdown
-        listeners.markdownUpdated.forEach((fn) => {
-          fn(ctx, markdown, before)
-        })
-        prevMarkdown = { doc, sources: written, markdown }
-      }
-
+      // Take what this report is about first: a listener can dispatch, and
+      // what it dispatches belongs to the next report.
+      const reportedState = latestState
+      const info: UpdateInfo = { origins }
+      const before = prevDoc
       prevDoc = doc
       latestTr = null
       latestState = null
-    }, 200)
+      origins = []
+
+      if (listeners.updated.length > 0 && before && !before.eq(doc)) {
+        listeners.updated.forEach((fn) => {
+          fn(ctx, doc, before, info)
+        })
+      }
+
+      if (listeners.markdownUpdated.length > 0 && before && !before.eq(doc)) {
+        const sources = sourcesOf(prevState)
+        if (prevMarkdown?.doc !== before || prevMarkdown.sources !== sources)
+          prevMarkdown = {
+            doc: before,
+            sources,
+            markdown: serialize(before, prevState),
+          }
+        // A listener can change the sources, with `setMarkdownSource`.
+        // Keep the ones that this markdown was written with.
+        const written = sourcesOf(reportedState)
+        const markdown = serialize(doc, reportedState)
+        const prevText = prevMarkdown.markdown
+        prevMarkdown = { doc, sources: written, markdown }
+        listeners.markdownUpdated.forEach((fn) => {
+          fn(ctx, markdown, prevText, info)
+        })
+      }
+    }
+
+    // A listener can cause another report: it can dispatch while there is
+    // no wait, or call `flush`. That report is delivered after the current
+    // one, so every listener sees the reports in order.
+    let reporting = false
+    let again = false
+    const report = () => {
+      if (reporting) {
+        again = true
+        return
+      }
+      reporting = true
+      try {
+        do {
+          again = false
+          deliver()
+        } while (again)
+      } finally {
+        reporting = false
+      }
+    }
+
+    // With no wait the report is delivered from the `update` of the plugin
+    // view below. `state.apply` is too early: the state is still being
+    // built there, and a listener may dispatch.
+    const debouncedHandler = wait > 0 ? debounce(report, wait) : null
+
+    const flush = () => {
+      debouncedHandler?.cancel()
+      report()
+    }
+    listener.flusher = flush
 
     const plugin = new Plugin({
       key,
       view: () => {
         return {
+          update: () => {
+            if (!debouncedHandler) report()
+          },
           destroy: () => {
-            debouncedHandler.cancel()
+            debouncedHandler?.cancel()
+            if (listener.flusher === flush) listener.flusher = null
             listeners.destroy.forEach((fn) => fn(ctx))
           },
         }
@@ -273,7 +387,16 @@ export const listener: MilkdownPlugin = (ctx) => {
           if (!latestTr) prevState = oldState
           latestTr = tr
           latestState = newState
-          debouncedHandler()
+          // A transaction that a plugin appended follows from another
+          // one. Prosemirror names that one in the `appendedTransaction`
+          // meta, and it is always the first of the chain.
+          const root = tr.getMeta('appendedTransaction') as
+            | Transaction
+            | undefined
+          const origin = (tr.getMeta(transactionOriginMeta) ??
+            root?.getMeta(transactionOriginMeta)) as string | undefined
+          if (!origins.includes(origin)) origins.push(origin)
+          debouncedHandler?.()
         },
       },
     })

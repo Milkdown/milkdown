@@ -3,7 +3,7 @@ import type { Node, ResolvedPos } from '@milkdown/prose/model'
 import type { Transaction } from '@milkdown/prose/state'
 
 import { parserCtx } from '@milkdown/core'
-import { computeDocDiff } from '@milkdown/plugin-diff'
+import { computeDocDiff } from '@milkdown/prose'
 import { Fragment, Slice } from '@milkdown/prose/model'
 
 import type { InsertStrategy, StreamingState } from './types'

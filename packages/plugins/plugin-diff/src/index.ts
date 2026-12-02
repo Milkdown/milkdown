@@ -15,12 +15,12 @@ import { diffPlugin } from './diff-plugin'
 
 export * from './types'
 export { diffConfig } from './diff-config'
-export { computeDocDiff } from './diff-compute'
+export { computeDocDiff } from '@milkdown/prose'
 export type {
   ComputeDocDiffOptions,
   ComputeDiffRange,
   DiffIgnoreAttrs,
-} from './diff-compute'
+} from '@milkdown/prose'
 export {
   diffPlugin,
   diffPluginKey,

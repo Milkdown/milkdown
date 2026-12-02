@@ -1,9 +1,9 @@
+import { computeDocDiff } from '@milkdown/prose'
 import { Schema } from '@milkdown/prose/model'
 import { describe, expect, it } from 'vitest'
 
 import type { DiffState } from '../types'
 
-import { computeDocDiff } from '../diff-compute'
 import { getPendingChanges, isChangeRejected } from '../diff-plugin'
 
 const schema = new Schema({

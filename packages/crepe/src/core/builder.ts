@@ -21,7 +21,11 @@ import { trailing } from '@milkdown/kit/plugin/trailing'
 import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
 import { gfm } from '@milkdown/kit/preset/gfm'
-import { getMarkdown } from '@milkdown/kit/utils'
+import {
+  getMarkdown,
+  setMarkdown,
+  type SetMarkdownOptions,
+} from '@milkdown/kit/utils'
 
 import type { CrepeFeatureConfig } from '../feature'
 import type { DefineFeature } from '../feature/shared'
@@ -180,6 +184,25 @@ export class CrepeBuilder {
   /// Get the markdown content of the editor.
   getMarkdown = () => {
     return this.#editor.action(getMarkdown())
+  }
+
+  /// Set the markdown content of the editor.
+  ///
+  /// Before the editor is created, the markdown becomes its initial
+  /// content, in place of `defaultValue`. After that, it runs the
+  /// `setMarkdown` macro from `@milkdown/kit/utils`: only the parts that
+  /// differ change, the selection is kept, and the change can be undone.
+  /// See `SetMarkdownOptions` for the options. During an IME composition
+  /// the change waits for the composition to end.
+  setMarkdown = (markdown: string, options?: SetMarkdownOptions) => {
+    if (this.#editor.status !== EditorStatus.Created) {
+      this.#editor.config((ctx) => {
+        ctx.set(defaultValueCtx, markdown)
+      })
+      return this
+    }
+    this.#editor.action(setMarkdown(markdown, options))
+    return this
   }
 
   /// Register event listeners.

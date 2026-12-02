@@ -101,6 +101,10 @@ The core module for milkdown.
 @SourceParser
 @ParsedMarkdown
 
+## Transaction Origin
+
+@transactionOriginMeta
+
 ## Commands
 
 @commands

@@ -46,6 +46,8 @@
 
 @getHTML
 @getMarkdown
+@setMarkdown
+@SetMarkdownOptions
 @setMarkdownSource
 @outline
 

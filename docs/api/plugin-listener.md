@@ -25,6 +25,32 @@ Editor.make()
   .create()
 ```
 
+By default the listeners are called 200ms after the last change. Set
+`listenerConfigCtx` to wait another time, or `0` to call them right after
+each change. `flush` calls them now for the changes that wait:
+
+```typescript
+import { transactionOriginMeta } from '@milkdown/kit/core'
+import { listenerConfigCtx, listenerCtx } from '@milkdown/kit/plugin/listener'
+
+Editor.make().config((ctx) => {
+  ctx.set(listenerConfigCtx, { debounce: 500 })
+
+  ctx.get(listenerCtx).markdownUpdated((ctx, markdown, prevMarkdown, info) => {
+    // Skip the changes that the host set off itself, with
+    // `setMarkdown(markdown, { origin: 'host' })`. A plugin can have
+    // changed the document after such a change, so the markdown can
+    // still differ from the one that was set. Compare it when that
+    // matters.
+    if (info.origins.every((origin) => origin === 'host')) return
+    save(markdown)
+  })
+})
+
+// Later, for example before the page is closed:
+editor.action((ctx) => ctx.get(listenerCtx).flush())
+```
+
 ## Plugin
 
 @key
@@ -36,3 +62,11 @@ Editor.make()
 
 @ListenerManager
 @Subscribers
+@UpdatedListener
+@MarkdownUpdatedListener
+@UpdateInfo
+
+## Config
+
+@listenerConfigCtx
+@ListenerConfig

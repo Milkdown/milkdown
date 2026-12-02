@@ -1,9 +1,9 @@
-import type { Change, TokenEncoder } from '@milkdown/prose/changeset'
-import type { Mark, Node } from '@milkdown/prose/model'
+import type { Change, TokenEncoder } from '../../changeset'
+import type { Mark, Node } from '../../model'
 
-import { ChangeSet, Change as ChangeCtor } from '@milkdown/prose/changeset'
-import { Fragment, Slice } from '@milkdown/prose/model'
-import { ReplaceStep } from '@milkdown/prose/transform'
+import { ChangeSet, Change as ChangeCtor } from '../../changeset'
+import { Fragment, Slice } from '../../model'
+import { ReplaceStep } from '../../transform'
 
 /// A map of node type names to arrays of attribute keys that should be
 /// ignored when computing diffs. For example, `{ heading: ['id'] }` will

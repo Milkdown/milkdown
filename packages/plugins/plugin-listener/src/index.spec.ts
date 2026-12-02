@@ -1,0 +1,394 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+import type { Node } from '@milkdown/prose/model'
+
+import {
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+  nodesCtx,
+  prosePluginsCtx,
+  transactionOriginMeta,
+} from '@milkdown/core'
+import { Plugin } from '@milkdown/prose/state'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { ListenerConfig, ListenerManager, UpdateInfo } from '.'
+
+import { listener, listenerConfigCtx, listenerCtx } from '.'
+
+// A schema with documents of plain paragraphs, and a markdown for them.
+const nodes: ReturnType<ReturnType<(typeof nodesCtx)['create']>['get']> = [
+  [
+    'doc',
+    {
+      content: 'paragraph+',
+      parseMarkdown: {
+        match: ({ type }) => type === 'root',
+        runner: (state, node, type) => state.injectRoot(node, type),
+      },
+      toMarkdown: {
+        match: (node) => node.type.name === 'doc',
+        runner: (state, node) => state.openNode('root').next(node.content),
+      },
+    },
+  ],
+  [
+    'paragraph',
+    {
+      content: 'text*',
+      toDOM: () => ['p', 0],
+      parseMarkdown: {
+        match: ({ type }) => type === 'paragraph',
+        runner: (state, node, type) =>
+          state.openNode(type).next(node.children).closeNode(),
+      },
+      toMarkdown: {
+        match: (node) => node.type.name === 'paragraph',
+        runner: (state, node) =>
+          state.openNode('paragraph').next(node.content).closeNode(),
+      },
+    },
+  ],
+  [
+    'text',
+    {
+      parseMarkdown: {
+        match: ({ type }) => type === 'text',
+        runner: (state, node) => state.addText(node.value as string),
+      },
+      toMarkdown: {
+        match: (node) => node.type.name === 'text',
+        runner: (state, node) => state.addNode('text', undefined, node.text),
+      },
+    },
+  ],
+]
+const paragraphs: MilkdownPlugin = (ctx) => async () => {
+  ctx.update(nodesCtx, (prev) => [...prev, ...nodes])
+}
+paragraphs.meta = { package: 'test', displayName: 'Paragraphs' }
+
+// A plugin that appends a `!` at the start of the document after every
+// change that ends with `?`. `origin` is the origin that its transaction
+// names, if any.
+const follower = (origin?: string): MilkdownPlugin => {
+  const plugin: MilkdownPlugin = (ctx) => async () => {
+    ctx.update(prosePluginsCtx, (prev) => [
+      ...prev,
+      new Plugin({
+        appendTransaction: (trs, _oldState, state) => {
+          if (!trs.some((tr) => tr.docChanged)) return
+          if (!state.doc.textContent.endsWith('?')) return
+          if (state.doc.textContent.startsWith('!')) return
+          const tr = state.tr.insertText('!', 1)
+          if (origin !== undefined) tr.setMeta(transactionOriginMeta, origin)
+          return tr
+        },
+      }),
+    ])
+  }
+  plugin.meta = { package: 'test', displayName: 'Follower' }
+  return plugin
+}
+
+type Updated = [doc: Node, prevDoc: Node, info: UpdateInfo]
+type MarkdownUpdated = [
+  markdown: string,
+  prevMarkdown: string,
+  info: UpdateInfo,
+]
+
+async function createEditor(
+  config?: Partial<ListenerConfig>,
+  extra: MilkdownPlugin[] = []
+) {
+  const updated: Updated[] = []
+  const markdownUpdated: MarkdownUpdated[] = []
+  const editor = Editor.make()
+    .config((ctx) => {
+      ctx.set(defaultValueCtx, 'a')
+      if (config)
+        ctx.update(listenerConfigCtx, (prev) => ({ ...prev, ...config }))
+      ctx
+        .get(listenerCtx)
+        .updated((_, doc, prevDoc, info) => updated.push([doc, prevDoc, info]))
+        .markdownUpdated((_, markdown, prevMarkdown, info) =>
+          markdownUpdated.push([markdown, prevMarkdown, info])
+        )
+    })
+    .use(paragraphs)
+    .use(extra)
+    .use(listener)
+  await editor.create()
+
+  const view = editor.ctx.get(editorViewCtx)
+  // Type at the end of the document.
+  const type = (text: string, origin?: string, addToHistory = true) => {
+    const tr = view.state.tr.insertText(text, view.state.doc.content.size - 1)
+    if (origin !== undefined) tr.setMeta(transactionOriginMeta, origin)
+    if (!addToHistory) tr.setMeta('addToHistory', false)
+    view.dispatch(tr)
+  }
+  const flush = () => editor.ctx.get(listenerCtx).flush()
+
+  return { editor, view, updated, markdownUpdated, type, flush }
+}
+
+describe('listener', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  describe('by default', () => {
+    it('reports 200ms after the last change', async () => {
+      const { editor, updated, markdownUpdated, type } = await createEditor()
+
+      type('b')
+      vi.advanceTimersByTime(150)
+      type('c')
+      vi.advanceTimersByTime(199)
+      expect(updated).toHaveLength(0)
+
+      vi.advanceTimersByTime(1)
+      expect(updated).toHaveLength(1)
+      expect(markdownUpdated).toEqual([
+        ['abc\n', 'a\n', { origins: [undefined] }],
+      ])
+      await editor.destroy()
+    })
+
+    it('does not report a change with addToHistory set to false', async () => {
+      const { editor, updated, markdownUpdated, type } = await createEditor()
+
+      type('b', undefined, false)
+      vi.advanceTimersByTime(1000)
+
+      expect(updated).toHaveLength(0)
+      expect(markdownUpdated).toHaveLength(0)
+      await editor.destroy()
+    })
+  })
+
+  describe('flush', () => {
+    it('delivers the pending report at once, and only once', async () => {
+      const { editor, updated, markdownUpdated, type, flush } =
+        await createEditor()
+
+      type('b')
+      flush()
+      expect(updated).toHaveLength(1)
+      expect(markdownUpdated).toEqual([
+        ['ab\n', 'a\n', { origins: [undefined] }],
+      ])
+
+      vi.advanceTimersByTime(1000)
+      expect(updated).toHaveLength(1)
+      expect(markdownUpdated).toHaveLength(1)
+      await editor.destroy()
+    })
+
+    it('calls nobody when nothing is pending', async () => {
+      const { editor, updated, markdownUpdated, flush } = await createEditor()
+
+      flush()
+
+      expect(updated).toHaveLength(0)
+      expect(markdownUpdated).toHaveLength(0)
+      await editor.destroy()
+    })
+
+    it('does nothing before the editor is created', async () => {
+      let manager: ListenerManager | undefined
+      const editor = Editor.make()
+        .config((ctx) => {
+          manager = ctx.get(listenerCtx)
+          expect(() => manager!.flush()).not.toThrow()
+        })
+        .use(paragraphs)
+        .use(listener)
+      await editor.create()
+      expect(manager).toBeDefined()
+      await editor.destroy()
+    })
+
+    it('does nothing after the editor is destroyed', async () => {
+      const { editor, updated, type, flush } = await createEditor()
+      const manager = editor.ctx.get(listenerCtx)
+      type('b')
+      await editor.destroy()
+
+      expect(() => manager.flush()).not.toThrow()
+      expect(() => flush()).not.toThrow()
+      vi.advanceTimersByTime(1000)
+      expect(updated).toHaveLength(0)
+    })
+
+    it('can be called from inside a listener', async () => {
+      const { editor, view, markdownUpdated, type, flush } =
+        await createEditor()
+      let nested = false
+      editor.ctx.get(listenerCtx).markdownUpdated(() => {
+        if (nested) return
+        nested = true
+        // A change from a listener, reported right away.
+        view.dispatch(view.state.tr.insertText('!', 1))
+        flush()
+      })
+
+      type('b')
+      flush()
+
+      expect(markdownUpdated.map(([markdown]) => markdown)).toEqual([
+        'ab\n',
+        '!ab\n',
+      ])
+      expect(markdownUpdated[1]![1]).toBe('ab\n')
+      vi.advanceTimersByTime(1000)
+      expect(markdownUpdated).toHaveLength(2)
+      await editor.destroy()
+    })
+  })
+
+  describe('listenerConfigCtx', () => {
+    it('reports synchronously with debounce set to 0', async () => {
+      const { editor, updated, markdownUpdated, type } = await createEditor({
+        debounce: 0,
+      })
+
+      type('b')
+      expect(updated).toHaveLength(1)
+      expect(markdownUpdated).toEqual([
+        ['ab\n', 'a\n', { origins: [undefined] }],
+      ])
+
+      type('c', 'agent')
+      expect(markdownUpdated).toHaveLength(2)
+      expect(markdownUpdated[1]).toEqual([
+        'abc\n',
+        'ab\n',
+        { origins: ['agent'] },
+      ])
+      await editor.destroy()
+    })
+
+    it('lets a listener dispatch with debounce set to 0', async () => {
+      const { editor, view, markdownUpdated, type } = await createEditor({
+        debounce: 0,
+      })
+      let nested = false
+      editor.ctx.get(listenerCtx).updated(() => {
+        if (nested) return
+        nested = true
+        view.dispatch(view.state.tr.insertText('!', 1))
+      })
+
+      type('b')
+
+      expect(markdownUpdated.map(([markdown]) => markdown)).toEqual([
+        'ab\n',
+        '!ab\n',
+      ])
+      await editor.destroy()
+    })
+
+    it('waits for a custom time', async () => {
+      const { editor, updated, type } = await createEditor({ debounce: 500 })
+
+      type('b')
+      vi.advanceTimersByTime(499)
+      expect(updated).toHaveLength(0)
+      vi.advanceTimersByTime(1)
+      expect(updated).toHaveLength(1)
+      await editor.destroy()
+    })
+  })
+
+  describe('origins', () => {
+    it('lists the origins of the reported changes in order, each once', async () => {
+      const { editor, updated, markdownUpdated, type } = await createEditor()
+
+      type('b', 'agent')
+      type('c')
+      type('d', 'remote')
+      type('e', 'agent')
+      type('f')
+      vi.advanceTimersByTime(200)
+
+      const origins = ['agent', undefined, 'remote']
+      expect(updated[0]![2]).toEqual({ origins })
+      expect(markdownUpdated[0]![2]).toEqual({ origins })
+      await editor.destroy()
+    })
+
+    it('starts again for the next report', async () => {
+      const { editor, markdownUpdated, type } = await createEditor()
+
+      type('b', 'agent')
+      vi.advanceTimersByTime(200)
+      type('c')
+      vi.advanceTimersByTime(200)
+
+      expect(markdownUpdated.map(([, , info]) => info.origins)).toEqual([
+        ['agent'],
+        [undefined],
+      ])
+      await editor.destroy()
+    })
+
+    it('counts an appended transaction for the origin of the one it follows', async () => {
+      const { editor, markdownUpdated, type } = await createEditor(undefined, [
+        follower(),
+      ])
+
+      type('?', 'host')
+      vi.advanceTimersByTime(200)
+
+      expect(markdownUpdated).toEqual([['!a?\n', 'a\n', { origins: ['host'] }]])
+      await editor.destroy()
+    })
+
+    it('has no origin for a transaction appended to one without an origin', async () => {
+      const { editor, markdownUpdated, type } = await createEditor(undefined, [
+        follower(),
+      ])
+
+      type('?')
+      vi.advanceTimersByTime(200)
+
+      expect(markdownUpdated).toEqual([
+        ['!a?\n', 'a\n', { origins: [undefined] }],
+      ])
+      await editor.destroy()
+    })
+
+    it('keeps the origin that an appended transaction names itself', async () => {
+      const { editor, markdownUpdated, type } = await createEditor(undefined, [
+        follower('plugin'),
+      ])
+
+      type('?', 'host')
+      vi.advanceTimersByTime(200)
+
+      expect(markdownUpdated).toEqual([
+        ['!a?\n', 'a\n', { origins: ['host', 'plugin'] }],
+      ])
+      await editor.destroy()
+    })
+
+    it('leaves out changes that are not reported', async () => {
+      const { editor, markdownUpdated, type } = await createEditor()
+
+      type('b', 'host', false)
+      type('c', 'agent')
+      vi.advanceTimersByTime(200)
+
+      expect(markdownUpdated).toEqual([
+        ['abc\n', 'a\n', { origins: ['agent'] }],
+      ])
+      await editor.destroy()
+    })
+  })
+})

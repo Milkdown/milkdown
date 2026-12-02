@@ -1110,6 +1110,9 @@ const editor = new Crepe({
 // Get markdown content
 const markdown = editor.getMarkdown()
 
+// Set markdown content. Only the parts that differ change.
+editor.setMarkdown('# Hello Milkdown', { origin: 'host' })
+
 // Set readonly mode
 editor.setReadonly(true)
 
@@ -1214,6 +1217,8 @@ Other variables follow the same pattern, e.g. `--crepe-font-default`,
 @CrepeBuilder
 
 @CrepeBuilderConfig
+
+@SetMarkdownOptions
 
 @useCrepe
 
