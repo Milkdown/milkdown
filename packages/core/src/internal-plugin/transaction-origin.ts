@@ -8,7 +8,7 @@
 /// `setMarkdown` from `@milkdown/utils` sets it, and
 /// `@milkdown/plugin-listener` reports it to its listeners. The listener
 /// plugin counts a transaction that a plugin appended for the origin of
-/// the transaction it follows.
+/// the transaction that set the chain off.
 ///
 /// ```typescript
 /// view.dispatch(tr.setMeta(transactionOriginMeta, 'agent'))

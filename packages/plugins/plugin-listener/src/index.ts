@@ -21,9 +21,11 @@ export interface UpdateInfo {
   /// first appeared. `undefined` stands for a transaction without an origin.
   /// The origin of a transaction is its `transactionOriginMeta`.
   ///
-  /// A transaction that a plugin appends to another one, with
-  /// `appendTransaction`, counts for the origin of the transaction it
-  /// follows, unless it names an origin itself. So an origin tells who
+  /// A transaction that a plugin appends, with `appendTransaction`,
+  /// counts for the origin of the transaction that set the chain off,
+  /// unless it names an origin itself. That is the first transaction of
+  /// the chain, also when other appended transactions lie in between. So
+  /// an origin tells who
   /// set the change off, not who made every part of it: the plugin can
   /// have changed the document further. To know whether the editor has
   /// the markdown that you gave it, compare the markdown.
@@ -139,7 +141,12 @@ export class ListenerManager {
   ///
   /// Changes are collected and reported together after
   /// `listenerConfigCtx.debounce` milliseconds without a change. A
-  /// transaction with `addToHistory` set to `false` is not reported.
+  /// transaction with `addToHistory` set to `false` is not reported, and
+  /// neither is one that a plugin appends to it: the history leaves both
+  /// out in the same way.
+  ///
+  /// Every listener is called, also when one before it throws. The first
+  /// error is thrown again after the last listener has run.
   updated = (fn: UpdatedListener) => {
     this.updatedListeners.push(fn)
     return this
@@ -259,23 +266,14 @@ export const listener: MilkdownPlugin = (ctx) => {
     const deliver = () => {
       if (!latestTr) return
       const { doc } = latestTr
-      // Take what this report is about first: a listener can dispatch, and
-      // what it dispatches belongs to the next report.
-      const reportedState = latestState
-      const info: UpdateInfo = { origins }
       const before = prevDoc
-      prevDoc = doc
-      latestTr = null
-      latestState = null
-      origins = []
+      const changed = !!before && !before.eq(doc)
 
-      if (listeners.updated.length > 0 && before && !before.eq(doc)) {
-        listeners.updated.forEach((fn) => {
-          fn(ctx, doc, before, info)
-        })
-      }
-
-      if (listeners.markdownUpdated.length > 0 && before && !before.eq(doc)) {
+      // Write the markdown before anything is taken as reported. If the
+      // serializer throws, the changes still wait, and a later report or
+      // `flush` tries again.
+      let texts: { markdown: string; prevText: string } | null = null
+      if (changed && listeners.markdownUpdated.length > 0) {
         const sources = sourcesOf(prevState)
         if (prevMarkdown?.doc !== before || prevMarkdown.sources !== sources)
           prevMarkdown = {
@@ -285,14 +283,44 @@ export const listener: MilkdownPlugin = (ctx) => {
           }
         // A listener can change the sources, with `setMarkdownSource`.
         // Keep the ones that this markdown was written with.
-        const written = sourcesOf(reportedState)
-        const markdown = serialize(doc, reportedState)
-        const prevText = prevMarkdown.markdown
+        const written = sourcesOf(latestState)
+        const markdown = serialize(doc, latestState)
+        texts = { markdown, prevText: prevMarkdown.markdown }
         prevMarkdown = { doc, sources: written, markdown }
+      }
+
+      // Take what this report is about before a listener runs: a listener
+      // can dispatch, and what it dispatches belongs to the next report.
+      const info: UpdateInfo = { origins }
+      prevDoc = doc
+      latestTr = null
+      latestState = null
+      origins = []
+
+      // A listener that throws must not keep the report from the ones
+      // after it: the report is taken, and nobody gets it a second time.
+      const errors: unknown[] = []
+      const call = (fn: () => void) => {
+        try {
+          fn()
+        } catch (error) {
+          errors.push(error)
+        }
+      }
+
+      if (changed)
+        listeners.updated.forEach((fn) => {
+          call(() => fn(ctx, doc, before, info))
+        })
+
+      if (texts) {
+        const { markdown, prevText } = texts
         listeners.markdownUpdated.forEach((fn) => {
-          fn(ctx, markdown, prevText, info)
+          call(() => fn(ctx, markdown, prevText, info))
         })
       }
+
+      if (errors.length > 0) throw errors[0]
     }
 
     // A listener can cause another report: it can dispatch while there is
@@ -376,9 +404,19 @@ export const listener: MilkdownPlugin = (ctx) => {
             prevSelection = currentSelection
           }
 
+          // A transaction that a plugin appended follows from another
+          // one. Prosemirror names that one in the `appendedTransaction`
+          // meta, and it is always the first of the chain.
+          const root = tr.getMeta('appendedTransaction') as
+            | Transaction
+            | undefined
+
+          // What stays out of the history is not reported. As in the
+          // history, that goes for what a plugin appends to it as well.
           if (
             !(tr.docChanged || tr.storedMarksSet) ||
-            tr.getMeta('addToHistory') === false
+            tr.getMeta('addToHistory') === false ||
+            root?.getMeta('addToHistory') === false
           )
             return
 
@@ -387,12 +425,6 @@ export const listener: MilkdownPlugin = (ctx) => {
           if (!latestTr) prevState = oldState
           latestTr = tr
           latestState = newState
-          // A transaction that a plugin appended follows from another
-          // one. Prosemirror names that one in the `appendedTransaction`
-          // meta, and it is always the first of the chain.
-          const root = tr.getMeta('appendedTransaction') as
-            | Transaction
-            | undefined
           const origin = (tr.getMeta(transactionOriginMeta) ??
             root?.getMeta(transactionOriginMeta)) as string | undefined
           if (!origins.includes(origin)) origins.push(origin)

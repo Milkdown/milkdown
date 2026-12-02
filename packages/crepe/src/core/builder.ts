@@ -65,6 +65,11 @@ export class CrepeBuilder {
   /// @internal
   #editable = true
 
+  /// @internal
+  /// What was asked for while the editor was being created, and has to
+  /// wait for the created editor.
+  #afterCreate: Array<() => void> = []
+
   /// The constructor of the crepe builder.
   /// You can pass configs to the builder to configure the editor.
   constructor({
@@ -148,8 +153,22 @@ export class CrepeBuilder {
   }
 
   /// Create the editor.
-  create = () => {
-    return this.#editor.create()
+  create = async () => {
+    let editor: Editor
+    try {
+      editor = await this.#editor.create()
+    } catch (error) {
+      this.#afterCreate = []
+      throw error
+    }
+    // A second call during a creation comes back at once, before the
+    // editor is there. The call that created the editor runs what waits.
+    if (editor.status === EditorStatus.Created) {
+      const waiting = this.#afterCreate
+      this.#afterCreate = []
+      waiting.forEach((run) => run())
+    }
+    return editor
   }
 
   /// Destroy the editor.
@@ -194,20 +213,42 @@ export class CrepeBuilder {
   /// differ change, the selection is kept, and the change can be undone.
   /// See `SetMarkdownOptions` for the options. During an IME composition
   /// the change waits for the composition to end.
+  ///
+  /// While `create` is running, the markdown waits for the editor and is
+  /// then set in the same way as after the creation.
   setMarkdown = (markdown: string, options?: SetMarkdownOptions) => {
-    if (this.#editor.status !== EditorStatus.Created) {
-      this.#editor.config((ctx) => {
-        ctx.set(defaultValueCtx, markdown)
-      })
-      return this
+    const apply = () => {
+      this.#editor.action(setMarkdown(markdown, options))
     }
-    this.#editor.action(setMarkdown(markdown, options))
+    switch (this.#editor.status) {
+      case EditorStatus.Created:
+        apply()
+        break
+      // The creation has read its config already. A config that is added
+      // now would only count for the next creation.
+      case EditorStatus.OnCreate:
+        this.#afterCreate.push(apply)
+        break
+      default:
+        this.#editor.config((ctx) => {
+          ctx.set(defaultValueCtx, markdown)
+        })
+    }
     return this
   }
 
   /// Register event listeners.
+  ///
+  /// Before the editor is created, the listeners are kept for every
+  /// creation. After that, and while `create` is running, they are added
+  /// to the editor that is there, and a `beforeMount` or `mounted`
+  /// listener can be too late for it.
   on = (fn: (api: ListenerManager) => void) => {
-    if (this.#editor.status !== EditorStatus.Created) {
+    const { status } = this.#editor
+    // During the creation the listener manager exists already, and the
+    // creation has read its config: a config that is added now would only
+    // count for the next creation.
+    if (status !== EditorStatus.Created && status !== EditorStatus.OnCreate) {
       this.#editor.config((ctx) => {
         const listener = ctx.get(listenerCtx)
         fn(listener)

@@ -38,6 +38,60 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('sets the markdown that is given while the editor is being created', async () => {
+    const builder = new CrepeBuilder({ defaultValue: '# Old\n' })
+    const creating = builder.create()
+    try {
+      builder.setMarkdown('# New\n')
+      await creating
+      expect(builder.getMarkdown()).toBe('# New\n')
+
+      // It was no config: a creation after this one starts from the
+      // default value again.
+      await builder.create()
+      expect(builder.getMarkdown()).toBe('# Old\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('adds a listener that is given while the editor is being created', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    const creating = builder.create()
+    try {
+      builder.on((listener) => {
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+      await creating
+
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual(['b\n'])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('reports nothing for a change that stays out of the history', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    builder.on((listener) => {
+      listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+    })
+    await builder.create()
+    try {
+      // The trailing plugin appends a paragraph after the list. That is
+      // part of the same change.
+      builder.setMarkdown('- a\n- b\n', { addToHistory: false })
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(builder.getMarkdown()).toBe('- a\n- b\n')
+      expect(seen).toEqual([])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('passes the options to the macro', async () => {
     const builder = new CrepeBuilder({
       defaultValue: 'a\n',

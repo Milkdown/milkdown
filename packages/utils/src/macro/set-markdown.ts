@@ -52,8 +52,8 @@ const composeEndEvents = [
 ] as const
 
 // The DOM event on the editor that tells the calls which wait for a
-// composition to end that a later call was applied at once. They drop
-// themselves then.
+// composition to end that a later call was made. They drop themselves
+// then.
 const supersededEvent = 'milkdown-set-markdown-superseded'
 
 /// Set the markdown content of the editor. It returns a function that runs
@@ -82,9 +82,8 @@ const supersededEvent = 'milkdown-set-markdown-superseded'
 /// not changed at once: changing it would break the composition. The
 /// markdown is applied after the composition has ended, against the
 /// document of that time, and replaces the composed text if the markdown
-/// does not have it. Calls that wait are applied in the order they were
-/// made, so the last one wins. A call that is applied at once drops the
-/// calls that still wait. Nothing is applied if the editor is
+/// does not have it. A later call drops every call that still waits, so
+/// only the last one is applied. Nothing is applied if the editor is
 /// destroyed in the meantime. Set `deferWhileComposing` to `false` to
 /// change the document at once anyway.
 ///
@@ -93,8 +92,9 @@ const supersededEvent = 'milkdown-set-markdown-superseded'
 /// for a composition to end, or could not be parsed.
 ///
 /// `@milkdown/plugin-listener` does not report a transaction that has
-/// `addToHistory` set to `false`. With `addToHistory: false` no `updated`
-/// or `markdownUpdated` listener is called for this change. To get the
+/// `addToHistory` set to `false`, nor one that a plugin appends to it.
+/// With `addToHistory: false` no `updated` or `markdownUpdated` listener
+/// is called for this change. To get the
 /// report and still tell your own changes apart, set an `origin` and read
 /// it from the info that the listeners get.
 ///
@@ -109,6 +109,11 @@ export function setMarkdown(
   return (ctx: Ctx): boolean => {
     const view = ctx.get(editorViewCtx)
 
+    // A call that still waits for a composition to end was made before
+    // this one. It must not undo this one later, so only the last call
+    // is ever applied.
+    view.dom.dispatchEvent(new Event(supersededEvent))
+
     if (options.deferWhileComposing !== false && view.composing) {
       deferUntilComposed(view, () =>
         applyMarkdown(ctx, view, markdown, options)
@@ -116,17 +121,13 @@ export function setMarkdown(
       return false
     }
 
-    // A call that still waits for a composition to end was made before
-    // this one. It must not undo this one later.
-    view.dom.dispatchEvent(new Event(supersededEvent))
     return applyMarkdown(ctx, view, markdown, options)
   }
 }
 
 // Apply `run` once the composition of `view` has ended and prosemirror-view
 // has read the composed text into the document. All the state is in this
-// closure, so each deferred call waits on its own, and the calls are
-// applied in the order they were made.
+// closure. At most one call waits at a time: a later call drops it.
 //
 // prosemirror-view (`src/input.ts`) leaves a composition in its
 // `compositionend` handler, `leaveComposition`: `view.composing` turns
@@ -153,8 +154,8 @@ export function setMarkdown(
 // without input (`timeoutComposition`), or when a new state is set while
 // marks are stored. A slow poll finds those and then waits the same delay.
 //
-// A call that is applied at once, after the composition has ended but
-// before this one ran, drops this one, so the last call still wins.
+// A later call drops this one, whether it is applied at once or waits
+// itself, so the last call wins.
 function deferUntilComposed(view: EditorView, run: () => void) {
   const dom = view.dom
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -181,16 +182,12 @@ function deferUntilComposed(view: EditorView, run: () => void) {
     timer = setTimeout(check, composeEndDelay)
   }
 
-  // The polls of all deferred calls run at the same moments, the
-  // multiples of the interval, so they find the end of a composition at
-  // the same time and keep the order of the calls.
   const schedulePoll = () => {
-    const wait = composePollInterval - (Date.now() % composePollInterval)
     poll = setTimeout(() => {
       if (view.isDestroyed) return cleanup()
       if (!view.composing && timer === undefined) onEvent()
       schedulePoll()
-    }, wait)
+    }, composePollInterval)
   }
 
   composeEndEvents.forEach((type) => dom.addEventListener(type, onEvent))

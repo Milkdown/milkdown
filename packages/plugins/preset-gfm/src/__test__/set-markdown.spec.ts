@@ -366,7 +366,7 @@ describe('setMarkdown', () => {
       })
     })
 
-    it('applies the calls in order, so the last one wins', async () => {
+    it('applies only the last of the calls that wait', async () => {
       await withEditor(before, async (editor) => {
         const view = viewOf(editor)
         const last = 'The last call.\n'
@@ -374,10 +374,16 @@ describe('setMarkdown', () => {
 
         expect(editor.action(setMarkdown(after))).toBe(false)
         expect(editor.action(setMarkdown(last))).toBe(false)
+        const dispatch = vi.spyOn(view, 'dispatch')
         endComposition(editor)
         await wait(100)
 
         expect(view.state.doc.eq(parse(editor, last))).toBe(true)
+        // The first call was dropped: it changed the document at no time.
+        const changes = dispatch.mock.calls.filter(([tr]) => tr.docChanged)
+        expect(changes.every(([tr]) => tr.doc.eq(parse(editor, last)))).toBe(
+          true
+        )
       })
     })
 
