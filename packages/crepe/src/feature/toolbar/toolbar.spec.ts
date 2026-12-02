@@ -5,7 +5,7 @@ import { test, expect, describe } from 'vitest'
 
 import type { ToolbarItem } from './config'
 
-import { Crepe } from '../../core'
+import { createCrepe } from '../../__test__/create-crepe'
 import { CrepeFeature } from '../../feature'
 import { formatKeymapShortcut, keymapRef } from '../../utils/keyboard-shortcut'
 import { getGroups } from './config'
@@ -31,14 +31,14 @@ function itemByKey(key: string, config?: Config, ctx?: Ctx) {
 
 /// LaTeX is on by default, so a plain instance is enough to reach that item.
 async function ctxWithLatex() {
-  const crepe = new Crepe()
+  const crepe = createCrepe()
   await crepe.create()
   return crepe.editor.ctx
 }
 
 /// The AI item only renders when the feature is on *and* a provider is set.
 async function ctxWithAI() {
-  const crepe = new Crepe({
+  const crepe = createCrepe({
     features: { [CrepeFeature.AI]: true },
     featureConfigs: {
       [CrepeFeature.AI]: {

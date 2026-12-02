@@ -2,10 +2,10 @@ import '@testing-library/jest-dom/vitest'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { test, expect, describe } from 'vitest'
 
-import { Crepe } from '../../core'
+import { createCrepe } from '../../__test__/create-crepe'
 
 test('show placeholder in empty editor', async () => {
-  const crepe = new Crepe()
+  const crepe = createCrepe()
   await crepe.create()
 
   const view = crepe.editor.ctx.get(editorViewCtx)
@@ -14,7 +14,7 @@ test('show placeholder in empty editor', async () => {
 
 describe('hide placeholder in readonly editor', () => {
   test('hide before create', async () => {
-    const crepe = new Crepe()
+    const crepe = createCrepe()
     crepe.setReadonly(true)
     await crepe.create()
 
@@ -23,7 +23,7 @@ describe('hide placeholder in readonly editor', () => {
   })
 
   test('hide after create', async () => {
-    const crepe = new Crepe()
+    const crepe = createCrepe()
     await crepe.create()
 
     crepe.setReadonly(true)

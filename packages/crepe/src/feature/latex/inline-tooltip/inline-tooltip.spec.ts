@@ -5,7 +5,7 @@ import { editorViewCtx } from '@milkdown/kit/core'
 import { NodeSelection } from '@milkdown/kit/prose/state'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import { Crepe } from '../../../core'
+import { createCrepe } from '../../../__test__/create-crepe'
 import { mathInlineId } from '../inline-latex'
 
 function waitForAsync() {
@@ -30,7 +30,7 @@ describe('latex inline tooltip', () => {
   })
 
   test('should show in edit mode', async () => {
-    const crepe = new Crepe({
+    const crepe = createCrepe({
       defaultValue: '$x$',
     })
 
@@ -55,7 +55,7 @@ describe('latex inline tooltip', () => {
   })
 
   test('should not show in readonly editor', async () => {
-    const crepe = new Crepe({
+    const crepe = createCrepe({
       defaultValue: '$x$',
     }).setReadonly(true)
 

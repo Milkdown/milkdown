@@ -4,7 +4,7 @@ import { editorViewCtx } from '@milkdown/kit/core'
 import { linkSchema } from '@milkdown/kit/preset/commonmark'
 import { afterEach, describe, expect, test } from 'vitest'
 
-import { Crepe } from '../../core'
+import { createCrepe } from '../../__test__/create-crepe'
 
 function waitForAsync() {
   return new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -20,7 +20,7 @@ describe('link tooltip edit', () => {
   })
 
   test('inserts URL as linked text when selection is empty', async () => {
-    const crepe = new Crepe({ defaultValue: 'hello' })
+    const crepe = createCrepe({ defaultValue: 'hello' })
 
     await crepe.create()
     await waitForAsync()
@@ -60,7 +60,7 @@ describe('link tooltip edit', () => {
   })
 
   test('does nothing when confirming an empty URL on empty selection', async () => {
-    const crepe = new Crepe({ defaultValue: 'hello' })
+    const crepe = createCrepe({ defaultValue: 'hello' })
 
     await crepe.create()
     await waitForAsync()
@@ -81,7 +81,7 @@ describe('link tooltip edit', () => {
   })
 
   test('closes the edit tooltip when clicking outside', async () => {
-    const crepe = new Crepe({ defaultValue: 'hello world' })
+    const crepe = createCrepe({ defaultValue: 'hello world' })
 
     await crepe.create()
     await waitForAsync()
@@ -100,7 +100,7 @@ describe('link tooltip edit', () => {
   })
 
   test('keeps the edit tooltip open when clicking inside it', async () => {
-    const crepe = new Crepe({ defaultValue: 'hello world' })
+    const crepe = createCrepe({ defaultValue: 'hello world' })
 
     await crepe.create()
     await waitForAsync()
