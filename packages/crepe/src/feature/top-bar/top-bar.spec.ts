@@ -3,7 +3,9 @@ import { editorViewCtx } from '@milkdown/kit/core'
 import { describe, expect, test } from 'vitest'
 import { nextTick } from 'vue'
 
-import { Crepe } from '../../core'
+import type { Crepe } from '../../core'
+
+import { createCrepe } from '../../__test__/create-crepe'
 import { CrepeFeature } from '../index'
 
 function topBarItems(crepe: Crepe) {
@@ -13,7 +15,7 @@ function topBarItems(crepe: Crepe) {
 }
 
 function createWithTopBar() {
-  return new Crepe({ features: { [CrepeFeature.TopBar]: true } })
+  return createCrepe({ features: { [CrepeFeature.TopBar]: true } })
 }
 
 describe('top bar and readonly mode', () => {
