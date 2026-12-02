@@ -199,6 +199,29 @@ describe('listener', () => {
     })
   })
 
+  describe('a listener that throws with no wait', () => {
+    it('does not keep back the report of what it dispatched', async () => {
+      const { editor, view, markdownUpdated, type } = await createEditor({
+        debounce: 0,
+      })
+      let thrown = false
+      editor.ctx.get(listenerCtx).updated(() => {
+        if (thrown) return
+        thrown = true
+        view.dispatch(view.state.tr.insertText('!', 1))
+        throw new Error('listener')
+      })
+
+      expect(() => type('b')).toThrow('listener')
+
+      expect(markdownUpdated.map(([markdown]) => markdown)).toEqual([
+        'ab\n',
+        '!ab\n',
+      ])
+      await editor.destroy()
+    })
+  })
+
   describe('flush', () => {
     it('delivers the pending report at once, and only once', async () => {
       const { editor, updated, markdownUpdated, type, flush } =
@@ -406,47 +429,47 @@ describe('listener', () => {
     })
 
     it('takes the origin of the first transaction of a chain', async () => {
-      // Two plugins append in turn: the first names an origin, the second
-      // does not. The second counts for the transaction that set the chain
-      // off, not for the one of the first plugin.
-      const second: MilkdownPlugin = (ctx) => async () => {
+      // The first transaction names `host` and changes no text, so it is
+      // not reported itself. A plugin appends `!` and names `plugin`.
+      // Another plugin then appends `z` and names nothing. That last one
+      // counts for `host`, the first of the chain, and not for `plugin`,
+      // the one right before it.
+      const chain: MilkdownPlugin = (ctx) => async () => {
         ctx.update(prosePluginsCtx, (prev) => [
           ...prev,
           new Plugin({
             appendTransaction: (trs, _oldState, state) => {
-              if (!trs.some((tr) => tr.getMeta(transactionOriginMeta))) return
-              if (state.doc.textContent.startsWith('#')) return
-              if (!state.doc.textContent.startsWith('!')) return
-              return state.tr.insertText('#', 1)
+              if (!trs.some((tr) => tr.getMeta('kick'))) return
+              return state.tr
+                .insertText('!', 1)
+                .setMeta(transactionOriginMeta, 'plugin')
+            },
+          }),
+          new Plugin({
+            appendTransaction: (_trs, _oldState, state) => {
+              const text = state.doc.textContent
+              if (!text.includes('!') || text.includes('z')) return
+              return state.tr.insertText('z', 1)
             },
           }),
         ])
       }
-      second.meta = { package: 'test', displayName: 'Second' }
-      const { editor, view, markdownUpdated, type } = await createEditor(
-        undefined,
-        [follower('plugin'), second]
-      )
-      // The origin that each transaction of the chain names itself.
-      const seen: (string | undefined)[] = []
-      view.setProps({
-        dispatchTransaction: (tr) => {
-          const { state, transactions } = view.state.applyTransaction(tr)
-          transactions.forEach((each) =>
-            seen.push(each.getMeta(transactionOriginMeta))
-          )
-          view.updateState(state)
-        },
-      })
+      chain.meta = { package: 'test', displayName: 'Chain' }
+      const { editor, view, markdownUpdated } = await createEditor(undefined, [
+        chain,
+      ])
 
-      type('?', 'host')
+      view.dispatch(
+        view.state.tr
+          .setMeta('kick', true)
+          .setMeta(transactionOriginMeta, 'host')
+      )
       vi.advanceTimersByTime(200)
 
-      expect(view.state.doc.textContent).toBe('#!a?')
-      expect(seen).toEqual(['host', 'plugin', undefined])
-      expect(markdownUpdated.at(-1)![2]).toEqual({
-        origins: ['host', 'plugin'],
-      })
+      expect(view.state.doc.textContent).toBe('z!a')
+      expect(markdownUpdated).toEqual([
+        ['z!a\n', 'a\n', { origins: ['plugin', 'host'] }],
+      ])
       await editor.destroy()
     })
 

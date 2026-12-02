@@ -66,9 +66,10 @@ export class CrepeBuilder {
   #editable = true
 
   /// @internal
-  /// What was asked for while the editor was being created, and has to
-  /// wait for the created editor.
-  #afterCreate: Array<() => void> = []
+  /// The markdown that was set while the editor was being created. It
+  /// waits for the created editor. Only the last one is kept: it would
+  /// replace the ones before it anyway.
+  #afterCreate: (() => void) | null = null
 
   /// The constructor of the crepe builder.
   /// You can pass configs to the builder to configure the editor.
@@ -158,15 +159,15 @@ export class CrepeBuilder {
     try {
       editor = await this.#editor.create()
     } catch (error) {
-      this.#afterCreate = []
+      this.#afterCreate = null
       throw error
     }
     // A second call during a creation comes back at once, before the
     // editor is there. The call that created the editor runs what waits.
     if (editor.status === EditorStatus.Created) {
       const waiting = this.#afterCreate
-      this.#afterCreate = []
-      waiting.forEach((run) => run())
+      this.#afterCreate = null
+      waiting?.()
     }
     return editor
   }
@@ -215,7 +216,8 @@ export class CrepeBuilder {
   /// the change waits for the composition to end.
   ///
   /// While `create` is running, the markdown waits for the editor and is
-  /// then set in the same way as after the creation.
+  /// then set in the same way as after the creation. Of several calls in
+  /// that time only the last one is applied.
   setMarkdown = (markdown: string, options?: SetMarkdownOptions) => {
     const apply = () => {
       this.#editor.action(setMarkdown(markdown, options))
@@ -227,7 +229,7 @@ export class CrepeBuilder {
       // The creation has read its config already. A config that is added
       // now would only count for the next creation.
       case EditorStatus.OnCreate:
-        this.#afterCreate.push(apply)
+        this.#afterCreate = apply
         break
       default:
         this.#editor.config((ctx) => {

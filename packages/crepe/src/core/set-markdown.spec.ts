@@ -55,6 +55,27 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('applies only the last markdown that is given during the creation', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    const creating = builder.create()
+    try {
+      builder.on((listener) => {
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+      builder.setMarkdown('first\n')
+      builder.setMarkdown('second\n')
+      await creating
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+
+      expect(builder.getMarkdown()).toBe('second\n')
+      // The first one never was the content.
+      expect(seen).toEqual(['second\n'])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('adds a listener that is given while the editor is being created', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     const seen: string[] = []

@@ -325,7 +325,9 @@ export const listener: MilkdownPlugin = (ctx) => {
 
     // A listener can cause another report: it can dispatch while there is
     // no wait, or call `flush`. That report is delivered after the current
-    // one, so every listener sees the reports in order.
+    // one, so every listener sees the reports in order. An error does not
+    // stop the reports that wait: with no wait nothing else would deliver
+    // them. The first error is thrown again when all of them are out.
     let reporting = false
     let again = false
     const report = () => {
@@ -334,14 +336,20 @@ export const listener: MilkdownPlugin = (ctx) => {
         return
       }
       reporting = true
+      const errors: unknown[] = []
       try {
         do {
           again = false
-          deliver()
+          try {
+            deliver()
+          } catch (error) {
+            errors.push(error)
+          }
         } while (again)
       } finally {
         reporting = false
       }
+      if (errors.length > 0) throw errors[0]
     }
 
     // With no wait the report is delivered from the `update` of the plugin
