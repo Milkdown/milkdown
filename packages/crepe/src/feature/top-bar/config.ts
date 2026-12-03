@@ -1,37 +1,31 @@
 import type { Ctx } from '@milkdown/kit/ctx'
-import type { MarkType } from '@milkdown/kit/prose/model'
 
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { toggleLinkCommand } from '@milkdown/kit/component/link-tooltip'
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import {
   addBlockTypeCommand,
-  blockquoteSchema,
-  bulletListSchema,
   codeBlockSchema,
   headingSchema,
   hrSchema,
-  listItemSchema,
-  orderedListSchema,
   paragraphSchema,
   selectTextNearPosCommand,
   setBlockTypeCommand,
-  wrapInBlockTypeCommand,
+  toggleBlockquoteCommand,
+  toggleBulletListCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
+  toggleOrderedListCommand,
   toggleStrongCommand,
-  emphasisSchema,
-  inlineCodeSchema,
-  strongSchema,
   linkSchema,
-  isMarkSelectedCommand,
 } from '@milkdown/kit/preset/commonmark'
 import {
-  strikethroughSchema,
-  toggleStrikethroughCommand,
   createTable,
+  getGfmFormat,
+  toggleStrikethroughCommand,
+  toggleTaskListCommand,
 } from '@milkdown/kit/preset/gfm'
-import { TextSelection } from '@milkdown/kit/prose/state'
+import { isMarkActive } from '@milkdown/kit/prose'
 
 import type { TopBarFeatureConfig } from '.'
 
@@ -122,30 +116,6 @@ export function setHeading(ctx: Ctx, level: number | null) {
   }
 }
 
-function isMarkActive(ctx: Ctx, markType: MarkType): boolean {
-  const commands = ctx.get(commandsCtx)
-  const selected = commands.call(isMarkSelectedCommand.key, markType)
-  if (selected) return true
-
-  const view = ctx.get(editorViewCtx)
-  const { state } = view
-
-  // Check stored marks (pending marks for next input)
-  if (state.storedMarks) {
-    return state.storedMarks.some((m) => m.type === markType)
-  }
-
-  // Check marks at cursor position (collapsed selection inside marked text)
-  if (state.selection instanceof TextSelection) {
-    const { $cursor } = state.selection
-    if ($cursor) {
-      return $cursor.marks().some((m) => m.type === markType)
-    }
-  }
-
-  return false
-}
-
 export function buildHeadingSelector(
   headingOptions?: HeadingOption[],
   chevronIcon?: string
@@ -181,7 +151,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     .addGroup('formatting', 'Formatting')
     .addItem('bold', {
       icon: config?.boldIcon ?? boldIcon,
-      active: (ctx) => isMarkActive(ctx, strongSchema.type(ctx)),
+      active: (ctx) => getGfmFormat(ctx).strong,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
         commands.call(toggleStrongCommand.key)
@@ -189,7 +159,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('italic', {
       icon: config?.italicIcon ?? italicIcon,
-      active: (ctx) => isMarkActive(ctx, emphasisSchema.type(ctx)),
+      active: (ctx) => getGfmFormat(ctx).emphasis,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
         commands.call(toggleEmphasisCommand.key)
@@ -197,7 +167,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('strikethrough', {
       icon: config?.strikethroughIcon ?? strikethroughIcon,
-      active: (ctx) => isMarkActive(ctx, strikethroughSchema.type(ctx)),
+      active: (ctx) => getGfmFormat(ctx).strikethrough,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
         commands.call(toggleStrikethroughCommand.key)
@@ -205,24 +175,10 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('code', {
       icon: config?.codeIcon ?? codeIcon,
-      active: (ctx) => isMarkActive(ctx, inlineCodeSchema.type(ctx)),
+      active: (ctx) => getGfmFormat(ctx).inlineCode,
       onRun: (ctx) => {
-        const view = ctx.get(editorViewCtx)
-        const { state } = view
-        if (state.selection.empty) {
-          // toggleInlineCodeCommand doesn't support empty selection,
-          // so handle stored marks manually
-          const markType = inlineCodeSchema.type(ctx)
-          const has = isMarkActive(ctx, markType)
-          if (has) {
-            view.dispatch(state.tr.removeStoredMark(markType))
-          } else {
-            view.dispatch(state.tr.addStoredMark(markType.create()))
-          }
-        } else {
-          const commands = ctx.get(commandsCtx)
-          commands.call(toggleInlineCodeCommand.key)
-        }
+        const commands = ctx.get(commandsCtx)
+        commands.call(toggleInlineCodeCommand.key)
       },
     })
 
@@ -230,39 +186,34 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     .addGroup('list', 'List')
     .addItem('bullet-list', {
       icon: config?.bulletListIcon ?? bulletListIcon,
-      active: () => false,
+      active: (ctx) => getGfmFormat(ctx).list === 'bullet',
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
-        const bulletList = bulletListSchema.type(ctx)
-        commands.call(wrapInBlockTypeCommand.key, { nodeType: bulletList })
+        commands.call(toggleBulletListCommand.key)
       },
     })
     .addItem('ordered-list', {
       icon: config?.orderedListIcon ?? orderedListIcon,
-      active: () => false,
+      active: (ctx) => getGfmFormat(ctx).list === 'ordered',
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
-        const orderedList = orderedListSchema.type(ctx)
-        commands.call(wrapInBlockTypeCommand.key, { nodeType: orderedList })
+        commands.call(toggleOrderedListCommand.key)
       },
     })
     .addItem('task-list', {
       icon: config?.taskListIcon ?? todoListIcon,
-      active: () => false,
+      active: (ctx) => getGfmFormat(ctx).list === 'task',
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
-        const listItem = listItemSchema.type(ctx)
-        commands.call(wrapInBlockTypeCommand.key, {
-          nodeType: listItem,
-          attrs: { checked: false },
-        })
+        commands.call(toggleTaskListCommand.key)
       },
     })
 
   const insertGroup = groupBuilder.addGroup('insert', 'Insert')
   insertGroup.addItem('link', {
     icon: config?.linkIcon ?? linkIcon,
-    active: (ctx) => isMarkActive(ctx, linkSchema.type(ctx)),
+    active: (ctx) =>
+      isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
     onRun: (ctx) => {
       const view = ctx.get(editorViewCtx)
       const { state } = view
@@ -270,7 +221,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
 
       // When cursor is inside a link with empty selection,
       // remove the stored link mark so next input won't be a link
-      if (state.selection.empty && isMarkActive(ctx, markType)) {
+      if (state.selection.empty && isMarkActive(state, markType)) {
         view.dispatch(state.tr.removeStoredMark(markType))
         return
       }
@@ -311,7 +262,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
   const blockGroup = groupBuilder.addGroup('block', 'Block')
   blockGroup.addItem('code-block', {
     icon: config?.codeBlockIcon ?? codeBlockIcon,
-    active: () => false,
+    active: (ctx) => getGfmFormat(ctx).block === codeBlockSchema.type(ctx).name,
     onRun: (ctx) => {
       const commands = ctx.get(commandsCtx)
       const codeBlock = codeBlockSchema.type(ctx)
@@ -338,11 +289,10 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     .addGroup('more', 'More')
     .addItem('quote', {
       icon: config?.quoteIcon ?? quoteIcon,
-      active: () => false,
+      active: (ctx) => getGfmFormat(ctx).blockquote,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
-        const blockquote = blockquoteSchema.type(ctx)
-        commands.call(wrapInBlockTypeCommand.key, { nodeType: blockquote })
+        commands.call(toggleBlockquoteCommand.key)
       },
     })
     .addItem('hr', {

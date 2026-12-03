@@ -3,9 +3,13 @@ import type { Mark } from '@milkdown/prose/model'
 import type { PluginView } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
-import { editorViewCtx } from '@milkdown/core'
+import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import { TooltipProvider } from '@milkdown/plugin-tooltip'
-import { linkSchema, sanitizeLinkHref } from '@milkdown/preset-commonmark'
+import {
+  linkSchema,
+  sanitizeLinkHref,
+  setLinkCommand,
+} from '@milkdown/preset-commonmark'
 import { posToDOMRect } from '@milkdown/prose'
 import { TextSelection } from '@milkdown/prose/state'
 import { createApp, ref, type App, type Ref } from 'vue'
@@ -99,32 +103,14 @@ export class LinkEditTooltip implements PluginView {
   }
 
   #confirmEdit = (href: string) => {
-    const view = this.ctx.get(editorViewCtx)
-    const { from, to, mark } = this.#data
-    const type = linkSchema.type(this.ctx)
     // `DOMPurify.sanitize` is for HTML markup and passes bare URL strings
     // through untouched; use a scheme allowlist to block `javascript:` etc.
     const link = sanitizeLinkHref(href)
-    if (mark && mark.attrs.href === link) {
-      this.#reset()
-      return
-    }
-
-    const tr = view.state.tr
-    if (mark) tr.removeMark(from, to, mark)
-
-    if (from === to) {
-      if (!link) {
-        this.#reset()
-        return
-      }
-      const linkMark = type.create({ href: link })
-      tr.insertText(link, from)
-      tr.addMark(from, from + link.length, linkMark)
-    } else {
-      tr.addMark(from, to, type.create({ href: link }))
-    }
-    view.dispatch(tr)
+    // The selection is the range that is edited: `#enterEditMode` set it,
+    // and `update` leaves the edit mode when it moves. So the command
+    // applies to that range. An empty or unsafe target changes nothing.
+    if (link && this.#data.mark?.attrs.href !== link)
+      this.ctx.get(commandsCtx).call(setLinkCommand.key, { href: link })
 
     this.#reset()
   }

@@ -118,3 +118,38 @@ describe('link tooltip edit', () => {
     expect(getEditTooltip()).toHaveAttribute('data-show', 'true')
   })
 })
+
+describe('link tooltip edit of a link', () => {
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  test('changes the target and keeps the title', async () => {
+    const crepe = createCrepe({
+      defaultValue: '[docs](https://a.dev "A")',
+    })
+
+    await crepe.create()
+    await waitForAsync()
+
+    const ctx = crepe.editor.ctx
+    const linkType = linkSchema.type(ctx)
+    const mark = ctx
+      .get(editorViewCtx)
+      .state.doc.nodeAt(1)!
+      .marks.find((m) => m.type === linkType)!
+    ctx.get(linkTooltipAPI.key).editLink(mark, 1, 5)
+    await waitForAsync()
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://b.dev'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    expect(crepe.getMarkdown()).toBe('[docs](https://b.dev "A")\n')
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+})

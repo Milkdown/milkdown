@@ -4,23 +4,20 @@ import { toggleLinkCommand } from '@milkdown/kit/component/link-tooltip'
 import { commandsCtx, editorViewCtx, schemaCtx } from '@milkdown/kit/core'
 import {
   emphasisKeymap,
-  emphasisSchema,
   inlineCodeKeymap,
-  inlineCodeSchema,
-  isMarkSelectedCommand,
   isNodeSelectedCommand,
   linkSchema,
   strongKeymap,
-  strongSchema,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleStrongCommand,
 } from '@milkdown/kit/preset/commonmark'
 import {
+  getGfmFormat,
   strikethroughKeymap,
-  strikethroughSchema,
   toggleStrikethroughCommand,
 } from '@milkdown/kit/preset/gfm'
+import { isMarkActive } from '@milkdown/kit/prose'
 
 import type { ToolbarFeatureConfig } from '.'
 import type { KeymapRef } from '../../utils/keyboard-shortcut'
@@ -83,10 +80,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
       icon: config?.boldIcon ?? boldIcon,
       label: config?.boldLabel ?? 'Bold',
       keymap: keymapRef(strongKeymap.key, 'ToggleBold'),
-      active: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        return commands.call(isMarkSelectedCommand.key, strongSchema.type(ctx))
-      },
+      active: (ctx) => getGfmFormat(ctx).strong,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
         commands.call(toggleStrongCommand.key)
@@ -96,13 +90,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
       icon: config?.italicIcon ?? italicIcon,
       label: config?.italicLabel ?? 'Italic',
       keymap: keymapRef(emphasisKeymap.key, 'ToggleEmphasis'),
-      active: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        return commands.call(
-          isMarkSelectedCommand.key,
-          emphasisSchema.type(ctx)
-        )
-      },
+      active: (ctx) => getGfmFormat(ctx).emphasis,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
         commands.call(toggleEmphasisCommand.key)
@@ -112,13 +100,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
       icon: config?.strikethroughIcon ?? strikethroughIcon,
       label: config?.strikethroughLabel ?? 'Strikethrough',
       keymap: keymapRef(strikethroughKeymap.key, 'ToggleStrikethrough'),
-      active: (ctx) => {
-        const commands = ctx.get(commandsCtx)
-        return commands.call(
-          isMarkSelectedCommand.key,
-          strikethroughSchema.type(ctx)
-        )
-      },
+      active: (ctx) => getGfmFormat(ctx).strikethrough,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
         commands.call(toggleStrikethroughCommand.key)
@@ -130,13 +112,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
     icon: config?.codeIcon ?? codeIcon,
     label: config?.codeLabel ?? 'Inline code',
     keymap: keymapRef(inlineCodeKeymap.key, 'ToggleInlineCode'),
-    active: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      return commands.call(
-        isMarkSelectedCommand.key,
-        inlineCodeSchema.type(ctx)
-      )
-    },
+    active: (ctx) => getGfmFormat(ctx).inlineCode,
     onRun: (ctx) => {
       const commands = ctx.get(commandsCtx)
       commands.call(toggleInlineCodeCommand.key)
@@ -163,10 +139,8 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
   functionGroup.addItem('link', {
     icon: config?.linkIcon ?? linkIcon,
     label: config?.linkLabel ?? 'Link',
-    active: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      return commands.call(isMarkSelectedCommand.key, linkSchema.type(ctx))
-    },
+    active: (ctx) =>
+      isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
     onRun: (ctx) => {
       const commands = ctx.get(commandsCtx)
       commands.call(toggleLinkCommand.key)
