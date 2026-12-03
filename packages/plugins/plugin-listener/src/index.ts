@@ -464,6 +464,9 @@ export const listener: MilkdownPlugin = (ctx) => {
           },
           destroy: () => {
             debouncedHandler?.cancel()
+            // A round that still runs must not go on for a state that
+            // this plugin is no longer a part of.
+            reportedState = null
             if (listener.flusher === flush) listener.flusher = null
             listeners.destroy.forEach((fn) => fn(ctx))
           },
@@ -486,6 +489,10 @@ export const listener: MilkdownPlugin = (ctx) => {
           prevDoc = instance.doc
           prevState = instance
           prevMarkdown = null
+          // What waits is about the state before, not about this one.
+          latestTr = null
+          latestState = null
+          origins = []
         },
         apply: (tr, _value, oldState, newState) => {
           // A transaction that is not reported can still change the

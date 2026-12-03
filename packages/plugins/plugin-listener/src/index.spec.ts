@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ListenerConfig, ListenerManager, UpdateInfo } from '.'
 
-import { listener, listenerConfigCtx, listenerCtx } from '.'
+import { key, listener, listenerConfigCtx, listenerCtx } from '.'
 
 // A schema with documents of plain paragraphs, and a markdown for them.
 const nodes: ReturnType<ReturnType<(typeof nodesCtx)['create']>['get']> = [
@@ -138,8 +138,12 @@ async function createEditor(
 describe('stateUpdated', () => {
   // Replace the whole state. ProseMirror makes new plugin views for a new
   // list of plugins, and does not update the ones it has.
-  const replaceState = (view: EditorView, text: string) => {
-    const { schema, plugins } = view.state
+  const replaceState = (
+    view: EditorView,
+    text: string,
+    plugins = view.state.plugins
+  ) => {
+    const { schema } = view.state
     view.updateState(
       EditorState.create({
         schema,
@@ -230,6 +234,48 @@ describe('stateUpdated', () => {
 
     type('y')
     expect(seen).toEqual(['zy'])
+    await editor.destroy()
+  })
+
+  it('stops a round when a listener replaces the state with one without the plugin', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated((_, state) => {
+        if (state.doc.textContent !== 'ab') return
+        const others = view.state.plugins.filter(
+          (plugin) => plugin.spec.key !== key
+        )
+        replaceState(view, 'z', others)
+      })
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+
+    expect(view.state.doc.textContent).toBe('z')
+    expect(seen).toEqual([])
+    await editor.destroy()
+  })
+
+  it('does not report a change that a replaced state came after', async () => {
+    const { editor, view, updated, markdownUpdated, type, flush } =
+      await createEditor({ debounce: 0 })
+    editor.ctx.get(listenerCtx).stateUpdated((_, state) => {
+      if (state.doc.textContent === 'ab') replaceState(view, 'z')
+    })
+
+    type('b')
+    flush()
+
+    expect(updated).toHaveLength(0)
+    expect(markdownUpdated).toHaveLength(0)
+
+    // The next change is reported from the state that replaced the other.
+    type('y')
+    expect(
+      updated.map(([doc, prev]) => [prev.textContent, doc.textContent])
+    ).toEqual([['z', 'zy']])
     await editor.destroy()
   })
 
@@ -349,6 +395,30 @@ describe('listener', () => {
         'ab\n',
         '!ab\n',
       ])
+      await editor.destroy()
+    })
+  })
+
+  describe('a replaced state', () => {
+    it('drops the report that waited for the state before', async () => {
+      const { editor, view, updated, markdownUpdated, type, flush } =
+        await createEditor()
+      type('b')
+      const { schema, plugins } = view.state
+      view.updateState(
+        EditorState.create({
+          schema,
+          doc: schema.node('doc', null, [
+            schema.node('paragraph', null, [schema.text('z')]),
+          ]),
+          plugins: [...plugins],
+        })
+      )
+      // The new plugin view has no timer for it. `flush` would find it.
+      flush()
+
+      expect(updated).toHaveLength(0)
+      expect(markdownUpdated).toHaveLength(0)
       await editor.destroy()
     })
   })
