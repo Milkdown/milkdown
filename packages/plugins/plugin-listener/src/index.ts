@@ -48,6 +48,13 @@ export type MarkdownUpdatedListener = (
   info: UpdateInfo
 ) => void
 
+/// A listener of the stateUpdated event.
+export type StateUpdatedListener = (
+  ctx: Ctx,
+  state: EditorState,
+  prevState: EditorState
+) => void
+
 /// The configuration of the listener plugin.
 export interface ListenerConfig {
   /// Milliseconds to wait after the last change before `updated` and
@@ -84,6 +91,7 @@ export interface Subscribers {
     selection: Selection,
     prevSelection: Selection | null
   ) => void)[]
+  stateUpdated: StateUpdatedListener[]
 }
 
 /// The manager of listeners. It provides methods to subscribe to events.
@@ -98,6 +106,7 @@ export class ListenerManager {
   private blurListeners: Array<(ctx: Ctx) => void> = []
   private focusListeners: Array<(ctx: Ctx) => void> = []
   private destroyListeners: Array<(ctx: Ctx) => void> = []
+  private stateUpdatedListeners: StateUpdatedListener[] = []
 
   /// @internal
   /// Delivers the pending report. The plugin sets it when the editor is
@@ -116,6 +125,7 @@ export class ListenerManager {
       focus: this.focusListeners,
       destroy: this.destroyListeners,
       selectionUpdated: this.selectionUpdatedListeners,
+      stateUpdated: this.stateUpdatedListeners,
     }
   }
 
@@ -207,6 +217,20 @@ export class ListenerManager {
     ) => void
   ) {
     this.selectionUpdatedListeners.push(fn)
+    return this
+  }
+
+  /// Subscribe to the stateUpdated event. The event fires synchronously,
+  /// right after the editor view has taken a new state, for every change
+  /// of the state: the document, the selection, and the marks that are
+  /// set for the next typed character. The second parameter is the new
+  /// state. The third parameter is the state before.
+  ///
+  /// The view already shows the new state when the listener runs. So it is
+  /// the event to refresh a toolbar from: read the state there, for
+  /// example with `getCommonmarkFormat`.
+  stateUpdated(fn: StateUpdatedListener) {
+    this.stateUpdatedListeners.push(fn)
     return this
   }
 }
@@ -370,7 +394,10 @@ export const listener: MilkdownPlugin = (ctx) => {
         // are reconfigured. The view before cleared the flusher.
         listener.flusher = flush
         return {
-          update: () => {
+          update: (view, prevState) => {
+            const { state } = view
+            if (state !== prevState)
+              listeners.stateUpdated.forEach((fn) => fn(ctx, state, prevState))
             if (!debouncedHandler) report()
           },
           destroy: () => {

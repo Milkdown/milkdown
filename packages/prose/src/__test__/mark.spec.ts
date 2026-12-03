@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { Mark, Node as ProseNode } from '../model'
 
 import { Schema } from '../model'
-import { getMarkRange } from '../toolkit/prose/mark'
+import { EditorState, TextSelection } from '../state'
+import { getMarkRange, isMarkActive } from '../toolkit/prose/mark'
 
 const schema = new Schema({
   nodes: {
@@ -107,5 +108,38 @@ describe('getMarkRange', () => {
       from: 1,
       to: 4,
     })
+  })
+})
+
+describe('isMarkActive', () => {
+  const stateOf = (doc: ProseNode, from: number, to = from) =>
+    EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, from, to),
+    })
+
+  it('should be active when a part of the range has the mark', () => {
+    const doc = paragraph(text('bold', strong.create()), text('text'))
+    expect(isMarkActive(stateOf(doc, 3, 7), strong)).toBe(true)
+    expect(isMarkActive(stateOf(doc, 5, 9), strong)).toBe(false)
+  })
+
+  it('should read the marks at a caret', () => {
+    const doc = paragraph(text('bold', strong.create()), text('text'))
+    expect(isMarkActive(stateOf(doc, 3), strong)).toBe(true)
+    expect(isMarkActive(stateOf(doc, 7), strong)).toBe(false)
+    expect(isMarkActive(stateOf(doc, 3), em)).toBe(false)
+  })
+
+  it('should let the stored marks decide at a caret', () => {
+    const doc = paragraph(text('bold', strong.create()), text('text'))
+    const on = stateOf(doc, 7)
+    expect(
+      isMarkActive(on.apply(on.tr.addStoredMark(strong.create())), strong)
+    ).toBe(true)
+    const off = stateOf(doc, 3)
+    expect(
+      isMarkActive(off.apply(off.tr.removeStoredMark(strong)), strong)
+    ).toBe(false)
   })
 })

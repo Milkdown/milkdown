@@ -64,6 +64,7 @@ editor.action((ctx) => ctx.get(listenerCtx).flush())
 @Subscribers
 @UpdatedListener
 @MarkdownUpdatedListener
+@StateUpdatedListener
 @UpdateInfo
 
 ## Config

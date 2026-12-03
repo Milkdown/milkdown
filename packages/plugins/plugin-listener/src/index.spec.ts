@@ -134,6 +134,29 @@ async function createEditor(
   return { editor, view, updated, markdownUpdated, type, flush }
 }
 
+describe('stateUpdated', () => {
+  it('reports every new state synchronously, after the view has it', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx.get(listenerCtx).stateUpdated((ctx, state, prevState) => {
+      expect(ctx.get(editorViewCtx).state).toBe(state)
+      seen.push(`${prevState.doc.textContent}>${state.doc.textContent}`)
+    })
+
+    type('b')
+    expect(seen).toEqual(['a>ab'])
+
+    // Neither the document nor the selection changes here.
+    view.dispatch(view.state.tr.setStoredMarks([]))
+    expect(seen).toEqual(['a>ab', 'ab>ab'])
+
+    // The view updates, but its state stays.
+    view.setProps({ editable: () => false })
+    expect(seen).toHaveLength(2)
+    await editor.destroy()
+  })
+})
+
 describe('listener', () => {
   beforeEach(() => {
     vi.useFakeTimers()
