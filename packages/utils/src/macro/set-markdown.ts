@@ -6,6 +6,7 @@ import type { EditorView } from '@milkdown/prose/view'
 
 import {
   type MarkdownSourceMeta,
+  type ParsedMarkdown,
   editorViewCtx,
   markdownSourceKey,
   sourceParserCtx,
@@ -201,7 +202,14 @@ function applyMarkdown(
   markdown: string,
   options: SetMarkdownOptions
 ): boolean {
-  const { doc, source } = ctx.get(sourceParserCtx)(markdown)
+  let parsed: ParsedMarkdown
+  try {
+    parsed = ctx.get(sourceParserCtx)(markdown)
+  } catch {
+    // A parser throws for a node that no plugin can parse.
+    return false
+  }
+  const { doc, source } = parsed
   if (!doc) return false
 
   const { state } = view

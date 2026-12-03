@@ -366,6 +366,9 @@ export const listener: MilkdownPlugin = (ctx) => {
     const plugin = new Plugin({
       key,
       view: () => {
+        // ProseMirror also recreates the plugin views when the plugins
+        // are reconfigured. The view before cleared the flusher.
+        listener.flusher = flush
         return {
           update: () => {
             if (!debouncedHandler) report()

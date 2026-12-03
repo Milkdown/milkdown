@@ -187,6 +187,19 @@ describe('setMarkdown', () => {
     })
   })
 
+  it('returns false when the parser throws', async () => {
+    await withEditor(before, (editor) => {
+      const view = viewOf(editor)
+      const original = view.state.doc
+      editor.ctx.set(sourceParserCtx, () => {
+        throw new Error('no runner')
+      })
+
+      expect(editor.action(setMarkdown(after))).toBe(false)
+      expect(view.state.doc).toBe(original)
+    })
+  })
+
   describe('with preserveSourceCtx', () => {
     const normalized = [
       ['a dash list', '- a\n- b\n'],

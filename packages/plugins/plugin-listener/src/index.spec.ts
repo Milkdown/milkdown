@@ -223,6 +223,17 @@ describe('listener', () => {
   })
 
   describe('flush', () => {
+    it('still flushes after the plugins are reconfigured', async () => {
+      const { editor, view, updated, type, flush } = await createEditor()
+
+      // ProseMirror destroys and recreates every plugin view then.
+      view.updateState(view.state.reconfigure({ plugins: view.state.plugins }))
+      type('b')
+      flush()
+      expect(updated).toHaveLength(1)
+      await editor.destroy()
+    })
+
     it('delivers the pending report at once, and only once', async () => {
       const { editor, updated, markdownUpdated, type, flush } =
         await createEditor()
