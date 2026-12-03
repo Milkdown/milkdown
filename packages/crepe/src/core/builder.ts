@@ -1,3 +1,5 @@
+import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+
 import { imageBlockConfig } from '@milkdown/kit/component/image-block'
 import {
   type DefaultValue,
@@ -72,10 +74,45 @@ export class CrepeBuilder {
   #afterCreate: (() => void) | null = null
 
   /// @internal
-  /// The listeners that were registered while `create` was running but
-  /// before the listener plugin was prepared. The creation adds them to
-  /// its listener manager.
+  /// Whether `create` of this builder is running. It is also true while
+  /// a recreation destroys the editor that was there.
+  #creating = false
+
+  /// @internal
+  /// Whether a creation is running, also one that was started on
+  /// `editor` directly.
+  readonly #isCreating = () =>
+    this.#creating || this.#editor.status === EditorStatus.OnCreate
+
+  /// @internal
+  /// The listener manager of the current creation. It is set when the
+  /// listener plugin is prepared and cleared when the editor is
+  /// destroyed. `listenerCtx` cannot tell this: the slice stays in the
+  /// ctx after a destruction, with the manager of the old editor.
+  #listenerManager: ListenerManager | null = null
+
+  /// @internal
+  /// The listeners that were registered while a creation was running but
+  /// before its listener plugin was prepared. They are added to its
+  /// listener manager when it is prepared.
   #pendingListeners: Array<(api: ListenerManager) => void> = []
+
+  /// @internal
+  /// Prepared right after the listener plugin, so the listener manager of
+  /// the creation is there, and no plugin has run yet.
+  readonly #trackListener: MilkdownPlugin = (ctx) => {
+    const manager = ctx.get(listenerCtx)
+    this.#listenerManager = manager
+    const pending = this.#pendingListeners
+    this.#pendingListeners = []
+    pending.forEach((fn) => fn(manager))
+    return () => () => {
+      if (this.#listenerManager === manager) this.#listenerManager = null
+      // A markdown that waits for a creation of this builder is for the
+      // next editor. Any other one would be applied over a later document.
+      if (!this.#creating) this.#afterCreate = null
+    }
+  }
 
   /// The constructor of the crepe builder.
   /// You can pass configs to the builder to configure the editor.
@@ -91,13 +128,6 @@ export class CrepeBuilder {
       .config((ctx) => {
         ctx.inject(CrepeCtx, this)
         ctx.inject(FeaturesCtx, [])
-      })
-      .config((ctx) => {
-        const pending = this.#pendingListeners
-        this.#pendingListeners = []
-        if (pending.length === 0) return
-        const listener = ctx.get(listenerCtx)
-        pending.forEach((fn) => fn(listener))
       })
       .config((ctx) => {
         ctx.set(rootCtx, this.#rootElement)
@@ -146,6 +176,7 @@ export class CrepeBuilder {
       })
       .use(commonmark)
       .use(listener)
+      .use(this.#trackListener)
       .use(history)
       .use(indent)
       .use(trailing)
@@ -168,6 +199,9 @@ export class CrepeBuilder {
 
   /// Create the editor.
   create = async () => {
+    // Only the call that starts the creation ends it.
+    const first = !this.#creating
+    this.#creating = true
     let editor: Editor
     try {
       editor = await this.#editor.create()
@@ -175,6 +209,8 @@ export class CrepeBuilder {
       this.#afterCreate = null
       this.#pendingListeners = []
       throw error
+    } finally {
+      if (first) this.#creating = false
     }
     // A second call during a creation comes back at once, before the
     // editor is there. The call that created the editor runs what waits.
@@ -244,12 +280,14 @@ export class CrepeBuilder {
         this.#afterCreate = null
         apply()
         break
-      // The creation has read its config already. A config that is added
-      // now would only count for the next creation.
-      case EditorStatus.OnCreate:
-        this.#afterCreate = apply
-        break
       default:
+        // During a creation, the markdown is for that creation only. Its
+        // config can be read already, and a recreation that destroys the
+        // editor first would keep a config for every later creation.
+        if (this.#isCreating()) {
+          this.#afterCreate = apply
+          break
+        }
         this.#editor.config((ctx) => {
           ctx.set(defaultValueCtx, markdown)
         })
@@ -265,24 +303,26 @@ export class CrepeBuilder {
   /// listener can be too late for it.
   on = (fn: (api: ListenerManager) => void) => {
     const { status } = this.#editor
-    // Before the creation, the listeners are a config for every creation.
-    if (status !== EditorStatus.Created && status !== EditorStatus.OnCreate) {
-      this.#editor.config((ctx) => {
-        const listener = ctx.get(listenerCtx)
-        fn(listener)
-      })
+    if (status === EditorStatus.Created) {
+      this.#editor.action((ctx) => fn(ctx.get(listenerCtx)))
       return this
     }
-    this.#editor.action((ctx) => {
-      // An `OnCreate` status callback runs before the plugins are
-      // prepared, so the listener manager is not there yet. The listener
-      // waits for it in this creation. A config that is added now could
-      // also count for every later creation.
-      if (!ctx.isInjected(listenerCtx)) {
-        this.#pendingListeners.push(fn)
-        return
-      }
-      fn(ctx.get(listenerCtx))
+    if (this.#isCreating()) {
+      // The listener manager of the creation is set once the listener
+      // plugin is prepared. Before that, in an `OnCreate` status callback
+      // or while a recreation destroys the editor, the listener waits for
+      // it. A config could be read already, and would count for every
+      // later creation.
+      const manager =
+        status === EditorStatus.OnCreate ? this.#listenerManager : null
+      if (manager) fn(manager)
+      else this.#pendingListeners.push(fn)
+      return this
+    }
+    // Before the creation, the listeners are a config for every creation.
+    this.#editor.config((ctx) => {
+      const listener = ctx.get(listenerCtx)
+      fn(listener)
     })
     return this
   }

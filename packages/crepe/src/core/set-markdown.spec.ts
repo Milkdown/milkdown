@@ -139,6 +139,87 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('keeps a markdown that is given during a recreation to that creation', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    await builder.create()
+    try {
+      // The recreation destroys the editor first.
+      const creating = builder.create()
+      builder.setMarkdown('temporary\n')
+      await creating
+      expect(builder.getMarkdown()).toBe('temporary\n')
+
+      await builder.create()
+      expect(builder.getMarkdown()).toBe('a\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('adds a listener that is given during a recreation to the new editor only', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    await builder.create()
+    try {
+      const creating = builder.create()
+      builder.on((listener) => {
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+      await creating
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual(['b\n'])
+
+      seen.length = 0
+      await builder.create()
+      builder.setMarkdown('c\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual([])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('adds a listener from the OnCreate callback of a recreation to the new editor', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    await builder.create()
+    const seen: string[] = []
+    const mounted: string[] = []
+    builder.editor.onStatusChange((status) => {
+      if (status !== EditorStatus.OnCreate) return
+      builder.on((listener) => {
+        listener.beforeMount(() => mounted.push('beforeMount'))
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+    })
+    try {
+      await builder.create()
+      // It came before any plugin ran.
+      expect(mounted).toEqual(['beforeMount'])
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual(['b\n'])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('drops a markdown that waits for a creation of the editor when it is destroyed', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    // A creation that is started on the editor, not on the builder.
+    const creating = builder.editor.create()
+    builder.setMarkdown('stale\n')
+    await creating
+    await builder.destroy()
+
+    await builder.create()
+    try {
+      expect(builder.getMarkdown()).toBe('a\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('reports nothing for a change that stays out of the history', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     const seen: string[] = []
