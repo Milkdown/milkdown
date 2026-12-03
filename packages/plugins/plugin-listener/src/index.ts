@@ -469,10 +469,18 @@ export const listener: MilkdownPlugin = (ctx) => {
         const pending = () =>
           (!notifying && editorView.state !== reportedState) ||
           (!debouncedHandler && !reporting && latestTr != null)
+        // A report that could not be written still waits, for a later
+        // report or `flush`. Do not try it again here: it would fail
+        // the same way with no end.
+        let stuck = false
         do {
           attempt(() => notifyState(editorView))
-          if (!debouncedHandler) attempt(report)
-        } while (pending())
+          if (!debouncedHandler) {
+            const waiting = latestTr
+            attempt(report)
+            stuck = !!waiting && latestTr === waiting
+          }
+        } while (!stuck && pending())
         if (errors.length > 0)
           setTimeout(() => {
             throw errors[0]

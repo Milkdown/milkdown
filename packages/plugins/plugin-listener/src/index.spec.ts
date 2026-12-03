@@ -4,6 +4,7 @@ import type { EditorView } from '@milkdown/prose/view'
 
 import {
   defaultValueCtx,
+  documentSerializerCtx,
   Editor,
   editorViewCtx,
   nodesCtx,
@@ -289,6 +290,39 @@ describe('stateUpdated', () => {
       expect(() => replaceState(view, 'z')).not.toThrow()
       expect(updated.map(([doc]) => doc.textContent)).toEqual(['zy', 'zyx'])
       expect(() => vi.runAllTimers()).toThrow('report')
+      await editor.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not try a report again that cannot be written for a replaced state', async () => {
+    vi.useFakeTimers()
+    try {
+      const { editor, view, markdownUpdated, type, flush } = await createEditor(
+        { debounce: 0 }
+      )
+      const serializer = editor.ctx.get(documentSerializerCtx)
+      const failing = vi.fn(() => {
+        throw new Error('serializer')
+      })
+      editor.ctx.get(listenerCtx).stateUpdated((ctx, state) => {
+        if (state.doc.textContent !== 'z') return
+        ctx.set(documentSerializerCtx, failing)
+        type('y')
+      })
+
+      expect(() => replaceState(view, 'z')).not.toThrow()
+      expect(failing).toHaveBeenCalledTimes(1)
+      expect(markdownUpdated).toHaveLength(0)
+      expect(() => vi.runAllTimers()).toThrow('serializer')
+
+      // The report still waits.
+      editor.ctx.set(documentSerializerCtx, serializer)
+      flush()
+      expect(markdownUpdated.map(([markdown]) => markdown.trim())).toEqual([
+        'zy',
+      ])
       await editor.destroy()
     } finally {
       vi.useRealTimers()
