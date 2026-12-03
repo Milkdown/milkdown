@@ -1,6 +1,7 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 import type { Node as ProseNode } from '@milkdown/prose/model'
 import type { EditorState, Selection, Transaction } from '@milkdown/prose/state'
+import type { EditorView } from '@milkdown/prose/view'
 
 import {
   EditorViewReady,
@@ -229,6 +230,18 @@ export class ListenerManager {
   /// The view already shows the new state when the listener runs. So it is
   /// the event to refresh a toolbar from: read the state there, for
   /// example with `getCommonmarkFormat`.
+  ///
+  /// It also fires when the whole state is replaced, for example by
+  /// `replaceAll` with `flush`. It does not fire for the first state of
+  /// the editor.
+  ///
+  /// A listener can dispatch. The listeners after it are then not called
+  /// with the state that is no longer current: all listeners are called
+  /// again, with the newest state. The state before is then the one of
+  /// the call that was cut short.
+  ///
+  /// Every listener is called, also when one before it throws. The first
+  /// error is thrown again after the last listener has run.
   stateUpdated(fn: StateUpdatedListener) {
     this.stateUpdatedListeners.push(fn)
     return this
@@ -387,18 +400,68 @@ export const listener: MilkdownPlugin = (ctx) => {
     }
     listener.flusher = flush
 
+    // The state that the `stateUpdated` listeners saw last. It is kept
+    // here and not read from the plugin view: ProseMirror makes new plugin
+    // views when the plugins are reconfigured, for example when the whole
+    // state is replaced, and does not call `update` then.
+    let reportedState: EditorState | null = null
+    let notifying = false
+    let notifyAgain = false
+    const notifyState = (view: EditorView) => {
+      // A listener dispatched. The round that runs is stopped, and all
+      // listeners get the newest state in a new round. So no listener
+      // gets an older state after a newer one.
+      if (notifying) {
+        notifyAgain = true
+        return
+      }
+      notifying = true
+      const errors: unknown[] = []
+      try {
+        do {
+          notifyAgain = false
+          const { state } = view
+          const before = reportedState
+          reportedState = state
+          // The first state is not a change.
+          if (!before || before === state) continue
+          for (const fn of listeners.stateUpdated) {
+            try {
+              fn(ctx, state, before)
+            } catch (error) {
+              errors.push(error)
+            }
+            if (notifyAgain) break
+          }
+        } while (notifyAgain)
+      } finally {
+        notifying = false
+      }
+      if (errors.length > 0) throw errors[0]
+    }
+
     const plugin = new Plugin({
       key,
-      view: () => {
+      view: (editorView) => {
         // ProseMirror also recreates the plugin views when the plugins
         // are reconfigured. The view before cleared the flusher.
         listener.flusher = flush
+        notifyState(editorView)
         return {
-          update: (view, prevState) => {
-            const { state } = view
-            if (state !== prevState)
-              listeners.stateUpdated.forEach((fn) => fn(ctx, state, prevState))
-            if (!debouncedHandler) report()
+          update: (view) => {
+            // A listener that throws must not keep the report back.
+            const errors: unknown[] = []
+            try {
+              notifyState(view)
+            } catch (error) {
+              errors.push(error)
+            }
+            try {
+              if (!debouncedHandler) report()
+            } catch (error) {
+              errors.push(error)
+            }
+            if (errors.length > 0) throw errors[0]
           },
           destroy: () => {
             debouncedHandler?.cancel()

@@ -9,7 +9,7 @@ import {
   prosePluginsCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
-import { Plugin } from '@milkdown/prose/state'
+import { EditorState, Plugin } from '@milkdown/prose/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ListenerConfig, ListenerManager, UpdateInfo } from '.'
@@ -153,6 +153,76 @@ describe('stateUpdated', () => {
     // The view updates, but its state stays.
     view.setProps({ editable: () => false })
     expect(seen).toHaveLength(2)
+    await editor.destroy()
+  })
+
+  it('gives no listener an older state after a newer one', async () => {
+    const { editor, view, type } = await createEditor()
+    const first: string[] = []
+    const second: string[] = []
+    const texts = (state: EditorState, prevState: EditorState) =>
+      `${prevState.doc.textContent}>${state.doc.textContent}`
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated((_, state, prevState) => {
+        first.push(texts(state, prevState))
+        // Dispatch from the listener, once.
+        if (state.doc.textContent === 'ab') type('c')
+      })
+      .stateUpdated((ctx, state, prevState) => {
+        expect(ctx.get(editorViewCtx).state).toBe(state)
+        second.push(texts(state, prevState))
+      })
+
+    type('b')
+
+    expect(view.state.doc.textContent).toBe('abc')
+    expect(first).toEqual(['a>ab', 'ab>abc'])
+    expect(second).toEqual(['ab>abc'])
+    await editor.destroy()
+  })
+
+  it('reports a state that replaces the whole state', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx.get(listenerCtx).stateUpdated((ctx, state, prevState) => {
+      expect(ctx.get(editorViewCtx).state).toBe(state)
+      seen.push(`${prevState.doc.textContent}>${state.doc.textContent}`)
+    })
+
+    // ProseMirror makes new plugin views for a new list of plugins, and
+    // does not update the ones it has.
+    const { schema, plugins } = view.state
+    view.updateState(
+      EditorState.create({
+        schema,
+        doc: schema.node('doc', null, [
+          schema.node('paragraph', null, [schema.text('z')]),
+        ]),
+        plugins: [...plugins],
+      })
+    )
+    expect(seen).toEqual(['a>z'])
+
+    type('y')
+    expect(seen).toEqual(['a>z', 'z>zy'])
+    await editor.destroy()
+  })
+
+  it('calls the other listeners and reports when a listener throws', async () => {
+    const { editor, updated, type } = await createEditor({ debounce: 0 })
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated(() => {
+        throw new Error('first')
+      })
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    expect(() => type('b')).toThrow('first')
+
+    expect(seen).toEqual(['ab'])
+    expect(updated).toHaveLength(1)
     await editor.destroy()
   })
 })
