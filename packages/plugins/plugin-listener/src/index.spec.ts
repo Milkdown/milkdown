@@ -252,7 +252,9 @@ describe('stateUpdated', () => {
 
   it('reports a dispatch from a listener of a replaced state with no wait', async () => {
     const { editor, view, updated, type } = await createEditor({ debounce: 0 })
+    const seen: string[] = []
     editor.ctx.get(listenerCtx).stateUpdated((_, state) => {
+      seen.push(state.doc.textContent)
       if (state.doc.textContent === 'z') type('y')
     })
     // A listener of the report dispatches as well.
@@ -264,7 +266,33 @@ describe('stateUpdated', () => {
 
     expect(view.state.doc.textContent).toBe('zyx')
     expect(updated.map(([doc]) => doc.textContent)).toEqual(['zy', 'zyx'])
+    // The listeners of the state see the last state too.
+    expect(seen).toEqual(['z', 'zy', 'zyx'])
     await editor.destroy()
+  })
+
+  it('reports what a listener dispatched before it threw for a replaced state', async () => {
+    vi.useFakeTimers()
+    try {
+      const { editor, view, updated, type } = await createEditor({
+        debounce: 0,
+      })
+      editor.ctx.get(listenerCtx).stateUpdated((_, state) => {
+        if (state.doc.textContent === 'z') type('y')
+      })
+      editor.ctx.get(listenerCtx).updated((_, doc) => {
+        if (doc.textContent !== 'zy') return
+        type('x')
+        throw new Error('report')
+      })
+
+      expect(() => replaceState(view, 'z')).not.toThrow()
+      expect(updated.map(([doc]) => doc.textContent)).toEqual(['zy', 'zyx'])
+      expect(() => vi.runAllTimers()).toThrow('report')
+      await editor.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps reporting after a listener threw for a replaced state', async () => {

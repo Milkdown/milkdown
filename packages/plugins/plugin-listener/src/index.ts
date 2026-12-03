@@ -452,23 +452,27 @@ export const listener: MilkdownPlugin = (ctx) => {
         // without the view, and so without any later event. Throw it
         // when the view is in place.
         const errors: unknown[] = []
-        try {
-          notifyState(editorView)
-        } catch (error) {
-          errors.push(error)
+        const attempt = (fn: () => void) => {
+          try {
+            fn()
+          } catch (error) {
+            errors.push(error)
+          }
         }
-        // A listener can have dispatched. The `update` below does not
-        // run for it: this view is not registered yet. So report here
-        // what it would have reported, also what a listener of that
-        // report dispatches. Inside a report, the report that runs
-        // delivers it.
-        try {
-          if (!debouncedHandler)
-            do report()
-            while (latestTr && !reporting)
-        } catch (error) {
-          errors.push(error)
-        }
+        // A listener can dispatch. The `update` below does not run for
+        // it: this view is not registered yet. So do here what `update`
+        // would have done, until no listener dispatches any more: a
+        // listener of a report can dispatch as well, and the listeners
+        // of the state must see that state too. An error does not stop
+        // this: nothing else would deliver what waits. A round or a
+        // report that already runs delivers its own part.
+        const pending = () =>
+          (!notifying && editorView.state !== reportedState) ||
+          (!debouncedHandler && !reporting && latestTr != null)
+        do {
+          attempt(() => notifyState(editorView))
+          if (!debouncedHandler) attempt(report)
+        } while (pending())
         if (errors.length > 0)
           setTimeout(() => {
             throw errors[0]
