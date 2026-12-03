@@ -247,7 +247,7 @@ function applyMarkdown(
   }
 
   const tr =
-    applyChanges(state, doc, changes, ignoreAttrs == null) ??
+    applyChanges(state, doc, changes, ignoreAttrs) ??
     replaceDocument(state, doc)
   view.dispatch(withMeta(tr))
   return true
@@ -255,12 +255,13 @@ function applyMarkdown(
 
 // Apply the changes from the last to the first, so the positions of the
 // ones before stay valid. Returns `null` when that fails, or when the
-// result is not the parsed document and `exact` asks for it.
+// result is not the parsed document. With `ignoreAttrs`, a node keeps the
+// attributes that are ignored, so the result is compared without them.
 function applyChanges(
   state: EditorState,
   doc: Node,
   changes: ReturnType<typeof computeDocDiff>,
-  exact: boolean
+  ignoreAttrs: DiffIgnoreAttrs | undefined
 ): Transaction | null {
   try {
     const tr = state.tr
@@ -268,8 +269,10 @@ function applyChanges(
       const change = changes[i]!
       tr.replace(change.fromA, change.toA, doc.slice(change.fromB, change.toB))
     }
-    if (exact && !tr.doc.eq(doc)) return null
-    return tr
+    const matches = ignoreAttrs
+      ? computeDocDiff(tr.doc, doc, { ignoreAttrs }).length === 0
+      : tr.doc.eq(doc)
+    return matches ? tr : null
   } catch {
     return null
   }
