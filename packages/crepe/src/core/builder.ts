@@ -7,6 +7,7 @@ import {
   Editor,
   EditorStatus,
   editorViewCtx,
+  EditorViewReady,
   editorViewOptionsCtx,
   preserveSourceCtx,
   rootCtx,
@@ -68,12 +69,15 @@ export class CrepeBuilder {
   #editable = true
 
   /// @internal
-  /// The markdown that was set while the editor was being created. It
-  /// waits for the created editor. Only the last one is kept: it would
-  /// replace the ones before it anyway. `forNext` is true when it was set
-  /// while a recreation destroyed the editor that was there: then it is
-  /// for the next editor, not for the one that is destroyed.
-  #afterCreate: { apply: () => void; forNext: boolean } | null = null
+  /// The markdown that was set while a creation was running, before its
+  /// editor view was there. It is set once the view is there. Only the
+  /// last one is kept: it would replace the ones before it anyway.
+  #afterCreate: (() => void) | null = null
+
+  /// @internal
+  /// Whether the editor view of the current creation is there. It is
+  /// cleared when the editor is destroyed.
+  #viewReady = false
 
   /// @internal
   /// Whether `create` of this builder is running. It is also true while
@@ -100,19 +104,32 @@ export class CrepeBuilder {
   #pendingListeners: Array<(api: ListenerManager) => void> = []
 
   /// @internal
-  /// Prepared right after the listener plugin, so the listener manager of
-  /// the creation is there, and no plugin has run yet.
-  readonly #trackListener: MilkdownPlugin = (ctx) => {
+  /// Tracks each creation, whether it was started with `create` or on
+  /// `editor` directly. It is prepared right after the listener plugin,
+  /// so the listener manager of the creation is there, and no plugin has
+  /// run yet.
+  readonly #trackCreation: MilkdownPlugin = (ctx) => {
     const manager = ctx.get(listenerCtx)
     this.#listenerManager = manager
     const pending = this.#pendingListeners
     this.#pendingListeners = []
     pending.forEach((fn) => fn(manager))
-    return () => () => {
-      if (this.#listenerManager === manager) this.#listenerManager = null
-      // A markdown that was set during the creation of this editor is for
-      // this editor. It would be applied over a later document.
-      if (!this.#afterCreate?.forNext) this.#afterCreate = null
+    return async () => {
+      await ctx.wait(EditorViewReady)
+      this.#viewReady = true
+      const waiting = this.#afterCreate
+      this.#afterCreate = null
+      try {
+        waiting?.()
+      } catch (error) {
+        // The editor is there. A markdown that cannot be set must not
+        // fail its creation.
+        console.error('[Crepe]: The markdown could not be set.', error)
+      }
+      return () => {
+        this.#viewReady = false
+        if (this.#listenerManager === manager) this.#listenerManager = null
+      }
     }
   }
 
@@ -178,7 +195,7 @@ export class CrepeBuilder {
       })
       .use(commonmark)
       .use(listener)
-      .use(this.#trackListener)
+      .use(this.#trackCreation)
       .use(history)
       .use(indent)
       .use(trailing)
@@ -213,13 +230,6 @@ export class CrepeBuilder {
       throw error
     } finally {
       if (first) this.#creating = false
-    }
-    // A second call during a creation comes back at once, before the
-    // editor is there. The call that created the editor runs what waits.
-    if (editor.status === EditorStatus.Created) {
-      const waiting = this.#afterCreate
-      this.#afterCreate = null
-      waiting?.apply()
     }
     return editor
   }
@@ -267,35 +277,31 @@ export class CrepeBuilder {
   /// See `SetMarkdownOptions` for the options. During an IME composition
   /// the change waits for the composition to end.
   ///
-  /// While `create` is running, the markdown waits for the editor and is
-  /// then set in the same way as after the creation. Of several calls in
-  /// that time only the last one is applied.
+  /// While the editor is being created, also by `editor.create()`, the
+  /// markdown waits for the editor view and is then set in the same way
+  /// as after the creation. Of several calls before the view is there
+  /// only the last one is applied.
   setMarkdown = (markdown: string, options?: SetMarkdownOptions) => {
     const apply = () => {
       this.#editor.action(setMarkdown(markdown, options))
     }
-    switch (this.#editor.status) {
-      case EditorStatus.Created:
-        // A markdown that waits for the creation is older than this one.
-        // This happens in a `Created` status callback, which runs before
-        // `create` resumes.
-        this.#afterCreate = null
-        apply()
-        break
-      default:
-        // During a creation, the markdown is for that creation only. Its
-        // config can be read already, and a recreation that destroys the
-        // editor first would keep a config for every later creation.
-        if (this.#isCreating()) {
-          this.#afterCreate = {
-            apply,
-            forNext: this.#editor.status !== EditorStatus.OnCreate,
-          }
-          break
-        }
-        this.#editor.config((ctx) => {
-          ctx.set(defaultValueCtx, markdown)
-        })
+    const { status } = this.#editor
+    if (
+      status === EditorStatus.Created ||
+      (status === EditorStatus.OnCreate && this.#viewReady)
+    ) {
+      // A markdown that still waits is older than this one.
+      this.#afterCreate = null
+      apply()
+    } else if (this.#isCreating()) {
+      // During a creation, the markdown is for that creation only. Its
+      // config can be read already, and a recreation that destroys the
+      // editor first would keep a config for every later creation.
+      this.#afterCreate = apply
+    } else {
+      this.#editor.config((ctx) => {
+        ctx.set(defaultValueCtx, markdown)
+      })
     }
     return this
   }

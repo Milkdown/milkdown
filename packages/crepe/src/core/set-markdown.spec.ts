@@ -204,32 +204,18 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
-  it('drops a markdown that waits for a creation of the editor when it is destroyed', async () => {
+  it('sets the markdown that is given while the editor itself is being created', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     // A creation that is started on the editor, not on the builder.
     const creating = builder.editor.create()
-    builder.setMarkdown('stale\n')
+    builder.setMarkdown('new\n')
     await creating
-    await builder.destroy()
-
-    await builder.create()
     try {
-      expect(builder.getMarkdown()).toBe('a\n')
-    } finally {
-      await builder.destroy()
-    }
-  })
+      expect(builder.getMarkdown()).toBe('new\n')
 
-  it('drops a markdown that waits for a creation of the editor when the builder recreates it', async () => {
-    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
-    // A creation that is started on the editor, not on the builder.
-    const creating = builder.editor.create()
-    builder.setMarkdown('stale\n')
-    await creating
-
-    // The recreation destroys that editor first.
-    await builder.create()
-    try {
+      // It was no config, and nothing waits: a recreation starts from the
+      // default value again.
+      await builder.create()
       expect(builder.getMarkdown()).toBe('a\n')
     } finally {
       await builder.destroy()
