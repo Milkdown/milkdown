@@ -4,7 +4,6 @@ import type { EditorView } from '@milkdown/prose/view'
 
 import {
   defaultValueCtx,
-  documentSerializerCtx,
   Editor,
   editorViewCtx,
   nodesCtx,
@@ -199,7 +198,7 @@ describe('stateUpdated', () => {
     await editor.destroy()
   })
 
-  it('reports a state that replaces the whole state', async () => {
+  it('does not report a state that replaces the whole state', async () => {
     const { editor, view, type } = await createEditor()
     const seen: string[] = []
     editor.ctx.get(listenerCtx).stateUpdated((ctx, state, prevState) => {
@@ -208,10 +207,29 @@ describe('stateUpdated', () => {
     })
 
     replaceState(view, 'z')
-    expect(seen).toEqual(['a>z'])
+    expect(seen).toEqual([])
+
+    // The next change starts from the state that replaced the other.
+    type('y')
+    expect(seen).toEqual(['z>zy'])
+    await editor.destroy()
+  })
+
+  it('stops a round when a listener replaces the whole state', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated((_, state) => {
+        if (state.doc.textContent === 'ab') replaceState(view, 'z')
+      })
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+    expect(seen).toEqual([])
 
     type('y')
-    expect(seen).toEqual(['a>z', 'z>zy'])
+    expect(seen).toEqual(['zy'])
     await editor.destroy()
   })
 
@@ -227,131 +245,6 @@ describe('stateUpdated', () => {
 
     expect(seen).toEqual(['ab'])
     await editor.destroy()
-  })
-
-  it('sees a dispatch from a listener of a replaced state', async () => {
-    const { editor, view, type } = await createEditor()
-    const first: string[] = []
-    const second: string[] = []
-    editor.ctx
-      .get(listenerCtx)
-      .stateUpdated((_, state) => {
-        first.push(state.doc.textContent)
-        if (state.doc.textContent === 'z') type('y')
-      })
-      .stateUpdated((ctx, state) => {
-        expect(ctx.get(editorViewCtx).state).toBe(state)
-        second.push(state.doc.textContent)
-      })
-
-    replaceState(view, 'z')
-
-    expect(first).toEqual(['z', 'zy'])
-    expect(second).toEqual(['zy'])
-    await editor.destroy()
-  })
-
-  it('reports a dispatch from a listener of a replaced state with no wait', async () => {
-    const { editor, view, updated, type } = await createEditor({ debounce: 0 })
-    const seen: string[] = []
-    editor.ctx.get(listenerCtx).stateUpdated((_, state) => {
-      seen.push(state.doc.textContent)
-      if (state.doc.textContent === 'z') type('y')
-    })
-    // A listener of the report dispatches as well.
-    editor.ctx.get(listenerCtx).updated((_, doc) => {
-      if (doc.textContent === 'zy') type('x')
-    })
-
-    replaceState(view, 'z')
-
-    expect(view.state.doc.textContent).toBe('zyx')
-    expect(updated.map(([doc]) => doc.textContent)).toEqual(['zy', 'zyx'])
-    // The listeners of the state see the last state too.
-    expect(seen).toEqual(['z', 'zy', 'zyx'])
-    await editor.destroy()
-  })
-
-  it('reports what a listener dispatched before it threw for a replaced state', async () => {
-    vi.useFakeTimers()
-    try {
-      const { editor, view, updated, type } = await createEditor({
-        debounce: 0,
-      })
-      editor.ctx.get(listenerCtx).stateUpdated((_, state) => {
-        if (state.doc.textContent === 'z') type('y')
-      })
-      editor.ctx.get(listenerCtx).updated((_, doc) => {
-        if (doc.textContent !== 'zy') return
-        type('x')
-        throw new Error('report')
-      })
-
-      expect(() => replaceState(view, 'z')).not.toThrow()
-      expect(updated.map(([doc]) => doc.textContent)).toEqual(['zy', 'zyx'])
-      expect(() => vi.runAllTimers()).toThrow('report')
-      await editor.destroy()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('does not try a report again that cannot be written for a replaced state', async () => {
-    vi.useFakeTimers()
-    try {
-      const { editor, view, markdownUpdated, type, flush } = await createEditor(
-        { debounce: 0 }
-      )
-      const serializer = editor.ctx.get(documentSerializerCtx)
-      const failing = vi.fn(() => {
-        throw new Error('serializer')
-      })
-      editor.ctx.get(listenerCtx).stateUpdated((ctx, state) => {
-        if (state.doc.textContent !== 'z') return
-        ctx.set(documentSerializerCtx, failing)
-        type('y')
-      })
-
-      expect(() => replaceState(view, 'z')).not.toThrow()
-      expect(failing).toHaveBeenCalledTimes(1)
-      expect(markdownUpdated).toHaveLength(0)
-      expect(() => vi.runAllTimers()).toThrow('serializer')
-
-      // The report still waits.
-      editor.ctx.set(documentSerializerCtx, serializer)
-      flush()
-      expect(markdownUpdated.map(([markdown]) => markdown.trim())).toEqual([
-        'zy',
-      ])
-      await editor.destroy()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('keeps reporting after a listener threw for a replaced state', async () => {
-    vi.useFakeTimers()
-    try {
-      const { editor, view, type } = await createEditor()
-      const seen: string[] = []
-      editor.ctx
-        .get(listenerCtx)
-        .stateUpdated((_, state) => {
-          if (state.doc.textContent === 'z') throw new Error('first')
-        })
-        .stateUpdated((_, state) => seen.push(state.doc.textContent))
-
-      expect(() => replaceState(view, 'z')).not.toThrow()
-      expect(seen).toEqual(['z'])
-      // The error is not lost.
-      expect(() => vi.runAllTimers()).toThrow('first')
-
-      type('y')
-      expect(seen).toEqual(['z', 'zy'])
-      await editor.destroy()
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it('calls the other listeners and reports when a listener throws', async () => {

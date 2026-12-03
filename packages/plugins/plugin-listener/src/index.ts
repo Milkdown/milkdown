@@ -231,9 +231,10 @@ export class ListenerManager {
   /// the event to refresh a toolbar from: read the state there, for
   /// example with `getCommonmarkFormat`.
   ///
-  /// It also fires when the whole state is replaced, for example by
-  /// `replaceAll` with `flush`. It does not fire for the first state of
-  /// the editor.
+  /// Like the other events, it does not fire for the first state of the
+  /// editor, and not when the whole state is replaced or the plugins are
+  /// reconfigured, for example by `replaceAll` with `flush`. Refresh by
+  /// hand after such a call.
   ///
   /// A listener can dispatch. The listeners after it are then not called
   /// with the state that is no longer current: all listeners are called
@@ -241,9 +242,7 @@ export class ListenerManager {
   /// the call that was cut short.
   ///
   /// Every listener is called, also when one before it throws. The first
-  /// error is thrown again after the last listener has run. For a state
-  /// that replaced the whole state, it is thrown in a timer of its own:
-  /// the editor is in the middle of taking the state then.
+  /// error is thrown again after the last listener has run.
   stateUpdated(fn: StateUpdatedListener) {
     this.stateUpdatedListeners.push(fn)
     return this
@@ -402,10 +401,8 @@ export const listener: MilkdownPlugin = (ctx) => {
     }
     listener.flusher = flush
 
-    // The state that the `stateUpdated` listeners saw last. It is kept
-    // here and not read from the plugin view: ProseMirror makes new plugin
-    // views when the plugins are reconfigured, for example when the whole
-    // state is replaced, and does not call `update` then.
+    // The state that the `stateUpdated` listeners saw last. A plugin view
+    // sets it when it is made.
     let reportedState: EditorState | null = null
     let notifying = false
     const notifyState = (view: EditorView) => {
@@ -419,7 +416,6 @@ export const listener: MilkdownPlugin = (ctx) => {
           const { state } = view
           const before = reportedState
           reportedState = state
-          // The first state is not a change.
           if (!before) break
           for (const fn of listeners.stateUpdated) {
             try {
@@ -429,9 +425,7 @@ export const listener: MilkdownPlugin = (ctx) => {
             }
             // The listener dispatched. Stop this round, and give all
             // listeners the newest state in a new round, so no listener
-            // gets an older state after a newer one. The state of the
-            // view tells it: a new plugin view is not registered yet, so
-            // a dispatch from it does not come back here.
+            // gets an older state after a newer one.
             if (view.state !== state) break
           }
         }
@@ -447,44 +441,11 @@ export const listener: MilkdownPlugin = (ctx) => {
         // ProseMirror also recreates the plugin views when the plugins
         // are reconfigured. The view before cleared the flusher.
         listener.flusher = flush
-        // ProseMirror registers a plugin view after this function has
-        // returned. An error thrown from here would leave the editor
-        // without the view, and so without any later event. Throw it
-        // when the view is in place.
-        const errors: unknown[] = []
-        const attempt = (fn: () => void) => {
-          try {
-            fn()
-          } catch (error) {
-            errors.push(error)
-          }
-        }
-        // A listener can dispatch. The `update` below does not run for
-        // it: this view is not registered yet. So do here what `update`
-        // would have done, until no listener dispatches any more: a
-        // listener of a report can dispatch as well, and the listeners
-        // of the state must see that state too. An error does not stop
-        // this: nothing else would deliver what waits. A round or a
-        // report that already runs delivers its own part.
-        const pending = () =>
-          (!notifying && editorView.state !== reportedState) ||
-          (!debouncedHandler && !reporting && latestTr != null)
-        // A report that could not be written still waits, for a later
-        // report or `flush`. Do not try it again here: it would fail
-        // the same way with no end.
-        let stuck = false
-        do {
-          attempt(() => notifyState(editorView))
-          if (!debouncedHandler) {
-            const waiting = latestTr
-            attempt(report)
-            stuck = !!waiting && latestTr === waiting
-          }
-        } while (!stuck && pending())
-        if (errors.length > 0)
-          setTimeout(() => {
-            throw errors[0]
-          })
+        // A new plugin view starts from the state that the view has.
+        // ProseMirror makes new plugin views when the plugins are
+        // reconfigured, for example when the whole state is replaced.
+        // Like the other events, `stateUpdated` does not report that.
+        reportedState = editorView.state
         return {
           update: (view) => {
             // A listener that throws must not keep the report back.
