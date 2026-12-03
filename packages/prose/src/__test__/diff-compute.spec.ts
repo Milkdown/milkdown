@@ -108,6 +108,18 @@ function li(...content: any[]) {
 }
 
 describe('computeDocDiff', () => {
+  it('detects a mark change on an inline node that is not text', () => {
+    const link = (href: string) => schema.marks.link!.create({ href })
+    const br = (href: string) =>
+      schema.node('hard_break', null, undefined, [link(href)])
+    const oldDoc = doc(p(text('a'), br('https://old.example'), text('b')))
+    const newDoc = doc(p(text('a'), br('https://new.example'), text('b')))
+    const changes = computeDocDiff(oldDoc, newDoc)
+    expect(changes).toHaveLength(1)
+    expect(changes[0]!.fromA).toBe(2)
+    expect(changes[0]!.toA).toBe(3)
+  })
+
   it('returns empty for identical documents', () => {
     const oldDoc = doc(p(text('hello')))
     const newDoc = doc(p(text('hello')))

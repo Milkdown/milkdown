@@ -163,6 +163,16 @@ describe('setMarkdown', () => {
     })
   })
 
+  it('changes the link around an image', async () => {
+    const from = '[![a](a.png)](https://old.example)\n'
+    const to = '[![a](a.png)](https://new.example)\n'
+    await withEditor(from, (editor) => {
+      expect(editor.action(setMarkdown(to))).toBe(true)
+      expect(viewOf(editor).state.doc.eq(parse(editor, to))).toBe(true)
+      expect(editor.action(getMarkdown())).toBe(to)
+    })
+  })
+
   it('returns false for a markdown that does not parse', async () => {
     await withEditor(before, (editor) => {
       const view = viewOf(editor)
