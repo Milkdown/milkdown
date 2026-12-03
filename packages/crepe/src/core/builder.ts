@@ -71,6 +71,12 @@ export class CrepeBuilder {
   /// replace the ones before it anyway.
   #afterCreate: (() => void) | null = null
 
+  /// @internal
+  /// The listeners that were registered while `create` was running but
+  /// before the listener plugin was prepared. The creation adds them to
+  /// its listener manager.
+  #pendingListeners: Array<(api: ListenerManager) => void> = []
+
   /// The constructor of the crepe builder.
   /// You can pass configs to the builder to configure the editor.
   constructor({
@@ -85,6 +91,13 @@ export class CrepeBuilder {
       .config((ctx) => {
         ctx.inject(CrepeCtx, this)
         ctx.inject(FeaturesCtx, [])
+      })
+      .config((ctx) => {
+        const pending = this.#pendingListeners
+        this.#pendingListeners = []
+        if (pending.length === 0) return
+        const listener = ctx.get(listenerCtx)
+        pending.forEach((fn) => fn(listener))
       })
       .config((ctx) => {
         ctx.set(rootCtx, this.#rootElement)
@@ -160,6 +173,7 @@ export class CrepeBuilder {
       editor = await this.#editor.create()
     } catch (error) {
       this.#afterCreate = null
+      this.#pendingListeners = []
       throw error
     }
     // A second call during a creation comes back at once, before the
@@ -224,6 +238,10 @@ export class CrepeBuilder {
     }
     switch (this.#editor.status) {
       case EditorStatus.Created:
+        // A markdown that waits for the creation is older than this one.
+        // This happens in a `Created` status callback, which runs before
+        // `create` resumes.
+        this.#afterCreate = null
         apply()
         break
       // The creation has read its config already. A config that is added
@@ -247,9 +265,7 @@ export class CrepeBuilder {
   /// listener can be too late for it.
   on = (fn: (api: ListenerManager) => void) => {
     const { status } = this.#editor
-    // During the creation the listener manager exists already, and the
-    // creation has read its config: a config that is added now would only
-    // count for the next creation.
+    // Before the creation, the listeners are a config for every creation.
     if (status !== EditorStatus.Created && status !== EditorStatus.OnCreate) {
       this.#editor.config((ctx) => {
         const listener = ctx.get(listenerCtx)
@@ -258,8 +274,15 @@ export class CrepeBuilder {
       return this
     }
     this.#editor.action((ctx) => {
-      const listener = ctx.get(listenerCtx)
-      fn(listener)
+      // An `OnCreate` status callback runs before the plugins are
+      // prepared, so the listener manager is not there yet. The listener
+      // waits for it in this creation. A config that is added now could
+      // also count for every later creation.
+      if (!ctx.isInjected(listenerCtx)) {
+        this.#pendingListeners.push(fn)
+        return
+      }
+      fn(ctx.get(listenerCtx))
     })
     return this
   }

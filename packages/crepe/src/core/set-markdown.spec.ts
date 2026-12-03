@@ -1,3 +1,4 @@
+import { EditorStatus } from '@milkdown/kit/core'
 import { listenerCtx } from '@milkdown/kit/plugin/listener'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -89,6 +90,50 @@ describe('CrepeBuilder.setMarkdown', () => {
       builder.setMarkdown('b\n')
       builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
       expect(seen).toEqual(['b\n'])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('adds a listener that is given when the creation starts', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    // The `OnCreate` callback runs before the plugins are prepared.
+    builder.editor.onStatusChange((status) => {
+      if (status !== EditorStatus.OnCreate) return
+      builder.on((listener) => {
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+    })
+    await builder.create()
+    try {
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual(['b\n'])
+
+      // It was no config: a creation after this one has no such listener.
+      builder.editor.onStatusChange(() => undefined)
+      seen.length = 0
+      await builder.create()
+      builder.setMarkdown('c\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual([])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('keeps a markdown that is given once the editor is created over one given during the creation', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    // The `Created` callback runs before `create` comes back.
+    builder.editor.onStatusChange((status) => {
+      if (status === EditorStatus.Created) builder.setMarkdown('newer\n')
+    })
+    const creating = builder.create()
+    try {
+      builder.setMarkdown('older\n')
+      await creating
+      expect(builder.getMarkdown()).toBe('newer\n')
     } finally {
       await builder.destroy()
     }
