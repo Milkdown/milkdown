@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Mark, Node as ProseNode } from '../model'
 
 import { Schema } from '../model'
-import { EditorState, TextSelection } from '../state'
+import { EditorState, Selection, SelectionRange, TextSelection } from '../state'
 import { getMarkRange, isMarkActive } from '../toolkit/prose/mark'
 
 const schema = new Schema({
@@ -122,6 +122,32 @@ describe('isMarkActive', () => {
     const doc = paragraph(text('bold', strong.create()), text('text'))
     expect(isMarkActive(stateOf(doc, 3, 7), strong)).toBe(true)
     expect(isMarkActive(stateOf(doc, 5, 9), strong)).toBe(false)
+  })
+
+  it('should look at every range of the selection', () => {
+    // A selection of table cells has one range per cell.
+    class Ranges extends Selection {
+      map(): Selection {
+        return this
+      }
+      eq(other: Selection): boolean {
+        return other === this
+      }
+      toJSON() {
+        return { type: 'ranges' }
+      }
+    }
+    const doc = paragraph(text('text'), text('bold', strong.create()))
+    const range = (from: number, to: number) =>
+      new SelectionRange(doc.resolve(from), doc.resolve(to))
+    const selection = new Ranges(doc.resolve(1), doc.resolve(3), [
+      range(1, 3),
+      range(6, 8),
+    ])
+
+    const state = EditorState.create({ doc, selection })
+    expect(isMarkActive(state, strong)).toBe(true)
+    expect(isMarkActive(state, em)).toBe(false)
   })
 
   it('should read the marks at a caret', () => {
