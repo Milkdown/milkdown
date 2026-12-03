@@ -20,9 +20,9 @@ function updateIndent(
 
   if (!doc || !selection) return tr
 
-  if (
-    !(selection instanceof TextSelection || selection instanceof AllSelection)
-  )
+  if (!(
+    selection instanceof TextSelection || selection instanceof AllSelection
+  ))
     return tr
 
   const { to } = selection
