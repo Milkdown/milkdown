@@ -447,17 +447,32 @@ export const listener: MilkdownPlugin = (ctx) => {
         // ProseMirror also recreates the plugin views when the plugins
         // are reconfigured. The view before cleared the flusher.
         listener.flusher = flush
+        // ProseMirror registers a plugin view after this function has
+        // returned. An error thrown from here would leave the editor
+        // without the view, and so without any later event. Throw it
+        // when the view is in place.
+        const errors: unknown[] = []
         try {
           notifyState(editorView)
         } catch (error) {
-          // ProseMirror registers a plugin view after this function has
-          // returned. An error thrown from here would leave the editor
-          // without the view, and so without any later event. Throw it
-          // when the view is in place.
-          setTimeout(() => {
-            throw error
-          })
+          errors.push(error)
         }
+        // A listener can have dispatched. The `update` below does not
+        // run for it: this view is not registered yet. So report here
+        // what it would have reported, also what a listener of that
+        // report dispatches. Inside a report, the report that runs
+        // delivers it.
+        try {
+          if (!debouncedHandler)
+            do report()
+            while (latestTr && !reporting)
+        } catch (error) {
+          errors.push(error)
+        }
+        if (errors.length > 0)
+          setTimeout(() => {
+            throw errors[0]
+          })
         return {
           update: (view) => {
             // A listener that throws must not keep the report back.
