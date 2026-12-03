@@ -70,8 +70,10 @@ export class CrepeBuilder {
   /// @internal
   /// The markdown that was set while the editor was being created. It
   /// waits for the created editor. Only the last one is kept: it would
-  /// replace the ones before it anyway.
-  #afterCreate: (() => void) | null = null
+  /// replace the ones before it anyway. `forNext` is true when it was set
+  /// while a recreation destroyed the editor that was there: then it is
+  /// for the next editor, not for the one that is destroyed.
+  #afterCreate: { apply: () => void; forNext: boolean } | null = null
 
   /// @internal
   /// Whether `create` of this builder is running. It is also true while
@@ -108,9 +110,9 @@ export class CrepeBuilder {
     pending.forEach((fn) => fn(manager))
     return () => () => {
       if (this.#listenerManager === manager) this.#listenerManager = null
-      // A markdown that waits for a creation of this builder is for the
-      // next editor. Any other one would be applied over a later document.
-      if (!this.#creating) this.#afterCreate = null
+      // A markdown that was set during the creation of this editor is for
+      // this editor. It would be applied over a later document.
+      if (!this.#afterCreate?.forNext) this.#afterCreate = null
     }
   }
 
@@ -217,7 +219,7 @@ export class CrepeBuilder {
     if (editor.status === EditorStatus.Created) {
       const waiting = this.#afterCreate
       this.#afterCreate = null
-      waiting?.()
+      waiting?.apply()
     }
     return editor
   }
@@ -285,7 +287,10 @@ export class CrepeBuilder {
         // config can be read already, and a recreation that destroys the
         // editor first would keep a config for every later creation.
         if (this.#isCreating()) {
-          this.#afterCreate = apply
+          this.#afterCreate = {
+            apply,
+            forNext: this.#editor.status !== EditorStatus.OnCreate,
+          }
           break
         }
         this.#editor.config((ctx) => {

@@ -220,6 +220,22 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('drops a markdown that waits for a creation of the editor when the builder recreates it', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    // A creation that is started on the editor, not on the builder.
+    const creating = builder.editor.create()
+    builder.setMarkdown('stale\n')
+    await creating
+
+    // The recreation destroys that editor first.
+    await builder.create()
+    try {
+      expect(builder.getMarkdown()).toBe('a\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('reports nothing for a change that stays out of the history', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     const seen: string[] = []
