@@ -241,7 +241,9 @@ export class ListenerManager {
   /// the call that was cut short.
   ///
   /// Every listener is called, also when one before it throws. The first
-  /// error is thrown again after the last listener has run.
+  /// error is thrown again after the last listener has run. For a state
+  /// that replaced the whole state, it is thrown in a timer of its own:
+  /// the editor is in the middle of taking the state then.
   stateUpdated(fn: StateUpdatedListener) {
     this.stateUpdatedListeners.push(fn)
     return this
@@ -406,34 +408,33 @@ export const listener: MilkdownPlugin = (ctx) => {
     // state is replaced, and does not call `update` then.
     let reportedState: EditorState | null = null
     let notifying = false
-    let notifyAgain = false
     const notifyState = (view: EditorView) => {
-      // A listener dispatched. The round that runs is stopped, and all
-      // listeners get the newest state in a new round. So no listener
-      // gets an older state after a newer one.
-      if (notifying) {
-        notifyAgain = true
-        return
-      }
+      // Called again while a round runs: a listener dispatched, or it
+      // made the view update in another way. The round sees it below.
+      if (notifying) return
       notifying = true
       const errors: unknown[] = []
       try {
-        do {
-          notifyAgain = false
+        while (view.state !== reportedState) {
           const { state } = view
           const before = reportedState
           reportedState = state
           // The first state is not a change.
-          if (!before || before === state) continue
+          if (!before) break
           for (const fn of listeners.stateUpdated) {
             try {
               fn(ctx, state, before)
             } catch (error) {
               errors.push(error)
             }
-            if (notifyAgain) break
+            // The listener dispatched. Stop this round, and give all
+            // listeners the newest state in a new round, so no listener
+            // gets an older state after a newer one. The state of the
+            // view tells it: a new plugin view is not registered yet, so
+            // a dispatch from it does not come back here.
+            if (view.state !== state) break
           }
-        } while (notifyAgain)
+        }
       } finally {
         notifying = false
       }
@@ -446,7 +447,17 @@ export const listener: MilkdownPlugin = (ctx) => {
         // ProseMirror also recreates the plugin views when the plugins
         // are reconfigured. The view before cleared the flusher.
         listener.flusher = flush
-        notifyState(editorView)
+        try {
+          notifyState(editorView)
+        } catch (error) {
+          // ProseMirror registers a plugin view after this function has
+          // returned. An error thrown from here would leave the editor
+          // without the view, and so without any later event. Throw it
+          // when the view is in place.
+          setTimeout(() => {
+            throw error
+          })
+        }
         return {
           update: (view) => {
             // A listener that throws must not keep the report back.

@@ -1,5 +1,6 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorView } from '@milkdown/prose/view'
 
 import {
   defaultValueCtx,
@@ -135,6 +136,21 @@ async function createEditor(
 }
 
 describe('stateUpdated', () => {
+  // Replace the whole state. ProseMirror makes new plugin views for a new
+  // list of plugins, and does not update the ones it has.
+  const replaceState = (view: EditorView, text: string) => {
+    const { schema, plugins } = view.state
+    view.updateState(
+      EditorState.create({
+        schema,
+        doc: schema.node('doc', null, [
+          schema.node('paragraph', null, [schema.text(text)]),
+        ]),
+        plugins: [...plugins],
+      })
+    )
+  }
+
   it('reports every new state synchronously, after the view has it', async () => {
     const { editor, view, type } = await createEditor()
     const seen: string[] = []
@@ -190,23 +206,73 @@ describe('stateUpdated', () => {
       seen.push(`${prevState.doc.textContent}>${state.doc.textContent}`)
     })
 
-    // ProseMirror makes new plugin views for a new list of plugins, and
-    // does not update the ones it has.
-    const { schema, plugins } = view.state
-    view.updateState(
-      EditorState.create({
-        schema,
-        doc: schema.node('doc', null, [
-          schema.node('paragraph', null, [schema.text('z')]),
-        ]),
-        plugins: [...plugins],
-      })
-    )
+    replaceState(view, 'z')
     expect(seen).toEqual(['a>z'])
 
     type('y')
     expect(seen).toEqual(['a>z', 'z>zy'])
     await editor.destroy()
+  })
+
+  it('goes on when a listener updates the view without a new state', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated(() => view.setProps({ editable: () => false }))
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+
+    expect(seen).toEqual(['ab'])
+    await editor.destroy()
+  })
+
+  it('sees a dispatch from a listener of a replaced state', async () => {
+    const { editor, view, type } = await createEditor()
+    const first: string[] = []
+    const second: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated((_, state) => {
+        first.push(state.doc.textContent)
+        if (state.doc.textContent === 'z') type('y')
+      })
+      .stateUpdated((ctx, state) => {
+        expect(ctx.get(editorViewCtx).state).toBe(state)
+        second.push(state.doc.textContent)
+      })
+
+    replaceState(view, 'z')
+
+    expect(first).toEqual(['z', 'zy'])
+    expect(second).toEqual(['zy'])
+    await editor.destroy()
+  })
+
+  it('keeps reporting after a listener threw for a replaced state', async () => {
+    vi.useFakeTimers()
+    try {
+      const { editor, view, type } = await createEditor()
+      const seen: string[] = []
+      editor.ctx
+        .get(listenerCtx)
+        .stateUpdated((_, state) => {
+          if (state.doc.textContent === 'z') throw new Error('first')
+        })
+        .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+      expect(() => replaceState(view, 'z')).not.toThrow()
+      expect(seen).toEqual(['z'])
+      // The error is not lost.
+      expect(() => vi.runAllTimers()).toThrow('first')
+
+      type('y')
+      expect(seen).toEqual(['z', 'zy'])
+      await editor.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('calls the other listeners and reports when a listener throws', async () => {
