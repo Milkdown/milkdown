@@ -1,9 +1,9 @@
-import type { Change, TokenEncoder } from '@milkdown/prose/changeset'
-import type { Mark, Node } from '@milkdown/prose/model'
+import type { Change, TokenEncoder } from '../../changeset'
+import type { Mark, Node } from '../../model'
 
-import { ChangeSet, Change as ChangeCtor } from '@milkdown/prose/changeset'
-import { Fragment, Slice } from '@milkdown/prose/model'
-import { ReplaceStep } from '@milkdown/prose/transform'
+import { ChangeSet, Change as ChangeCtor } from '../../changeset'
+import { Fragment, Slice } from '../../model'
+import { ReplaceStep } from '../../transform'
 
 /// A map of node type names to arrays of attribute keys that should be
 /// ignored when computing diffs. For example, `{ heading: ['id'] }` will
@@ -65,34 +65,47 @@ function createDiffEncoder(
     return token
   }
 
+  function encodeMarks(marks: readonly Mark[]): string {
+    let combined = markSetCache.get(marks)
+    if (combined == null) {
+      combined = marks.map(encodeMark).join(',')
+      markSetCache.set(marks, combined)
+    }
+    return combined
+  }
+
+  // The node type with the attrs that are neither ignored nor a default.
+  function encodeNodeType(node: Node): string {
+    const attrs = node.attrs
+    if (attrs && Object.keys(attrs).length > 0) {
+      const ignored = ignoreAttrs[node.type.name] ?? []
+      const relevantKeys = Object.keys(attrs).filter((key) => {
+        if (ignored.includes(key)) return false
+        const defaultVal = (node.type.spec.attrs as any)?.[key]?.default
+        return attrs[key] !== defaultVal
+      })
+      if (relevantKeys.length > 0) {
+        const encoded: Record<string, unknown> = {}
+        for (const key of relevantKeys.sort()) {
+          encoded[key] = attrs[key]
+        }
+        return `${node.type.name}:${JSON.stringify(encoded)}`
+      }
+    }
+    return node.type.name
+  }
+
   return {
     encodeCharacter: (char: number, marks: readonly Mark[]) => {
       if (marks.length === 0) return char
-      let combined = markSetCache.get(marks)
-      if (combined == null) {
-        combined = marks.map(encodeMark).join(',')
-        markSetCache.set(marks, combined)
-      }
-      return `${char}:${combined}`
+      return `${char}:${encodeMarks(marks)}`
     },
     encodeNodeStart: (node: Node) => {
-      const attrs = node.attrs
-      if (attrs && Object.keys(attrs).length > 0) {
-        const ignored = ignoreAttrs[node.type.name] ?? []
-        const relevantKeys = Object.keys(attrs).filter((key) => {
-          if (ignored.includes(key)) return false
-          const defaultVal = (node.type.spec.attrs as any)?.[key]?.default
-          return attrs[key] !== defaultVal
-        })
-        if (relevantKeys.length > 0) {
-          const encoded: Record<string, unknown> = {}
-          for (const key of relevantKeys.sort()) {
-            encoded[key] = attrs[key]
-          }
-          return `${node.type.name}:${JSON.stringify(encoded)}`
-        }
-      }
-      return node.type.name
+      const token = encodeNodeType(node)
+      // The marks of a text node are in its characters. An inline node
+      // that is not text, like an image in a link, has them only here.
+      if (node.isText || node.marks.length === 0) return token
+      return `${token}|${encodeMarks(node.marks)}`
     },
     encodeNodeEnd: (node: Node) => {
       const schema = node.type.schema

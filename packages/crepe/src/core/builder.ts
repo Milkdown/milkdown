@@ -1,3 +1,5 @@
+import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+
 import { imageBlockConfig } from '@milkdown/kit/component/image-block'
 import {
   type DefaultValue,
@@ -5,6 +7,7 @@ import {
   Editor,
   EditorStatus,
   editorViewCtx,
+  EditorViewReady,
   editorViewOptionsCtx,
   preserveSourceCtx,
   rootCtx,
@@ -21,7 +24,11 @@ import { trailing } from '@milkdown/kit/plugin/trailing'
 import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
 import { gfm } from '@milkdown/kit/preset/gfm'
-import { getMarkdown } from '@milkdown/kit/utils'
+import {
+  getMarkdown,
+  setMarkdown,
+  type SetMarkdownOptions,
+} from '@milkdown/kit/utils'
 
 import type { CrepeFeatureConfig } from '../feature'
 import type { DefineFeature } from '../feature/shared'
@@ -60,6 +67,71 @@ export class CrepeBuilder {
 
   /// @internal
   #editable = true
+
+  /// @internal
+  /// The markdown that was set while a creation was running, before its
+  /// editor view was there. It is set once the view is there. Only the
+  /// last one is kept: it would replace the ones before it anyway.
+  #afterCreate: (() => void) | null = null
+
+  /// @internal
+  /// Whether the editor view of the current creation is there. It is
+  /// cleared when the editor is destroyed.
+  #viewReady = false
+
+  /// @internal
+  /// Whether `create` of this builder is running. It is also true while
+  /// a recreation destroys the editor that was there.
+  #creating = false
+
+  /// @internal
+  /// Whether a creation is running, also one that was started on
+  /// `editor` directly.
+  readonly #isCreating = () =>
+    this.#creating || this.#editor.status === EditorStatus.OnCreate
+
+  /// @internal
+  /// The listener manager of the current creation. It is set when the
+  /// listener plugin is prepared and cleared when the editor is
+  /// destroyed. `listenerCtx` cannot tell this: the slice stays in the
+  /// ctx after a destruction, with the manager of the old editor.
+  #listenerManager: ListenerManager | null = null
+
+  /// @internal
+  /// The listeners that were registered while a creation was running but
+  /// before its listener plugin was prepared. They are added to its
+  /// listener manager when it is prepared.
+  #pendingListeners: Array<(api: ListenerManager) => void> = []
+
+  /// @internal
+  /// Tracks each creation, whether it was started with `create` or on
+  /// `editor` directly. It is prepared right after the listener plugin,
+  /// so the listener manager of the creation is there, and no plugin has
+  /// run yet.
+  readonly #trackCreation: MilkdownPlugin = (ctx) => {
+    const manager = ctx.get(listenerCtx)
+    this.#listenerManager = manager
+    const pending = this.#pendingListeners
+    this.#pendingListeners = []
+    pending.forEach((fn) => fn(manager))
+    return async () => {
+      await ctx.wait(EditorViewReady)
+      this.#viewReady = true
+      const waiting = this.#afterCreate
+      this.#afterCreate = null
+      try {
+        waiting?.()
+      } catch (error) {
+        // The editor is there. A markdown that cannot be set must not
+        // fail its creation.
+        console.error('[Crepe]: The markdown could not be set.', error)
+      }
+      return () => {
+        this.#viewReady = false
+        if (this.#listenerManager === manager) this.#listenerManager = null
+      }
+    }
+  }
 
   /// The constructor of the crepe builder.
   /// You can pass configs to the builder to configure the editor.
@@ -123,6 +195,7 @@ export class CrepeBuilder {
       })
       .use(commonmark)
       .use(listener)
+      .use(this.#trackCreation)
       .use(history)
       .use(indent)
       .use(trailing)
@@ -144,8 +217,21 @@ export class CrepeBuilder {
   }
 
   /// Create the editor.
-  create = () => {
-    return this.#editor.create()
+  create = async () => {
+    // Only the call that starts the creation ends it.
+    const first = !this.#creating
+    this.#creating = true
+    let editor: Editor
+    try {
+      editor = await this.#editor.create()
+    } catch (error) {
+      this.#afterCreate = null
+      this.#pendingListeners = []
+      throw error
+    } finally {
+      if (first) this.#creating = false
+    }
+    return editor
   }
 
   /// Destroy the editor.
@@ -182,16 +268,70 @@ export class CrepeBuilder {
     return this.#editor.action(getMarkdown())
   }
 
-  /// Register event listeners.
-  on = (fn: (api: ListenerManager) => void) => {
-    if (this.#editor.status !== EditorStatus.Created) {
+  /// Set the markdown content of the editor.
+  ///
+  /// Before the editor is created, the markdown becomes its initial
+  /// content, in place of `defaultValue`. After that, it runs the
+  /// `setMarkdown` macro from `@milkdown/kit/utils`: only the parts that
+  /// differ change, the selection is kept, and the change can be undone.
+  /// See `SetMarkdownOptions` for the options. During an IME composition
+  /// the change waits for the composition to end.
+  ///
+  /// While the editor is being created, also by `editor.create()`, the
+  /// markdown waits for the editor view and is then set in the same way
+  /// as after the creation. Of several calls before the view is there
+  /// only the last one is applied.
+  setMarkdown = (markdown: string, options?: SetMarkdownOptions) => {
+    const apply = () => {
+      this.#editor.action(setMarkdown(markdown, options))
+    }
+    const { status } = this.#editor
+    if (
+      status === EditorStatus.Created ||
+      (status === EditorStatus.OnCreate && this.#viewReady)
+    ) {
+      // A markdown that still waits is older than this one.
+      this.#afterCreate = null
+      apply()
+    } else if (this.#isCreating()) {
+      // During a creation, the markdown is for that creation only. Its
+      // config can be read already, and a recreation that destroys the
+      // editor first would keep a config for every later creation.
+      this.#afterCreate = apply
+    } else {
       this.#editor.config((ctx) => {
-        const listener = ctx.get(listenerCtx)
-        fn(listener)
+        ctx.set(defaultValueCtx, markdown)
       })
+    }
+    return this
+  }
+
+  /// Register event listeners.
+  ///
+  /// Before the editor is created, the listeners are kept for every
+  /// creation. After that, and while `create` is running, they are added
+  /// to the editor that is there, and a `beforeMount` or `mounted`
+  /// listener can be too late for it.
+  on = (fn: (api: ListenerManager) => void) => {
+    const { status } = this.#editor
+    if (status === EditorStatus.Created) {
+      this.#editor.action((ctx) => fn(ctx.get(listenerCtx)))
       return this
     }
-    this.#editor.action((ctx) => {
+    if (this.#isCreating()) {
+      // The listener manager of the creation is set once the listener
+      // plugin is prepared. Before that, in an `OnCreate` status callback
+      // or while a recreation destroys the editor, the listener waits for
+      // it. A config could be read already, and would count for every
+      // later creation.
+      const manager =
+        status === EditorStatus.OnCreate ? this.#listenerManager : null
+      if (manager) fn(manager)
+      else this.#pendingListeners.push(fn)
+      return this
+    }
+    // Before the creation, the listeners are a config for every creation.
+    this.#editor.config((ctx) => {
       const listener = ctx.get(listenerCtx)
       fn(listener)
     })

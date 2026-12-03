@@ -1,13 +1,13 @@
+import type { ComputeDocDiffOptions } from '@milkdown/prose'
 import type { Node } from '@milkdown/prose/model'
 
+import { computeDocDiff } from '@milkdown/prose'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
-import type { ComputeDocDiffOptions } from './diff-compute'
 import type { DiffAction, DiffState } from './types'
 
 import { withMeta } from './__internal__/with-meta'
-import { computeDocDiff } from './diff-compute'
 import { diffConfig } from './diff-config'
 
 /// The plugin key for accessing diff state.

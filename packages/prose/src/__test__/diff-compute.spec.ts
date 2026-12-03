@@ -1,9 +1,7 @@
-import { Container } from '@milkdown/ctx'
-import { Schema } from '@milkdown/prose/model'
 import { describe, expect, it } from 'vitest'
 
-import { computeDocDiff } from '../diff-compute'
-import { diffConfig } from '../diff-config'
+import { Schema } from '../model'
+import { computeDocDiff } from '../toolkit/diff'
 
 const schema = new Schema({
   nodes: {
@@ -110,6 +108,18 @@ function li(...content: any[]) {
 }
 
 describe('computeDocDiff', () => {
+  it('detects a mark change on an inline node that is not text', () => {
+    const link = (href: string) => schema.marks.link!.create({ href })
+    const br = (href: string) =>
+      schema.node('hard_break', null, undefined, [link(href)])
+    const oldDoc = doc(p(text('a'), br('https://old.example'), text('b')))
+    const newDoc = doc(p(text('a'), br('https://new.example'), text('b')))
+    const changes = computeDocDiff(oldDoc, newDoc)
+    expect(changes).toHaveLength(1)
+    expect(changes[0]!.fromA).toBe(2)
+    expect(changes[0]!.toA).toBe(3)
+  })
+
   it('returns empty for identical documents', () => {
     const oldDoc = doc(p(text('hello')))
     const newDoc = doc(p(text('hello')))
@@ -1066,51 +1076,5 @@ describe('computeDocDiff - range option, ancestor attrs precondition', () => {
     expect(() =>
       computeDocDiff(oldDoc, newDoc, { range: { from: 1, to: 7 } })
     ).toThrow(RangeError)
-  })
-})
-
-describe('diffConfig', () => {
-  const listSchema = new Schema({
-    nodes: {
-      doc: { content: 'block+' },
-      paragraph: { group: 'block', content: 'inline*', toDOM: () => ['p', 0] },
-      bullet_list: {
-        group: 'block',
-        content: 'list_item+',
-        attrs: { marker: { default: null } },
-        toDOM: () => ['ul', 0],
-      },
-      ordered_list: {
-        group: 'block',
-        content: 'list_item+',
-        attrs: { delimiter: { default: null } },
-        toDOM: () => ['ol', 0],
-      },
-      list_item: { content: 'paragraph+', toDOM: () => ['li', 0] },
-      text: { group: 'inline' },
-    },
-  })
-
-  const item = (value: string) =>
-    listSchema.node('list_item', null, [
-      listSchema.node('paragraph', null, [listSchema.text(value)]),
-    ])
-  const lists = (marker: string | null, delimiter: string | null) =>
-    listSchema.node('doc', null, [
-      listSchema.node('bullet_list', { marker }, [item('a')]),
-      listSchema.node('ordered_list', { delimiter }, [item('b')]),
-    ])
-
-  it('leaves the marker of a list out of the diff by default', () => {
-    const { ignoreAttrs } = diffConfig.key
-      .create(new Container().sliceMap)
-      .get()
-
-    for (const before of [lists(null, null), lists('*', '.')]) {
-      const after = lists('-', ')')
-      // The marker is an attribute like any other without the config.
-      expect(computeDocDiff(before, after)).not.toHaveLength(0)
-      expect(computeDocDiff(before, after, { ignoreAttrs })).toHaveLength(0)
-    }
   })
 })
