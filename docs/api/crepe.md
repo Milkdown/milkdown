@@ -238,6 +238,8 @@ interface BlockEditFeatureConfig {
 
   // Menu configuration
   buildMenu?: (builder: GroupBuilder<SlashMenuItem>) => void
+  // Render the slash menu with the UI of the host, see below.
+  renderMenu?: (context: SlashMenuRenderContext) => SlashMenuRenderer
 
   // Text group configuration
   textGroup?: {
@@ -375,6 +377,74 @@ const config: CrepeConfig = {
 ```
 
 > **Note**: Setting any group or item to `null` will prevent it from being displayed in the menu. This is useful for customizing which options are available to users. For example, setting `h2: null` will hide the H2 heading option, and setting `textGroup: null` will hide the entire text group.
+
+##### Rendering the slash menu yourself
+
+With `renderMenu`, the host draws the slash menu with its own framework,
+in place of the menu of Crepe. Crepe still decides when the menu opens,
+where it is, and which items it has: `buildMenu` and the group
+configuration apply as before. The host renders into `container`, and
+gets a new state every time the menu opens, closes or is filtered.
+
+```typescript
+import type {
+  SlashMenuRenderContext,
+  SlashMenuState,
+} from '@milkdown/crepe/feature/block-edit'
+
+const config: CrepeConfig = {
+  featureConfigs: {
+    [Crepe.Feature.BlockEdit]: {
+      renderMenu: ({ container, run, hide }: SlashMenuRenderContext) => {
+        let state: SlashMenuState | undefined
+        let active = 0
+
+        const render = () => {
+          container.replaceChildren(
+            ...(state?.groups ?? []).flatMap((group) =>
+              group.items.map((item) => {
+                const button = document.createElement('button')
+                button.textContent = item.label
+                button.classList.toggle('active', item.index === active)
+                // Keep the focus in the editor.
+                button.onpointerdown = (event) => event.preventDefault()
+                button.onclick = () => run(item)
+                return button
+              })
+            )
+          )
+        }
+
+        // The editor keeps the focus while the menu is open, so the keys
+        // are read from the window.
+        const onKeydown = (event: KeyboardEvent) => {
+          if (!state?.show) return
+          const items = state.groups.flatMap((group) => group.items)
+          if (event.key === 'ArrowDown')
+            active = Math.min(active + 1, items.length - 1)
+          else if (event.key === 'ArrowUp') active = Math.max(active - 1, 0)
+          else if (event.key === 'Enter') run(items[active]!)
+          else if (event.key === 'Escape') hide()
+          else return
+          event.preventDefault()
+          render()
+        }
+        window.addEventListener('keydown', onKeydown, { capture: true })
+
+        return {
+          update: (next) => {
+            state = next
+            active = Math.min(active, Math.max(next.size - 1, 0))
+            render()
+          },
+          destroy: () =>
+            window.removeEventListener('keydown', onKeydown, { capture: true }),
+        }
+      },
+    },
+  },
+}
+```
 
 #### Toolbar Feature
 

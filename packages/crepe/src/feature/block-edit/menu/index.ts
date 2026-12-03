@@ -12,12 +12,13 @@ import {
   type Selection,
 } from '@milkdown/kit/prose/state'
 import { $ctx } from '@milkdown/kit/utils'
-import { createApp, ref, type App, type Ref } from 'vue'
+import { createApp, ref, watch, type Ref } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
 import { isInCodeBlock, isInList } from '../../../utils'
 import { Menu } from './component'
+import { getGroups } from './config'
 
 export const menu = slashFactory('CREPE_MENU')
 
@@ -42,7 +43,7 @@ export function configureMenu(ctx: Ctx, config?: BlockEditFeatureConfig) {
 
 class MenuView implements PluginView {
   readonly #content: HTMLElement
-  readonly #app: App
+  readonly #dispose: () => void
   readonly #filter: Ref<string>
   readonly #slashProvider: SlashProvider
   #programmaticallyPos: number | null = null
@@ -57,15 +58,47 @@ class MenuView implements PluginView {
 
     const hide = this.hide
 
-    const app = createApp(Menu, {
-      ctx,
-      config,
-      show,
-      filter,
-      hide,
-    })
-    this.#app = app
-    app.mount(content)
+    if (config?.renderMenu) {
+      // The host renders the menu. It gets every state that the menu of
+      // Crepe would render.
+      const renderer = config.renderMenu({
+        ctx,
+        container: content,
+        hide,
+        run: (item) => {
+          item.onRun?.(ctx)
+          hide()
+        },
+      })
+      const emit = () => {
+        const { groups, size } = getGroups(filter.value, config, ctx)
+        // Nothing matches the filter: close the menu, as the menu of Crepe
+        // does. Closing sets `show`, which emits the closed state.
+        if (show.value && size === 0) return hide()
+        renderer.update({
+          show: show.value,
+          filter: filter.value,
+          groups,
+          size,
+        })
+      }
+      const stop = watch([show, filter], emit, { flush: 'sync' })
+      emit()
+      this.#dispose = () => {
+        stop()
+        renderer.destroy()
+      }
+    } else {
+      const app = createApp(Menu, {
+        ctx,
+        config,
+        show,
+        filter,
+        hide,
+      })
+      app.mount(content)
+      this.#dispose = () => app.unmount()
+    }
 
     this.#content = content
     // oxlint-disable-next-line ts/no-this-alias
@@ -154,7 +187,7 @@ class MenuView implements PluginView {
 
   destroy = () => {
     this.#slashProvider.destroy()
-    this.#app.unmount()
+    this.#dispose()
     this.#content.remove()
   }
 }
