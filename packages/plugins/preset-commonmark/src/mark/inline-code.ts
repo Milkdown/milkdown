@@ -1,7 +1,7 @@
 import type { MarkType } from '@milkdown/prose/model'
 
 import { commandsCtx } from '@milkdown/core'
-import { markRule } from '@milkdown/prose'
+import { isMarkActive, markRule } from '@milkdown/prose'
 import {
   $command,
   $inputRule,
@@ -58,13 +58,25 @@ withMeta(inlineCodeSchema.ctx, {
   group: 'InlineCode',
 })
 
-/// A command to toggle the inlineCode mark.
+/// A command to toggle the inlineCode mark. With a caret, it toggles the
+/// mark for the next typed character.
 export const toggleInlineCodeCommand = $command(
   'ToggleInlineCode',
   (ctx) => () => (state, dispatch) => {
     const { selection, tr } = state
-    if (selection.empty) return false
-    const { from, to } = selection
+    const { from, to, $from } = selection
+    if (selection.empty) {
+      const type = inlineCodeSchema.type(ctx)
+      if (!$from.parent.type.allowsMarkType(type)) return false
+      // A caret has no text to mark. Set the mark for the next typed
+      // character instead. Code takes no other mark, as below.
+      dispatch?.(
+        isMarkActive(state, type)
+          ? tr.removeStoredMark(type)
+          : tr.setStoredMarks([type.create()])
+      )
+      return true
+    }
 
     const has = state.doc.rangeHasMark(from, to, inlineCodeSchema.type(ctx))
     // remove exists inlineCode mark if have

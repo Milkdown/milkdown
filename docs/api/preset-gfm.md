@@ -68,6 +68,7 @@ Editor.make().use(commonmark).use(gfm).create()
 
 @extendListItemSchemaForTask
 @wrapInTaskListInputRule
+@toggleTaskListCommand
 
 ---
 
@@ -78,6 +79,29 @@ Editor.make().use(commonmark).use(gfm).create()
 @toggleStrikethroughCommand
 @strikethroughKeymap
 @strikethroughInputRule
+
+---
+
+# Format State
+
+The format at the selection, for a host that draws its own toolbar. See
+[the format state of the commonmark preset](/preset-commonmark#format-state)
+for how to use it.
+
+@getGfmFormat
+@GfmFormat
+
+The ids and commands that GFM adds to
+[the reference of the commonmark preset](/preset-commonmark#reference):
+
+| Format        | Id               | Schema plugin         | State             | Command                      |
+| ------------- | ---------------- | --------------------- | ----------------- | ---------------------------- |
+| Strikethrough | `strike_through` | `strikethroughSchema` | `strikethrough`   | `toggleStrikethroughCommand` |
+| Task list     | `list_item`      | `listItemSchema`      | `list === 'task'` | `toggleTaskListCommand`      |
+| Table         | `table`          | `tableSchema`         |                   | `insertTableCommand`         |
+
+A task is a list item with the `checked` attribute set to `true` or
+`false`. It is `null` for the other list items.
 
 ---
 

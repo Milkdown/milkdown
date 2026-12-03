@@ -14,6 +14,7 @@ export * from './mark'
 export * from './plugin'
 export * from './composed'
 export * from './commands'
+export * from './format'
 
 /// The commonmark preset, includes all the plugins.
 export const commonmark: MilkdownPlugin[] = [

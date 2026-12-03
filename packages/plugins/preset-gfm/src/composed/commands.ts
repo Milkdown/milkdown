@@ -1,3 +1,4 @@
+import { toggleTaskListCommand } from '../format'
 import { toggleStrikethroughCommand } from '../mark'
 import {
   addColAfterCommand,
@@ -36,4 +37,5 @@ export const commands = [
   setAlignCommand,
 
   toggleStrikethroughCommand,
+  toggleTaskListCommand,
 ]
