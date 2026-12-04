@@ -1,4 +1,5 @@
 import type { Mark, MarkType, ResolvedPos } from '../../model'
+import type { EditorState } from '../../state'
 
 export interface MarkRange {
   mark: Mark
@@ -47,4 +48,22 @@ export function getMarkRange(
   }
 
   return { mark, from, to }
+}
+
+/// Whether a mark of the given type is active at the selection of a state.
+///
+/// With a range selected, the mark is active when any text in the range
+/// has it, in any of the ranges when the selection has more than one. With a caret, the mark is active when the next typed character
+/// gets it: the stored marks decide when there are any, and else the marks
+/// at the caret. So a mark that a command just toggled on an empty
+/// selection is active before anything is typed.
+export function isMarkActive(state: EditorState, type: MarkType): boolean {
+  const { empty, $from, ranges } = state.selection
+  // A selection can have more than one range, such as a selection of
+  // table cells. `from` and `to` cover only the first of them.
+  if (!empty)
+    return ranges.some((range) =>
+      state.doc.rangeHasMark(range.$from.pos, range.$to.pos, type)
+    )
+  return !!type.isInSet(state.storedMarks ?? $from.marks())
 }

@@ -1,6 +1,7 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 import type { Node as ProseNode } from '@milkdown/prose/model'
 import type { EditorState, Selection, Transaction } from '@milkdown/prose/state'
+import type { EditorView } from '@milkdown/prose/view'
 
 import {
   EditorViewReady,
@@ -48,6 +49,13 @@ export type MarkdownUpdatedListener = (
   info: UpdateInfo
 ) => void
 
+/// A listener of the stateUpdated event.
+export type StateUpdatedListener = (
+  ctx: Ctx,
+  state: EditorState,
+  prevState: EditorState
+) => void
+
 /// The configuration of the listener plugin.
 export interface ListenerConfig {
   /// Milliseconds to wait after the last change before `updated` and
@@ -84,6 +92,7 @@ export interface Subscribers {
     selection: Selection,
     prevSelection: Selection | null
   ) => void)[]
+  stateUpdated: StateUpdatedListener[]
 }
 
 /// The manager of listeners. It provides methods to subscribe to events.
@@ -98,6 +107,7 @@ export class ListenerManager {
   private blurListeners: Array<(ctx: Ctx) => void> = []
   private focusListeners: Array<(ctx: Ctx) => void> = []
   private destroyListeners: Array<(ctx: Ctx) => void> = []
+  private stateUpdatedListeners: StateUpdatedListener[] = []
 
   /// @internal
   /// Delivers the pending report. The plugin sets it when the editor is
@@ -116,6 +126,7 @@ export class ListenerManager {
       focus: this.focusListeners,
       destroy: this.destroyListeners,
       selectionUpdated: this.selectionUpdatedListeners,
+      stateUpdated: this.stateUpdatedListeners,
     }
   }
 
@@ -207,6 +218,33 @@ export class ListenerManager {
     ) => void
   ) {
     this.selectionUpdatedListeners.push(fn)
+    return this
+  }
+
+  /// Subscribe to the stateUpdated event. The event fires synchronously,
+  /// right after the editor view has taken a new state, for every change
+  /// of the state: the document, the selection, and the marks that are
+  /// set for the next typed character. The second parameter is the new
+  /// state. The third parameter is the state before.
+  ///
+  /// The view already shows the new state when the listener runs. So it is
+  /// the event to refresh a toolbar from: read the state there, for
+  /// example with `getCommonmarkFormat`.
+  ///
+  /// Like the other events, it does not fire for the first state of the
+  /// editor, and not when the whole state is replaced or the plugins are
+  /// reconfigured, for example by `replaceAll` with `flush`. Refresh by
+  /// hand after such a call.
+  ///
+  /// A listener can dispatch. The listeners after it are then not called
+  /// with the state that is no longer current: all listeners are called
+  /// again, with the newest state. The state before is then the one of
+  /// the call that was cut short.
+  ///
+  /// Every listener is called, also when one before it throws. The first
+  /// error is thrown again after the last listener has run.
+  stateUpdated(fn: StateUpdatedListener) {
+    this.stateUpdatedListeners.push(fn)
     return this
   }
 }
@@ -363,18 +401,77 @@ export const listener: MilkdownPlugin = (ctx) => {
     }
     listener.flusher = flush
 
+    // The state that the `stateUpdated` listeners saw last. A plugin view
+    // sets it when it is made.
+    let reportedState: EditorState | null = null
+    let notifying = false
+    const notifyState = (view: EditorView) => {
+      // Called again while a round runs: a listener dispatched, or it
+      // made the view update in another way. The round sees it below.
+      if (notifying) return
+      notifying = true
+      const errors: unknown[] = []
+      try {
+        while (view.state !== reportedState) {
+          const { state } = view
+          const before = reportedState
+          reportedState = state
+          if (!before) break
+          for (const fn of listeners.stateUpdated) {
+            try {
+              fn(ctx, state, before)
+            } catch (error) {
+              errors.push(error)
+            }
+            // The listener dispatched. Stop this round, and give all
+            // listeners the newest state in a new round, so no listener
+            // gets an older state after a newer one. Stop it as well
+            // when the listener replaced the state or destroyed the view.
+            if (view.state !== state || reportedState !== state) break
+          }
+        }
+      } finally {
+        notifying = false
+      }
+      if (errors.length > 0) throw errors[0]
+    }
+
     const plugin = new Plugin({
       key,
-      view: () => {
+      view: (editorView) => {
         // ProseMirror also recreates the plugin views when the plugins
         // are reconfigured. The view before cleared the flusher.
         listener.flusher = flush
+        // A new plugin view starts from the state that the view has.
+        // ProseMirror makes new plugin views when the plugins are
+        // reconfigured, for example when the whole state is replaced.
+        // Like the other events, `stateUpdated` does not report that.
+        reportedState = editorView.state
         return {
-          update: () => {
-            if (!debouncedHandler) report()
+          update: (view) => {
+            // A listener that throws must not keep the report back.
+            const errors: unknown[] = []
+            try {
+              notifyState(view)
+            } catch (error) {
+              errors.push(error)
+            }
+            try {
+              // A listener can have destroyed the view, or replaced the
+              // state with one that this plugin is not a part of. What
+              // waits is then for nobody.
+              const active = !view.isDestroyed && key.get(view.state) === plugin
+              if (!debouncedHandler && active) report()
+            } catch (error) {
+              errors.push(error)
+            }
+            if (errors.length > 0) throw errors[0]
           },
           destroy: () => {
             debouncedHandler?.cancel()
+            // A round that still runs must not go on for a state that
+            // this plugin is no longer a part of.
+            reportedState = null
             if (listener.flusher === flush) listener.flusher = null
             listeners.destroy.forEach((fn) => fn(ctx))
           },
@@ -397,6 +494,10 @@ export const listener: MilkdownPlugin = (ctx) => {
           prevDoc = instance.doc
           prevState = instance
           prevMarkdown = null
+          // What waits is about the state before, not about this one.
+          latestTr = null
+          latestState = null
+          origins = []
         },
         apply: (tr, _value, oldState, newState) => {
           // A transaction that is not reported can still change the

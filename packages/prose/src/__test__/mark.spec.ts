@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { Mark, Node as ProseNode } from '../model'
 
 import { Schema } from '../model'
-import { getMarkRange } from '../toolkit/prose/mark'
+import { EditorState, Selection, SelectionRange, TextSelection } from '../state'
+import { getMarkRange, isMarkActive } from '../toolkit/prose/mark'
 
 const schema = new Schema({
   nodes: {
@@ -107,5 +108,64 @@ describe('getMarkRange', () => {
       from: 1,
       to: 4,
     })
+  })
+})
+
+describe('isMarkActive', () => {
+  const stateOf = (doc: ProseNode, from: number, to = from) =>
+    EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, from, to),
+    })
+
+  it('should be active when a part of the range has the mark', () => {
+    const doc = paragraph(text('bold', strong.create()), text('text'))
+    expect(isMarkActive(stateOf(doc, 3, 7), strong)).toBe(true)
+    expect(isMarkActive(stateOf(doc, 5, 9), strong)).toBe(false)
+  })
+
+  it('should look at every range of the selection', () => {
+    // A selection of table cells has one range per cell.
+    class Ranges extends Selection {
+      map(): Selection {
+        return this
+      }
+      eq(other: Selection): boolean {
+        return other === this
+      }
+      toJSON() {
+        return { type: 'ranges' }
+      }
+    }
+    const doc = paragraph(text('text'), text('bold', strong.create()))
+    const range = (from: number, to: number) =>
+      new SelectionRange(doc.resolve(from), doc.resolve(to))
+    const selection = new Ranges(doc.resolve(1), doc.resolve(3), [
+      range(1, 3),
+      range(6, 8),
+    ])
+
+    const state = EditorState.create({ doc, selection })
+    expect(isMarkActive(state, strong)).toBe(true)
+    expect(isMarkActive(state, em)).toBe(false)
+  })
+
+  it('should read the marks at a caret', () => {
+    const doc = paragraph(text('bold', strong.create()), text('text'))
+    expect(isMarkActive(stateOf(doc, 3), strong)).toBe(true)
+    expect(isMarkActive(stateOf(doc, 7), strong)).toBe(false)
+    expect(isMarkActive(stateOf(doc, 3), em)).toBe(false)
+  })
+
+  it('should let the stored marks decide at a caret', () => {
+    const doc = paragraph(text('bold', strong.create()), text('text'))
+    const on = stateOf(doc, 7)
+    expect(
+      isMarkActive(on.apply(on.tr.addStoredMark(strong.create())), strong)
+    ).toBe(true)
+    const off = stateOf(doc, 3)
+    expect(
+      isMarkActive(off.apply(off.tr.removeStoredMark(strong)), strong)
+    ).toBe(false)
   })
 })

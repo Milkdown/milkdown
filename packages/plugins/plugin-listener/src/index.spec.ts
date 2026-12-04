@@ -1,5 +1,6 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorView } from '@milkdown/prose/view'
 
 import {
   defaultValueCtx,
@@ -9,12 +10,12 @@ import {
   prosePluginsCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
-import { Plugin } from '@milkdown/prose/state'
+import { EditorState, Plugin } from '@milkdown/prose/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ListenerConfig, ListenerManager, UpdateInfo } from '.'
 
-import { listener, listenerConfigCtx, listenerCtx } from '.'
+import { key, listener, listenerConfigCtx, listenerCtx } from '.'
 
 // A schema with documents of plain paragraphs, and a markdown for them.
 const nodes: ReturnType<ReturnType<(typeof nodesCtx)['create']>['get']> = [
@@ -134,6 +135,205 @@ async function createEditor(
   return { editor, view, updated, markdownUpdated, type, flush }
 }
 
+describe('stateUpdated', () => {
+  // Replace the whole state. ProseMirror makes new plugin views for a new
+  // list of plugins, and does not update the ones it has.
+  const replaceState = (
+    view: EditorView,
+    text: string,
+    plugins = view.state.plugins
+  ) => {
+    const { schema } = view.state
+    view.updateState(
+      EditorState.create({
+        schema,
+        doc: schema.node('doc', null, [
+          schema.node('paragraph', null, [schema.text(text)]),
+        ]),
+        plugins: [...plugins],
+      })
+    )
+  }
+
+  it('reports every new state synchronously, after the view has it', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx.get(listenerCtx).stateUpdated((ctx, state, prevState) => {
+      expect(ctx.get(editorViewCtx).state).toBe(state)
+      seen.push(`${prevState.doc.textContent}>${state.doc.textContent}`)
+    })
+
+    type('b')
+    expect(seen).toEqual(['a>ab'])
+
+    // Neither the document nor the selection changes here.
+    view.dispatch(view.state.tr.setStoredMarks([]))
+    expect(seen).toEqual(['a>ab', 'ab>ab'])
+
+    // The view updates, but its state stays.
+    view.setProps({ editable: () => false })
+    expect(seen).toHaveLength(2)
+    await editor.destroy()
+  })
+
+  it('gives no listener an older state after a newer one', async () => {
+    const { editor, view, type } = await createEditor()
+    const first: string[] = []
+    const second: string[] = []
+    const texts = (state: EditorState, prevState: EditorState) =>
+      `${prevState.doc.textContent}>${state.doc.textContent}`
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated((_, state, prevState) => {
+        first.push(texts(state, prevState))
+        // Dispatch from the listener, once.
+        if (state.doc.textContent === 'ab') type('c')
+      })
+      .stateUpdated((ctx, state, prevState) => {
+        expect(ctx.get(editorViewCtx).state).toBe(state)
+        second.push(texts(state, prevState))
+      })
+
+    type('b')
+
+    expect(view.state.doc.textContent).toBe('abc')
+    expect(first).toEqual(['a>ab', 'ab>abc'])
+    expect(second).toEqual(['ab>abc'])
+    await editor.destroy()
+  })
+
+  it('does not report a state that replaces the whole state', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx.get(listenerCtx).stateUpdated((ctx, state, prevState) => {
+      expect(ctx.get(editorViewCtx).state).toBe(state)
+      seen.push(`${prevState.doc.textContent}>${state.doc.textContent}`)
+    })
+
+    replaceState(view, 'z')
+    expect(seen).toEqual([])
+
+    // The next change starts from the state that replaced the other.
+    type('y')
+    expect(seen).toEqual(['z>zy'])
+    await editor.destroy()
+  })
+
+  it('stops a round when a listener replaces the whole state', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated((_, state) => {
+        if (state.doc.textContent === 'ab') replaceState(view, 'z')
+      })
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+    expect(seen).toEqual([])
+
+    type('y')
+    expect(seen).toEqual(['zy'])
+    await editor.destroy()
+  })
+
+  it('stops a round when a listener replaces the state with one without the plugin', async () => {
+    const { editor, view, updated, markdownUpdated, type } = await createEditor(
+      { debounce: 0 }
+    )
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated((_, state) => {
+        if (state.doc.textContent !== 'ab') return
+        const others = view.state.plugins.filter(
+          (plugin) => plugin.spec.key !== key
+        )
+        replaceState(view, 'z', others)
+      })
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+
+    expect(view.state.doc.textContent).toBe('z')
+    expect(seen).toEqual([])
+    // The change that the state replaced is not reported either.
+    expect(updated).toHaveLength(0)
+    expect(markdownUpdated).toHaveLength(0)
+    await editor.destroy()
+  })
+
+  it('stops a round and does not report when a listener destroys the view', async () => {
+    const { editor, view, updated, markdownUpdated, type } = await createEditor(
+      { debounce: 0 }
+    )
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated(() => view.destroy())
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+
+    expect(seen).toEqual([])
+    expect(updated).toHaveLength(0)
+    expect(markdownUpdated).toHaveLength(0)
+    await editor.destroy()
+  })
+
+  it('does not report a change that a replaced state came after', async () => {
+    const { editor, view, updated, markdownUpdated, type, flush } =
+      await createEditor({ debounce: 0 })
+    editor.ctx.get(listenerCtx).stateUpdated((_, state) => {
+      if (state.doc.textContent === 'ab') replaceState(view, 'z')
+    })
+
+    type('b')
+    flush()
+
+    expect(updated).toHaveLength(0)
+    expect(markdownUpdated).toHaveLength(0)
+
+    // The next change is reported from the state that replaced the other.
+    type('y')
+    expect(
+      updated.map(([doc, prev]) => [prev.textContent, doc.textContent])
+    ).toEqual([['z', 'zy']])
+    await editor.destroy()
+  })
+
+  it('goes on when a listener updates the view without a new state', async () => {
+    const { editor, view, type } = await createEditor()
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated(() => view.setProps({ editable: () => false }))
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+
+    expect(seen).toEqual(['ab'])
+    await editor.destroy()
+  })
+
+  it('calls the other listeners and reports when a listener throws', async () => {
+    const { editor, updated, type } = await createEditor({ debounce: 0 })
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated(() => {
+        throw new Error('first')
+      })
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    expect(() => type('b')).toThrow('first')
+
+    expect(seen).toEqual(['ab'])
+    expect(updated).toHaveLength(1)
+    await editor.destroy()
+  })
+})
+
 describe('listener', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -218,6 +418,30 @@ describe('listener', () => {
         'ab\n',
         '!ab\n',
       ])
+      await editor.destroy()
+    })
+  })
+
+  describe('a replaced state', () => {
+    it('drops the report that waited for the state before', async () => {
+      const { editor, view, updated, markdownUpdated, type, flush } =
+        await createEditor()
+      type('b')
+      const { schema, plugins } = view.state
+      view.updateState(
+        EditorState.create({
+          schema,
+          doc: schema.node('doc', null, [
+            schema.node('paragraph', null, [schema.text('z')]),
+          ]),
+          plugins: [...plugins],
+        })
+      )
+      // The new plugin view has no timer for it. `flush` would find it.
+      flush()
+
+      expect(updated).toHaveLength(0)
+      expect(markdownUpdated).toHaveLength(0)
       await editor.destroy()
     })
   })
