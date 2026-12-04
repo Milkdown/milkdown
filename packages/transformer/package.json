@@ -30,8 +30,8 @@
     "types": "./lib/index.d.ts",
     "exports": {
       ".": {
-        "import": "./lib/index.js",
-        "types": "./lib/index.d.ts"
+        "types": "./lib/index.d.ts",
+        "import": "./lib/index.js"
       }
     }
   },

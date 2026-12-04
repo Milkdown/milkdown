@@ -20,6 +20,10 @@
       "import": "./lib/exec.js",
       "types": "./lib/exec.d.ts"
     },
+    "./declarations": {
+      "import": "./lib/declarations.js",
+      "types": "./lib/declarations.d.ts"
+    },
     "./generate": {
       "import": "./lib/generate.js",
       "types": "./lib/generate.d.ts"
