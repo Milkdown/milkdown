@@ -446,15 +446,14 @@ describe('preserveSourceCtx with an edited document', () => {
     await withEditor(
       '* a\n\n_b_',
       (editor) => {
-        // The config dropped the handler that keeps the marker of an
-        // emphasis, so the changed block is written with `*`.
+        // The handlers that keep a marker are an extension and not one
+        // of these options, so the emphasis still has its own marker.
         typeIn(editor, 1, '!')
-        expect(markdownOf(editor)).toBe('* a\n\n*b!*')
+        expect(markdownOf(editor)).toBe('* a\n\n_b!_')
 
-        // The handler for lists is an extension and not one of these
-        // options, so the list still has its own marker.
+        // And so does the list.
         typeIn(editor, 0, '!')
-        expect(markdownOf(editor)).toBe('* a!\n\n*b!*\n')
+        expect(markdownOf(editor)).toBe('* a!\n\n_b!_\n')
       },
       { config: (ctx) => ctx.set(remarkStringifyOptionsCtx, { bullet: '-' }) }
     )
