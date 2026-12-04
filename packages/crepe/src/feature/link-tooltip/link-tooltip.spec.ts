@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { linkTooltipAPI } from '@milkdown/kit/component/link-tooltip'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { linkSchema } from '@milkdown/kit/preset/commonmark'
+import { AllSelection } from '@milkdown/kit/prose/state'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import { createCrepe } from '../../__test__/create-crepe'
@@ -77,6 +78,34 @@ describe('link tooltip edit', () => {
 
     const after = crepe.editor.ctx.get(editorViewCtx).state.doc.toJSON()
     expect(after).toEqual(before)
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+
+  test('links only the edited range when another kind of selection replaced it', async () => {
+    const crepe = createCrepe({ defaultValue: 'hello world\n\nsecond' })
+
+    await crepe.create()
+    await waitForAsync()
+
+    crepe.editor.ctx.get(linkTooltipAPI.key).addLink(1, 6)
+    await waitForAsync()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
+    await waitForAsync()
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'true')
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://example.com'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    expect(crepe.getMarkdown()).toBe(
+      '[hello](https://example.com) world\n\nsecond\n'
+    )
     expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
   })
 

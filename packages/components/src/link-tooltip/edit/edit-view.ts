@@ -106,13 +106,33 @@ export class LinkEditTooltip implements PluginView {
     // `DOMPurify.sanitize` is for HTML markup and passes bare URL strings
     // through untouched; use a scheme allowlist to block `javascript:` etc.
     const link = sanitizeLinkHref(href)
-    // The selection is the range that is edited: `#enterEditMode` set it,
-    // and `update` leaves the edit mode when it moves. So the command
-    // applies to that range. An empty or unsafe target changes nothing.
-    if (link && this.#data.mark?.attrs.href !== link)
+    // An empty or unsafe target changes nothing.
+    if (link && this.#data.mark?.attrs.href !== link && this.#selectRange())
       this.ctx.get(commandsCtx).call(setLinkCommand.key, { href: link })
 
     this.#reset()
+  }
+
+  // Make the selection the range that is edited, for the command to apply
+  // to. `#enterEditMode` set it, and `update` leaves the edit mode when a
+  // text selection moves away. A selection of another kind can still have
+  // replaced it, for example a selection of the whole document.
+  #selectRange = () => {
+    const view = this.ctx.get(editorViewCtx)
+    const { doc, selection } = view.state
+    const { from, to } = this.#data
+    if (from < 0 || to > doc.content.size) return false
+    if (
+      selection instanceof TextSelection &&
+      selection.from === from &&
+      selection.to === to
+    )
+      return true
+
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(doc, from, to))
+    )
+    return true
   }
 
   #enterEditMode = (value: string, from: number, to: number) => {
