@@ -174,6 +174,10 @@ withMeta(editorView, {
 /// exists, and resolves `EditorViewReady` without creating a view.
 /// It injects neither `editorViewCtx` nor `rootDOMCtx`.
 export const noEditorView: MilkdownPlugin = (ctx) => {
+  // A create with a view that failed before the view plugin ran leaves
+  // these slices behind. Without a view they must not be there.
+  ctx.remove(editorViewCtx).remove(rootDOMCtx)
+
   ctx
     .inject(rootCtx, null)
     .inject(editorViewOptionsCtx, {})

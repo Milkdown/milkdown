@@ -12,7 +12,7 @@ import {
   serializerCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const markdown = 'First paragraph\n\nSecond paragraph\n'
 
@@ -152,5 +152,32 @@ describe('editor view after a failed destroy', () => {
     await expect(editor.destroy()).rejects.toThrow('cleanup failed')
     expect(schemaWasThere).toBe(true)
     expect(editor.ctx.isInjected(schemaCtx)).toBe(false)
+  })
+
+  it('has no view slices without a view after a failed create with one', async () => {
+    const failing = () => {
+      throw new Error('config failed')
+    }
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .config(failing)
+      .use(commonmark)
+
+    vi.useFakeTimers()
+    try {
+      const created = expect(editor.create()).rejects.toThrow('config failed')
+      await vi.runAllTimersAsync()
+      await created
+    } finally {
+      vi.useRealTimers()
+    }
+
+    await editor.removeConfig(failing).enableView(false).create()
+    editor.action((ctx) => {
+      expect(ctx.isInjected(editorViewCtx)).toBe(false)
+      expect(ctx.isInjected(rootDOMCtx)).toBe(false)
+    })
+
+    await editor.destroy()
   })
 })
