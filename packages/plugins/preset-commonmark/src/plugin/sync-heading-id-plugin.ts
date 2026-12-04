@@ -63,5 +63,5 @@ export const syncHeadingIdPlugin = $prose((ctx) => {
 
 withMeta(syncHeadingIdPlugin, {
   displayName: 'Prose<syncHeadingIdPlugin>',
-  group: 'Prose',
+  group: 'Heading',
 })

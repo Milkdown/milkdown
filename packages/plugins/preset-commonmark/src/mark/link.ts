@@ -66,6 +66,11 @@ export const linkSchema = $markSchema('link', (ctx) => ({
   },
 }))
 
+withMeta(linkSchema.ctx, {
+  displayName: 'MarkSchemaCtx<link>',
+  group: 'Link',
+})
+
 withMeta(linkSchema.mark, {
   displayName: 'MarkSchema<link>',
   group: 'Link',

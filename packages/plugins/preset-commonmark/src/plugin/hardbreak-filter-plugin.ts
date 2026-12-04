@@ -12,7 +12,7 @@ export const hardbreakFilterNodes = $ctx(
 
 withMeta(hardbreakFilterNodes, {
   displayName: 'Ctx<hardbreakFilterNodes>',
-  group: 'Prose',
+  group: 'Hardbreak',
 })
 
 /// This plugin filters the hardbreak node. It ignores a hardbreak that
@@ -42,5 +42,5 @@ export const hardbreakFilterPlugin = $prose((ctx) => {
 
 withMeta(hardbreakFilterPlugin, {
   displayName: 'Prose<hardbreakFilterPlugin>',
-  group: 'Prose',
+  group: 'Hardbreak',
 })

@@ -29,6 +29,11 @@ They work the same way as [the parts of the commonmark preset](https://milkdown.
 @commands
 @keymap
 
+# Leaving a Node Out
+
+These groups can be left out with `withoutGroups`: `Table`, `Footnote` and `Strikethrough`.
+See [the commonmark preset](https://milkdown.dev/api/preset-commonmark#leaving-a-node-out) for how.
+
 ---
 
 # Table
