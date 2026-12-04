@@ -16,6 +16,7 @@ import {
   schema,
   serializer,
 } from '../internal-plugin'
+import { noEditorView } from '../internal-plugin/editor-view'
 
 /// The status of the editor.
 export enum EditorStatus {
@@ -53,6 +54,8 @@ export class Editor {
   /// @internal
   #enableInspector = false
   /// @internal
+  #enableView = true
+  /// @internal
   #status = EditorStatus.Idle
   /// @internal
   #configureList: Config[] = []
@@ -88,7 +91,7 @@ export class Editor {
       keymap,
       pasteRule,
       editorState,
-      editorView,
+      this.#enableView ? editorView : noEditorView,
       init(this),
       configPlugin,
     ]
@@ -171,6 +174,24 @@ export class Editor {
   /// You can also pass `false` to disable the inspector.
   readonly enableInspector = (enable = true) => {
     this.#enableInspector = enable
+
+    return this
+  }
+
+  /// Enable or disable the editor view. It is enabled by default.
+  /// You can pass `false` to create the editor without a view and
+  /// without touching the DOM, for example on a server.
+  ///
+  /// Without a view, `editorStateCtx`, `schemaCtx`, `parserCtx`,
+  /// `serializerCtx`, the commands and the keymap are available, and
+  /// `EditorViewReady` is still resolved. `editorViewCtx` and `rootDOMCtx`
+  /// are not injected: a plugin that reads them throws, and node views
+  /// and mark views are never created. Plugins that need a view are not
+  /// supported without one.
+  ///
+  /// The flag is read when the editor is created.
+  readonly enableView = (enable = true) => {
+    this.#enableView = enable
 
     return this
   }
