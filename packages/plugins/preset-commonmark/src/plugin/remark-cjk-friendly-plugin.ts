@@ -7,7 +7,28 @@ import { cjkFriendlyExtension } from 'micromark-extension-cjk-friendly'
 
 import { attentionHandler, withMeta } from '../__internal__'
 
-type Extension = { handlers?: Record<string, Handle | undefined> }
+type Extension = {
+  extensions?: Extension[]
+  handlers?: Record<string, Handle | undefined>
+}
+
+// The nodes that set the rules of the library when they are written.
+type Entry = 'root' | 'paragraph' | 'heading'
+
+// The handler that remark takes for a node from a list of extensions. A
+// later extension wins, and the handlers of an extension win over the
+// ones of the extensions inside it.
+const findHandler = (
+  extensions: Extension[],
+  type: Entry
+): Handle | undefined =>
+  extensions.reduce<Handle | undefined>(
+    (handle, extension) =>
+      extension.handlers?.[type] ??
+      findHandler(extension.extensions ?? [], type) ??
+      handle,
+    undefined
+  )
 
 const strong = cjkFriendlyAttention(attentionHandler('strong', 2))
 const emphasis = cjkFriendlyAttention(attentionHandler('emphasis', 1))
@@ -47,6 +68,11 @@ const useCjkRules = cjkFriendlyAttention(
 /// Add it after the presets. It keeps the marker of a node the same way
 /// `remarkMarker` does, and it takes over the handlers of `remarkMarker`
 /// for strong and emphasis nodes.
+///
+/// It sets its rules when a root, a paragraph or a heading is written,
+/// and then calls the handler that an earlier plugin has for that node.
+/// When handlers in `remarkStringifyOptionsCtx` replace all three, the
+/// serializer writes character references as it does without the plugin.
 export const remarkCjkFriendlyPlugin = $remark(
   'remarkCjkFriendly',
   () =>
@@ -58,19 +84,28 @@ export const remarkCjkFriendlyPlugin = $remark(
       data.micromarkExtensions ??= []
       data.micromarkExtensions.push(cjkFriendlyExtension())
 
-      data.toMarkdownExtensions ??= []
+      const extensions = (data.toMarkdownExtensions ??= [])
       // The rules have to be in place before any text is written, so set
       // them when the root is written, and then let the handler that an
-      // earlier plugin has for the root write it.
-      const writeRoot = data.toMarkdownExtensions.reduce<Handle>(
-        (handle, extension) => extension.handlers?.root ?? handle,
-        defaultHandlers.root
-      )
-      const root: Handle = (node, parent, state, info) => {
-        useCjkRules(node, parent, state, info)
-        return writeRoot(node, parent, state, info)
+      // earlier plugin has for the root write it. A root handler in
+      // `remarkStringifyOptionsCtx` wins over this one, so a paragraph
+      // and a heading set the rules the same way.
+      const withCjkRules = (type: Entry): Handle => {
+        const write = findHandler(extensions, type) ?? defaultHandlers[type]
+        return (node, parent, state, info) => {
+          useCjkRules(node, parent, state, info)
+          return write(node, parent, state, info)
+        }
       }
-      data.toMarkdownExtensions.push({ handlers: { root, strong, emphasis } })
+      extensions.push({
+        handlers: {
+          root: withCjkRules('root'),
+          paragraph: withCjkRules('paragraph'),
+          heading: withCjkRules('heading'),
+          strong,
+          emphasis,
+        },
+      })
     }
 )
 

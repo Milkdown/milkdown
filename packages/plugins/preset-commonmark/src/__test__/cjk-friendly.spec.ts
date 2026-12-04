@@ -1,4 +1,12 @@
-import { parserCtx, serializerCtx } from '@milkdown/core'
+import {
+  defaultValueCtx,
+  Editor,
+  parserCtx,
+  remarkStringifyOptionsCtx,
+  serializerCtx,
+} from '@milkdown/core'
+import { $remark, getMarkdown } from '@milkdown/utils'
+import { defaultHandlers } from 'mdast-util-to-markdown'
 import { describe, expect, it } from 'vitest'
 
 import { commonmark, remarkCjkFriendlyPlugin, strongSchema } from '..'
@@ -84,5 +92,52 @@ describe('remarkCjkFriendlyPlugin', () => {
   it('leaves text with no CJK character as it is', async () => {
     const markdown = 'a **b** c __d__ e *f* g _h_\n\n* i\n\n1) j\n'
     expect(await roundTrip(markdown, ...cjk)).toBe(markdown)
+  })
+
+  it('calls a root handler that an earlier plugin has inside an extension', async () => {
+    const nested = $remark(
+      'nestedRoot',
+      () =>
+        function () {
+          const data = this.data() as { toMarkdownExtensions?: unknown[] }
+          data.toMarkdownExtensions ??= []
+          data.toMarkdownExtensions.push({
+            extensions: [
+              {
+                handlers: {
+                  root: (...args: Parameters<typeof defaultHandlers.root>) =>
+                    `<!-- top -->\n\n${defaultHandlers.root(...args)}`,
+                },
+              },
+            ],
+          })
+        }
+    )
+    const markdown = `**${colon}**${body}\n`
+    expect(
+      await roundTrip(markdown, commonmark, nested, remarkCjkFriendlyPlugin)
+    ).toBe(`<!-- top -->\n\n${markdown}`)
+  })
+
+  it('writes no character reference when an option has the root handler', async () => {
+    const markdown = `**${colon}**${body}\n\n# ${body}**${colon}**${body}\n`
+    const editor = await Editor.make()
+      .config((ctx) => {
+        ctx.set(defaultValueCtx, markdown)
+        ctx.update(remarkStringifyOptionsCtx, (prev) => ({
+          ...prev,
+          handlers: {
+            ...prev.handlers,
+            root: (node, _, state, info) => state.containerFlow(node, info),
+          },
+        }))
+      })
+      .use(cjk.flat())
+      .create()
+    try {
+      expect(editor.action(getMarkdown())).toBe(markdown)
+    } finally {
+      await editor.destroy()
+    }
   })
 })
