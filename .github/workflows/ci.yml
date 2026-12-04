@@ -68,6 +68,12 @@ jobs:
       - name: Check published types
         run: pnpm test:types
 
+      - name: Check tree shaking
+        run: pnpm test:tree-shaking
+
+      - name: Check build output
+        run: pnpm test:build-output
+
       - name: Build API docs
         run: pnpm --filter=@milkdown/docs run build
 
