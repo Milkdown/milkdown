@@ -1,7 +1,7 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import { parserCtx } from '@milkdown/core'
-import { getMarkdown, replaceAll } from '@milkdown/utils'
+import { $remark, getMarkdown, replaceAll } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -96,6 +96,49 @@ describe('remarkUnsupportedPlugin', () => {
       },
       ...plugins
     )
+  })
+
+  it('keeps a reference to a definition with the URL of the definition', async () => {
+    // `remarkInlineLinkPlugin` replaces the reference with an image that
+    // has no position in the markdown, and takes the definition out.
+    const source =
+      'before ![alt][pic] after\n\n[pic]: https://example.com/a.png\n'
+    await withEditor(
+      'x',
+      async (editor) => {
+        editor.action(replaceAll(source))
+        const written = editor.action(getMarkdown())
+        expect(written).toBe(
+          'before !\\[alt]\\(https://example.com/a.png) after\n'
+        )
+        expect(await roundTrip(written)).toBe(written)
+      },
+      ...plugins
+    )
+  })
+
+  it('writes a node that a plugin made, and takes out one it cannot write', async () => {
+    const made = $remark('made', () => () => (tree) => {
+      const children = tree.children as { type: string }[]
+      children.push({ type: 'thematicBreak' }, { type: 'unknownBlock' })
+    })
+    const texts = await withEditor(
+      'a',
+      (editor) =>
+        editor.action((ctx) => {
+          const out: string[] = []
+          ctx
+            .get(parserCtx)('a')
+            .forEach((node) => {
+              out.push(node.textContent)
+            })
+          return out
+        }),
+      preset,
+      made,
+      remarkUnsupportedPlugin
+    )
+    expect(texts).toEqual(['a', '***'])
   })
 
   it('leaves the markdown the schema knows as it is', async () => {

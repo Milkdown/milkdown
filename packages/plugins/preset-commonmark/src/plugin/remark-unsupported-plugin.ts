@@ -1,6 +1,6 @@
-import type { Node, NodeParserSpec } from '@milkdown/transformer'
+import type { Node, NodeParserSpec, Root } from '@milkdown/transformer'
 
-import { schemaCtx } from '@milkdown/core'
+import { remarkCtx, schemaCtx } from '@milkdown/core'
 import { $remark } from '@milkdown/utils'
 import { SKIP, visit } from 'unist-util-visit'
 
@@ -31,8 +31,13 @@ type Spec = { parseMarkdown?: Pick<NodeParserSpec, 'match'> }
 ///
 /// It asks every node and mark of the schema whether it matches, the same
 /// way the parser does. A node inside one of `blockContainerTypes`
-/// becomes a paragraph, and any other node becomes text. A node that a
-/// plugin made has no text in the markdown, and it is taken out.
+/// becomes a paragraph, and any other node becomes text.
+///
+/// A node that a remark plugin made has no text in the markdown, so the
+/// text is what the serializer writes for the node. A reference to a
+/// definition is such a node: an image `![alt][id]` is the text
+/// `![alt](url)`, with the URL of the definition. A node that the
+/// serializer cannot write is taken out.
 export const remarkUnsupportedPlugin = $remark(
   'remarkUnsupported',
   (ctx) => () => (tree: Node, file) => {
@@ -47,12 +52,29 @@ export const remarkUnsupportedPlugin = $remark(
     const source = String(file.value)
     const blockContainers = getBlockContainerTypes(ctx)
 
+    // The text that the markdown has for a node. A node that a remark
+    // plugin made is not in the markdown, so write it. A reference to a
+    // definition is such a node: `remarkInlineLinkPlugin` replaces it.
+    const textOf = (node: Node, inBlock: boolean) => {
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      if (start != null && end != null) return source.slice(start, end)
+
+      const block = inBlock ? node : { type: 'paragraph', children: [node] }
+      try {
+        const root = { type: 'root', children: [block] } as Root
+        return ctx.get(remarkCtx).stringify(root).trimEnd()
+      } catch {
+        // The serializer has no handler for the node either.
+        return ''
+      }
+    }
+
     visit(tree, (node: Node, index, parent: ParentNode | undefined) => {
       if (!parent || index == null || supported(node)) return undefined
 
-      const start = node.position?.start.offset
-      const end = node.position?.end.offset
-      const value = start != null && end != null ? source.slice(start, end) : ''
+      const inBlock = blockContainers.has(parent.type)
+      const value = textOf(node, inBlock)
       if (!value) {
         parent.children.splice(index, 1)
         return [SKIP, index] as const
@@ -68,9 +90,7 @@ export const remarkUnsupportedPlugin = $remark(
         children: [text],
         position: node.position,
       }
-      parent.children[index] = blockContainers.has(parent.type)
-        ? paragraph
-        : text
+      parent.children[index] = inBlock ? paragraph : text
       return SKIP
     })
   }
