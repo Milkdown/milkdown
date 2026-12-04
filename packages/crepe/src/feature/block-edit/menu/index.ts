@@ -12,12 +12,13 @@ import {
   type Selection,
 } from '@milkdown/kit/prose/state'
 import { $ctx } from '@milkdown/kit/utils'
-import { createApp, ref, type App, type Ref } from 'vue'
+import { createApp, ref, watch, type Ref } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
 import { isInCodeBlock, isInList } from '../../../utils'
 import { Menu } from './component'
+import { getGroups } from './config'
 
 export const menu = slashFactory('CREPE_MENU')
 
@@ -42,10 +43,11 @@ export function configureMenu(ctx: Ctx, config?: BlockEditFeatureConfig) {
 
 class MenuView implements PluginView {
   readonly #content: HTMLElement
-  readonly #app: App
+  readonly #dispose: () => void
   readonly #filter: Ref<string>
   readonly #slashProvider: SlashProvider
   #programmaticallyPos: number | null = null
+  #hidden = false
 
   constructor(ctx: Ctx, view: EditorView, config?: BlockEditFeatureConfig) {
     const content = document.createElement('div')
@@ -56,16 +58,6 @@ class MenuView implements PluginView {
     this.#filter = filter
 
     const hide = this.hide
-
-    const app = createApp(Menu, {
-      ctx,
-      config,
-      show,
-      filter,
-      hide,
-    })
-    this.#app = app
-    app.mount(content)
 
     this.#content = content
     // oxlint-disable-next-line ts/no-this-alias
@@ -94,10 +86,6 @@ class MenuView implements PluginView {
 
         const pos = self.#programmaticallyPos
 
-        filter.value = currentText.startsWith('/')
-          ? currentText.slice(1)
-          : currentText
-
         if (typeof pos === 'number') {
           const maxSize = view.state.doc.nodeSize - 2
           const validPos = Math.min(pos, maxSize)
@@ -109,13 +97,15 @@ class MenuView implements PluginView {
 
             return false
           }
+        } else if (!currentText.startsWith('/')) return false
 
-          return true
-        }
-
-        if (!currentText.startsWith('/')) return false
-
-        return true
+        // Only now is the text a filter. A renderer of the host gets it at
+        // once, and can close the menu for it. Then the menu stays closed.
+        self.#hidden = false
+        filter.value = currentText.startsWith('/')
+          ? currentText.slice(1)
+          : currentText
+        return !self.#hidden
       },
       offset: slashMenuOptions.offset ?? 10,
       middleware: slashMenuOptions.middleware,
@@ -129,6 +119,53 @@ class MenuView implements PluginView {
     this.#slashProvider.onHide = () => {
       show.value = false
     }
+    if (config?.renderMenu) {
+      // The host renders the menu. It gets every state that the menu of
+      // Crepe would render.
+      let live = true
+      const renderer = config.renderMenu({
+        ctx,
+        container: content,
+        hide,
+        run: (item) => {
+          // The host can call it late, when the editor is gone.
+          if (!live) return
+          item.onRun?.(ctx)
+          hide()
+        },
+      })
+      let shown: boolean | null = null
+      const emit = () => {
+        // While the menu is closed, the filter is the text of the block
+        // around the caret. That is nothing to render.
+        if (!show.value && shown === false) return
+        const text = show.value ? filter.value : ''
+        const { groups, size } = getGroups(text, config, ctx)
+        // Nothing matches the filter: close the menu, as the menu of Crepe
+        // does. Closing sets `show`, which emits the closed state.
+        if (show.value && size === 0) return hide()
+        shown = show.value
+        renderer.update({ show: shown, filter: text, groups, size })
+      }
+      const stop = watch([show, filter], emit, { flush: 'sync' })
+      emit()
+      this.#dispose = () => {
+        live = false
+        stop()
+        renderer.destroy()
+      }
+    } else {
+      const app = createApp(Menu, {
+        ctx,
+        config,
+        show,
+        filter,
+        hide,
+      })
+      app.mount(content)
+      this.#dispose = () => app.unmount()
+    }
+
     this.update(view)
 
     ctx.set(menuAPI.key, {
@@ -148,14 +185,19 @@ class MenuView implements PluginView {
   }
 
   hide = () => {
+    this.#hidden = true
     this.#programmaticallyPos = null
     this.#slashProvider.hide()
   }
 
   destroy = () => {
     this.#slashProvider.destroy()
-    this.#app.unmount()
-    this.#content.remove()
+    try {
+      this.#dispose()
+    } finally {
+      // Also when the renderer of the host throws.
+      this.#content.remove()
+    }
   }
 }
 

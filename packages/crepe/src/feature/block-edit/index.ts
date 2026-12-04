@@ -5,7 +5,11 @@ import { block, type BlockProviderOptions } from '@milkdown/kit/plugin/block'
 import type { DeepPartial } from '../../utils'
 import type { GroupBuilder } from '../../utils/group-builder'
 import type { DefineFeature } from '../shared'
-import type { SlashMenuItem } from './menu/utils'
+import type {
+  SlashMenuItem,
+  SlashMenuRenderContext,
+  SlashMenuRenderer,
+} from './menu/utils'
 
 import { crepeFeatureConfig } from '../../core/slice'
 import { CrepeFeature } from '../index'
@@ -16,6 +20,11 @@ interface BlockEditConfig {
   handleAddIcon: string
   handleDragIcon: string
   buildMenu: (builder: GroupBuilder<SlashMenuItem>) => void
+  /// Render the slash menu with the UI of the host, in place of the menu
+  /// of Crepe. Crepe still decides when the menu opens, where it is, and
+  /// which items it has, with `buildMenu` and the groups below applied.
+  /// The host draws the items and handles the keys.
+  renderMenu: (context: SlashMenuRenderContext) => SlashMenuRenderer
 
   blockHandle: Pick<
     BlockProviderOptions,
@@ -111,6 +120,13 @@ interface BlockEditConfig {
 }
 
 export type BlockEditFeatureConfig = DeepPartial<BlockEditConfig>
+
+export type {
+  SlashMenuItem,
+  SlashMenuRenderContext,
+  SlashMenuRenderer,
+  SlashMenuState,
+} from './menu/utils'
 
 export const blockEdit: DefineFeature<BlockEditFeatureConfig> = (
   editor,
