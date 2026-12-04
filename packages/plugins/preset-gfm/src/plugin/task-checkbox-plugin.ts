@@ -54,8 +54,10 @@ const taskCheckboxKey = new PluginKey<DecorationSet>('MILKDOWN_TASK_CHECKBOX')
 /// role, the state and the hit area of a checkbox without any CSS. Its
 /// accessible name is the text of the first block of the task. A click
 /// checks or unchecks the task and leaves the selection where it is. A
-/// checkbox that has the focus keeps it, so the keyboard works as well.
-/// In a readonly editor the checkbox is disabled.
+/// checkbox that has the focus keeps it when it is toggled, so the
+/// keyboard works as well. It does not keep the focus when something else
+/// checks or unchecks its task, a command for example. In a readonly
+/// editor the checkbox is disabled.
 ///
 /// ```typescript
 /// import { gfm, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
@@ -99,7 +101,8 @@ export const taskCheckboxPlugin = $prose((ctx) => {
       input.addEventListener('click', () => {
         const pos = itemPos()
         const item = pos == null ? null : view.state.doc.nodeAt(pos)
-        if (pos != null && isTaskItem(item) && view.editable) {
+        try {
+          if (pos == null || !isTaskItem(item) || !view.editable) return
           // A click with the mouse does not focus the checkbox, see above.
           // So a checkbox with the focus was reached with the keyboard.
           const focused = input.ownerDocument.activeElement === input
@@ -109,12 +112,15 @@ export const taskCheckboxPlugin = $prose((ctx) => {
           // The list item was drawn again, and the checkbox moved into the
           // new one. That takes the focus away.
           if (focused && input.isConnected) input.focus()
+        } finally {
+          // The document owns the state, and the browser has already changed
+          // the checkbox. Put it back when the document did not follow, also
+          // when the dispatch threw.
+          const now = itemPos()
+          const current = now == null ? null : view.state.doc.nodeAt(now)
+          if (isTaskItem(current))
+            input.checked = Boolean(current.attrs.checked)
         }
-        // The document owns the state, and the browser has already changed
-        // the checkbox. Put it back when the document did not follow.
-        const now = itemPos()
-        const current = now == null ? null : view.state.doc.nodeAt(now)
-        if (isTaskItem(current)) input.checked = Boolean(current.attrs.checked)
       })
       return input
     }

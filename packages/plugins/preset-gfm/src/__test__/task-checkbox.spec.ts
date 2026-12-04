@@ -160,6 +160,33 @@ describe('taskCheckboxPlugin', () => {
       expect(markdownOf(editor)).toBe('- [ ] a\n')
     }))
 
+  it('should show the document when the dispatch of the host throws', () =>
+    withCheckboxes('- [ ] a\n', (editor) => {
+      const view = viewOf(editor)
+      view.setProps({
+        dispatchTransaction: () => {
+          throw new Error('refused')
+        },
+      })
+      // The error of a listener goes to the window.
+      const errors: unknown[] = []
+      const onError = (event: ErrorEvent) => {
+        errors.push(event.error)
+        event.preventDefault()
+      }
+      window.addEventListener('error', onError)
+
+      const [input] = checkboxes(editor)
+      try {
+        input!.click()
+      } finally {
+        window.removeEventListener('error', onError)
+      }
+
+      expect(errors).toHaveLength(1)
+      expect(input!.checked).toBe(false)
+    }))
+
   it('should not focus a checkbox that is clicked with the mouse', () =>
     withCheckboxes('- [ ] a\n', (editor) => {
       checkboxes(editor)[0]!.click()
