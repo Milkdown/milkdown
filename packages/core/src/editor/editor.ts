@@ -259,6 +259,9 @@ export class Editor {
 
   /// Create the editor with current config and plugins.
   /// If the editor is already created, it will be recreated.
+  /// When a plugin fails, the plugins that did load are cleaned up, the
+  /// status becomes `Destroyed`, and the returned promise rejects with the
+  /// error. The editor can be created again.
   readonly create = async (): Promise<Editor> => {
     if (this.#status === EditorStatus.OnCreate) return this
 
@@ -269,15 +272,40 @@ export class Editor {
     this.#loadInternal()
     this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
 
-    await Promise.all(
+    // Every plugin runs to its end, also when another one fails. Only then
+    // is it known which cleanups there are.
+    const results = await Promise.allSettled(
       [
         this.#loadPluginInStore(this.#sysPluginStore),
         this.#loadPluginInStore(this.#usrPluginStore),
       ].flat()
     )
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) {
+      try {
+        await this.#teardown()
+      } catch {
+        // The error of the create is the one to report.
+      }
+      throw failed.reason
+    }
 
     this.#setStatus(EditorStatus.Created)
     return this
+  }
+
+  /// @internal
+  readonly #teardown = async (clearPlugins = false) => {
+    this.#setStatus(EditorStatus.OnDestroy)
+    try {
+      await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
+    } finally {
+      // Also when the cleanup of a user plugin fails. The view and the
+      // slices of the internal plugins must not outlive the editor. They
+      // go last, since the cleanup of a user plugin can read them.
+      await this.#cleanupInternal()
+      this.#setStatus(EditorStatus.Destroyed)
+    }
   }
 
   /// Destroy the editor.
@@ -301,16 +329,7 @@ export class Editor {
 
     if (clearPlugins) this.#configureList = []
 
-    this.#setStatus(EditorStatus.OnDestroy)
-    try {
-      await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
-    } finally {
-      // Also when the cleanup of a user plugin fails. The view and the
-      // slices of the internal plugins must not outlive the editor. They
-      // go last, since the cleanup of a user plugin can read them.
-      await this.#cleanupInternal()
-      this.#setStatus(EditorStatus.Destroyed)
-    }
+    await this.#teardown(clearPlugins)
 
     return this
   }

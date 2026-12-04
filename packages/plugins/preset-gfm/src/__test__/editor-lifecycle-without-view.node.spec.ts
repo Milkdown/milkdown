@@ -1,9 +1,12 @@
 // @vitest-environment node
+import type { MilkdownPlugin } from '@milkdown/ctx'
+
 import {
   defaultValueCtx,
   Editor,
   editorStateCtx,
   EditorStatus,
+  EditorViewReady,
   editorViewCtx,
   parserCtx,
   rootDOMCtx,
@@ -65,5 +68,31 @@ describe('editor without a view', () => {
     expect(editor.status).toBe(EditorStatus.Created)
 
     await editor.destroy()
+  })
+
+  it('can be created again after a plugin that needs a view failed', async () => {
+    let cleaned = false
+    const loaded: MilkdownPlugin = () => async () => () => {
+      cleaned = true
+    }
+    const needsView: MilkdownPlugin = (ctx) => async () => {
+      await ctx.wait(EditorViewReady)
+      ctx.get(editorViewCtx)
+    }
+    const editor = createEditor().use(loaded).use(needsView)
+
+    await expect(editor.create()).rejects.toThrow(
+      'Context "editorView" not found'
+    )
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(cleaned).toBe(true)
+    expect(editor.ctx.isInjected(editorStateCtx)).toBe(false)
+
+    await editor.remove(needsView)
+    await editor.create()
+    expect(editor.status).toBe(EditorStatus.Created)
+
+    await editor.destroy()
+    expect(editor.status).toBe(EditorStatus.Destroyed)
   })
 })
