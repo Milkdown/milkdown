@@ -8,6 +8,7 @@ import {
   editorViewCtx,
   rootCtx,
   rootDOMCtx,
+  schemaCtx,
   serializerCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
@@ -130,5 +131,26 @@ describe('editor view after a failed destroy', () => {
     })
 
     await editor.destroy()
+  })
+
+  it('lets every plugin cleanup end before the internal cleanup', async () => {
+    const failing: MilkdownPlugin = () => async () => () => {
+      throw new Error('cleanup failed')
+    }
+    let schemaWasThere = false
+    const slow: MilkdownPlugin = (ctx) => async () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      schemaWasThere = ctx.isInjected(schemaCtx)
+    }
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(failing)
+      .use(slow)
+      .create()
+
+    await expect(editor.destroy()).rejects.toThrow('cleanup failed')
+    expect(schemaWasThere).toBe(true)
+    expect(editor.ctx.isInjected(schemaCtx)).toBe(false)
   })
 })

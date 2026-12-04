@@ -110,8 +110,10 @@ export class Editor {
   }
 
   /// @internal
-  readonly #cleanup = (plugins: MilkdownPlugin[], remove = false) => {
-    return Promise.all(
+  readonly #cleanup = async (plugins: MilkdownPlugin[], remove = false) => {
+    // Every cleanup runs to its end, also when another one fails. The first
+    // error is thrown after that.
+    const results = await Promise.allSettled(
       [plugins].flat().map(async (plugin) => {
         const loader = this.#usrPluginStore.get(plugin)
         const cleanup = loader?.cleanup
@@ -128,6 +130,8 @@ export class Editor {
         return cleanup
       })
     )
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
 
   /// @internal
@@ -302,7 +306,8 @@ export class Editor {
       await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
     } finally {
       // Also when the cleanup of a user plugin fails. The view and the
-      // slices of the internal plugins must not outlive the editor.
+      // slices of the internal plugins must not outlive the editor. They
+      // go last, since the cleanup of a user plugin can read them.
       await this.#cleanupInternal()
       this.#setStatus(EditorStatus.Destroyed)
     }
