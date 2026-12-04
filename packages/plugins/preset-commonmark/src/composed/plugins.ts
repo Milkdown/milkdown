@@ -19,17 +19,15 @@ import {
 /// The remark plugins of the preset, and the slices they read. The parser
 /// and the serializer need them to read and write the markdown that the
 /// nodes in `schema` stand for.
-export const remarkPlugins: readonly MilkdownPlugin[] = Object.freeze(
-  [
-    blockContainerTypes,
-    remarkAddOrderInListPlugin,
-    remarkInlineLinkPlugin,
-    remarkLineBreak,
-    remarkHtmlTransformer,
-    remarkMarker,
-    remarkPreserveEmptyLinePlugin,
-  ].flat()
-)
+export const remarkPlugins: readonly MilkdownPlugin[] = [
+  blockContainerTypes,
+  remarkAddOrderInListPlugin,
+  remarkInlineLinkPlugin,
+  remarkLineBreak,
+  remarkHtmlTransformer,
+  remarkMarker,
+  remarkPreserveEmptyLinePlugin,
+].flat()
 
 /// The ProseMirror plugins of the preset, and the slices they read. They
 /// change how the editor behaves, and markdown reads and writes the same
@@ -47,21 +45,19 @@ export const remarkPlugins: readonly MilkdownPlugin[] = Object.freeze(
 /// editor.use(prosePlugins.filter((plugin) => !quiet.has(plugin)))
 /// ```
 ///
-/// The list is frozen, as `remarkPlugins` is. Make a new list with
+/// The list is readonly, as `remarkPlugins` is. Make a new list with
 /// `filter` or a spread to change what an editor gets.
-export const prosePlugins: readonly MilkdownPlugin[] = Object.freeze(
-  [
-    hardbreakClearMarkPlugin,
-    hardbreakFilterNodes,
-    hardbreakFilterPlugin,
+export const prosePlugins: readonly MilkdownPlugin[] = [
+  hardbreakClearMarkPlugin,
+  hardbreakFilterNodes,
+  hardbreakFilterPlugin,
 
-    inlineNodesCursorPlugin,
+  inlineNodesCursorPlugin,
 
-    syncHeadingIdPlugin,
-    syncListOrderPlugin,
-  ].flat()
-)
+  syncHeadingIdPlugin,
+  syncListOrderPlugin,
+].flat()
 
 /// Every plugin of the preset that is not a node, a mark, an input rule,
 /// a command or a keymap: `remarkPlugins` and `prosePlugins`.
-export const plugins: MilkdownPlugin[] = [...prosePlugins, ...remarkPlugins]
+export const plugins: MilkdownPlugin[] = [prosePlugins, remarkPlugins].flat()

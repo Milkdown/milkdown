@@ -10,9 +10,7 @@ import {
 /// The remark plugins of the preset. The parser and the serializer need
 /// them to read and write the markdown that the nodes in `schema` stand
 /// for.
-export const remarkPlugins: readonly MilkdownPlugin[] = Object.freeze(
-  [remarkGFMPlugin].flat()
-)
+export const remarkPlugins: readonly MilkdownPlugin[] = [remarkGFMPlugin].flat()
 
 /// The ProseMirror plugins of the preset. They change how the editor
 /// behaves, and markdown reads and writes the same without them.
@@ -22,11 +20,13 @@ export const remarkPlugins: readonly MilkdownPlugin[] = Object.freeze(
 /// of a column the same in every row, and the second repairs a table with
 /// rows of different lengths. Leave them out when every change to the
 /// document has to come from the user.
-export const prosePlugins: readonly MilkdownPlugin[] = Object.freeze(
-  [keepTableAlignPlugin, autoInsertSpanPlugin, tableEditingPlugin].flat()
-)
+export const prosePlugins: readonly MilkdownPlugin[] = [
+  keepTableAlignPlugin,
+  autoInsertSpanPlugin,
+  tableEditingPlugin,
+].flat()
 
 /// Every plugin of the preset that is not a node, a mark, an input rule,
 /// a paste rule, a command or a keymap: `remarkPlugins` and
 /// `prosePlugins`.
-export const plugins: MilkdownPlugin[] = [...prosePlugins, ...remarkPlugins]
+export const plugins: MilkdownPlugin[] = [prosePlugins, remarkPlugins].flat()

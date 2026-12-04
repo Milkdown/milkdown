@@ -61,16 +61,6 @@ describe('the parts of a preset', () => {
     ).toBe(true)
   })
 
-  it('have frozen lists for the two kinds of plugins', () => {
-    for (const part of [
-      commonmark.remarkPlugins,
-      commonmark.prosePlugins,
-      gfm.remarkPlugins,
-      gfm.prosePlugins,
-    ])
-      expect(Object.isFrozen(part)).toBe(true)
-  })
-
   it('read and write markdown with the schema and the remark plugins only', async () => {
     const editor = await Editor.make()
       .enableView(false)
