@@ -7,6 +7,7 @@ import type { SlashMenuRenderContext, SlashMenuState } from '../index'
 
 import { Crepe } from '../../../core'
 import { CrepeFeature } from '../../index'
+import { menuAPI } from './index'
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -42,6 +43,52 @@ describe('slash menu', () => {
     expect(getMenu()).toHaveAttribute('data-show', 'false')
 
     await crepe.destroy()
+  })
+
+  test('is mounted when it is first shown', async () => {
+    const crepe = new Crepe()
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+
+    view.dispatch(view.state.tr.insertText('hello'))
+    await wait(50)
+    expect(getMenu()).toBeEmptyDOMElement()
+
+    view.dispatch(view.state.tr.insertText('/', 1, 6))
+    await wait(50)
+    expect(getMenu()).toHaveAttribute('data-show', 'true')
+    expect(
+      getMenu()?.querySelectorAll('.menu-group li').length
+    ).toBeGreaterThan(0)
+
+    await crepe.destroy()
+  })
+
+  test('is mounted when it is shown by the API', async () => {
+    const crepe = new Crepe()
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+
+    crepe.editor.ctx.get(menuAPI.key).show(view.state.selection.from)
+
+    expect(getMenu()).toHaveAttribute('data-show', 'true')
+    expect(
+      getMenu()?.querySelectorAll('.menu-group li').length
+    ).toBeGreaterThan(0)
+
+    await crepe.destroy()
+  })
+
+  test('can be destroyed before it is ever shown', async () => {
+    const crepe = new Crepe()
+    await crepe.create()
+    await wait(50)
+    expect(getMenu()).toBeEmptyDOMElement()
+
+    await crepe.destroy()
+    expect(getMenu()).toBeNull()
   })
 })
 
@@ -98,6 +145,7 @@ describe('slash menu that the host renders', () => {
     await wait(50)
     expect(states.at(-1)).toMatchObject({ show: true, filter: '' })
     expect(getMenu()).toHaveAttribute('data-show', 'true')
+    expect(getMenu()).toBeEmptyDOMElement()
 
     view.dispatch(view.state.tr.insertText('quo'))
     await wait(50)
