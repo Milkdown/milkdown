@@ -10,6 +10,13 @@ import {
   wrapInBlockTypeCommand,
 } from '../commands'
 import {
+  removeLinkCommand,
+  setLinkCommand,
+  toggleBlockquoteCommand,
+  toggleBulletListCommand,
+  toggleOrderedListCommand,
+} from '../format'
+import {
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleLinkCommand,
@@ -60,6 +67,12 @@ export const commands: MilkdownPlugin[] = [
 
   toggleLinkCommand,
   updateLinkCommand,
+  setLinkCommand,
+  removeLinkCommand,
+
+  toggleBlockquoteCommand,
+  toggleBulletListCommand,
+  toggleOrderedListCommand,
 
   isMarkSelectedCommand,
   isNodeSelectedCommand,

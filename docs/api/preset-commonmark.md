@@ -75,6 +75,7 @@ Editor.make()
 @blockquoteSchema
 @wrapInBlockquoteInputRule
 @wrapInBlockquoteCommand
+@toggleBlockquoteCommand
 @blockquoteKeymap
 
 ## Ordered List
@@ -83,6 +84,7 @@ Editor.make()
 @orderedListSchema
 @wrapInOrderedListInputRule
 @wrapInOrderedListCommand
+@toggleOrderedListCommand
 @orderedListKeymap
 
 ## Bullet List
@@ -91,6 +93,7 @@ Editor.make()
 @bulletListSchema
 @wrapInBulletListInputRule
 @wrapInBulletListCommand
+@toggleBulletListCommand
 @bulletListKeymap
 
 ## List Item
@@ -102,6 +105,8 @@ Editor.make()
 @splitListItemCommand
 @liftFirstListItemCommand
 @listItemKeymap
+@toggleList
+@ListKind
 
 ## Code Block
 
@@ -166,7 +171,79 @@ Editor.make()
 @linkSchema
 @toggleLinkCommand
 @updateLinkCommand
+@setLinkCommand
+@SetLinkPayload
+@removeLinkCommand
+@findLink
+@LinkInfo
 @sanitizeLinkHref
+
+---
+
+# Format State
+
+A host that draws its own toolbar, link form or block menu needs two
+things from the editor: the format at the selection, and commands that
+change it. Both work without any UI of milkdown.
+
+```typescript
+import { listenerCtx } from '@milkdown/kit/plugin/listener'
+import {
+  getCommonmarkFormat,
+  setLinkCommand,
+  toggleBulletListCommand,
+  toggleStrongCommand,
+} from '@milkdown/kit/preset/commonmark'
+import { callCommand } from '@milkdown/kit/utils'
+
+// Refresh the toolbar after every change of the editor state.
+editor.action((ctx) => {
+  ctx.get(listenerCtx).stateUpdated((ctx, state) => {
+    const format = getCommonmarkFormat(ctx, state)
+    boldButton.classList.toggle('active', format.strong)
+    bulletListButton.classList.toggle('active', format.list === 'bullet')
+    linkInput.value = format.link?.href ?? ''
+  })
+})
+
+boldButton.onclick = () => editor.action(callCommand(toggleStrongCommand.key))
+bulletListButton.onclick = () =>
+  editor.action(callCommand(toggleBulletListCommand.key))
+linkForm.onsubmit = () =>
+  editor.action(callCommand(setLinkCommand.key, { href: linkInput.value }))
+```
+
+With the GFM preset, read the format with
+[getGfmFormat](/preset-gfm#getgfmformat) instead. It adds the strikethrough
+mark and task lists.
+
+@getCommonmarkFormat
+@CommonmarkFormat
+
+## Reference
+
+The format and the commands, by what a toolbar shows. The id is the name
+of the node or mark in the prosemirror schema. Get the type from the
+schema plugin, for example `strongSchema.type(ctx)`, and not by the id:
+the plugin is checked by the compiler.
+
+| Format       | Id             | Schema plugin       | State                    | Command                                           |
+| ------------ | -------------- | ------------------- | ------------------------ | ------------------------------------------------- |
+| Bold         | `strong`       | `strongSchema`      | `strong`                 | `toggleStrongCommand`                             |
+| Italic       | `emphasis`     | `emphasisSchema`    | `emphasis`               | `toggleEmphasisCommand`                           |
+| Inline code  | `inlineCode`   | `inlineCodeSchema`  | `inlineCode`             | `toggleInlineCodeCommand`                         |
+| Link         | `link`         | `linkSchema`        | `link`                   | `setLinkCommand`, `removeLinkCommand`             |
+| Paragraph    | `paragraph`    | `paragraphSchema`   | `block === 'paragraph'`  | `turnIntoTextCommand`                             |
+| Heading      | `heading`      | `headingSchema`     | `headingLevel`           | `wrapInHeadingCommand`, with the level as payload |
+| Code block   | `code_block`   | `codeBlockSchema`   | `block === 'code_block'` | `createCodeBlockCommand`                          |
+| Blockquote   | `blockquote`   | `blockquoteSchema`  | `blockquote`             | `toggleBlockquoteCommand`                         |
+| Bullet list  | `bullet_list`  | `bulletListSchema`  | `list === 'bullet'`      | `toggleBulletListCommand`                         |
+| Ordered list | `ordered_list` | `orderedListSchema` | `list === 'ordered'`     | `toggleOrderedListCommand`                        |
+| List item    | `list_item`    | `listItemSchema`    |                          | `sinkListItemCommand`, `liftListItemCommand`      |
+| Divider      | `hr`           | `hrSchema`          | `block === 'hr'`         | `insertHrCommand`                                 |
+| Image        | `image`        | `imageSchema`       | `block === 'image'`      | `insertImageCommand`, `updateImageCommand`        |
+| Hard break   | `hardbreak`    | `hardbreakSchema`   |                          | `insertHardbreakCommand`                          |
+| HTML         | `html`         | `htmlSchema`        |                          |                                                   |
 
 ---
 
