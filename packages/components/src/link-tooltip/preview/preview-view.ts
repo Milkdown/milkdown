@@ -20,6 +20,7 @@ export class LinkPreviewTooltip implements PluginView {
   #onEdit = ref(() => {})
   #onRemove = ref(() => {})
   #app: App
+  #mounted = false
   #editorView: EditorView
 
   #hovering = false
@@ -38,7 +39,6 @@ export class LinkPreviewTooltip implements PluginView {
     })
     this.#content = document.createElement('div')
     this.#content.className = 'milkdown-link-preview'
-    this.#app.mount(this.#content)
 
     this.#provider = new TooltipProvider({
       debounce: 0,
@@ -79,6 +79,11 @@ export class LinkPreviewTooltip implements PluginView {
       this.#hide()
     }
 
+    // The preview is mounted when it is first shown, before it is placed.
+    if (!this.#mounted) {
+      this.#app.mount(this.#content)
+      this.#mounted = true
+    }
     this.#provider.show({ getBoundingClientRect: () => rect }, this.#editorView)
     this.#provider.element.addEventListener('mouseenter', this.#onMouseEnter)
     this.#provider.element.addEventListener('mouseleave', this.#onMouseLeave)
@@ -93,7 +98,7 @@ export class LinkPreviewTooltip implements PluginView {
   update = () => {}
 
   destroy = () => {
-    this.#app.unmount()
+    if (this.#mounted) this.#app.unmount()
     this.#slice.off(this.#onStateChange)
     this.#provider.destroy()
     this.#content.remove()

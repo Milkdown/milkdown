@@ -49,7 +49,7 @@ const toolbarTooltip = tooltipFactory('CREPE_TOOLBAR')
 class ToolbarView implements PluginView {
   #tooltipProvider: TooltipProvider
   #content: HTMLElement
-  #app: App
+  #app: App | null = null
   #selection: ShallowRef<Selection>
   #show = ref(false)
 
@@ -57,16 +57,22 @@ class ToolbarView implements PluginView {
     const content = document.createElement('div')
     content.className = 'milkdown-toolbar'
     this.#selection = shallowRef(view.state.selection)
-    const app = createApp(Toolbar, {
-      ctx,
-      hide: this.hide,
-      config,
-      selection: this.#selection,
-      show: this.#show,
-    })
-    app.mount(content)
     this.#content = content
-    this.#app = app
+
+    // The toolbar is mounted when it is first shown. The provider places
+    // it right after, so it measures the toolbar with its items.
+    const mount = () => {
+      if (this.#app) return
+      const app = createApp(Toolbar, {
+        ctx,
+        hide: this.hide,
+        config,
+        selection: this.#selection,
+        show: this.#show,
+      })
+      app.mount(content)
+      this.#app = app
+    }
 
     this.#tooltipProvider = new TooltipProvider({
       content: this.#content,
@@ -99,6 +105,7 @@ class ToolbarView implements PluginView {
         )
           return false
 
+        mount()
         return true
       },
     })
@@ -118,7 +125,7 @@ class ToolbarView implements PluginView {
 
   destroy = () => {
     this.#tooltipProvider.destroy()
-    this.#app.unmount()
+    this.#app?.unmount()
     this.#content.remove()
   }
 

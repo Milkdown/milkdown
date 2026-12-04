@@ -1,11 +1,15 @@
+import '@testing-library/jest-dom/vitest'
+import { editorViewCtx } from '@milkdown/kit/core'
 import { strongKeymap } from '@milkdown/kit/preset/commonmark'
 import { browser } from '@milkdown/kit/prose'
+import { TextSelection } from '@milkdown/kit/prose/state'
 import { $useKeymap } from '@milkdown/kit/utils'
-import { test, expect, describe } from 'vitest'
+import { test, expect, describe, vi } from 'vitest'
 
 import type { ToolbarItem } from './config'
 
 import { createCrepe } from '../../__test__/create-crepe'
+import { Crepe } from '../../core'
 import { CrepeFeature } from '../../feature'
 import { formatKeymapShortcut, keymapRef } from '../../utils/keyboard-shortcut'
 import { getGroups } from './config'
@@ -237,5 +241,50 @@ describe('toolbar item shortcuts', () => {
     expect(highlight?.label).toBe('Highlight')
     expect(highlight?.shortcut).toBe('⌘⇧H')
     expect(highlight?.ariaKeyshortcuts).toBe('Meta+Shift+H')
+  })
+})
+
+describe('toolbar mount', () => {
+  function getToolbar() {
+    return document.body.querySelector<HTMLElement>('.milkdown-toolbar')
+  }
+
+  function wait(ms: number) {
+    return new Promise<void>((resolve) => setTimeout(resolve, ms))
+  }
+
+  test('is mounted when it is first shown', async () => {
+    const crepe = new Crepe({ defaultValue: 'hello world' })
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    // jsdom cannot focus the contenteditable element.
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+
+    view.dispatch(view.state.tr.insertText('!'))
+    await wait(50)
+    expect(getToolbar()).toHaveAttribute('data-show', 'false')
+    expect(getToolbar()).toBeEmptyDOMElement()
+
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 6))
+    )
+    await wait(50)
+    expect(getToolbar()).toHaveAttribute('data-show', 'true')
+    expect(
+      getToolbar()?.querySelector('[data-toolbar-item="bold"]')
+    ).not.toBeNull()
+
+    await crepe.destroy()
+    expect(getToolbar()).toBeNull()
+  })
+
+  test('can be destroyed before it is ever shown', async () => {
+    const crepe = new Crepe({ defaultValue: 'hello world' })
+    await crepe.create()
+    await wait(50)
+    expect(getToolbar()).toBeEmptyDOMElement()
+
+    await crepe.destroy()
+    expect(getToolbar()).toBeNull()
   })
 })
