@@ -65,8 +65,19 @@ function isPureCall(node: Node | null, imports: Set<string>): node is Node {
   if (node?.type !== 'CallExpression') return false
 
   const callee: Node = node.callee
-  if (callee.type === 'Identifier')
-    return pureFactories.has(callee.name) && imports.has(callee.name)
+  if (callee.type === 'Identifier') {
+    if (!pureFactories.has(callee.name) || !imports.has(callee.name))
+      return false
+    if (callee.name !== 'withMeta') return true
+
+    // `withMeta` writes to its first argument. That is only invisible when
+    // the argument is a plugin the same expression creates.
+    return (
+      node.arguments.length === 2 &&
+      isPureCall(node.arguments[0], imports) &&
+      isStatic(node.arguments[1])
+    )
+  }
 
   // `[schema, commands].flat()`, the way presets compose their plugins.
   return (
@@ -164,11 +175,42 @@ function metaTarget(statement: Node, imports: Set<string>): string | undefined {
   return undefined
 }
 
+// The constant a statement defines as a new plugin: the result of a factory
+// or a function. No other name refers to that value yet.
+function definedPlugin(
+  statement: Node,
+  imports: Set<string>
+): { id: Node; init: Node; isFunction: boolean } | undefined {
+  const declaration: Node | null =
+    statement.type === 'ExportNamedDeclaration'
+      ? statement.declaration
+      : statement
+  if (declaration?.type !== 'VariableDeclaration') return undefined
+  if (declaration.kind !== 'const' || declaration.declarations.length !== 1)
+    return undefined
+
+  const { id, init } = declaration.declarations[0] as Node
+  if (id.type !== 'Identifier' || !init) return undefined
+
+  const isFunction =
+    init.type === 'ArrowFunctionExpression' ||
+    init.type === 'FunctionExpression'
+  if (!isFunction && !isPureCall(init, imports)) return undefined
+
+  return { id, init, isFunction }
+}
+
 // True when running the statement cannot change a plugin that an earlier
 // statement defined: it declares a function, or a constant whose value is
-// safe to drop, or it labels a plugin.
-function isInert(statement: Node, imports: Set<string>): boolean {
-  if (metaTarget(statement, imports)) return true
+// safe to drop, or it labels a plugin of its own. A label on any other name
+// may reach the same plugin through an alias.
+function isInert(
+  statement: Node,
+  imports: Set<string>,
+  plugins: Set<string>
+): boolean {
+  const target = metaTarget(statement, imports)
+  if (target) return plugins.has(target)
 
   const declaration: Node | null =
     statement.type === 'ExportNamedDeclaration'
@@ -219,31 +261,24 @@ export function markPure(code: string, program: Node) {
   const body: Node[] = program.body
   const imports = milkdownImports(program)
 
+  const plugins = new Set<string>()
+  for (const statement of body) {
+    const plugin = definedPlugin(statement, imports)
+    if (plugin) plugins.add(plugin.id.name)
+  }
+
   let changed = false
   for (const [index, statement] of body.entries()) {
-    const declaration: Node | null =
-      statement.type === 'ExportNamedDeclaration'
-        ? statement.declaration
-        : statement
-    if (declaration?.type !== 'VariableDeclaration') continue
-    if (declaration.kind !== 'const' || declaration.declarations.length !== 1)
-      continue
-
-    const { id, init } = declaration.declarations[0] as Node
-    if (id.type !== 'Identifier' || !init) continue
-
-    // A plugin is either built by a factory or written out as a function.
-    const isFunction =
-      init.type === 'ArrowFunctionExpression' ||
-      init.type === 'FunctionExpression'
-    if (!isFunction && !isPureCall(init, imports)) continue
+    const plugin = definedPlugin(statement, imports)
+    if (!plugin) continue
+    const { id, init, isFunction } = plugin
 
     // Only the labels that no statement can get in the way of. One that
     // comes after a statement that runs code stays where it is, because that
     // statement may set what the label reads, such as `plugin.ctx`.
     const own: Node[] = []
     for (const next of body.slice(index + 1)) {
-      if (!isInert(next, imports)) break
+      if (!isInert(next, imports, plugins)) break
       if (metaTarget(next, imports) === id.name) own.push(next)
     }
 

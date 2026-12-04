@@ -139,6 +139,33 @@ describe('markPure', () => {
     expect(a.ctx.meta).toEqual({ displayName: 'Ctx<a>' })
   })
 
+  it('treats withMeta as pure only around a new plugin', () => {
+    const code = `
+      const a = $ctx({}, 'a')
+      const labelled = withMeta(a, { displayName: 'First' })
+      withMeta(a, { displayName: 'Second' })
+    `
+    const output = run(code)!
+
+    // The call that writes to \`a\` is not marked, and the label after it
+    // stays behind it.
+    expect(output).toContain(`const labelled = withMeta(a,`)
+    expect(output).not.toContain('(() => {')
+    expect(evaluate(output, 'a').meta.displayName).toBe('Second')
+  })
+
+  it('keeps a label in place behind a label on an alias', () => {
+    const output = run(`
+      const a = $ctx({}, 'a')
+      const alias = a
+      withMeta(alias, { displayName: 'First' })
+      withMeta(a, { displayName: 'Second' })
+    `)!
+
+    expect(output).not.toContain('(() => {')
+    expect(evaluate(output, 'a').meta.displayName).toBe('Second')
+  })
+
   it('keeps a label in place when its value reads a binding', () => {
     const code = `
       const a = $ctx({}, 'a')
