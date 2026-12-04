@@ -1,0 +1,183 @@
+import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
+
+import {
+  defaultValueCtx,
+  Editor,
+  editorStateCtx,
+  EditorStatus,
+  editorViewCtx,
+  rootCtx,
+  rootDOMCtx,
+  schemaCtx,
+  serializerCtx,
+} from '@milkdown/core'
+import { commonmark } from '@milkdown/preset-commonmark'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const markdown = 'First paragraph\n\nSecond paragraph\n'
+
+const withMarkdown = (ctx: Ctx) => {
+  ctx.set(defaultValueCtx, markdown)
+}
+
+describe('editor view', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('creates a view in the body by default', async () => {
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .create()
+
+    editor.action((ctx) => {
+      expect(ctx.get(rootCtx)).toBeNull()
+
+      const view = ctx.get(editorViewCtx)
+      expect(view.state).toBe(ctx.get(editorStateCtx))
+      expect(view.dom.classList.contains('editor')).toBe(true)
+
+      const container = ctx.get(rootDOMCtx)
+      expect(container.className).toBe('milkdown')
+      expect(container.parentElement).toBe(document.body)
+      expect(container.contains(view.dom)).toBe(true)
+    })
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    await editor.destroy()
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('creates a view in the root', async () => {
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .config((ctx) => {
+        ctx.set(rootCtx, root)
+      })
+      .create()
+
+    expect(root.querySelector('.milkdown .editor')).not.toBeNull()
+    await editor.destroy()
+  })
+
+  it('creates no view and no element when the view is disabled', async () => {
+    const editor = await Editor.make()
+      .enableView(false)
+      .config(withMarkdown)
+      .use(commonmark)
+      .create()
+
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(document.body.childElementCount).toBe(0)
+    editor.action((ctx) => {
+      expect(ctx.isInjected(editorViewCtx)).toBe(false)
+      expect(ctx.get(serializerCtx)(ctx.get(editorStateCtx).doc)).toBe(markdown)
+    })
+
+    await editor.destroy()
+  })
+
+  it('reads the flag when the editor is created', async () => {
+    const editor = Editor.make().config(withMarkdown).use(commonmark)
+    editor.enableView(false)
+    await editor.create()
+    editor.action((ctx) => {
+      expect(ctx.isInjected(editorViewCtx)).toBe(false)
+    })
+
+    editor.enableView()
+    await editor.create()
+    editor.action((ctx) => {
+      expect(ctx.isInjected(editorViewCtx)).toBe(true)
+    })
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    await editor.destroy()
+  })
+})
+
+describe('editor view after a failed destroy', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('removes the view, and a create without a view has none', async () => {
+    const failing: MilkdownPlugin = () => async () => () => {
+      throw new Error('cleanup failed')
+    }
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(failing)
+      .create()
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    await expect(editor.destroy()).rejects.toThrow('cleanup failed')
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(editor.ctx.isInjected(editorViewCtx)).toBe(false)
+
+    await editor.remove(failing)
+    await editor.enableView(false).create()
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    editor.action((ctx) => {
+      expect(ctx.isInjected(editorViewCtx)).toBe(false)
+      expect(ctx.get(serializerCtx)(ctx.get(editorStateCtx).doc)).toBe(markdown)
+    })
+
+    await editor.destroy()
+  })
+
+  it('lets every plugin cleanup end before the internal cleanup', async () => {
+    const failing: MilkdownPlugin = () => async () => () => {
+      throw new Error('cleanup failed')
+    }
+    let schemaWasThere = false
+    const slow: MilkdownPlugin = (ctx) => async () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      schemaWasThere = ctx.isInjected(schemaCtx)
+    }
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(failing)
+      .use(slow)
+      .create()
+
+    await expect(editor.destroy()).rejects.toThrow('cleanup failed')
+    expect(schemaWasThere).toBe(true)
+    expect(editor.ctx.isInjected(schemaCtx)).toBe(false)
+  })
+
+  it('has no view slices without a view after a failed create with one', async () => {
+    const failing = () => {
+      throw new Error('config failed')
+    }
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .config(failing)
+      .use(commonmark)
+
+    vi.useFakeTimers()
+    try {
+      const created = expect(editor.create()).rejects.toThrow('config failed')
+      await vi.runAllTimersAsync()
+      await created
+    } finally {
+      vi.useRealTimers()
+    }
+
+    await editor.removeConfig(failing).enableView(false).create()
+    editor.action((ctx) => {
+      expect(ctx.isInjected(editorViewCtx)).toBe(false)
+      expect(ctx.isInjected(rootDOMCtx)).toBe(false)
+    })
+
+    await editor.destroy()
+  })
+})

@@ -2,7 +2,15 @@ export * from './atoms'
 export * from './commands'
 export * from './config'
 export * from './editor-state'
-export * from './editor-view'
+export {
+  editorView,
+  EditorViewReady,
+  editorViewOptionsCtx,
+  editorViewTimerCtx,
+  rootAttrsCtx,
+  rootCtx,
+  rootDOMCtx,
+} from './editor-view'
 export * from './init'
 export * from './parser'
 export * from './schema'

@@ -41,6 +41,7 @@ export const editorViewOptionsCtx = createSlice(
 /// A slice which contains the value to get the root element.
 /// Can be a selector string, a node or null.
 /// If it's null, the editor will be created in the body.
+/// It defaults to null.
 export const rootCtx = createSlice(null as RootType, 'root')
 
 /// A slice which contains the actually root element.
@@ -80,7 +81,7 @@ const key = new PluginKey('MILKDOWN_VIEW_CLEAR')
 /// This plugin waits for the editor state plugin.
 export const editorView: MilkdownPlugin = (ctx) => {
   ctx
-    .inject(rootCtx, document.body)
+    .inject(rootCtx, null)
     .inject(editorViewCtx, {} as EditorView)
     .inject(editorViewOptionsCtx, {})
     .inject(rootDOMCtx, null as unknown as HTMLElement)
@@ -164,4 +165,42 @@ export const editorView: MilkdownPlugin = (ctx) => {
 
 withMeta(editorView, {
   displayName: 'EditorView',
+})
+
+/// @internal
+/// The plugin that takes the place of the editor view plugin when the
+/// editor is created without a view.
+/// It injects the slices that configs and plugins write to before a view
+/// exists, and resolves `EditorViewReady` without creating a view.
+/// It injects neither `editorViewCtx` nor `rootDOMCtx`.
+export const noEditorView: MilkdownPlugin = (ctx) => {
+  // A create with a view that failed before the view plugin ran leaves
+  // these slices behind. Without a view they must not be there.
+  ctx.remove(editorViewCtx).remove(rootDOMCtx)
+
+  ctx
+    .inject(rootCtx, null)
+    .inject(editorViewOptionsCtx, {})
+    .inject(rootAttrsCtx, {})
+    .inject(editorViewTimerCtx, [EditorStateReady, PasteRulesReady])
+    .record(EditorViewReady)
+
+  return async () => {
+    await ctx.wait(InitReady)
+    await ctx.waitTimers(editorViewTimerCtx)
+    ctx.done(EditorViewReady)
+
+    return () => {
+      ctx
+        .remove(rootCtx)
+        .remove(editorViewOptionsCtx)
+        .remove(rootAttrsCtx)
+        .remove(editorViewTimerCtx)
+        .clearTimer(EditorViewReady)
+    }
+  }
+}
+
+withMeta(noEditorView, {
+  displayName: 'NoEditorView',
 })

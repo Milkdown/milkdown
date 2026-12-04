@@ -16,6 +16,7 @@ import {
   schema,
   serializer,
 } from '../internal-plugin'
+import { noEditorView } from '../internal-plugin/editor-view'
 
 /// The status of the editor.
 export enum EditorStatus {
@@ -53,6 +54,8 @@ export class Editor {
   /// @internal
   #enableInspector = false
   /// @internal
+  #enableView = true
+  /// @internal
   #status = EditorStatus.Idle
   /// @internal
   #configureList: Config[] = []
@@ -74,11 +77,24 @@ export class Editor {
   readonly #ctx = new Ctx(this.#container, this.#clock)
 
   /// @internal
-  readonly #loadInternal = () => {
+  readonly #loadInternal = (onConfigError: (reason: unknown) => void) => {
     const configPlugin = config(async (ctx) => {
+      // Every config runs to its end, also when another one fails. A config
+      // that is still running must not write to the ctx of a later create.
+      let failed: { reason: unknown } | undefined
       await Promise.all(
-        this.#configureList.map((fn) => Promise.resolve(fn(ctx)))
+        this.#configureList.map(async (fn) => {
+          try {
+            await fn(ctx)
+          } catch (reason) {
+            failed ??= { reason }
+            // The create must know this error now. The other configs can
+            // end after a plugin that waits for this one timed out.
+            onConfigError(reason)
+          }
+        })
       )
+      if (failed) throw failed.reason
     })
     const internalPlugins = [
       schema,
@@ -88,7 +104,7 @@ export class Editor {
       keymap,
       pasteRule,
       editorState,
-      editorView,
+      this.#enableView ? editorView : noEditorView,
       init(this),
       configPlugin,
     ]
@@ -107,8 +123,10 @@ export class Editor {
   }
 
   /// @internal
-  readonly #cleanup = (plugins: MilkdownPlugin[], remove = false) => {
-    return Promise.all(
+  readonly #cleanup = async (plugins: MilkdownPlugin[], remove = false) => {
+    // Every cleanup runs to its end, also when another one fails. The first
+    // error is thrown after that.
+    const results = await Promise.allSettled(
       [plugins].flat().map(async (plugin) => {
         const loader = this.#usrPluginStore.get(plugin)
         const cleanup = loader?.cleanup
@@ -125,6 +143,8 @@ export class Editor {
         return cleanup
       })
     )
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
 
   /// @internal
@@ -171,6 +191,26 @@ export class Editor {
   /// You can also pass `false` to disable the inspector.
   readonly enableInspector = (enable = true) => {
     this.#enableInspector = enable
+
+    return this
+  }
+
+  /// Enable or disable the editor view. It is enabled by default.
+  /// You can pass `false` to create the editor without a view and
+  /// without touching the DOM, for example on a server.
+  ///
+  /// Without a view, `editorStateCtx`, `schemaCtx`, `parserCtx` and
+  /// `serializerCtx` are available, and `EditorViewReady` is still
+  /// resolved. `editorViewCtx` and `rootDOMCtx` are not injected: a plugin
+  /// that reads them throws, and node views and mark views are never
+  /// created. Plugins that need a view are not supported without one.
+  ///
+  /// Commands are registered, and `commandsCtx` can `get` them. To run a
+  /// command with `call`, `inline` or a chain, the editor needs a view.
+  ///
+  /// The flag is read when the editor is created.
+  readonly enableView = (enable = true) => {
+    this.#enableView = enable
 
     return this
   }
@@ -232,6 +272,9 @@ export class Editor {
 
   /// Create the editor with current config and plugins.
   /// If the editor is already created, it will be recreated.
+  /// When a plugin fails, the plugins that did load are cleaned up, the
+  /// status becomes `Destroyed`, and the returned promise rejects with the
+  /// error. The editor can be created again.
   readonly create = async (): Promise<Editor> => {
     if (this.#status === EditorStatus.OnCreate) return this
 
@@ -239,22 +282,64 @@ export class Editor {
 
     this.#setStatus(EditorStatus.OnCreate)
 
-    this.#loadInternal()
-    this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
+    // The first failure in time order is the one to report. A plugin that
+    // waits for a failed plugin times out later.
+    let failed: { reason: unknown } | undefined
+    const fail = (reason: unknown) => {
+      failed ??= { reason }
+    }
+    const track = (loading: Promise<void>) => loading.catch(fail)
 
-    await Promise.all(
-      [
-        this.#loadPluginInStore(this.#sysPluginStore),
-        this.#loadPluginInStore(this.#usrPluginStore),
-      ].flat()
-    )
+    try {
+      this.#loadInternal(fail)
+      this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
+
+      // Every plugin runs to its end, also when another one fails. Only
+      // then is it known which cleanups there are.
+      await Promise.all(
+        [
+          this.#loadPluginInStore(this.#sysPluginStore),
+          this.#loadPluginInStore(this.#usrPluginStore),
+        ]
+          .flat()
+          .map(track)
+      )
+    } catch (reason) {
+      // A plugin can also fail when it is prepared.
+      fail(reason)
+    }
+
+    if (failed) {
+      try {
+        await this.#teardown()
+      } catch {
+        // The error of the create is the one to report.
+      }
+      throw failed.reason
+    }
 
     this.#setStatus(EditorStatus.Created)
     return this
   }
 
+  /// @internal
+  readonly #teardown = async (clearPlugins = false) => {
+    this.#setStatus(EditorStatus.OnDestroy)
+    try {
+      await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
+    } finally {
+      // Also when the cleanup of a user plugin fails. The view and the
+      // slices of the internal plugins must not outlive the editor. They
+      // go last, since the cleanup of a user plugin can read them.
+      await this.#cleanupInternal()
+      this.#setStatus(EditorStatus.Destroyed)
+    }
+  }
+
   /// Destroy the editor.
   /// If you want to clear all plugins, set `clearPlugins` to `true`.
+  /// When the cleanup of a plugin fails, the editor is still destroyed, and
+  /// the returned promise rejects with that error.
   readonly destroy = async (clearPlugins = false): Promise<Editor> => {
     if (
       this.#status === EditorStatus.Destroyed ||
@@ -272,11 +357,8 @@ export class Editor {
 
     if (clearPlugins) this.#configureList = []
 
-    this.#setStatus(EditorStatus.OnDestroy)
-    await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
-    await this.#cleanupInternal()
+    await this.#teardown(clearPlugins)
 
-    this.#setStatus(EditorStatus.Destroyed)
     return this
   }
 
