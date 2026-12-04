@@ -1,4 +1,4 @@
-import type { Ctx } from '@milkdown/ctx'
+import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 
 import {
   defaultValueCtx,
@@ -96,5 +96,29 @@ describe('editor view', () => {
     expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
 
     await editor.destroy()
+  })
+})
+
+describe('editor view after a failed destroy', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('creates no second view when the view is then disabled', async () => {
+    const failing: MilkdownPlugin = () => async () => () => {
+      throw new Error('cleanup failed')
+    }
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(failing)
+      .create()
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    await expect(editor.destroy()).rejects.toThrow('cleanup failed')
+
+    await editor.remove(failing)
+    await editor.enableView(false).create()
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
   })
 })

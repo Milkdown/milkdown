@@ -95,6 +95,9 @@ export class Editor {
       init(this),
       configPlugin,
     ]
+    // A destroy that failed leaves the internal plugins of the last create
+    // in the store. Without this, they would run again next to the new ones.
+    this.#sysPluginStore.clear()
     this.#prepare(internalPlugins, this.#sysPluginStore)
   }
 
