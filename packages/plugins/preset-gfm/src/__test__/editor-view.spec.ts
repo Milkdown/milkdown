@@ -4,6 +4,7 @@ import {
   defaultValueCtx,
   Editor,
   editorStateCtx,
+  EditorStatus,
   editorViewCtx,
   rootCtx,
   rootDOMCtx,
@@ -104,7 +105,7 @@ describe('editor view after a failed destroy', () => {
     document.body.innerHTML = ''
   })
 
-  it('creates no second view when the view is then disabled', async () => {
+  it('removes the view, and a create without a view has none', async () => {
     const failing: MilkdownPlugin = () => async () => () => {
       throw new Error('cleanup failed')
     }
@@ -116,9 +117,18 @@ describe('editor view after a failed destroy', () => {
     expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
 
     await expect(editor.destroy()).rejects.toThrow('cleanup failed')
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(editor.ctx.isInjected(editorViewCtx)).toBe(false)
 
     await editor.remove(failing)
     await editor.enableView(false).create()
-    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    editor.action((ctx) => {
+      expect(ctx.isInjected(editorViewCtx)).toBe(false)
+      expect(ctx.get(serializerCtx)(ctx.get(editorStateCtx).doc)).toBe(markdown)
+    })
+
+    await editor.destroy()
   })
 })

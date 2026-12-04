@@ -95,9 +95,6 @@ export class Editor {
       init(this),
       configPlugin,
     ]
-    // A destroy that failed leaves the internal plugins of the last create
-    // in the store. Without this, they would run again next to the new ones.
-    this.#sysPluginStore.clear()
     this.#prepare(internalPlugins, this.#sysPluginStore)
   }
 
@@ -281,6 +278,8 @@ export class Editor {
 
   /// Destroy the editor.
   /// If you want to clear all plugins, set `clearPlugins` to `true`.
+  /// When the cleanup of a plugin fails, the editor is still destroyed, and
+  /// the returned promise rejects with that error.
   readonly destroy = async (clearPlugins = false): Promise<Editor> => {
     if (
       this.#status === EditorStatus.Destroyed ||
@@ -299,10 +298,15 @@ export class Editor {
     if (clearPlugins) this.#configureList = []
 
     this.#setStatus(EditorStatus.OnDestroy)
-    await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
-    await this.#cleanupInternal()
+    try {
+      await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
+    } finally {
+      // Also when the cleanup of a user plugin fails. The view and the
+      // slices of the internal plugins must not outlive the editor.
+      await this.#cleanupInternal()
+      this.#setStatus(EditorStatus.Destroyed)
+    }
 
-    this.#setStatus(EditorStatus.Destroyed)
     return this
   }
 
