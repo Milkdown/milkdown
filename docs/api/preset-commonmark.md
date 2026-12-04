@@ -281,5 +281,6 @@ the plugin is checked by the compiler.
 @remarkLineBreak
 @remarkMarker
 @RemarkMarkerOptions
+@remarkCjkFriendlyPlugin
 @remarkPreserveEmptyLinePlugin
 @blockContainerTypes
