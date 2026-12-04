@@ -269,18 +269,33 @@ export class Editor {
 
     this.#setStatus(EditorStatus.OnCreate)
 
-    this.#loadInternal()
-    this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
+    // The first failure in time order is the one to report. A plugin that
+    // waits for a failed plugin times out later.
+    let failed: { reason: unknown } | undefined
+    const track = (loading: Promise<void>) =>
+      loading.catch((reason: unknown) => {
+        failed ??= { reason }
+      })
 
-    // Every plugin runs to its end, also when another one fails. Only then
-    // is it known which cleanups there are.
-    const results = await Promise.allSettled(
-      [
-        this.#loadPluginInStore(this.#sysPluginStore),
-        this.#loadPluginInStore(this.#usrPluginStore),
-      ].flat()
-    )
-    const failed = results.find((result) => result.status === 'rejected')
+    try {
+      this.#loadInternal()
+      this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
+
+      // Every plugin runs to its end, also when another one fails. Only
+      // then is it known which cleanups there are.
+      await Promise.all(
+        [
+          this.#loadPluginInStore(this.#sysPluginStore),
+          this.#loadPluginInStore(this.#usrPluginStore),
+        ]
+          .flat()
+          .map(track)
+      )
+    } catch (reason) {
+      // A plugin can also fail when it is prepared.
+      failed ??= { reason }
+    }
+
     if (failed) {
       try {
         await this.#teardown()

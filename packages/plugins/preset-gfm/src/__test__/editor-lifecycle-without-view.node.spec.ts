@@ -13,7 +13,7 @@ import {
   serializerCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 const markdown = 'First paragraph\n\nSecond paragraph\n'
 
@@ -94,5 +94,40 @@ describe('editor without a view', () => {
 
     await editor.destroy()
     expect(editor.status).toBe(EditorStatus.Destroyed)
+  })
+
+  it('can be created again after a plugin failed when it was prepared', async () => {
+    const needsView: MilkdownPlugin = (ctx) => {
+      ctx.get(editorViewCtx)
+      return () => undefined
+    }
+    const editor = createEditor().use(needsView)
+
+    await expect(editor.create()).rejects.toThrow(
+      'Context "editorView" not found'
+    )
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+
+    await editor.remove(needsView)
+    await editor.create()
+    expect(editor.status).toBe(EditorStatus.Created)
+
+    await editor.destroy()
+  })
+
+  it('reports the error of a config, not a later timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      const editor = createEditor().config(() => {
+        throw new Error('config failed')
+      })
+
+      const created = expect(editor.create()).rejects.toThrow('config failed')
+      await vi.runAllTimersAsync()
+      await created
+      expect(editor.status).toBe(EditorStatus.Destroyed)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
