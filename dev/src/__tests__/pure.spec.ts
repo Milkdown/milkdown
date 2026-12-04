@@ -84,14 +84,17 @@ describe('markPure', () => {
   it('moves the labels of a plugin next to its definition', () => {
     const output = run(`
       export const a = $nodeSchema('a')
-      const between = 1
+      function helper() {}
+      const b = $ctx({}, 'b')
+      withMeta(b, { displayName: 'B' })
       withMeta(a.ctx, { displayName: 'Ctx<a>' })
       withMeta(a.node, { displayName: 'Node<a>', group: 'A' })
     `)!
 
     expect(output).toContain('export const a = /* @__PURE__ */ (() => {')
-    // Nothing that labels the plugin is left at the top level.
-    expect(output.split('})()')[1]).not.toContain('withMeta')
+    expect(output).toContain('const b = /* @__PURE__ */ (() => {')
+    // No label is left at the top level.
+    expect(output).not.toMatch(/^ {6}withMeta/m)
 
     const a = evaluate(output.replace('export ', ''), 'a')
     expect(a.id).toBe('a')
@@ -110,6 +113,30 @@ describe('markPure', () => {
     expect(output.match(/\/\* @__PURE__ \*\/ \(\(\) => \{/g)).toHaveLength(2)
     expect(evaluate(output, 'config').meta.displayName).toBe('Ctx<config>')
     expect(evaluate(output, 'plugin').meta.displayName).toBe('Plugin')
+  })
+
+  it('keeps a label in place when a statement comes before it', () => {
+    const output = run(`
+      const plugin = (ctx) => () => {}
+      plugin.ctx = $ctx({}, 'config')
+      withMeta(plugin.ctx, { displayName: 'Config' })
+    `)
+
+    expect(output).toBe(undefined)
+  })
+
+  it('moves only the labels before a statement that runs code', () => {
+    const output = run(`
+      const a = $nodeSchema('a')
+      withMeta(a.node, { displayName: 'Node<a>' })
+      a.ctx = $ctx({}, 'replaced')
+      withMeta(a.ctx, { displayName: 'Ctx<a>' })
+    `)!
+
+    const a = evaluate(output, 'a')
+    expect(a.node.meta).toEqual({ displayName: 'Node<a>' })
+    expect(a.ctx.name).toBe('replaced')
+    expect(a.ctx.meta).toEqual({ displayName: 'Ctx<a>' })
   })
 
   it('keeps a label in place when its value reads a binding', () => {

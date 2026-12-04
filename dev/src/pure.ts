@@ -164,6 +164,25 @@ function metaTarget(statement: Node, imports: Set<string>): string | undefined {
   return undefined
 }
 
+// True when running the statement cannot change a plugin that an earlier
+// statement defined: it declares a function, or a constant whose value is
+// safe to drop, or it labels a plugin.
+function isInert(statement: Node, imports: Set<string>): boolean {
+  if (metaTarget(statement, imports)) return true
+
+  const declaration: Node | null =
+    statement.type === 'ExportNamedDeclaration'
+      ? statement.declaration
+      : statement
+  if (declaration?.type === 'FunctionDeclaration') return true
+  if (declaration?.type !== 'VariableDeclaration') return false
+
+  return declaration.declarations.every(
+    (item: Node) =>
+      item.id.type === 'Identifier' && isDiscardable(item.init, imports)
+  )
+}
+
 function annotate(call: Node, code: MagicString, imports: Set<string>) {
   code.appendLeft(call.start, annotation)
   for (const argument of call.arguments as Node[])
@@ -193,21 +212,15 @@ function annotate(call: Node, code: MagicString, imports: Set<string>) {
 ///
 /// A bundler keeps the arguments of a pure call that do something, but it
 /// drops the whole wrapper. So the labels only move when every argument of
-/// the factory is safe to drop as well.
+/// the factory is safe to drop as well, and a label stays in place when a
+/// statement that runs code stands between it and the definition.
 export function markPure(code: string, program: Node) {
   const output = new MagicString(code)
   const body: Node[] = program.body
   const imports = milkdownImports(program)
 
-  const labels = new Map<string, Node[]>()
-  for (const statement of body) {
-    const target = metaTarget(statement, imports)
-    if (!target) continue
-    labels.set(target, [...(labels.get(target) ?? []), statement])
-  }
-
   let changed = false
-  for (const statement of body) {
+  for (const [index, statement] of body.entries()) {
     const declaration: Node | null =
       statement.type === 'ExportNamedDeclaration'
         ? statement.declaration
@@ -225,9 +238,17 @@ export function markPure(code: string, program: Node) {
       init.type === 'FunctionExpression'
     if (!isFunction && !isPureCall(init, imports)) continue
 
-    const own = labels.get(id.name)
+    // Only the labels that no statement can get in the way of. One that
+    // comes after a statement that runs code stays where it is, because that
+    // statement may set what the label reads, such as `plugin.ctx`.
+    const own: Node[] = []
+    for (const next of body.slice(index + 1)) {
+      if (!isInert(next, imports)) break
+      if (metaTarget(next, imports) === id.name) own.push(next)
+    }
+
     const canWrap = isFunction || isDiscardable(init, imports)
-    if (!own || !canWrap) {
+    if (!own.length || !canWrap) {
       if (isFunction) continue
       annotate(init, output, imports)
       changed = true
