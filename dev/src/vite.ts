@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
 import globalPackageJson from '../../package.json' with { type: 'json' }
+// Node loads this file as built, so the import needs its extension.
+import { pureFactoriesPlugin } from './pure.js'
 
 const external = [/@milkdown/]
 
@@ -120,6 +122,7 @@ export function pluginViteConfig(
 ) {
   return defineConfig({
     ...options,
+    plugins: [pureFactoriesPlugin(), ...(options.plugins ?? [])],
     build: viteBuild(packageDirName, options.build, options.external),
   })
 }

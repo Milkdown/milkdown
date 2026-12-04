@@ -1,0 +1,91 @@
+import { parseAst } from 'vite'
+import { describe, expect, it } from 'vitest'
+
+import { markPure } from '../pure'
+
+function run(code: string) {
+  return markPure(code, parseAst(code) as never)?.toString()
+}
+
+// Run the output with stand-ins for the factories and read a binding back.
+function evaluate(code: string, binding: string) {
+  const prelude = `
+    const $ctx = (value, name) => ({ name, value });
+    const $nodeSchema = (id) => ({ id, ctx: {}, node: {} });
+    const withMeta = (plugin, meta) => Object.assign(plugin, { meta });
+  `
+  // oxlint-disable-next-line typescript/no-implied-eval
+  return new Function(`${prelude}${code}; return ${binding}`)()
+}
+
+describe('markPure', () => {
+  it('marks a factory call as pure', () => {
+    expect(run(`export const a = $ctx({}, 'a')`)).toBe(
+      `export const a = /* @__PURE__ */ $ctx({}, 'a')`
+    )
+  })
+
+  it('marks a factory call that is an argument of another', () => {
+    expect(run(`const a = withMeta($ctx({}, 'a'), { displayName: 'A' })`)).toBe(
+      `const a = /* @__PURE__ */ withMeta(/* @__PURE__ */ $ctx({}, 'a'), { displayName: 'A' })`
+    )
+  })
+
+  it('marks a composed list and an extended schema', () => {
+    expect(run(`const all = [a, b].flat()`)).toBe(
+      `const all = /* @__PURE__ */ [a, b].flat()`
+    )
+    expect(run(`const b = a.extendSchema((prev) => prev)`)).toBe(
+      `const b = /* @__PURE__ */ a.extendSchema((prev) => prev)`
+    )
+  })
+
+  it('leaves other calls and plain values alone', () => {
+    expect(run(`const a = setup(); const b = 1; let c = $ctx({}, 'c')`)).toBe(
+      undefined
+    )
+  })
+
+  it('moves the labels of a plugin next to its definition', () => {
+    const output = run(`
+      export const a = $nodeSchema('a')
+      const between = 1
+      withMeta(a.ctx, { displayName: 'Ctx<a>' })
+      withMeta(a.node, { displayName: 'Node<a>', group: 'A' })
+    `)!
+
+    expect(output).toContain('export const a = /* @__PURE__ */ (() => {')
+    // Nothing that labels the plugin is left at the top level.
+    expect(output.split('})()')[1]).not.toContain('withMeta')
+
+    const a = evaluate(output.replace('export ', ''), 'a')
+    expect(a.id).toBe('a')
+    expect(a.ctx.meta).toEqual({ displayName: 'Ctx<a>' })
+    expect(a.node.meta).toEqual({ displayName: 'Node<a>', group: 'A' })
+  })
+
+  it('moves a meta assignment and the label of a function plugin', () => {
+    const output = run(`
+      const config = $ctx({}, 'config')
+      config.meta = { package: 'p', displayName: 'Ctx<config>' }
+      const plugin = (ctx) => () => {}
+      withMeta(plugin, { displayName: 'Plugin' })
+    `)!
+
+    expect(output.match(/\/\* @__PURE__ \*\/ \(\(\) => \{/g)).toHaveLength(2)
+    expect(evaluate(output, 'config').meta.displayName).toBe('Ctx<config>')
+    expect(evaluate(output, 'plugin').meta.displayName).toBe('Plugin')
+  })
+
+  it('keeps a label in place when its value reads a binding', () => {
+    const code = `
+      const a = $ctx({}, 'a')
+      const name = 'A'
+      withMeta(a, { displayName: name })
+    `
+    const output = run(code)!
+
+    expect(output).toContain(`const a = /* @__PURE__ */ $ctx({}, 'a')`)
+    expect(output).toContain(`\n      withMeta(a, { displayName: name })`)
+  })
+})
