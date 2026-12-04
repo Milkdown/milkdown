@@ -109,6 +109,37 @@ describe('link tooltip edit', () => {
     expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
   })
 
+  test('adds a link of its own at a caret next to a link', async () => {
+    const crepe = createCrepe({ defaultValue: '[docs](https://a.dev "A")' })
+
+    await crepe.create()
+    await waitForAsync()
+
+    // The caret is right after the link.
+    crepe.editor.ctx.get(linkTooltipAPI.key).addLink(5, 5)
+    await waitForAsync()
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://b.dev'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    const ctx = crepe.editor.ctx
+    const linkType = linkSchema.type(ctx)
+    const links: [string, string, string | null][] = []
+    ctx.get(editorViewCtx).state.doc.descendants((node) => {
+      const mark = node.marks.find((m) => m.type === linkType)
+      if (mark) links.push([node.text ?? '', mark.attrs.href, mark.attrs.title])
+    })
+    expect(links).toEqual([
+      ['docs', 'https://a.dev', 'A'],
+      ['https://b.dev', 'https://b.dev', null],
+    ])
+  })
+
   test('closes the edit tooltip when clicking outside', async () => {
     const crepe = createCrepe({ defaultValue: 'hello world' })
 

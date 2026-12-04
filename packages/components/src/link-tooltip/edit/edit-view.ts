@@ -106,9 +106,29 @@ export class LinkEditTooltip implements PluginView {
     // `DOMPurify.sanitize` is for HTML markup and passes bare URL strings
     // through untouched; use a scheme allowlist to block `javascript:` etc.
     const link = sanitizeLinkHref(href)
+    const { from, to, mark } = this.#data
     // An empty or unsafe target changes nothing.
-    if (link && this.#data.mark?.attrs.href !== link && this.#selectRange())
-      this.ctx.get(commandsCtx).call(setLinkCommand.key, { href: link })
+    if (link && mark?.attrs.href !== link && this.#selectRange()) {
+      const commands = this.ctx.get(commandsCtx)
+      if (mark) {
+        commands.call(setLinkCommand.key, { href: link })
+      } else if (from !== to) {
+        // A new link is a link of its own: it does not take the title of
+        // a link that the range touches.
+        commands.call(setLinkCommand.key, { href: link, title: null })
+      } else {
+        // The command changes the link that a caret is in or next to.
+        // A new link at such a caret must not do that, so insert it here.
+        const view = this.ctx.get(editorViewCtx)
+        const type = linkSchema.type(this.ctx)
+        view.dispatch(
+          view.state.tr
+            .insertText(link, from)
+            .addMark(from, from + link.length, type.create({ href: link }))
+            .scrollIntoView()
+        )
+      }
+    }
 
     this.#reset()
   }
