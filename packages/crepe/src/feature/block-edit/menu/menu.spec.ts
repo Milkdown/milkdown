@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { editorViewCtx } from '@milkdown/kit/core'
+import { TextSelection } from '@milkdown/kit/prose/state'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { SlashMenuRenderContext, SlashMenuState } from '../index'
@@ -182,6 +183,43 @@ describe('slash menu that the host renders', () => {
     expect(getMenu()).toHaveAttribute('data-show', 'false')
 
     await crepe.destroy()
+  })
+
+  test('gets no text of a block that has no slash', async () => {
+    const { crepe, view, states } = await createWithRenderer()
+
+    // Two paragraphs: `quote` and `/h`, with the caret in the second.
+    view.dispatch(view.state.tr.insertText('quote'))
+    view.dispatch(view.state.tr.split(view.state.selection.from))
+    view.dispatch(view.state.tr.insertText('/h'))
+    await wait(50)
+    expect(states.at(-1)).toMatchObject({ show: true, filter: 'h' })
+
+    // To the end of the first paragraph.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 6))
+    )
+    await wait(50)
+
+    expect(states.at(-1)).toMatchObject({ show: false, filter: '' })
+    expect(states.some((state) => state.filter === 'quote')).toBe(false)
+
+    await crepe.destroy()
+  })
+
+  test('removes the container when the renderer throws on destroy', async () => {
+    const { crepe, view, destroy } = await createWithRenderer()
+    destroy.mockImplementation(() => {
+      throw new Error('host')
+    })
+    // The container is in the document once the menu was open.
+    view.dispatch(view.state.tr.insertText('/'))
+    await wait(50)
+    expect(getMenu()).not.toBeNull()
+
+    await crepe.destroy().catch(() => {})
+
+    expect(getMenu()).toBeNull()
   })
 
   test('does not run an item after the editor is destroyed', async () => {

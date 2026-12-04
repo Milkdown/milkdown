@@ -86,14 +86,6 @@ class MenuView implements PluginView {
 
         const pos = self.#programmaticallyPos
 
-        self.#hidden = false
-        filter.value = currentText.startsWith('/')
-          ? currentText.slice(1)
-          : currentText
-        // A renderer of the host gets the filter at once, and can close
-        // the menu for it. Then the menu stays closed.
-        if (self.#hidden) return false
-
         if (typeof pos === 'number') {
           const maxSize = view.state.doc.nodeSize - 2
           const validPos = Math.min(pos, maxSize)
@@ -105,13 +97,15 @@ class MenuView implements PluginView {
 
             return false
           }
+        } else if (!currentText.startsWith('/')) return false
 
-          return true
-        }
-
-        if (!currentText.startsWith('/')) return false
-
-        return true
+        // Only now is the text a filter. A renderer of the host gets it at
+        // once, and can close the menu for it. Then the menu stays closed.
+        self.#hidden = false
+        filter.value = currentText.startsWith('/')
+          ? currentText.slice(1)
+          : currentText
+        return !self.#hidden
       },
       offset: slashMenuOptions.offset ?? 10,
       middleware: slashMenuOptions.middleware,
@@ -198,8 +192,12 @@ class MenuView implements PluginView {
 
   destroy = () => {
     this.#slashProvider.destroy()
-    this.#dispose()
-    this.#content.remove()
+    try {
+      this.#dispose()
+    } finally {
+      // Also when the renderer of the host throws.
+      this.#content.remove()
+    }
   }
 }
 
