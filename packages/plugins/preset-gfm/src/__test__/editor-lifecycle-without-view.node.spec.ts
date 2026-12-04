@@ -1,20 +1,26 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
-
-import { withParagraphs } from '../__test__/paragraph-schema'
 import {
+  defaultValueCtx,
+  Editor,
   editorStateCtx,
+  EditorStatus,
   editorViewCtx,
   parserCtx,
   rootDOMCtx,
   serializerCtx,
-} from '../internal-plugin'
-import { Editor, EditorStatus } from './editor'
+} from '@milkdown/core'
+import { commonmark } from '@milkdown/preset-commonmark'
+import { describe, expect, it } from 'vitest'
 
 const markdown = 'First paragraph\n\nSecond paragraph\n'
 
 function createEditor() {
-  return Editor.make().enableView(false).config(withParagraphs(markdown))
+  return Editor.make()
+    .enableView(false)
+    .config((ctx) => {
+      ctx.set(defaultValueCtx, markdown)
+    })
+    .use(commonmark)
 }
 
 describe('editor without a view', () => {

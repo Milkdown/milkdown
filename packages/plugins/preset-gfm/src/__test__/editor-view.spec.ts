@@ -1,16 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import type { Ctx } from '@milkdown/ctx'
 
-import { withParagraphs } from '../__test__/paragraph-schema'
 import {
+  defaultValueCtx,
+  Editor,
   editorStateCtx,
   editorViewCtx,
   rootCtx,
   rootDOMCtx,
   serializerCtx,
-} from '../internal-plugin'
-import { Editor } from './editor'
+} from '@milkdown/core'
+import { commonmark } from '@milkdown/preset-commonmark'
+import { afterEach, describe, expect, it } from 'vitest'
 
 const markdown = 'First paragraph\n\nSecond paragraph\n'
+
+const withMarkdown = (ctx: Ctx) => {
+  ctx.set(defaultValueCtx, markdown)
+}
 
 describe('editor view', () => {
   afterEach(() => {
@@ -18,7 +24,10 @@ describe('editor view', () => {
   })
 
   it('creates a view in the body by default', async () => {
-    const editor = await Editor.make().config(withParagraphs(markdown)).create()
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .create()
 
     editor.action((ctx) => {
       expect(ctx.get(rootCtx)).toBeNull()
@@ -43,7 +52,8 @@ describe('editor view', () => {
     document.body.appendChild(root)
 
     const editor = await Editor.make()
-      .config(withParagraphs(markdown))
+      .config(withMarkdown)
+      .use(commonmark)
       .config((ctx) => {
         ctx.set(rootCtx, root)
       })
@@ -56,7 +66,8 @@ describe('editor view', () => {
   it('creates no view and no element when the view is disabled', async () => {
     const editor = await Editor.make()
       .enableView(false)
-      .config(withParagraphs(markdown))
+      .config(withMarkdown)
+      .use(commonmark)
       .create()
 
     expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
@@ -70,7 +81,7 @@ describe('editor view', () => {
   })
 
   it('reads the flag when the editor is created', async () => {
-    const editor = Editor.make().config(withParagraphs(markdown))
+    const editor = Editor.make().config(withMarkdown).use(commonmark)
     editor.enableView(false)
     await editor.create()
     editor.action((ctx) => {

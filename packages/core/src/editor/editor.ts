@@ -182,12 +182,14 @@ export class Editor {
   /// You can pass `false` to create the editor without a view and
   /// without touching the DOM, for example on a server.
   ///
-  /// Without a view, `editorStateCtx`, `schemaCtx`, `parserCtx`,
-  /// `serializerCtx`, the commands and the keymap are available, and
-  /// `EditorViewReady` is still resolved. `editorViewCtx` and `rootDOMCtx`
-  /// are not injected: a plugin that reads them throws, and node views
-  /// and mark views are never created. Plugins that need a view are not
-  /// supported without one.
+  /// Without a view, `editorStateCtx`, `schemaCtx`, `parserCtx` and
+  /// `serializerCtx` are available, and `EditorViewReady` is still
+  /// resolved. `editorViewCtx` and `rootDOMCtx` are not injected: a plugin
+  /// that reads them throws, and node views and mark views are never
+  /// created. Plugins that need a view are not supported without one.
+  ///
+  /// Commands are registered, and `commandsCtx` can `get` them. To run a
+  /// command with `call`, `inline` or a chain, the editor needs a view.
   ///
   /// The flag is read when the editor is created.
   readonly enableView = (enable = true) => {
