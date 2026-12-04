@@ -109,6 +109,37 @@ describe('link tooltip edit', () => {
     expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
   })
 
+  test('changes nothing when the edited range cannot be selected again', async () => {
+    const crepe = createCrepe({ defaultValue: 'hello world\n\nsecond' })
+
+    await crepe.create()
+    await waitForAsync()
+
+    crepe.editor.ctx.get(linkTooltipAPI.key).addLink(1, 6)
+    await waitForAsync()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
+    await waitForAsync()
+    // A host that refuses a transaction that only moves the selection.
+    view.setProps({
+      dispatchTransaction: (tr) => {
+        if (tr.docChanged) view.updateState(view.state.apply(tr))
+      },
+    })
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://example.com'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    expect(crepe.getMarkdown()).toBe('hello world\n\nsecond\n')
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+
   test('adds a link of its own at a caret next to a link', async () => {
     const crepe = createCrepe({ defaultValue: '[docs](https://a.dev "A")' })
 

@@ -139,20 +139,23 @@ export class LinkEditTooltip implements PluginView {
   // replaced it, for example a selection of the whole document.
   #selectRange = () => {
     const view = this.ctx.get(editorViewCtx)
-    const { doc, selection } = view.state
     const { from, to } = this.#data
-    if (from < 0 || to > doc.content.size) return false
-    if (
-      selection instanceof TextSelection &&
-      selection.from === from &&
-      selection.to === to
-    )
-      return true
+    if (from < 0 || to > view.state.doc.content.size) return false
+    const selected = () => {
+      const { selection } = view.state
+      return (
+        selection instanceof TextSelection &&
+        selection.from === from &&
+        selection.to === to
+      )
+    }
+    if (selected()) return true
 
     view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(doc, from, to))
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to))
     )
-    return true
+    // The host can refuse a transaction, or change it.
+    return selected()
   }
 
   #enterEditMode = (value: string, from: number, to: number) => {
