@@ -17,6 +17,7 @@ import {
   selectTableCommand,
   setAlignCommand,
 } from '../node'
+import { toggleTaskCheckedCommand } from '../plugin'
 
 /// @internal
 export const commands = [
@@ -38,4 +39,5 @@ export const commands = [
 
   toggleStrikethroughCommand,
   toggleTaskListCommand,
+  toggleTaskCheckedCommand,
 ]
