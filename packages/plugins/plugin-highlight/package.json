@@ -40,24 +40,24 @@
     "types": "./lib/index.d.ts",
     "exports": {
       ".": {
-        "import": "./lib/index.js",
-        "types": "./lib/index.d.ts"
+        "types": "./lib/index.d.ts",
+        "import": "./lib/index.js"
       },
       "./lowlight": {
-        "import": "./lib/lowlight.js",
-        "types": "./lib/lowlight.d.ts"
+        "types": "./lib/lowlight.d.ts",
+        "import": "./lib/lowlight.js"
       },
       "./refractor": {
-        "import": "./lib/refractor.js",
-        "types": "./lib/refractor.d.ts"
+        "types": "./lib/refractor.d.ts",
+        "import": "./lib/refractor.js"
       },
       "./shiki": {
-        "import": "./lib/shiki.js",
-        "types": "./lib/shiki.d.ts"
+        "types": "./lib/shiki.d.ts",
+        "import": "./lib/shiki.js"
       },
       "./sugar-high": {
-        "import": "./lib/sugar-high.js",
-        "types": "./lib/sugar-high.d.ts"
+        "types": "./lib/sugar-high.d.ts",
+        "import": "./lib/sugar-high.js"
       }
     }
   },
