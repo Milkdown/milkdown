@@ -12,7 +12,8 @@ import {
   tableSchema,
 } from '../node'
 
-/// @internal
+/// The nodes and the marks of the preset, with their attributes. They
+/// extend the ones of the commonmark preset.
 export const schema: MilkdownPlugin[] = [
   extendListItemSchemaForTask,
 

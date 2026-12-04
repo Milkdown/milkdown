@@ -15,7 +15,7 @@ import {
   wrapInOrderedListInputRule,
 } from '../node'
 
-/// @internal
+/// The input rules that make a node, such as `# ` for a heading.
 export const inputRules: MilkdownPlugin[] = [
   wrapInBlockquoteInputRule,
   wrapInBulletListInputRule,
@@ -25,7 +25,7 @@ export const inputRules: MilkdownPlugin[] = [
   wrapInHeadingInputRule,
 ].flat()
 
-/// @internal
+/// The input rules that make a mark, such as `**text**` for strong.
 export const markInputRules: MilkdownPlugin[] = [
   emphasisStarInputRule,
   emphasisUnderscoreInputRule,

@@ -16,14 +16,10 @@ import {
   syncListOrderPlugin,
 } from '../plugin'
 
-/// @internal
-export const plugins: MilkdownPlugin[] = [
-  hardbreakClearMarkPlugin,
-  hardbreakFilterNodes,
-  hardbreakFilterPlugin,
-
-  inlineNodesCursorPlugin,
-
+/// The remark plugins of the preset, and the slices they read. The parser
+/// and the serializer need them to read and write the markdown that the
+/// nodes in `schema` stand for.
+export const remarkPlugins: MilkdownPlugin[] = [
   blockContainerTypes,
   remarkAddOrderInListPlugin,
   remarkInlineLinkPlugin,
@@ -31,7 +27,34 @@ export const plugins: MilkdownPlugin[] = [
   remarkHtmlTransformer,
   remarkMarker,
   remarkPreserveEmptyLinePlugin,
+].flat()
+
+/// The ProseMirror plugins of the preset, and the slices they read. They
+/// change how the editor behaves, and markdown reads and writes the same
+/// without them.
+///
+/// Three of them change the document on their own, after a change of the
+/// user or when the editor is created: `hardbreakClearMarkPlugin`,
+/// `syncHeadingIdPlugin` and `syncListOrderPlugin`. Leave them out when
+/// every change to the document has to come from the user:
+///
+/// ```typescript
+/// const quiet = new Set<MilkdownPlugin>(
+///   [hardbreakClearMarkPlugin, syncHeadingIdPlugin, syncListOrderPlugin].flat()
+/// )
+/// editor.use(prosePlugins.filter((plugin) => !quiet.has(plugin)))
+/// ```
+export const prosePlugins: MilkdownPlugin[] = [
+  hardbreakClearMarkPlugin,
+  hardbreakFilterNodes,
+  hardbreakFilterPlugin,
+
+  inlineNodesCursorPlugin,
 
   syncHeadingIdPlugin,
   syncListOrderPlugin,
 ].flat()
+
+/// Every plugin of the preset that is not a node, a mark, an input rule,
+/// a command or a keymap: `remarkPlugins` and `prosePlugins`.
+export const plugins: MilkdownPlugin[] = [...prosePlugins, ...remarkPlugins]

@@ -38,7 +38,12 @@ import {
   textSchema,
 } from '../node'
 
-/// @internal
+/// The nodes and the marks of the preset, with their attributes. This and
+/// `remarkPlugins` are what the parser and the serializer need:
+///
+/// ```typescript
+/// Editor.make().enableView(false).use(schema).use(remarkPlugins)
+/// ```
 export const schema: MilkdownPlugin[] = [
   docSchema,
 
