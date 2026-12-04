@@ -69,61 +69,66 @@ export const taskCheckboxPlugin = $prose((ctx) => {
   const type = listItemSchema.type(ctx)
 
   const CLASS_NAME = 'milkdown-task-checkbox'
+  const isTaskItem = (node: Node | null | undefined): node is Node =>
+    node?.type === type && isTask(node)
+
+  // Make the checkbox show the task `node`.
+  const render = (input: HTMLInputElement, node: Node, editable: boolean) => {
+    input.checked = Boolean(node.attrs.checked)
+    input.disabled = !editable
+    // The paragraph next to the checkbox does not name it.
+    const label = node.firstChild?.textContent
+    if (label) input.setAttribute('aria-label', label)
+    else input.removeAttribute('aria-label')
+  }
 
   const createCheckbox =
-    (checked: boolean, label: string) =>
-    (view: EditorView, getPos: () => number | undefined) => {
+    (node: Node) => (view: EditorView, getPos: () => number | undefined) => {
+      // The checkbox is the first thing in the list item.
+      const itemPos = () => {
+        const pos = getPos()
+        return pos == null ? null : pos - 1
+      }
       const input = document.createElement('input')
       input.type = 'checkbox'
       input.className = CLASS_NAME
-      input.checked = checked
-      // The paragraph next to the checkbox does not name it.
-      if (label) input.setAttribute('aria-label', label)
-      input.disabled = !view.editable
       input.contentEditable = 'false'
+      render(input, node, view.editable)
       // Keep the focus and the selection of the editor.
       input.addEventListener('mousedown', (event) => event.preventDefault())
-      input.addEventListener('click', (event) => {
-        // The document owns the state. The checkbox is drawn again from it.
-        event.preventDefault()
-        const pos = getPos()
-        if (pos == null || !view.editable) return
-        // The checkbox is the first thing in the list item.
-        const itemPos = pos - 1
-        const item = view.state.doc.nodeAt(itemPos)
-        if (!item || item.type !== type || !isTask(item)) return
-        // A click with the mouse does not focus the checkbox, see above.
-        // So a checkbox with the focus was reached with the keyboard.
-        const focused = input.ownerDocument.activeElement === input
-        view.dispatch(
-          view.state.tr.setNodeAttribute(
-            itemPos,
-            'checked',
-            !item.attrs.checked
+      input.addEventListener('click', () => {
+        const pos = itemPos()
+        const item = pos == null ? null : view.state.doc.nodeAt(pos)
+        if (pos != null && isTaskItem(item) && view.editable) {
+          // A click with the mouse does not focus the checkbox, see above.
+          // So a checkbox with the focus was reached with the keyboard.
+          const focused = input.ownerDocument.activeElement === input
+          view.dispatch(
+            view.state.tr.setNodeAttribute(pos, 'checked', !item.attrs.checked)
           )
-        )
-        if (!focused) return
-        // The checkbox was drawn again. Give the focus to the new one.
-        const dom = view.nodeDOM(itemPos)
-        if (dom instanceof HTMLElement)
-          dom
-            .querySelector<HTMLElement>(`:scope > input.${CLASS_NAME}`)
-            ?.focus()
+          // The list item was drawn again, and the checkbox moved into the
+          // new one. That takes the focus away.
+          if (focused && input.isConnected) input.focus()
+        }
+        // The document owns the state, and the browser has already changed
+        // the checkbox. Put it back when the document did not follow.
+        const now = itemPos()
+        const current = now == null ? null : view.state.doc.nodeAt(now)
+        if (isTaskItem(current)) input.checked = Boolean(current.attrs.checked)
       })
       return input
     }
 
-  const decorate = (doc: Node, editable: boolean) => {
+  const decorate = (doc: Node) => {
     const decorations: Decoration[] = []
     doc.descendants((node, pos) => {
-      if (node.type !== type || !isTask(node)) return
-      const checked = Boolean(node.attrs.checked)
-      const label = node.firstChild?.textContent ?? ''
+      if (!isTaskItem(node)) return
       decorations.push(
-        Decoration.widget(pos + 1, createCheckbox(checked, label), {
+        Decoration.widget(pos + 1, createCheckbox(node), {
           side: -1,
-          // A new key draws the checkbox again.
-          key: `task-${checked}-${editable}-${label}`,
+          // One key for all: a checkbox is kept, and not drawn again, when
+          // its task changes.
+          key: 'task',
           ignoreSelection: true,
           stopEvent: () => true,
         })
@@ -132,34 +137,39 @@ export const taskCheckboxPlugin = $prose((ctx) => {
     return DecorationSet.create(doc, decorations)
   }
 
-  // Whether the view is editable is not part of the state, so the
-  // decorations are made per view state, and kept while nothing changed.
-  let cache: { doc: Node; editable: boolean; set: DecorationSet } | null = null
-  let editable = true
+  // Bring the checkboxes that were kept up to date.
+  const sync = (view: EditorView) => {
+    view.state.doc.descendants((node, pos) => {
+      if (!isTaskItem(node)) return
+      const dom = view.nodeDOM(pos)
+      if (!(dom instanceof HTMLElement)) return
+      const input = dom.querySelector<HTMLInputElement>(
+        `:scope > input.${CLASS_NAME}`
+      )
+      if (input) render(input, node, view.editable)
+    })
+  }
 
   return new Plugin({
     key: taskCheckboxKey,
+    state: {
+      init: (_, state) => decorate(state.doc),
+      apply: (tr, set) => (tr.docChanged ? decorate(tr.doc) : set),
+    },
     view: (view) => {
-      editable = view.editable
+      // Whether the view is editable is not part of the state.
+      let editable = view.editable
       return {
-        update: (view) => {
-          if (editable === view.editable) return
+        update: (view, prevState) => {
+          if (view.state.doc === prevState.doc && editable === view.editable)
+            return
           editable = view.editable
-          // The decorations depend on it. Ask the view to read them again.
-          view.dispatch(view.state.tr.setMeta(taskCheckboxKey, editable))
+          sync(view)
         },
       }
     },
     props: {
-      decorations: (state) => {
-        if (cache?.doc !== state.doc || cache.editable !== editable)
-          cache = {
-            doc: state.doc,
-            editable,
-            set: decorate(state.doc, editable),
-          }
-        return cache.set
-      },
+      decorations: (state) => taskCheckboxKey.getState(state),
     },
   })
 })

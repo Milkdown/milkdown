@@ -126,10 +126,38 @@ describe('taskCheckboxPlugin', () => {
       // The click that the space key makes.
       input.click()
 
-      const next = checkboxes(editor)[1]!
-      expect(next).not.toBe(input)
-      expect(next.checked).toBe(true)
-      expect(document.activeElement).toBe(next)
+      expect(checkboxes(editor)[1]).toBe(input)
+      expect(input.checked).toBe(true)
+      expect(document.activeElement).toBe(input)
+    }))
+
+  it('should keep the focus on a checkbox when the text of its task changes', () =>
+    withCheckboxes('- [ ] a\n- [ ] b\n', (editor) => {
+      const view = viewOf(editor)
+      const input = checkboxes(editor)[1]!
+      input.focus()
+
+      let pos = -1
+      view.state.doc.descendants((node, at) => {
+        if (node.isText && node.text === 'b') pos = at
+      })
+      view.dispatch(view.state.tr.insertText('new ', pos))
+
+      expect(checkboxes(editor)[1]).toBe(input)
+      expect(input.getAttribute('aria-label')).toBe('new b')
+      expect(document.activeElement).toBe(input)
+    }))
+
+  it('should show the document when the host does not apply the toggle', () =>
+    withCheckboxes('- [ ] a\n', (editor) => {
+      const view = viewOf(editor)
+      view.setProps({ dispatchTransaction: () => {} })
+
+      const [input] = checkboxes(editor)
+      input!.click()
+
+      expect(input!.checked).toBe(false)
+      expect(markdownOf(editor)).toBe('- [ ] a\n')
     }))
 
   it('should not focus a checkbox that is clicked with the mouse', () =>
@@ -154,11 +182,14 @@ describe('taskCheckboxPlugin', () => {
   it('should not toggle in a readonly editor', () =>
     withCheckboxes('- [ ] a\n', (editor) => {
       const view = viewOf(editor)
+      // The checkbox does not need a transaction to follow the view.
+      view.setProps({ dispatchTransaction: () => {} })
       view.setProps({ editable: () => false })
 
       const [input] = checkboxes(editor)
       expect(input!.disabled).toBe(true)
       input!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      expect(input!.checked).toBe(false)
       expect(markdownOf(editor)).toBe('- [ ] a\n')
 
       view.setProps({ editable: () => true })
