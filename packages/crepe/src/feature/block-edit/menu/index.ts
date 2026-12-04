@@ -12,7 +12,7 @@ import {
   type Selection,
 } from '@milkdown/kit/prose/state'
 import { $ctx } from '@milkdown/kit/utils'
-import { createApp, ref, watch, type Ref } from 'vue'
+import { createApp, ref, watch, type App, type Ref } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
@@ -44,6 +44,7 @@ export function configureMenu(ctx: Ctx, config?: BlockEditFeatureConfig) {
 class MenuView implements PluginView {
   readonly #content: HTMLElement
   readonly #dispose: () => void
+  readonly #mount: () => void
   readonly #filter: Ref<string>
   readonly #slashProvider: SlashProvider
   #programmaticallyPos: number | null = null
@@ -105,7 +106,11 @@ class MenuView implements PluginView {
         filter.value = currentText.startsWith('/')
           ? currentText.slice(1)
           : currentText
-        return !self.#hidden
+        if (self.#hidden) return false
+        // The provider places the menu right after, so it measures the menu
+        // with its items.
+        self.#mount()
+        return true
       },
       offset: slashMenuOptions.offset ?? 10,
       middleware: slashMenuOptions.middleware,
@@ -149,21 +154,27 @@ class MenuView implements PluginView {
       }
       const stop = watch([show, filter], emit, { flush: 'sync' })
       emit()
+      this.#mount = () => {}
       this.#dispose = () => {
         live = false
         stop()
         renderer.destroy()
       }
     } else {
-      const app = createApp(Menu, {
-        ctx,
-        config,
-        show,
-        filter,
-        hide,
-      })
-      app.mount(content)
-      this.#dispose = () => app.unmount()
+      // The menu of Crepe is mounted when it is first shown.
+      let app: App | null = null
+      this.#mount = () => {
+        if (app) return
+        app = createApp(Menu, {
+          ctx,
+          config,
+          show,
+          filter,
+          hide,
+        })
+        app.mount(content)
+      }
+      this.#dispose = () => app?.unmount()
     }
 
     this.update(view)
@@ -181,6 +192,7 @@ class MenuView implements PluginView {
   show = (pos: number) => {
     this.#programmaticallyPos = pos
     this.#filter.value = ''
+    this.#mount()
     this.#slashProvider.show()
   }
 

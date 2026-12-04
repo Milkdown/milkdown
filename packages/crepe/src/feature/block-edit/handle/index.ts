@@ -22,20 +22,15 @@ import { BlockHandle } from './component'
 class BlockHandleView implements PluginView {
   #content: HTMLElement
   #provider: BlockProvider
-  #app: App
+  #app: App | null = null
   readonly #ctx: Ctx
+  readonly #config?: BlockEditFeatureConfig
 
   constructor(ctx: Ctx, config?: BlockEditFeatureConfig) {
     this.#ctx = ctx
+    this.#config = config
     const content = document.createElement('div')
     content.classList.add('milkdown-block-handle')
-    const app = createApp(BlockHandle, {
-      onAdd: this.onAdd,
-      addIcon: config?.handleAddIcon ?? plusIcon,
-      handleIcon: config?.handleDragIcon ?? menuIcon,
-    })
-    app.mount(content)
-    this.#app = app
     this.#content = content
     const blockProviderOptions = (config?.blockHandle ??
       {}) as Partial<BlockProviderOptions>
@@ -70,7 +65,26 @@ class BlockHandleView implements PluginView {
       floatingUIOptions: blockProviderOptions.floatingUIOptions,
       root: blockProviderOptions.root,
     })
+    // The handle is mounted when it is first shown. The provider places it
+    // right after, so it measures the handle with its content.
+    const show = this.#provider.show
+    this.#provider.show = (active) => {
+      this.#mount()
+      show(active)
+    }
     this.update()
+  }
+
+  #mount = () => {
+    if (this.#app) return
+    const config = this.#config
+    const app = createApp(BlockHandle, {
+      onAdd: this.onAdd,
+      addIcon: config?.handleAddIcon ?? plusIcon,
+      handleIcon: config?.handleDragIcon ?? menuIcon,
+    })
+    app.mount(this.#content)
+    this.#app = app
   }
 
   update = () => {
@@ -80,7 +94,7 @@ class BlockHandleView implements PluginView {
   destroy = () => {
     this.#provider.destroy()
     this.#content.remove()
-    this.#app.unmount()
+    this.#app?.unmount()
   }
 
   onAdd = () => {
