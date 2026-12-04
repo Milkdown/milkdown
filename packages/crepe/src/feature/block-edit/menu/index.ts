@@ -47,6 +47,7 @@ class MenuView implements PluginView {
   readonly #filter: Ref<string>
   readonly #slashProvider: SlashProvider
   #programmaticallyPos: number | null = null
+  #hidden = false
 
   constructor(ctx: Ctx, view: EditorView, config?: BlockEditFeatureConfig) {
     const content = document.createElement('div')
@@ -57,48 +58,6 @@ class MenuView implements PluginView {
     this.#filter = filter
 
     const hide = this.hide
-
-    if (config?.renderMenu) {
-      // The host renders the menu. It gets every state that the menu of
-      // Crepe would render.
-      const renderer = config.renderMenu({
-        ctx,
-        container: content,
-        hide,
-        run: (item) => {
-          item.onRun?.(ctx)
-          hide()
-        },
-      })
-      const emit = () => {
-        const { groups, size } = getGroups(filter.value, config, ctx)
-        // Nothing matches the filter: close the menu, as the menu of Crepe
-        // does. Closing sets `show`, which emits the closed state.
-        if (show.value && size === 0) return hide()
-        renderer.update({
-          show: show.value,
-          filter: filter.value,
-          groups,
-          size,
-        })
-      }
-      const stop = watch([show, filter], emit, { flush: 'sync' })
-      emit()
-      this.#dispose = () => {
-        stop()
-        renderer.destroy()
-      }
-    } else {
-      const app = createApp(Menu, {
-        ctx,
-        config,
-        show,
-        filter,
-        hide,
-      })
-      app.mount(content)
-      this.#dispose = () => app.unmount()
-    }
 
     this.#content = content
     // oxlint-disable-next-line ts/no-this-alias
@@ -127,9 +86,13 @@ class MenuView implements PluginView {
 
         const pos = self.#programmaticallyPos
 
+        self.#hidden = false
         filter.value = currentText.startsWith('/')
           ? currentText.slice(1)
           : currentText
+        // A renderer of the host gets the filter at once, and can close
+        // the menu for it. Then the menu stays closed.
+        if (self.#hidden) return false
 
         if (typeof pos === 'number') {
           const maxSize = view.state.doc.nodeSize - 2
@@ -162,6 +125,53 @@ class MenuView implements PluginView {
     this.#slashProvider.onHide = () => {
       show.value = false
     }
+    if (config?.renderMenu) {
+      // The host renders the menu. It gets every state that the menu of
+      // Crepe would render.
+      let live = true
+      const renderer = config.renderMenu({
+        ctx,
+        container: content,
+        hide,
+        run: (item) => {
+          // The host can call it late, when the editor is gone.
+          if (!live) return
+          item.onRun?.(ctx)
+          hide()
+        },
+      })
+      let shown: boolean | null = null
+      const emit = () => {
+        // While the menu is closed, the filter is the text of the block
+        // around the caret. That is nothing to render.
+        if (!show.value && shown === false) return
+        const text = show.value ? filter.value : ''
+        const { groups, size } = getGroups(text, config, ctx)
+        // Nothing matches the filter: close the menu, as the menu of Crepe
+        // does. Closing sets `show`, which emits the closed state.
+        if (show.value && size === 0) return hide()
+        shown = show.value
+        renderer.update({ show: shown, filter: text, groups, size })
+      }
+      const stop = watch([show, filter], emit, { flush: 'sync' })
+      emit()
+      this.#dispose = () => {
+        live = false
+        stop()
+        renderer.destroy()
+      }
+    } else {
+      const app = createApp(Menu, {
+        ctx,
+        config,
+        show,
+        filter,
+        hide,
+      })
+      app.mount(content)
+      this.#dispose = () => app.unmount()
+    }
+
     this.update(view)
 
     ctx.set(menuAPI.key, {
@@ -181,6 +191,7 @@ class MenuView implements PluginView {
   }
 
   hide = () => {
+    this.#hidden = true
     this.#programmaticallyPos = null
     this.#slashProvider.hide()
   }

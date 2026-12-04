@@ -13,6 +13,7 @@ export interface SlashMenuState {
   /// Whether the menu is open.
   show: boolean
   /// The text typed after the `/`. The groups are filtered by it already.
+  /// It is empty while the menu is closed.
   filter: string
   /// The groups of items to show, in order. Every item has its `index` in
   /// the flat list of items, and every group the `range` of its items.

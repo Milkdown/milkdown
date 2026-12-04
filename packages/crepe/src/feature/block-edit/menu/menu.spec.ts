@@ -49,7 +49,9 @@ describe('slash menu that the host renders', () => {
     document.body.replaceChildren()
   })
 
-  async function createWithRenderer() {
+  async function createWithRenderer(
+    onUpdate?: (state: SlashMenuState, context: SlashMenuRenderContext) => void
+  ) {
     const states: SlashMenuState[] = []
     let context: SlashMenuRenderContext | undefined
     const destroy = vi.fn()
@@ -58,7 +60,13 @@ describe('slash menu that the host renders', () => {
         [CrepeFeature.BlockEdit]: {
           renderMenu: (ctx) => {
             context = ctx
-            return { update: (state) => states.push(state), destroy }
+            return {
+              update: (state) => {
+                states.push(state)
+                onUpdate?.(state, ctx)
+              },
+              destroy,
+            }
           },
         },
       },
@@ -128,6 +136,65 @@ describe('slash menu that the host renders', () => {
     expect(states.every((state) => !state.show || state.size > 0)).toBe(true)
 
     await crepe.destroy()
+  })
+
+  test('can close the menu from the first update', async () => {
+    const { crepe, states } = await createWithRenderer((_, context) =>
+      context.hide()
+    )
+
+    // The editor was created, and the menu is still closed.
+    expect(states).toHaveLength(1)
+    expect(states[0]).toMatchObject({ show: false })
+
+    await crepe.destroy()
+  })
+
+  test('gets no text while the menu is closed', async () => {
+    const { crepe, view, states } = await createWithRenderer()
+
+    view.dispatch(view.state.tr.insertText('secret'))
+    await wait(50)
+
+    expect(states).toHaveLength(1)
+
+    await crepe.destroy()
+  })
+
+  test('stays closed when the host closes it for a filter', async () => {
+    const { crepe, view, states } = await createWithRenderer(
+      (state, context) => {
+        if (state.show && state.filter === 'q') context.hide()
+      }
+    )
+
+    view.dispatch(view.state.tr.insertText('/'))
+    await wait(50)
+    view.dispatch(view.state.tr.insertText('q'))
+    await wait(50)
+
+    expect(states.map((state) => state.show)).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ])
+    expect(getMenu()).toHaveAttribute('data-show', 'false')
+
+    await crepe.destroy()
+  })
+
+  test('does not run an item after the editor is destroyed', async () => {
+    const { crepe, view, states, context } = await createWithRenderer()
+
+    view.dispatch(view.state.tr.insertText('/quo'))
+    await wait(50)
+    const item = states.at(-1)!.groups[0]!.items[0]!
+    const onRun = vi.spyOn(item, 'onRun')
+    await crepe.destroy()
+
+    context.run(item)
+    expect(onRun).not.toHaveBeenCalled()
   })
 
   test('is destroyed with the editor', async () => {
