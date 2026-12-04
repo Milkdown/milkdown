@@ -11,7 +11,10 @@ import {
   schemaCtx,
   serializerCtx,
 } from '@milkdown/core'
-import { commonmark } from '@milkdown/preset-commonmark'
+import {
+  commonmark,
+  remarkCjkFriendlyPlugin,
+} from '@milkdown/preset-commonmark'
 import { Fragment, Slice } from '@milkdown/prose/model'
 import { TextSelection } from '@milkdown/prose/state'
 import { recordDetachedSource, SerializerState } from '@milkdown/transformer'
@@ -456,6 +459,25 @@ describe('preserveSourceCtx with an edited document', () => {
         expect(markdownOf(editor)).toBe('* a!\n\n_b!_\n')
       },
       { config: (ctx) => ctx.set(remarkStringifyOptionsCtx, { bullet: '-' }) }
+    )
+  })
+
+  it('still tells the blocks apart with the CJK plugin', async () => {
+    // A mark that ends in a fullwidth colon, with text right after it.
+    const marked = '**\u7c97\u4f53\uff1a**\u6b63\u6587'
+    await withEditor(
+      `*   a\n\n${marked}\n\n| ${marked} |\n| - |\n| b |`,
+      (editor) => {
+        // The plugin has a handler for the root, and it hands the root to
+        // the handler that tells the blocks apart. The list keeps its
+        // spaces, and the changed blocks have no character reference.
+        typeIn(editor, 1, '!')
+        typeIn(editor, 2, '!')
+        expect(markdownOf(editor)).toBe(
+          `*   a\n\n${marked}!\n\n| ${marked}! |\n| ---------- |\n| b          |`
+        )
+      },
+      { plugins: [remarkCjkFriendlyPlugin] }
     )
   })
 
