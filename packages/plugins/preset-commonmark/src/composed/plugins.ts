@@ -19,15 +19,17 @@ import {
 /// The remark plugins of the preset, and the slices they read. The parser
 /// and the serializer need them to read and write the markdown that the
 /// nodes in `schema` stand for.
-export const remarkPlugins: MilkdownPlugin[] = [
-  blockContainerTypes,
-  remarkAddOrderInListPlugin,
-  remarkInlineLinkPlugin,
-  remarkLineBreak,
-  remarkHtmlTransformer,
-  remarkMarker,
-  remarkPreserveEmptyLinePlugin,
-].flat()
+export const remarkPlugins: readonly MilkdownPlugin[] = Object.freeze(
+  [
+    blockContainerTypes,
+    remarkAddOrderInListPlugin,
+    remarkInlineLinkPlugin,
+    remarkLineBreak,
+    remarkHtmlTransformer,
+    remarkMarker,
+    remarkPreserveEmptyLinePlugin,
+  ].flat()
+)
 
 /// The ProseMirror plugins of the preset, and the slices they read. They
 /// change how the editor behaves, and markdown reads and writes the same
@@ -44,16 +46,21 @@ export const remarkPlugins: MilkdownPlugin[] = [
 /// )
 /// editor.use(prosePlugins.filter((plugin) => !quiet.has(plugin)))
 /// ```
-export const prosePlugins: MilkdownPlugin[] = [
-  hardbreakClearMarkPlugin,
-  hardbreakFilterNodes,
-  hardbreakFilterPlugin,
+///
+/// The list is frozen, as `remarkPlugins` is. Make a new list with
+/// `filter` or a spread to change what an editor gets.
+export const prosePlugins: readonly MilkdownPlugin[] = Object.freeze(
+  [
+    hardbreakClearMarkPlugin,
+    hardbreakFilterNodes,
+    hardbreakFilterPlugin,
 
-  inlineNodesCursorPlugin,
+    inlineNodesCursorPlugin,
 
-  syncHeadingIdPlugin,
-  syncListOrderPlugin,
-].flat()
+    syncHeadingIdPlugin,
+    syncListOrderPlugin,
+  ].flat()
+)
 
 /// Every plugin of the preset that is not a node, a mark, an input rule,
 /// a command or a keymap: `remarkPlugins` and `prosePlugins`.

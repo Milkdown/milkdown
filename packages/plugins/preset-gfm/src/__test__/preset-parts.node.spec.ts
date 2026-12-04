@@ -23,8 +23,10 @@ Some **strong**, _emphasis_, \`code\`, [a link](https://example.com) and ~~delet
 | 1 |  2  |
 `
 
-const sameMembers = (a: MilkdownPlugin[], b: MilkdownPlugin[]) =>
-  a.length === b.length && new Set([...a, ...b]).size === a.length
+const sameMembers = (
+  a: readonly MilkdownPlugin[],
+  b: readonly MilkdownPlugin[]
+) => a.length === b.length && new Set([...a, ...b]).size === a.length
 
 describe('the parts of a preset', () => {
   it('make up the commonmark preset', () => {
@@ -57,6 +59,16 @@ describe('the parts of a preset', () => {
         ].flat()
       )
     ).toBe(true)
+  })
+
+  it('have frozen lists for the two kinds of plugins', () => {
+    for (const part of [
+      commonmark.remarkPlugins,
+      commonmark.prosePlugins,
+      gfm.remarkPlugins,
+      gfm.prosePlugins,
+    ])
+      expect(Object.isFrozen(part)).toBe(true)
   })
 
   it('read and write markdown with the schema and the remark plugins only', async () => {
