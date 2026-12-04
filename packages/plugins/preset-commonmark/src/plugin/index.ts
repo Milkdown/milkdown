@@ -6,6 +6,7 @@ export * from './remark-html-transformer'
 export * from './remark-marker-plugin'
 export * from './remark-cjk-friendly-plugin'
 export * from './remark-preserve-empty-line'
+export * from './remark-unsupported-plugin'
 
 export * from './inline-nodes-cursor-plugin'
 

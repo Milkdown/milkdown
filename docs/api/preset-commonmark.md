@@ -305,4 +305,5 @@ the plugin is checked by the compiler.
 @RemarkMarkerOptions
 @remarkCjkFriendlyPlugin
 @remarkPreserveEmptyLinePlugin
+@remarkUnsupportedPlugin
 @blockContainerTypes
