@@ -3,6 +3,7 @@ import type { TimerMap } from './clock'
 export type TimerStatus = 'pending' | 'resolved' | 'rejected'
 
 /// Timer is a promise that can be resolved by calling done.
+/// All of its state belongs to the timer instance.
 export class Timer {
   /// The type of the timer.
   readonly type: TimerType
@@ -10,9 +11,7 @@ export class Timer {
   /// @internal
   #promise: Promise<void> | null = null
   /// @internal
-  #listener: EventListener | null = null
-  /// @internal
-  readonly #eventUniqId: symbol
+  #resolve: (() => void) | null = null
   /// @internal
   #status: TimerStatus = 'pending'
   /// @internal
@@ -20,7 +19,6 @@ export class Timer {
 
   /// @internal
   constructor(clock: TimerMap, type: TimerType) {
-    this.#eventUniqId = Symbol(type.name)
     this.type = type
     clock.set(type.id, this)
   }
@@ -35,55 +33,40 @@ export class Timer {
   /// If the timer is already started, it will return the same promise.
   /// If the timer is not resolved in the timeout, it will reject the promise.
   start = () => {
-    this.#promise ??= new Promise((resolve, reject) => {
-      this.#listener = (e: Event) => {
-        if (!(e instanceof CustomEvent)) return
+    if (this.#promise) return this.#promise
 
-        if (e.detail.id === this.#eventUniqId) {
-          this.#status = 'resolved'
-          this.#removeListener()
-          e.stopImmediatePropagation()
-          resolve()
-        }
-      }
+    if (this.#status === 'resolved') {
+      this.#promise = Promise.resolve()
+      return this.#promise
+    }
 
-      this.#waitTimeout(() => {
-        if (this.#status === 'pending') this.#status = 'rejected'
-
-        this.#removeListener()
+    this.#promise = new Promise<void>((resolve, reject) => {
+      this.#resolve = resolve
+      this.#timeoutId = setTimeout(() => {
+        this.#timeoutId = null
+        this.#resolve = null
+        this.#status = 'rejected'
         reject(new Error(`Timing ${this.type.name} timeout.`))
-      })
-
-      this.#status = 'pending'
-      addEventListener(this.type.name, this.#listener)
+      }, this.type.timeout)
     })
 
     return this.#promise
   }
 
   /// Resolve the timer.
+  /// If it is called before `start`, the timer is resolved and
+  /// a later `start` resolves at once.
+  /// It does nothing once the timer is resolved or has timed out.
   done = () => {
-    const event = new CustomEvent(this.type.name, {
-      detail: { id: this.#eventUniqId },
-    })
-    dispatchEvent(event)
-  }
+    if (this.#status !== 'pending') return
 
-  /// @internal
-  #removeListener = () => {
+    this.#status = 'resolved'
     if (this.#timeoutId !== null) {
       clearTimeout(this.#timeoutId)
       this.#timeoutId = null
     }
-    if (this.#listener) removeEventListener(this.type.name, this.#listener)
-  }
-
-  /// @internal
-  #waitTimeout = (ifTimeout: () => void) => {
-    this.#timeoutId = setTimeout(() => {
-      this.#timeoutId = null
-      ifTimeout()
-    }, this.type.timeout)
+    this.#resolve?.()
+    this.#resolve = null
   }
 }
 
