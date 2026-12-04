@@ -1,7 +1,12 @@
 import type { CmdKey, Editor } from '@milkdown/core'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
-import { NodeSelection, TextSelection } from '@milkdown/prose/state'
+import {
+  NodeSelection,
+  Selection,
+  SelectionRange,
+  TextSelection,
+} from '@milkdown/prose/state'
 import { getMarkdown } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
@@ -40,6 +45,42 @@ function select(editor: Editor, from: string, to = from, offset?: number) {
     view.state.tr.setSelection(
       TextSelection.create(view.state.doc, anchor, head)
     )
+  )
+}
+
+// A selection with one range for each text, as a selection of table
+// cells has one range for each cell. The first text is the main range.
+class Ranges extends Selection {
+  map(): Selection {
+    return this
+  }
+  eq(other: Selection): boolean {
+    return other === this
+  }
+  toJSON() {
+    return { type: 'ranges' }
+  }
+}
+
+function selectRanges(editor: Editor, ...texts: string[]) {
+  const view = viewOf(editor)
+  const { doc } = view.state
+  const ranges = texts.map((text) => {
+    let from = -1
+    doc.descendants((node, pos) => {
+      const index = node.isText ? (node.text ?? '').indexOf(text) : -1
+      if (from < 0 && index >= 0) from = pos + index
+    })
+    if (from < 0) throw new Error(`Text not found: ${text}`)
+    return new SelectionRange(
+      doc.resolve(from),
+      doc.resolve(from + text.length)
+    )
+  })
+  const [main] = ranges
+  if (!main) throw new Error('No range')
+  view.dispatch(
+    view.state.tr.setSelection(new Ranges(main.$from, main.$to, ranges))
   )
 }
 
@@ -301,5 +342,34 @@ describe('link commands', () => {
       select(editor, 'docs')
       call(editor, removeLinkCommand.key)
       expect(markdownOf(editor)).toBe('see [the](https://a.dev) docs now\n')
+    }))
+
+  it('should find and remove a link in a range that is not the main one', () =>
+    withEditor('plain\n\n[link](https://a.dev)\n', (editor) => {
+      selectRanges(editor, 'plain', 'link')
+      expect(formatOf(editor).link).toMatchObject({ href: 'https://a.dev' })
+
+      expect(call(editor, removeLinkCommand.key)).toBe(true)
+      expect(markdownOf(editor)).toBe('plain\n\nlink\n')
+    }))
+
+  it('should find the link that starts first in the ranges', () =>
+    withEditor(
+      '[one](https://one.dev)\n\n[two](https://two.dev)\n',
+      (editor) => {
+        selectRanges(editor, 'two', 'one')
+        expect(formatOf(editor).link).toMatchObject({ href: 'https://one.dev' })
+      }
+    ))
+
+  it('should make every range a link', () =>
+    withEditor('one\n\ntwo\n', (editor) => {
+      selectRanges(editor, 'two', 'one')
+      expect(call(editor, setLinkCommand.key, { href: 'https://a.dev' })).toBe(
+        true
+      )
+      expect(markdownOf(editor)).toBe(
+        '[one](https://a.dev)\n\n[two](https://a.dev)\n'
+      )
     }))
 })

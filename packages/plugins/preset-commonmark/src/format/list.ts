@@ -56,8 +56,11 @@ function applyItemAttrs(
 /// - Items of another kind are turned into the kind. They stay where they
 ///   are, so a nested list stays nested.
 ///
-/// The command writes the attributes of the items itself. It needs no
-/// plugin to complete them afterwards.
+/// When the command wraps blocks or turns items into the kind, it writes
+/// the attributes of the items itself, and needs no plugin to complete
+/// them afterwards. Items that it lifts keep their attributes, as with
+/// `liftListItem`: a nested item that lands in a list of another kind is
+/// not adjusted.
 export function toggleList(itemType: NodeType, kind: ListKind): Command {
   return (state, dispatch) => {
     const { $from, $to } = state.selection
