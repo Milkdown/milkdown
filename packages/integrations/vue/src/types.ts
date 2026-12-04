@@ -1,8 +1,14 @@
-import type { Crepe } from '@milkdown/crepe'
-import type { Editor } from '@milkdown/kit/core'
+import type { Editor } from '@milkdown/core'
 import type { Ref } from 'vue'
 
-export type GetEditor = (container: HTMLDivElement) => Editor | Crepe
+/// Anything that creates and destroys an editor.
+/// An `Editor` fits, and so do `Crepe` and `CrepeBuilder` from `@milkdown/crepe`.
+export interface EditorLike {
+  create: () => Promise<Editor>
+  destroy: () => Promise<Editor>
+}
+
+export type GetEditor = (container: HTMLDivElement) => EditorLike
 
 export interface EditorInfoCtx {
   dom: Ref<HTMLDivElement | null>

@@ -10,6 +10,8 @@
   "references": [
     { "path": "../../ctx" },
     { "path": "../../prose" },
-    { "path": "../../utils" }
+    { "path": "../../utils" },
+    { "path": "../../core" },
+    { "path": "../preset-commonmark" }
   ]
 }

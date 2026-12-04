@@ -1,9 +1,6 @@
-import type { CrepeBuilder } from '@milkdown/crepe/builder'
-import type { Editor } from '@milkdown/kit/core'
-
 import { inject, onMounted, onUnmounted, ref } from 'vue'
 
-import type { EditorInfoCtx } from './types'
+import type { EditorInfoCtx, EditorLike } from './types'
 
 import { editorInfoCtxKey } from './consts'
 
@@ -14,7 +11,7 @@ export function useGetEditor() {
     editor: editorRef,
     editorFactory: getEditor,
   } = inject(editorInfoCtxKey, {} as EditorInfoCtx)
-  const currentEditorRef = ref<Editor | CrepeBuilder>()
+  const currentEditorRef = ref<EditorLike>()
 
   onMounted(() => {
     if (!dom.value) return

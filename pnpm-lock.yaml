@@ -575,13 +575,16 @@ importers:
 
   packages/integrations/react:
     dependencies:
+      '@milkdown/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
       '@milkdown/crepe':
         specifier: workspace:*
         version: link:../../crepe
       '@milkdown/kit':
         specifier: workspace:*
         version: link:../../kit
-    devDependencies:
       '@testing-library/react':
         specifier: ^16.3.0
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -600,16 +603,19 @@ importers:
 
   packages/integrations/vue:
     dependencies:
+      '@milkdown/core':
+        specifier: workspace:*
+        version: link:../../core
+      vue:
+        specifier: ^3.0.0
+        version: 3.5.41(typescript@7.0.2)
+    devDependencies:
       '@milkdown/crepe':
         specifier: workspace:*
         version: link:../../crepe
       '@milkdown/kit':
         specifier: workspace:*
         version: link:../../kit
-      vue:
-        specifier: ^3.0.0
-        version: 3.5.41(typescript@7.0.2)
-    devDependencies:
       '@testing-library/vue':
         specifier: ^8.1.0
         version: 8.1.0(@vue/compiler-dom@3.5.41)(@vue/compiler-sfc@3.5.41)(@vue/server-renderer@3.5.41)(vue@3.5.41(typescript@7.0.2))

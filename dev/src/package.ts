@@ -69,9 +69,12 @@ export class Package {
     const packageJson = readPackageJson(this.path)
     this.packageJson = packageJson
     this.version = packageJson.version
-    this.workspaceDependencies = Object.keys(
-      packageJson.dependencies ?? {}
-    ).filter((dep) => dep.startsWith('@milkdown/'))
+    // Tests are part of each TS project, so a workspace package that only
+    // the tests import needs a project reference as well.
+    this.workspaceDependencies = Object.keys({
+      ...packageJson.dependencies,
+      ...packageJson.devDependencies,
+    }).filter((dep) => dep.startsWith('@milkdown/'))
     this.isTsProject = this.path.join('tsconfig.json').isFile()
   }
 
