@@ -75,10 +75,10 @@ export const footnoteDefinitionSchema = $nodeSchema(
 
 withMeta(footnoteDefinitionSchema.ctx, {
   displayName: 'NodeSchemaCtx<footnodeDef>',
-  group: 'footnote',
+  group: 'Footnote',
 })
 
 withMeta(footnoteDefinitionSchema.node, {
   displayName: 'NodeSchema<footnodeDef>',
-  group: 'footnote',
+  group: 'Footnote',
 })

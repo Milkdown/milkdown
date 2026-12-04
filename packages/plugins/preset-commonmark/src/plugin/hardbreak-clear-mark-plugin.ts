@@ -58,5 +58,5 @@ export const hardbreakClearMarkPlugin = $prose((ctx) => {
 
 withMeta(hardbreakClearMarkPlugin, {
   displayName: 'Prose<hardbreakClearMarkPlugin>',
-  group: 'Prose',
+  group: 'Hardbreak',
 })

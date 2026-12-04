@@ -33,6 +33,28 @@ Editor.make().enableView(false).use(schema).use(remarkPlugins).create()
 @commands
 @keymap
 
+# Leaving a Node Out
+
+Every plugin of one node or mark has the same `meta.group`, so `withoutGroups` takes a node out of the preset with its input rules, commands and keymap.
+Markdown can still have the syntax of that node, so add `remarkUnsupportedPlugin` to keep it as text.
+
+```typescript
+import { Editor } from '@milkdown/kit/core'
+import {
+  commonmark,
+  remarkUnsupportedPlugin,
+} from '@milkdown/kit/preset/commonmark'
+import { withoutGroups } from '@milkdown/kit/utils'
+
+Editor.make()
+  .use(withoutGroups(commonmark, 'Image', 'Hr'))
+  .use(remarkUnsupportedPlugin)
+  .create()
+```
+
+These groups can be left out: `Heading`, `Hardbreak`, `Blockquote`, `CodeBlock`, `Hr`, `Image`, `Html`, `Emphasis`, `Strong`, `InlineCode` and `Link`.
+The document, the paragraph, the text and the lists cannot.
+
 # Attr
 
 The context with the name `attr` is used to set the attributes of the node and mark.

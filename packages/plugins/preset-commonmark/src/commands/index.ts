@@ -9,6 +9,8 @@ import { TextSelection } from '@milkdown/prose/state'
 import { findWrapping } from '@milkdown/prose/transform'
 import { $command } from '@milkdown/utils'
 
+import { withMeta } from '../__internal__'
+
 /// A command to check if a mark is selected.
 export const isMarkSelectedCommand = $command(
   'IsMarkSelected',
@@ -138,3 +140,38 @@ export const selectTextNearPosCommand = $command(
     return true
   }
 )
+
+withMeta(isMarkSelectedCommand, {
+  displayName: 'Command<isMarkSelectedCommand>',
+  group: 'Command',
+})
+
+withMeta(isNodeSelectedCommand, {
+  displayName: 'Command<isNodeSelectedCommand>',
+  group: 'Command',
+})
+
+withMeta(clearTextInCurrentBlockCommand, {
+  displayName: 'Command<clearTextInCurrentBlockCommand>',
+  group: 'Command',
+})
+
+withMeta(setBlockTypeCommand, {
+  displayName: 'Command<setBlockTypeCommand>',
+  group: 'Command',
+})
+
+withMeta(wrapInBlockTypeCommand, {
+  displayName: 'Command<wrapInBlockTypeCommand>',
+  group: 'Command',
+})
+
+withMeta(addBlockTypeCommand, {
+  displayName: 'Command<addBlockTypeCommand>',
+  group: 'Command',
+})
+
+withMeta(selectTextNearPosCommand, {
+  displayName: 'Command<selectTextNearPosCommand>',
+  group: 'Command',
+})
