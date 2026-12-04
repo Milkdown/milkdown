@@ -14,6 +14,21 @@ Editor.make().use(commonmark).use(gfm).create()
 
 @gfm
 
+# Parts
+
+The preset is a list of plugins, and each of these lists is a part of it.
+They work the same way as [the parts of the commonmark preset](https://milkdown.dev/api/preset-commonmark#parts).
+
+@schema
+@remarkPlugins
+@prosePlugins
+@plugins
+@inputRules
+@markInputRules
+@pasteRules
+@commands
+@keymap
+
 ---
 
 # Table

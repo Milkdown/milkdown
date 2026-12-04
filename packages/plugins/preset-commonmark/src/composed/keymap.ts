@@ -12,7 +12,7 @@ import {
   paragraphKeymap,
 } from '../node'
 
-/// @internal
+/// The keymaps of the preset. The keys run the commands in `commands`.
 export const keymap: MilkdownPlugin[] = [
   blockquoteKeymap,
   codeBlockKeymap,

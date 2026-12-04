@@ -19,7 +19,7 @@ import {
 } from '../node'
 import { toggleTaskCheckedCommand } from '../plugin'
 
-/// @internal
+/// The commands of the preset.
 export const commands = [
   goToNextTableCellCommand,
   goToPrevTableCellCommand,

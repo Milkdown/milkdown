@@ -3,7 +3,7 @@ import type { MilkdownPlugin } from '@milkdown/ctx'
 import { strikethroughKeymap } from '../mark'
 import { tableKeymap } from '../node'
 
-/// @internal
+/// The keymaps of the preset. The keys run the commands in `commands`.
 export const keymap: MilkdownPlugin[] = [
   strikethroughKeymap,
   tableKeymap,

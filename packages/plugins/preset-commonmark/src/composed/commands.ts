@@ -41,7 +41,7 @@ import {
   wrapInOrderedListCommand,
 } from '../node'
 
-/// @internal
+/// The commands of the preset.
 export const commands: MilkdownPlugin[] = [
   turnIntoTextCommand,
   wrapInBlockquoteCommand,

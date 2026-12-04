@@ -2,5 +2,5 @@ import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import { tablePasteRule } from '../node'
 
-/// @internal
+/// The paste rules of the preset.
 export const pasteRules: MilkdownPlugin[] = [tablePasteRule]

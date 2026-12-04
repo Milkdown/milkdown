@@ -235,7 +235,7 @@ export class Editor {
   }
 
   /// Use a plugin or a list of plugins for the editor.
-  readonly use = (plugins: MilkdownPlugin | MilkdownPlugin[]) => {
+  readonly use = (plugins: MilkdownPlugin | readonly MilkdownPlugin[]) => {
     const _plugins = [plugins].flat()
     _plugins.flat().forEach((plugin) => {
       this.#usrPluginStore.set(plugin, {
@@ -253,7 +253,7 @@ export class Editor {
 
   /// Remove a plugin or a list of plugins from the editor.
   readonly remove = async (
-    plugins: MilkdownPlugin | MilkdownPlugin[]
+    plugins: MilkdownPlugin | readonly MilkdownPlugin[]
   ): Promise<Editor> => {
     if (this.#status === EditorStatus.OnCreate) {
       console.warn(

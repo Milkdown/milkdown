@@ -11,6 +11,28 @@ Editor.make().use(commonmark).create()
 
 @commonmark
 
+# Parts
+
+The preset is a list of plugins, and each of these lists is a part of it.
+Use them to take only some parts of the preset.
+For example, a server that only reads and writes markdown needs no input rule, no command and no keymap:
+
+```typescript
+import { Editor } from '@milkdown/kit/core'
+import { remarkPlugins, schema } from '@milkdown/kit/preset/commonmark'
+
+Editor.make().enableView(false).use(schema).use(remarkPlugins).create()
+```
+
+@schema
+@remarkPlugins
+@prosePlugins
+@plugins
+@inputRules
+@markInputRules
+@commands
+@keymap
+
 # Attr
 
 The context with the name `attr` is used to set the attributes of the node and mark.
