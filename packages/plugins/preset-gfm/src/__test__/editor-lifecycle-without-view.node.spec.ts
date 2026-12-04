@@ -130,4 +130,29 @@ describe('editor without a view', () => {
       vi.useRealTimers()
     }
   })
+
+  it('lets every config end before a failed create rejects', async () => {
+    vi.useFakeTimers()
+    try {
+      const order: string[] = []
+      const editor = createEditor()
+        .config(() => {
+          throw new Error('config failed')
+        })
+        .config(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5000))
+          order.push('config ended')
+        })
+
+      const created = editor.create().catch((error: Error) => {
+        order.push(error.message)
+      })
+      await vi.runAllTimersAsync()
+      await created
+
+      expect(order).toEqual(['config ended', 'config failed'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

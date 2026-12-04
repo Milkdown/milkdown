@@ -77,11 +77,24 @@ export class Editor {
   readonly #ctx = new Ctx(this.#container, this.#clock)
 
   /// @internal
-  readonly #loadInternal = () => {
+  readonly #loadInternal = (onConfigError: (reason: unknown) => void) => {
     const configPlugin = config(async (ctx) => {
+      // Every config runs to its end, also when another one fails. A config
+      // that is still running must not write to the ctx of a later create.
+      let failed: { reason: unknown } | undefined
       await Promise.all(
-        this.#configureList.map((fn) => Promise.resolve(fn(ctx)))
+        this.#configureList.map(async (fn) => {
+          try {
+            await fn(ctx)
+          } catch (reason) {
+            failed ??= { reason }
+            // The create must know this error now. The other configs can
+            // end after a plugin that waits for this one timed out.
+            onConfigError(reason)
+          }
+        })
       )
+      if (failed) throw failed.reason
     })
     const internalPlugins = [
       schema,
@@ -272,13 +285,13 @@ export class Editor {
     // The first failure in time order is the one to report. A plugin that
     // waits for a failed plugin times out later.
     let failed: { reason: unknown } | undefined
-    const track = (loading: Promise<void>) =>
-      loading.catch((reason: unknown) => {
-        failed ??= { reason }
-      })
+    const fail = (reason: unknown) => {
+      failed ??= { reason }
+    }
+    const track = (loading: Promise<void>) => loading.catch(fail)
 
     try {
-      this.#loadInternal()
+      this.#loadInternal(fail)
       this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
 
       // Every plugin runs to its end, also when another one fails. Only
@@ -293,7 +306,7 @@ export class Editor {
       )
     } catch (reason) {
       // A plugin can also fail when it is prepared.
-      failed ??= { reason }
+      fail(reason)
     }
 
     if (failed) {
