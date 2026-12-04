@@ -2,11 +2,12 @@ import type { Ctx } from '@milkdown/ctx'
 
 import {
   documentSerializerCtx,
-  editorViewCtx,
   markdownSourceKey,
   schemaCtx,
   serializerCtx,
 } from '@milkdown/core'
+
+import { getState } from './get-state'
 
 /// Get content of the editor as markdown string. If range is provided, it will
 /// return the markdown string of the range. If range is not provided, it will
@@ -15,10 +16,11 @@ import {
 /// With `preserveSourceCtx` on, the whole document keeps the markdown it
 /// was loaded from: all of it while the content is the same, and after an
 /// edit every block that did not change.
+///
+/// It also works on an editor created with `enableView(false)`.
 export function getMarkdown(range?: { from: number; to: number }) {
   return (ctx: Ctx): string => {
-    const view = ctx.get(editorViewCtx)
-    const state = view.state
+    const state = getState(ctx)
 
     if (!range) {
       const serialize = ctx.get(documentSerializerCtx)
