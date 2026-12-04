@@ -99,6 +99,48 @@ describe('taskCheckboxPlugin', () => {
       expect(markdownOf(editor)).toBe('- [ ] a\n- [ ] b\n')
     }))
 
+  it('should name a checkbox after the text of its task', () =>
+    withCheckboxes('- [ ] a\n\n  more\n- [ ] b\n', (editor) => {
+      const labels = () =>
+        checkboxes(editor).map((input) => input.getAttribute('aria-label'))
+      expect(labels()).toEqual(['a', 'b'])
+
+      // The name follows the text.
+      const view = viewOf(editor)
+      caretAt(editor, 'b')
+      view.dispatch(view.state.tr.insertText('new '))
+      expect(labels()).toEqual(['a', 'new b'])
+
+      // A task with no text has no name.
+      const { from } = view.state.selection
+      view.dispatch(view.state.tr.delete(from - 4, from + 1))
+      expect(labels()).toEqual(['a', null])
+    }))
+
+  it('should keep the focus on a checkbox that is toggled with the keyboard', () =>
+    withCheckboxes('- [ ] a\n- [ ] b\n', (editor) => {
+      const input = checkboxes(editor)[1]!
+      input.focus()
+      expect(document.activeElement).toBe(input)
+
+      // The click that the space key makes.
+      input.click()
+
+      const next = checkboxes(editor)[1]!
+      expect(next).not.toBe(input)
+      expect(next.checked).toBe(true)
+      expect(document.activeElement).toBe(next)
+    }))
+
+  it('should not focus a checkbox that is clicked with the mouse', () =>
+    withCheckboxes('- [ ] a\n', (editor) => {
+      checkboxes(editor)[0]!.click()
+
+      const [next] = checkboxes(editor)
+      expect(next!.checked).toBe(true)
+      expect(document.activeElement).not.toBe(next)
+    }))
+
   it('should follow a task that was made or removed', () =>
     withCheckboxes('- a\n', (editor) => {
       const view = viewOf(editor)

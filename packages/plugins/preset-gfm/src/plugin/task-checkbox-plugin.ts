@@ -51,9 +51,11 @@ const taskCheckboxKey = new PluginKey<DecorationSet>('MILKDOWN_TASK_CHECKBOX')
 ///
 /// The checkbox is a native `<input type="checkbox">` with the class
 /// `milkdown-task-checkbox`, at the start of the `<li>`. So it has the
-/// role, the state and the hit area of a checkbox without any CSS. A click
-/// checks or unchecks the task and leaves the selection where it is. In a
-/// readonly editor the checkbox is disabled.
+/// role, the state and the hit area of a checkbox without any CSS. Its
+/// accessible name is the text of the first block of the task. A click
+/// checks or unchecks the task and leaves the selection where it is. A
+/// checkbox that has the focus keeps it, so the keyboard works as well.
+/// In a readonly editor the checkbox is disabled.
 ///
 /// ```typescript
 /// import { gfm, taskCheckboxPlugin } from '@milkdown/kit/preset/gfm'
@@ -66,13 +68,17 @@ const taskCheckboxKey = new PluginKey<DecorationSet>('MILKDOWN_TASK_CHECKBOX')
 export const taskCheckboxPlugin = $prose((ctx) => {
   const type = listItemSchema.type(ctx)
 
+  const CLASS_NAME = 'milkdown-task-checkbox'
+
   const createCheckbox =
-    (checked: boolean) =>
+    (checked: boolean, label: string) =>
     (view: EditorView, getPos: () => number | undefined) => {
       const input = document.createElement('input')
       input.type = 'checkbox'
-      input.className = 'milkdown-task-checkbox'
+      input.className = CLASS_NAME
       input.checked = checked
+      // The paragraph next to the checkbox does not name it.
+      if (label) input.setAttribute('aria-label', label)
       input.disabled = !view.editable
       input.contentEditable = 'false'
       // Keep the focus and the selection of the editor.
@@ -86,6 +92,9 @@ export const taskCheckboxPlugin = $prose((ctx) => {
         const itemPos = pos - 1
         const item = view.state.doc.nodeAt(itemPos)
         if (!item || item.type !== type || !isTask(item)) return
+        // A click with the mouse does not focus the checkbox, see above.
+        // So a checkbox with the focus was reached with the keyboard.
+        const focused = input.ownerDocument.activeElement === input
         view.dispatch(
           view.state.tr.setNodeAttribute(
             itemPos,
@@ -93,6 +102,13 @@ export const taskCheckboxPlugin = $prose((ctx) => {
             !item.attrs.checked
           )
         )
+        if (!focused) return
+        // The checkbox was drawn again. Give the focus to the new one.
+        const dom = view.nodeDOM(itemPos)
+        if (dom instanceof HTMLElement)
+          dom
+            .querySelector<HTMLElement>(`:scope > input.${CLASS_NAME}`)
+            ?.focus()
       })
       return input
     }
@@ -102,11 +118,12 @@ export const taskCheckboxPlugin = $prose((ctx) => {
     doc.descendants((node, pos) => {
       if (node.type !== type || !isTask(node)) return
       const checked = Boolean(node.attrs.checked)
+      const label = node.firstChild?.textContent ?? ''
       decorations.push(
-        Decoration.widget(pos + 1, createCheckbox(checked), {
+        Decoration.widget(pos + 1, createCheckbox(checked, label), {
           side: -1,
           // A new key draws the checkbox again.
-          key: `task-${checked}-${editable}`,
+          key: `task-${checked}-${editable}-${label}`,
           ignoreSelection: true,
           stopEvent: () => true,
         })
