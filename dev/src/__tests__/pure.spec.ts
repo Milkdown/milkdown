@@ -3,7 +3,19 @@ import { describe, expect, it } from 'vitest'
 
 import { markPure } from '../pure'
 
+const imports = `import { $ctx, $nodeSchema } from '@milkdown/utils'
+import { withMeta } from './with-meta'
+`
+
+// The modules under test import the factories from Milkdown.
 function run(code: string) {
+  const source = imports + code
+  return markPure(source, parseAst(source) as never)
+    ?.toString()
+    .slice(imports.length)
+}
+
+function runWithout(code: string) {
   return markPure(code, parseAst(code) as never)?.toString()
 }
 
@@ -31,13 +43,36 @@ describe('markPure', () => {
     )
   })
 
-  it('marks a composed list and an extended schema', () => {
+  it('marks a composed list', () => {
     expect(run(`const all = [a, b].flat()`)).toBe(
       `const all = /* @__PURE__ */ [a, b].flat()`
     )
-    expect(run(`const b = a.extendSchema((prev) => prev)`)).toBe(
-      `const b = /* @__PURE__ */ a.extendSchema((prev) => prev)`
+    expect(run(`const all = [a, load()].flat()`)).toBe(undefined)
+  })
+
+  it('leaves a function that only shares the name of a factory', () => {
+    expect(runWithout(`const a = $ctx({}, 'a')`)).toBe(undefined)
+    expect(
+      runWithout(`import { $ctx } from 'somewhere'; const a = $ctx({}, 'a')`)
+    ).toBe(undefined)
+    expect(runWithout(`function $ctx() {}; const a = $ctx({}, 'a')`)).toBe(
+      undefined
     )
+  })
+
+  it('leaves a method that runs its argument', () => {
+    expect(run(`const b = a.extendSchema((prev) => prev)`)).toBe(undefined)
+  })
+
+  it('keeps the labels in place when an argument does something', () => {
+    const output = run(`
+      const a = $ctx(register(), 'a')
+      withMeta(a, { displayName: 'A' })
+    `)!
+
+    expect(output).toContain(`const a = /* @__PURE__ */ $ctx(register(), 'a')`)
+    expect(output).toContain(`\n      withMeta(a, { displayName: 'A' })`)
+    expect(output).not.toContain('(() => {')
   })
 
   it('leaves other calls and plain values alone', () => {

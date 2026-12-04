@@ -4,5 +4,6 @@ export default defineConfig({
   test: {
     name: '@milkdown/dev',
     environment: 'node',
+    include: ['src/**/*.spec.ts'],
   },
 })

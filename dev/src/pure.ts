@@ -4,7 +4,8 @@ import MagicString from 'magic-string'
 
 // The factories that only build a plugin, a slice or a timer. Calling one
 // changes nothing else, so a bundler may drop the call when nobody reads the
-// result.
+// result. A name only counts when the module imports it from Milkdown, see
+// `milkdownImports`.
 const pureFactories = new Set([
   '$command',
   '$commandAsync',
@@ -34,9 +35,6 @@ const pureFactories = new Set([
   'withMeta',
 ])
 
-// Methods of a plugin that return a new plugin.
-const pureMethods = new Set(['extendSchema'])
-
 const annotation = '/* @__PURE__ */ '
 
 interface Node {
@@ -46,17 +44,71 @@ interface Node {
   [key: string]: any
 }
 
-function isPureCall(node: Node | null): node is Node {
+// The local names a module imports from a Milkdown package or from a file
+// next to it. A function that merely shares its name with a factory, defined
+// in the module or imported from elsewhere, is not one of them.
+function milkdownImports(program: Node): Set<string> {
+  const names = new Set<string>()
+  for (const statement of program.body as Node[]) {
+    if (statement.type !== 'ImportDeclaration') continue
+
+    const source: string = statement.source.value
+    if (!source.startsWith('@milkdown/') && !source.startsWith('.')) continue
+
+    for (const specifier of statement.specifiers as Node[])
+      names.add(specifier.local.name)
+  }
+  return names
+}
+
+function isPureCall(node: Node | null, imports: Set<string>): node is Node {
   if (node?.type !== 'CallExpression') return false
 
   const callee: Node = node.callee
-  if (callee.type === 'Identifier') return pureFactories.has(callee.name)
-  if (callee.type !== 'MemberExpression' || callee.computed) return false
+  if (callee.type === 'Identifier')
+    return pureFactories.has(callee.name) && imports.has(callee.name)
 
-  const method: string = callee.property.name
   // `[schema, commands].flat()`, the way presets compose their plugins.
-  if (callee.object.type === 'ArrayExpression') return method === 'flat'
-  return pureMethods.has(method)
+  return (
+    callee.type === 'MemberExpression' &&
+    !callee.computed &&
+    callee.property.name === 'flat' &&
+    callee.object.type === 'ArrayExpression' &&
+    node.arguments.length === 0 &&
+    callee.object.elements.every(
+      (item: Node | null) => item?.type === 'Identifier'
+    )
+  )
+}
+
+// True when evaluating the node does nothing a program could observe, so it
+// may disappear together with the call it is an argument of. A function is
+// only created here, not called. Reading a property may run a getter, so that
+// does not count.
+function isDiscardable(node: Node | null, imports: Set<string>): boolean {
+  if (!node) return false
+  if (isStatic(node) || node.type === 'Identifier') return true
+  if (
+    node.type === 'ArrowFunctionExpression' ||
+    node.type === 'FunctionExpression'
+  )
+    return true
+  if (node.type === 'ArrayExpression')
+    return node.elements.every((item: Node | null) =>
+      isDiscardable(item, imports)
+    )
+  if (node.type === 'ObjectExpression')
+    return node.properties.every(
+      (property: Node) =>
+        property.type === 'Property' &&
+        !property.computed &&
+        isDiscardable(property.value, imports)
+    )
+  if (isPureCall(node, imports))
+    return node.arguments.every((argument: Node) =>
+      isDiscardable(argument, imports)
+    )
+  return false
 }
 
 // The identifier that `a`, `a.b` or `a.b.c` starts from.
@@ -85,7 +137,7 @@ function isStatic(node: Node | null): boolean {
 
 // The plugin a statement labels: `withMeta(plugin.ctx, {…})` or
 // `plugin.meta = {…}`.
-function metaTarget(statement: Node): string | undefined {
+function metaTarget(statement: Node, imports: Set<string>): string | undefined {
   if (statement.type !== 'ExpressionStatement') return undefined
 
   const expression: Node = statement.expression
@@ -93,6 +145,7 @@ function metaTarget(statement: Node): string | undefined {
     expression.type === 'CallExpression' &&
     expression.callee.type === 'Identifier' &&
     expression.callee.name === 'withMeta' &&
+    imports.has('withMeta') &&
     expression.arguments.length === 2 &&
     isStatic(expression.arguments[1])
   )
@@ -111,10 +164,10 @@ function metaTarget(statement: Node): string | undefined {
   return undefined
 }
 
-function annotate(call: Node, code: MagicString) {
+function annotate(call: Node, code: MagicString, imports: Set<string>) {
   code.appendLeft(call.start, annotation)
   for (const argument of call.arguments as Node[])
-    if (isPureCall(argument)) annotate(argument, code)
+    if (isPureCall(argument, imports)) annotate(argument, code, imports)
 }
 
 /// Make the plugins a module defines at its top level tree-shakable.
@@ -137,13 +190,18 @@ function annotate(call: Node, code: MagicString) {
 ///   return paragraphAttr
 /// })()
 /// ```
+///
+/// A bundler keeps the arguments of a pure call that do something, but it
+/// drops the whole wrapper. So the labels only move when every argument of
+/// the factory is safe to drop as well.
 export function markPure(code: string, program: Node) {
   const output = new MagicString(code)
   const body: Node[] = program.body
+  const imports = milkdownImports(program)
 
   const labels = new Map<string, Node[]>()
   for (const statement of body) {
-    const target = metaTarget(statement)
+    const target = metaTarget(statement, imports)
     if (!target) continue
     labels.set(target, [...(labels.get(target) ?? []), statement])
   }
@@ -165,12 +223,13 @@ export function markPure(code: string, program: Node) {
     const isFunction =
       init.type === 'ArrowFunctionExpression' ||
       init.type === 'FunctionExpression'
-    if (!isFunction && !isPureCall(init)) continue
+    if (!isFunction && !isPureCall(init, imports)) continue
 
     const own = labels.get(id.name)
-    if (!own) {
+    const canWrap = isFunction || isDiscardable(init, imports)
+    if (!own || !canWrap) {
       if (isFunction) continue
-      annotate(init, output)
+      annotate(init, output, imports)
       changed = true
       continue
     }

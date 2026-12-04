@@ -1,4 +1,4 @@
-import type { Meta, MilkdownPlugin } from '@milkdown/ctx'
+import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import { commandsCtx } from '@milkdown/core'
 import {
@@ -8,19 +8,7 @@ import {
 } from '@milkdown/prose/history'
 import { $command, $ctx, $prose, $useKeymap } from '@milkdown/utils'
 
-function withMeta<T extends MilkdownPlugin>(
-  plugin: T,
-  meta: Partial<Meta> & Pick<Meta, 'displayName'>
-): T {
-  Object.assign(plugin, {
-    meta: {
-      package: '@milkdown/plugin-history',
-      ...meta,
-    },
-  })
-
-  return plugin
-}
+import { withMeta } from './__internal__/with-meta'
 
 /// The milkdown command wrapper of the
 /// [undo API](https://prosemirror.net/docs/ref/#history.undo) in
