@@ -6,7 +6,12 @@ import { $remark } from '@milkdown/utils'
 import { defaultHandlers } from 'mdast-util-to-markdown'
 import { visit } from 'unist-util-visit'
 
-import { isBulletMarker, isOrderedDelimiter, withMeta } from '../__internal__'
+import {
+  attentionHandler,
+  isBulletMarker,
+  isOrderedDelimiter,
+  withMeta,
+} from '../__internal__'
 
 /// The options of `remarkMarker`.
 export interface RemarkMarkerOptions {
@@ -68,9 +73,9 @@ export const keepsListMarker = (ctx: Ctx) =>
 /// bullet list, and the `.` or `)` after the number for an ordered list.
 ///
 /// It reads the markers from the markdown text, and it makes the
-/// serializer write a list with the marker that the list has. The handler
-/// for lists is an extension, so a list handler from another remark plugin
-/// or from `remarkStringifyOptionsCtx` takes over.
+/// serializer write a node with the marker that the node has. The
+/// handlers are an extension, so a handler from another remark plugin or
+/// from `remarkStringifyOptionsCtx` takes over.
 ///
 /// A list keeps the marker that the markdown has, whatever the `bullet`
 /// and `bulletOrdered` options of `remarkStringifyOptionsCtx` are. These
@@ -90,14 +95,18 @@ export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
   () =>
     function (options) {
       const list = options?.list !== false
-      if (list) {
-        const data = this.data() as { toMarkdownExtensions?: unknown[] }
-        data.toMarkdownExtensions ??= []
-        // A later extension wins. Put this one first, so a list handler
-        // from any other remark plugin takes over, also from one that
-        // was added before this plugin.
-        data.toMarkdownExtensions.unshift({ handlers: { list: listHandler } })
-      }
+      const data = this.data() as { toMarkdownExtensions?: unknown[] }
+      data.toMarkdownExtensions ??= []
+      // A later extension wins. Put this one first, so a handler from any
+      // other remark plugin takes over, also from one that was added
+      // before this plugin.
+      data.toMarkdownExtensions.unshift({
+        handlers: {
+          strong: attentionHandler('strong', 2),
+          emphasis: attentionHandler('emphasis', 1),
+          ...(list ? { list: listHandler } : {}),
+        },
+      })
 
       return (tree, file) => {
         const source = file.value as string
