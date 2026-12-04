@@ -238,7 +238,9 @@ describe('stateUpdated', () => {
   })
 
   it('stops a round when a listener replaces the state with one without the plugin', async () => {
-    const { editor, view, type } = await createEditor()
+    const { editor, view, updated, markdownUpdated, type } = await createEditor(
+      { debounce: 0 }
+    )
     const seen: string[] = []
     editor.ctx
       .get(listenerCtx)
@@ -255,6 +257,27 @@ describe('stateUpdated', () => {
 
     expect(view.state.doc.textContent).toBe('z')
     expect(seen).toEqual([])
+    // The change that the state replaced is not reported either.
+    expect(updated).toHaveLength(0)
+    expect(markdownUpdated).toHaveLength(0)
+    await editor.destroy()
+  })
+
+  it('stops a round and does not report when a listener destroys the view', async () => {
+    const { editor, view, updated, markdownUpdated, type } = await createEditor(
+      { debounce: 0 }
+    )
+    const seen: string[] = []
+    editor.ctx
+      .get(listenerCtx)
+      .stateUpdated(() => view.destroy())
+      .stateUpdated((_, state) => seen.push(state.doc.textContent))
+
+    type('b')
+
+    expect(seen).toEqual([])
+    expect(updated).toHaveLength(0)
+    expect(markdownUpdated).toHaveLength(0)
     await editor.destroy()
   })
 

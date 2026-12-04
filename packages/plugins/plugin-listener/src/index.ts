@@ -425,8 +425,9 @@ export const listener: MilkdownPlugin = (ctx) => {
             }
             // The listener dispatched. Stop this round, and give all
             // listeners the newest state in a new round, so no listener
-            // gets an older state after a newer one.
-            if (view.state !== state) break
+            // gets an older state after a newer one. Stop it as well
+            // when the listener replaced the state or destroyed the view.
+            if (view.state !== state || reportedState !== state) break
           }
         }
       } finally {
@@ -456,7 +457,11 @@ export const listener: MilkdownPlugin = (ctx) => {
               errors.push(error)
             }
             try {
-              if (!debouncedHandler) report()
+              // A listener can have destroyed the view, or replaced the
+              // state with one that this plugin is not a part of. What
+              // waits is then for nobody.
+              const active = !view.isDestroyed && key.get(view.state) === plugin
+              if (!debouncedHandler && active) report()
             } catch (error) {
               errors.push(error)
             }
