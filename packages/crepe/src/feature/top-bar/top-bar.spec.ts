@@ -41,3 +41,67 @@ describe('top bar and readonly mode', () => {
     expect(topBarItems(crepe).length).toBeGreaterThan(0)
   })
 })
+
+describe('top bar and the format at the selection', () => {
+  // The buttons in the order of the default groups.
+  const BOLD = 0
+  const CODE = 3
+  const BULLET_LIST = 4
+  const ORDERED_LIST = 5
+  const TASK_LIST = 6
+
+  async function press(crepe: Crepe, index: number) {
+    topBarItems(crepe)[index]!.dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    await nextTick()
+  }
+
+  function activeItems(crepe: Crepe) {
+    return Array.from(topBarItems(crepe), (item, index) =>
+      item.classList.contains('active') ? index : -1
+    ).filter((index) => index >= 0)
+  }
+
+  test('toggle a list and show which list is active', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      defaultValue: 'text',
+    })
+    await crepe.create()
+    await nextTick()
+    expect(activeItems(crepe)).toEqual([])
+
+    await press(crepe, BULLET_LIST)
+    expect(crepe.getMarkdown()).toBe('* text\n')
+    expect(activeItems(crepe)).toEqual([BULLET_LIST])
+
+    // Another list turns the list. It does not nest a list in the list.
+    await press(crepe, ORDERED_LIST)
+    expect(crepe.getMarkdown()).toBe('1. text\n')
+    expect(activeItems(crepe)).toEqual([ORDERED_LIST])
+
+    await press(crepe, TASK_LIST)
+    expect(crepe.getMarkdown()).toBe('1. [ ] text\n')
+    expect(activeItems(crepe)).toEqual([TASK_LIST])
+
+    await press(crepe, TASK_LIST)
+    expect(crepe.getMarkdown()).toBe('text\n')
+    expect(activeItems(crepe)).toEqual([])
+  })
+
+  test('show a mark that waits for the next character', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      defaultValue: 'text',
+    })
+    await crepe.create()
+    await nextTick()
+
+    await press(crepe, BOLD)
+    expect(activeItems(crepe)).toEqual([BOLD])
+
+    await press(crepe, CODE)
+    expect(activeItems(crepe)).toEqual([CODE])
+  })
+})

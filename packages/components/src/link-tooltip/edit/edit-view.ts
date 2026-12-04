@@ -3,9 +3,13 @@ import type { Mark } from '@milkdown/prose/model'
 import type { PluginView } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
-import { editorViewCtx } from '@milkdown/core'
+import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import { TooltipProvider } from '@milkdown/plugin-tooltip'
-import { linkSchema, sanitizeLinkHref } from '@milkdown/preset-commonmark'
+import {
+  linkSchema,
+  sanitizeLinkHref,
+  setLinkCommand,
+} from '@milkdown/preset-commonmark'
 import { posToDOMRect } from '@milkdown/prose'
 import { TextSelection } from '@milkdown/prose/state'
 import { createApp, ref, type App, type Ref } from 'vue'
@@ -99,34 +103,59 @@ export class LinkEditTooltip implements PluginView {
   }
 
   #confirmEdit = (href: string) => {
-    const view = this.ctx.get(editorViewCtx)
-    const { from, to, mark } = this.#data
-    const type = linkSchema.type(this.ctx)
     // `DOMPurify.sanitize` is for HTML markup and passes bare URL strings
     // through untouched; use a scheme allowlist to block `javascript:` etc.
     const link = sanitizeLinkHref(href)
-    if (mark && mark.attrs.href === link) {
-      this.#reset()
-      return
-    }
-
-    const tr = view.state.tr
-    if (mark) tr.removeMark(from, to, mark)
-
-    if (from === to) {
-      if (!link) {
-        this.#reset()
-        return
+    const { from, to, mark } = this.#data
+    // An empty or unsafe target changes nothing.
+    if (link && mark?.attrs.href !== link && this.#selectRange()) {
+      const commands = this.ctx.get(commandsCtx)
+      if (mark) {
+        commands.call(setLinkCommand.key, { href: link })
+      } else if (from !== to) {
+        // A new link is a link of its own: it does not take the title of
+        // a link that the range touches.
+        commands.call(setLinkCommand.key, { href: link, title: null })
+      } else {
+        // The command changes the link that a caret is in or next to.
+        // A new link at such a caret must not do that, so insert it here.
+        const view = this.ctx.get(editorViewCtx)
+        const type = linkSchema.type(this.ctx)
+        view.dispatch(
+          view.state.tr
+            .insertText(link, from)
+            .addMark(from, from + link.length, type.create({ href: link }))
+            .scrollIntoView()
+        )
       }
-      const linkMark = type.create({ href: link })
-      tr.insertText(link, from)
-      tr.addMark(from, from + link.length, linkMark)
-    } else {
-      tr.addMark(from, to, type.create({ href: link }))
     }
-    view.dispatch(tr)
 
     this.#reset()
+  }
+
+  // Make the selection the range that is edited, for the command to apply
+  // to. `#enterEditMode` set it, and `update` leaves the edit mode when a
+  // text selection moves away. A selection of another kind can still have
+  // replaced it, for example a selection of the whole document.
+  #selectRange = () => {
+    const view = this.ctx.get(editorViewCtx)
+    const { from, to } = this.#data
+    if (from < 0 || to > view.state.doc.content.size) return false
+    const selected = () => {
+      const { selection } = view.state
+      return (
+        selection instanceof TextSelection &&
+        selection.from === from &&
+        selection.to === to
+      )
+    }
+    if (selected()) return true
+
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to))
+    )
+    // The host can refuse a transaction, or change it.
+    return selected()
   }
 
   #enterEditMode = (value: string, from: number, to: number) => {

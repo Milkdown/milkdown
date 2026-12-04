@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { linkTooltipAPI } from '@milkdown/kit/component/link-tooltip'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { linkSchema } from '@milkdown/kit/preset/commonmark'
+import { AllSelection } from '@milkdown/kit/prose/state'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import { createCrepe } from '../../__test__/create-crepe'
@@ -80,6 +81,96 @@ describe('link tooltip edit', () => {
     expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
   })
 
+  test('links only the edited range when another kind of selection replaced it', async () => {
+    const crepe = createCrepe({ defaultValue: 'hello world\n\nsecond' })
+
+    await crepe.create()
+    await waitForAsync()
+
+    crepe.editor.ctx.get(linkTooltipAPI.key).addLink(1, 6)
+    await waitForAsync()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
+    await waitForAsync()
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'true')
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://example.com'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    expect(crepe.getMarkdown()).toBe(
+      '[hello](https://example.com) world\n\nsecond\n'
+    )
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+
+  test('changes nothing when the edited range cannot be selected again', async () => {
+    const crepe = createCrepe({ defaultValue: 'hello world\n\nsecond' })
+
+    await crepe.create()
+    await waitForAsync()
+
+    crepe.editor.ctx.get(linkTooltipAPI.key).addLink(1, 6)
+    await waitForAsync()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
+    await waitForAsync()
+    // A host that refuses a transaction that only moves the selection.
+    view.setProps({
+      dispatchTransaction: (tr) => {
+        if (tr.docChanged) view.updateState(view.state.apply(tr))
+      },
+    })
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://example.com'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    expect(crepe.getMarkdown()).toBe('hello world\n\nsecond\n')
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+
+  test('adds a link of its own at a caret next to a link', async () => {
+    const crepe = createCrepe({ defaultValue: '[docs](https://a.dev "A")' })
+
+    await crepe.create()
+    await waitForAsync()
+
+    // The caret is right after the link.
+    crepe.editor.ctx.get(linkTooltipAPI.key).addLink(5, 5)
+    await waitForAsync()
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://b.dev'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    const ctx = crepe.editor.ctx
+    const linkType = linkSchema.type(ctx)
+    const links: [string, string, string | null][] = []
+    ctx.get(editorViewCtx).state.doc.descendants((node) => {
+      const mark = node.marks.find((m) => m.type === linkType)
+      if (mark) links.push([node.text ?? '', mark.attrs.href, mark.attrs.title])
+    })
+    expect(links).toEqual([
+      ['docs', 'https://a.dev', 'A'],
+      ['https://b.dev', 'https://b.dev', null],
+    ])
+  })
+
   test('closes the edit tooltip when clicking outside', async () => {
     const crepe = createCrepe({ defaultValue: 'hello world' })
 
@@ -116,5 +207,40 @@ describe('link tooltip edit', () => {
     await waitForAsync()
 
     expect(getEditTooltip()).toHaveAttribute('data-show', 'true')
+  })
+})
+
+describe('link tooltip edit of a link', () => {
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  test('changes the target and keeps the title', async () => {
+    const crepe = createCrepe({
+      defaultValue: '[docs](https://a.dev "A")',
+    })
+
+    await crepe.create()
+    await waitForAsync()
+
+    const ctx = crepe.editor.ctx
+    const linkType = linkSchema.type(ctx)
+    const mark = ctx
+      .get(editorViewCtx)
+      .state.doc.nodeAt(1)!
+      .marks.find((m) => m.type === linkType)!
+    ctx.get(linkTooltipAPI.key).editLink(mark, 1, 5)
+    await waitForAsync()
+
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = 'https://b.dev'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    await waitForAsync()
+
+    expect(crepe.getMarkdown()).toBe('[docs](https://b.dev "A")\n')
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
   })
 })
