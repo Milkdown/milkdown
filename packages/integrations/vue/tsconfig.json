@@ -9,5 +9,9 @@
     "tsBuildInfoFile": "./lib/tsconfig.tsbuildinfo"
   },
   "include": ["src"],
-  "references": [{ "path": "../../crepe" }, { "path": "../../kit" }]
+  "references": [
+    { "path": "../../core" },
+    { "path": "../../crepe" },
+    { "path": "../../kit" }
+  ]
 }

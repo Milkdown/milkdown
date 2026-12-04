@@ -38,10 +38,11 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@milkdown/crepe": "workspace:*",
-    "@milkdown/kit": "workspace:*"
+    "@milkdown/core": "workspace:*"
   },
   "devDependencies": {
+    "@milkdown/crepe": "workspace:*",
+    "@milkdown/kit": "workspace:*",
     "@testing-library/react": "^16.3.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

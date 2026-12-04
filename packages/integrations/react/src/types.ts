@@ -1,10 +1,14 @@
-import type { CrepeBuilder } from '@milkdown/crepe/builder'
-import type { Editor } from '@milkdown/kit/core'
+import type { Editor } from '@milkdown/core'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 
-export type GetEditor = (
-  container: HTMLElement
-) => Editor | CrepeBuilder | undefined
+/// Anything that creates and destroys an editor.
+/// An `Editor` fits, and so do `Crepe` and `CrepeBuilder` from `@milkdown/crepe`.
+export interface EditorLike {
+  create: () => Promise<Editor>
+  destroy: () => Promise<Editor>
+}
+
+export type GetEditor = (container: HTMLElement) => EditorLike | undefined
 export interface UseEditorReturn {
   readonly loading: boolean
   readonly get: () => Editor | undefined
