@@ -4,7 +4,7 @@ import type { EditorView } from '../../view'
 
 import { Plugin, PluginKey } from '../../state'
 import { android, chrome } from '../browser'
-import { hasCodeMark, rangeHasCodeMark } from './code-mark'
+import { rangeHasCodeMark, typedCharInCodeSpan } from './code-mark'
 
 function run(
   view: EditorView,
@@ -42,7 +42,7 @@ function run(
     // node only when it sets `inCode`, and it stays out of a code mark when it
     // sets `inCodeMark: false`.
     const skipCodeMark = matcher.inCodeMark === false
-    if (skipCodeMark && hasCodeMark($from.marks())) continue
+    if (skipCodeMark && typedCharInCodeSpan(state, from)) continue
     if (inCodeNode ? !matcher.inCode : matcher.inCode === 'only') continue
 
     const match = matcher.match.exec(textBefore)

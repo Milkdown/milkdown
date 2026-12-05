@@ -1,18 +1,8 @@
 import type { Mark, MarkType } from '../../model'
-import type { EditorState } from '../../state'
 import type { Captured, Options } from './common'
 
 import { InputRule } from '../../inputrules'
-import { hasCodeMark, rangeHasCodeMark } from './code-mark'
-
-// The character being typed carries no marks of its own yet, so they have to be
-// inferred from the insertion point, exactly like the editor does when it
-// inserts the text. A non-inclusive code mark is already dropped by `marks()`
-// at the end of a span, so the position only reports one while the caret is
-// inside the span.
-function typedCharInCodeSpan(state: EditorState, pos: number) {
-  return hasCodeMark(state.storedMarks ?? state.doc.resolve(pos).marks())
-}
+import { rangeHasCodeMark, typedCharInCodeSpan } from './code-mark'
 
 /// Create an input rule for a mark.
 export function markRule(

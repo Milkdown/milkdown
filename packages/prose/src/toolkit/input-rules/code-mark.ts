@@ -19,3 +19,12 @@ export function rangeHasCodeMark(state: EditorState, from: number, to: number) {
   })
   return found
 }
+
+// The character being typed carries no marks of its own yet, so they have to be
+// inferred from the insertion point, exactly like the editor does when it
+// inserts the text. A non-inclusive code mark is already dropped by `marks()`
+// at the end of a span, so the position only reports one while the caret is
+// inside the span.
+export function typedCharInCodeSpan(state: EditorState, pos: number) {
+  return hasCodeMark(state.storedMarks ?? state.doc.resolve(pos).marks())
+}

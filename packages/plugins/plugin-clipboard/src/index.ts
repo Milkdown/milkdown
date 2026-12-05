@@ -20,7 +20,9 @@ import { isPureText } from './__internal__/is-pure-text'
 import { withMeta } from './__internal__/with-meta'
 
 // The language modes of VSCode whose text is not code.
-const PROSE_LANGUAGES = new Set(['markdown', 'plaintext'])
+function isProseLanguage(language: string | null) {
+  return language === 'markdown' || language === 'plaintext'
+}
 
 // VSCode describes a copied selection in `vscode-editor-data`. Another app
 // can write anything there, so data that does not parse is ignored.
@@ -100,7 +102,7 @@ export const clipboard = $prose((ctx) => {
         // block. Markdown and plain text are prose, and are parsed as
         // markdown. The HTML next to them is only syntax highlighting.
         const language = readVSCodeLanguage(clipboardData)
-        const isProse = language != null && PROSE_LANGUAGES.has(language)
+        const isProse = isProseLanguage(language)
         if (text && language && !isProse) {
           const { tr } = view.state
           const codeBlock = getNodeFromSchema('code_block', schema)

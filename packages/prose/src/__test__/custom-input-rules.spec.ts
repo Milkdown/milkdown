@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 
-import type { Node as ProseNode } from '../model'
+import type { Mark, Node as ProseNode } from '../model'
 
 import { InputRule } from '../inputrules'
 import { Schema } from '../model'
@@ -28,15 +28,15 @@ const schema = new Schema({
 
 const code = schema.marks.code!.create()
 
-let view: EditorView | undefined
-
-afterEach(() => {
-  view?.destroy()
-  view = undefined
-})
-
 // Type `text` at `pos`, the way `prosemirror-view` reports typed text.
-function type(doc: ProseNode, pos: number, text: string, rule: InputRule) {
+// `storedMarks` are the marks that the user turned on or off for that text.
+function type(
+  doc: ProseNode,
+  pos: number,
+  text: string,
+  rule: InputRule,
+  storedMarks?: readonly Mark[]
+) {
   const place = document.createElement('div')
   document.body.appendChild(place)
   const editor = new EditorView(place, {
@@ -46,7 +46,8 @@ function type(doc: ProseNode, pos: number, text: string, rule: InputRule) {
       plugins: [customInputRules({ rules: [rule] })],
     }),
   })
-  view = editor
+  onTestFinished(() => editor.destroy())
+  if (storedMarks) editor.dispatch(editor.state.tr.setStoredMarks(storedMarks))
   const handled = editor.someProp('handleTextInput', (f) =>
     f(editor, pos, pos, text, () => editor.state.tr.insertText(text, pos))
   )
@@ -97,6 +98,22 @@ describe('customInputRules', () => {
     expect(type(doc, 3, '>', arrow({ inCodeMark: false })).handled).toBe(false)
   })
 
+  describe('with stored marks', () => {
+    it('should skip a rule with `inCodeMark: false` when a code mark is turned on', () => {
+      // <p>a-|</p>, and the next character is typed as code.
+      const rule = arrow({ inCodeMark: false })
+      const doc = paragraph(schema.text('a-'))
+      expect(type(doc, 3, '>', rule, [code]).handled).toBe(false)
+    })
+
+    it('should run a rule with `inCodeMark: false` when the code mark is turned off', () => {
+      // <p>a-|<code>b</code></p>, and the next character is typed as text.
+      const rule = arrow({ inCodeMark: false })
+      const doc = paragraph(schema.text('a-'), schema.text('b', [code]))
+      expect(type(doc, 3, '>', rule, []).text).toBe('a→b')
+    })
+  })
+
   describe('inside a code node', () => {
     it('should skip a rule by default', () => {
       expect(type(codeBlock('a-'), 3, '>', arrow())).toEqual({
@@ -109,7 +126,6 @@ describe('customInputRules', () => {
       expect(type(codeBlock('a-'), 3, '>', arrow({ inCode: true })).text).toBe(
         'a→'
       )
-      view?.destroy()
       expect(
         type(codeBlock('a-'), 3, '>', arrow({ inCode: 'only' })).text
       ).toBe('a→')
