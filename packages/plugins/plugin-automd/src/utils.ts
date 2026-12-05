@@ -5,6 +5,7 @@ import type { SyncNodePlaceholder } from './config'
 import {
   asterisk,
   asteriskHolder,
+  codeSpanRegexp,
   keepAutolinkRegexp,
   keepLinkRegexp,
   punctuationRegexp,
@@ -17,19 +18,29 @@ import {
 // writes such a link as `[url](href)`, or as `<url>` when the text and the
 // href are the same. Text typed right after a link is outside the link, so
 // both forms have to give way to the text that follows them.
+//
+// The text of a code span is literal and stays as it is.
 export function keepLink(str: string) {
-  let text = str
-  for (const regexp of [keepLinkRegexp, keepAutolinkRegexp]) {
-    let match = text.match(regexp)
-    while (match && match.groups) {
-      const { span } = match.groups
-      // A callback, since a URL may hold a replacement pattern such as `$&`.
-      text = text.replace(regexp, () => span as string)
-
-      match = text.match(regexp)
-    }
+  let text = ''
+  let last = 0
+  for (const code of str.matchAll(codeSpanRegexp)) {
+    text += keepLinkOutsideCode(str.slice(last, code.index)) + code[0]
+    last = code.index + code[0].length
   }
+  return text + keepLinkOutsideCode(str.slice(last))
+}
+
+// One pass for each form. The callback keeps a URL literal: in a replacement
+// string, a pattern such as `$&` would stand for the match.
+function keepLinkOutsideCode(text: string) {
   return text
+    .replace(keepLinkRegexp, (...args) => spanOf(args))
+    .replace(keepAutolinkRegexp, (...args) => spanOf(args))
+}
+
+// The named groups are the last argument of a replace callback.
+function spanOf(args: unknown[]): string {
+  return (args.at(-1) as { span: string }).span
 }
 
 export function mergeSlash(str: string) {

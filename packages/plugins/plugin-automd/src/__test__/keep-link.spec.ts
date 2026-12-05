@@ -30,4 +30,31 @@ describe('keepLink', () => {
   ])('keeps a replacement pattern in %s literal', (input, output) => {
     expect(keepLink(input)).toBe(output)
   })
+
+  describe('code spans', () => {
+    it.each([
+      '`<https://a.dev>` note',
+      '`[https://a.dev](https://a.dev)` note',
+      '``<https://a.dev> ` <https://b.dev>`` note',
+    ])('leaves %s alone', (input) => {
+      expect(keepLink(input)).toBe(input)
+    })
+
+    it('still handles a link next to a code span', () => {
+      expect(keepLink('`<https://a.dev>` and <https://b.dev>x `c`')).toBe(
+        '`<https://a.dev>` and https://b.devx `c`'
+      )
+    })
+
+    it('does not take an escaped backtick for a code span', () => {
+      expect(keepLink('\\`<https://a.dev>\\`')).toBe('\\`https://a.dev\\`')
+    })
+  })
+
+  it('handles many links in one pass', () => {
+    const count = 20000
+    expect(keepLink('<https://a.dev> '.repeat(count))).toBe(
+      'https://a.dev '.repeat(count)
+    )
+  })
 })
