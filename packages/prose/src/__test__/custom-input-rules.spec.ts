@@ -30,26 +30,27 @@ const code = schema.marks.code!.create()
 
 // Type `text` at `pos`, the way `prosemirror-view` reports typed text.
 // `storedMarks` are the marks that the user turned on or off for that text.
+// With `to`, the text replaces the selection from `pos` to `to`.
 function type(
   doc: ProseNode,
   pos: number,
   text: string,
   rule: InputRule,
-  storedMarks?: readonly Mark[]
+  { storedMarks, to = pos }: { storedMarks?: readonly Mark[]; to?: number } = {}
 ) {
   const place = document.createElement('div')
   document.body.appendChild(place)
   const editor = new EditorView(place, {
     state: EditorState.create({
       doc,
-      selection: TextSelection.create(doc, pos),
+      selection: TextSelection.create(doc, pos, to),
       plugins: [customInputRules({ rules: [rule] })],
     }),
   })
   onTestFinished(() => editor.destroy())
   if (storedMarks) editor.dispatch(editor.state.tr.setStoredMarks(storedMarks))
   const handled = editor.someProp('handleTextInput', (f) =>
-    f(editor, pos, pos, text, () => editor.state.tr.insertText(text, pos))
+    f(editor, pos, to, text, () => editor.state.tr.insertText(text, pos, to))
   )
   return { handled: Boolean(handled), text: editor.state.doc.textContent }
 }
@@ -98,19 +99,31 @@ describe('customInputRules', () => {
     expect(type(doc, 3, '>', arrow({ inCodeMark: false })).handled).toBe(false)
   })
 
+  it('should skip a rule with `inCodeMark: false` when the text replaces the start of a code mark', () => {
+    // <p>a-[<code>b]c</code></p>: the text that replaces `b` is typed as code.
+    const rule = arrow({ inCodeMark: false })
+    const doc = paragraph(schema.text('a-'), schema.text('bc', [code]))
+    expect(type(doc, 3, '>', rule, { to: 4 })).toEqual({
+      handled: false,
+      text: 'a-bc',
+    })
+  })
+
   describe('with stored marks', () => {
     it('should skip a rule with `inCodeMark: false` when a code mark is turned on', () => {
       // <p>a-|</p>, and the next character is typed as code.
       const rule = arrow({ inCodeMark: false })
       const doc = paragraph(schema.text('a-'))
-      expect(type(doc, 3, '>', rule, [code]).handled).toBe(false)
+      expect(type(doc, 3, '>', rule, { storedMarks: [code] }).handled).toBe(
+        false
+      )
     })
 
     it('should run a rule with `inCodeMark: false` when the code mark is turned off', () => {
       // <p>a-|<code>b</code></p>, and the next character is typed as text.
       const rule = arrow({ inCodeMark: false })
       const doc = paragraph(schema.text('a-'), schema.text('b', [code]))
-      expect(type(doc, 3, '>', rule, []).text).toBe('a→b')
+      expect(type(doc, 3, '>', rule, { storedMarks: [] }).text).toBe('a→b')
     })
   })
 

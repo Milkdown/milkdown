@@ -42,7 +42,7 @@ function run(
     // node only when it sets `inCode`, and it stays out of a code mark when it
     // sets `inCodeMark: false`.
     const skipCodeMark = matcher.inCodeMark === false
-    if (skipCodeMark && typedCharInCodeSpan(state, from)) continue
+    if (skipCodeMark && typedCharInCodeSpan(state, from, to)) continue
     if (inCodeNode ? !matcher.inCode : matcher.inCode === 'only') continue
 
     const match = matcher.match.exec(textBefore)

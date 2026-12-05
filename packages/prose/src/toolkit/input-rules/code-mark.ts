@@ -20,11 +20,20 @@ export function rangeHasCodeMark(state: EditorState, from: number, to: number) {
   return found
 }
 
-// The character being typed carries no marks of its own yet, so they have to be
-// inferred from the insertion point, exactly like the editor does when it
-// inserts the text. A non-inclusive code mark is already dropped by `marks()`
-// at the end of a span, so the position only reports one while the caret is
-// inside the span.
-export function typedCharInCodeSpan(state: EditorState, pos: number) {
-  return hasCodeMark(state.storedMarks ?? state.doc.resolve(pos).marks())
+// The text being typed carries no marks of its own yet, so they have to be
+// inferred, exactly like the editor does when it inserts the text: from the
+// stored marks, or else from the insertion point, or from the replaced range
+// when the text replaces a selection. A non-inclusive code mark is already
+// dropped at the end of a span, so a position only reports one while the caret
+// is inside the span.
+export function typedCharInCodeSpan(
+  state: EditorState,
+  from: number,
+  to = from
+) {
+  if (state.storedMarks) return hasCodeMark(state.storedMarks)
+
+  const $from = state.doc.resolve(from)
+  if (from === to) return hasCodeMark($from.marks())
+  return hasCodeMark($from.marksAcross(state.doc.resolve(to)) ?? [])
 }
