@@ -291,7 +291,10 @@ export class BlockService {
     const selection = this.#activeSelection
     if (event.dataTransfer && selection) {
       const slice = selection.content()
-      event.dataTransfer.effectAllowed = 'copyMove'
+      // A read-only editor only lets a block be dragged out: the drag is a
+      // copy, also when the editor becomes editable before the drop.
+      const move = view.editable
+      event.dataTransfer.effectAllowed = move ? 'copyMove' : 'copy'
       const { dom, text } = view.serializeForClipboard(slice)
       event.dataTransfer.clearData()
       event.dataTransfer.setData(
@@ -308,8 +311,8 @@ export class BlockService {
       // can strip the text and leave an empty block.
       const dragging: Dragging = {
         slice,
-        move: true,
-        node: selection,
+        move,
+        node: move ? selection : undefined,
       }
       view.dragging = dragging
     }

@@ -232,4 +232,17 @@ describe('block drag', () => {
       expect(view.dom.dataset.dragging).not.toBe('true')
     })
   })
+
+  it('records a copy for a drag out of a read-only editor', () => {
+    view.setProps({ editable: () => false })
+    const dataTransfer = createDataTransfer()
+    dispatchDragEvent(handle, 'dragstart', { dataTransfer })
+
+    // No move and no node to delete, also if the editor becomes editable
+    // before the drop.
+    const dragging = view.dragging as { move: boolean; node?: NodeSelection }
+    expect(dragging.move).toBe(false)
+    expect(dragging.node).toBeUndefined()
+    expect(dataTransfer.effectAllowed).toBe('copy')
+  })
 })
