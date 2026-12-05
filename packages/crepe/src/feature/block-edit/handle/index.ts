@@ -1,5 +1,6 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { PluginView } from '@milkdown/kit/prose/state'
+import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { editorViewCtx } from '@milkdown/kit/core'
 import {
@@ -25,10 +26,12 @@ class BlockHandleView implements PluginView {
   #provider: BlockProvider
   #app: App | null = null
   readonly #ctx: Ctx
+  readonly #view: EditorView
   readonly #config?: BlockEditFeatureConfig
 
-  constructor(ctx: Ctx, config?: BlockEditFeatureConfig) {
+  constructor(ctx: Ctx, view: EditorView, config?: BlockEditFeatureConfig) {
     this.#ctx = ctx
+    this.#view = view
     this.#config = config
     const content = document.createElement('div')
     content.classList.add('milkdown-block-handle')
@@ -71,6 +74,7 @@ class BlockHandleView implements PluginView {
     const show = this.#provider.show
     this.#provider.show = (active) => {
       this.#mount()
+      this.#syncReadonly()
       show(active)
     }
     this.update()
@@ -88,7 +92,13 @@ class BlockHandleView implements PluginView {
     this.#app = app
   }
 
+  // The style sheet hides the add button of a read-only editor.
+  #syncReadonly = () => {
+    this.#content.dataset.readonly = String(!this.#view.editable)
+  }
+
   update = () => {
+    this.#syncReadonly()
     this.#provider.update()
   }
 
@@ -101,6 +111,7 @@ class BlockHandleView implements PluginView {
   onAdd = () => {
     const ctx = this.#ctx
     const view = ctx.get(editorViewCtx)
+    if (!view.editable) return
     if (!view.hasFocus()) view.focus()
 
     const { state, dispatch } = view
@@ -135,8 +146,9 @@ export function configureBlockHandle(
 
       return true
     },
+    showInReadonly: config?.handleInReadonly ?? false,
   })
   ctx.set(block.key, {
-    view: () => new BlockHandleView(ctx, config),
+    view: (view) => new BlockHandleView(ctx, view, config),
   })
 }

@@ -2,7 +2,7 @@ import type { SliceType } from '@milkdown/ctx'
 import type { PluginSpec } from '@milkdown/prose/state'
 import type { $Ctx, $Prose } from '@milkdown/utils'
 
-import type { FilterNodes } from './block-config'
+import type { BlockConfig } from './block-config'
 import type { BlockService } from './block-service'
 
 import { blockConfig } from './block-config'
@@ -22,7 +22,7 @@ export * from './types'
 /// @internal
 export type BlockPlugin = [
   $Ctx<PluginSpec<any>, 'blockSpec'>,
-  $Ctx<{ filterNodes: FilterNodes }, 'blockConfig'>,
+  $Ctx<BlockConfig, 'blockConfig'>,
   $Ctx<() => BlockService, 'blockService'>,
   $Ctx<BlockService, 'blockServiceInstance'>,
   $Prose,

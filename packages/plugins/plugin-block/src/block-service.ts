@@ -108,6 +108,18 @@ export class BlockService {
   }
 
   /// @internal
+  /// The handle follows the pointer in an editable editor, and in a read-only
+  /// one when the config asks for it.
+  #enabled = (view: EditorView): boolean => {
+    if (view.editable) return true
+    try {
+      return this.#ctx?.get(blockConfig.key).showInReadonly === true
+    } catch {
+      return false
+    }
+  }
+
+  /// @internal
   get #view() {
     return this.#ctx?.get(editorViewCtx)
   }
@@ -325,7 +337,7 @@ export class BlockService {
 
   /// @internal
   #find = (view: EditorView, y: number): ActiveNode | null => {
-    if (!view.editable) return null
+    if (!this.#enabled(view)) return null
 
     const rect = view.dom.getBoundingClientRect()
     if (y < rect.top || y > rect.bottom) return null
@@ -347,7 +359,7 @@ export class BlockService {
 
   /// @internal
   mousemoveCallback = (view: EditorView, event: MouseEvent) => {
-    if (view.composing || !view.editable) return false
+    if (view.composing || !this.#enabled(view)) return false
 
     this.#mousemoveCallback(view, event)
 

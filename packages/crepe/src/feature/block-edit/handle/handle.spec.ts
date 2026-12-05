@@ -94,4 +94,42 @@ describe('block handle', () => {
 
     await crepe.destroy()
   })
+
+  test('marks the handle of a read-only editor', async () => {
+    const { crepe, provider, active } = await create()
+
+    provider.show(active)
+    expect(getHandle()).toHaveAttribute('data-readonly', 'false')
+
+    crepe.setReadonly(true)
+    expect(getHandle()).toHaveAttribute('data-readonly', 'true')
+
+    await crepe.destroy()
+  })
+
+  test('adds no block to a read-only editor', async () => {
+    const { crepe, view, provider, active } = await create()
+    provider.show(active)
+    crepe.setReadonly(true)
+    const before = view.state.doc
+
+    const add = getHandle()!.querySelector('.operation-item.add')!
+    add.dispatchEvent(new Event('pointerup', { bubbles: true }))
+
+    expect(view.state.doc.eq(before)).toBe(true)
+    await crepe.destroy()
+  })
+
+  test('passes `handleInReadonly` to the block plugin', async () => {
+    const crepe = new Crepe({
+      defaultValue: 'Hello',
+      featureConfigs: {
+        [Crepe.Feature.BlockEdit]: { handleInReadonly: true },
+      },
+    })
+    await crepe.create()
+
+    expect(crepe.editor.ctx.get(blockConfig.key).showInReadonly).toBe(true)
+    await crepe.destroy()
+  })
 })

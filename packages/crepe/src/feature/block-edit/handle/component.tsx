@@ -34,7 +34,7 @@ export const BlockHandle = defineComponent<BlockHandleProps>({
         <>
           <div
             ref={addButton}
-            class="operation-item"
+            class="operation-item add"
             onPointerdown={(e) => {
               e.preventDefault()
               e.stopPropagation()
