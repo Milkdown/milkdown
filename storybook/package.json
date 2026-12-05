@@ -22,9 +22,9 @@
     "shiki": "^4.0.0"
   },
   "devDependencies": {
-    "@storybook/html": "^10.0.0",
-    "@storybook/html-vite": "^10.0.0",
+    "@storybook/html": "^11.0.0",
+    "@storybook/html-vite": "^11.0.0",
     "serve": "^14.2.3",
-    "storybook": "^10.0.0"
+    "storybook": "^11.0.0"
   }
 }
