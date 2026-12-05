@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { focusEditor, getMarkdown, waitNextFrame } from '../misc'
+import { focusEditor, getMarkdown, setMarkdown, waitNextFrame } from '../misc'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/plugin-automd/')
@@ -130,6 +130,30 @@ test('auto link', async ({ page }) => {
   await waitNextFrame(page)
   await expect(page.locator('.editor a')).toHaveText('https://milkdown.dev')
   expect(await getMarkdown(page)).toBe('<https://milkdown.dev>\n')
+})
+
+test.describe('code block', () => {
+  // The text of a code block is literal: typing in it reads no markdown.
+  for (const [name, line] of [
+    ['an autolink', '<https://a.dev> x'],
+    ['a link', '[https://a.dev](https://b.dev) x'],
+    ['an escape', 'a\\*b x'],
+  ] as const) {
+    test(`keeps ${name} as it is`, async ({ page }) => {
+      await focusEditor(page)
+      await setMarkdown(page, `\`\`\`\n${line}\n\nmore\n\`\`\`\n`)
+      await page.locator('.editor pre code').click()
+      await page.keyboard.press('End')
+      await page.keyboard.type('z')
+      await waitNextFrame(page)
+      await waitNextFrame(page)
+
+      const markdown = await getMarkdown(page)
+      expect(markdown).toContain(line)
+      expect(markdown).toContain('z')
+      expect(markdown).not.toContain('∅')
+    })
+  }
 })
 
 test('with plugin listener', async ({ page }) => {

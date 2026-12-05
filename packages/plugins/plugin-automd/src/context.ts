@@ -110,8 +110,11 @@ export function getContextByState(
   state: EditorState
 ): InlineSyncContext | null {
   try {
-    const globalNode = collectGlobalNodes(ctx, state)
     const node = getNodeFromSelection(state)
+    // The text of a code node is literal. No markdown is read from it.
+    if (node.type.spec.code) return null
+
+    const globalNode = collectGlobalNodes(ctx, state)
 
     const markdown = getMarkdown(ctx, state, node, globalNode)
     const [text, placeholder] = addPlaceholder(ctx, markdown)

@@ -21,6 +21,9 @@ import {
 //
 // The text of a code span is literal and stays as it is.
 export function keepLink(str: string) {
+  // Most lines hold no link. They need no scan for code spans.
+  if (!str.includes('](') && !str.includes('<http')) return str
+
   let text = ''
   let last = 0
   for (const code of str.matchAll(codeSpanRegexp)) {
