@@ -197,4 +197,39 @@ describe('block drag', () => {
 
     expect(view.dragging).toBeNull()
   })
+
+  describe('when the document changes between mousedown and dragstart', () => {
+    // Another editor inserts an item at the top of the list: "item 2" moves
+    // from 11 to 21.
+    function insertAbove() {
+      view.dispatch(view.state.tr.insert(1, listItem('item 0')))
+    }
+
+    it('drags the block that is under the pointer now', () => {
+      insertAbove()
+      // The pointer is still on the handle of "item 2".
+      view.posAtCoords = () => ({
+        pos: SECOND_ITEM_PARAGRAPH + 11,
+        inside: SECOND_ITEM_PARAGRAPH + 10,
+        affinity: 0,
+      })
+      dispatchDragEvent(handle, 'dragstart', { clientY: 0 })
+
+      const { node } = (view.dragging ?? {}) as { node?: NodeSelection }
+      expect(node?.$from.doc).toBe(view.state.doc)
+      expect(node?.node.textContent).toBe('item 2')
+    })
+
+    it('cancels the drag when no block is under the pointer', () => {
+      insertAbove()
+      view.posAtCoords = () => null
+      const event = new Event('dragstart', { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: createDataTransfer(), clientY: 0 })
+      handle.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(view.dragging).toBeNull()
+      expect(view.dom.dataset.dragging).not.toBe('true')
+    })
+  })
 })

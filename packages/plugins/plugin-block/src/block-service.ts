@@ -266,10 +266,26 @@ export class BlockService {
 
   /// @internal
   #handleDragStart = (event: DragEvent) => {
-    this.#dragging = true
-
     const view = this.#view
-    if (!view) return
+    if (!view) {
+      this.#dragging = true
+      return
+    }
+
+    // The document can change between mousedown and dragstart, by a remote
+    // edit or by the host. The selection of mousedown then points into the
+    // old document. Look for the block under the pointer again, as mousedown
+    // does, and cancel the drag when no block is there.
+    const stale = this.#activeSelection
+    if (stale && stale.$from.doc !== view.state.doc) {
+      this.#syncActive(event.clientY)
+      if (!this.#createSelection()) {
+        event.preventDefault()
+        return
+      }
+    }
+
+    this.#dragging = true
     view.dom.dataset.dragging = 'true'
 
     const selection = this.#activeSelection
