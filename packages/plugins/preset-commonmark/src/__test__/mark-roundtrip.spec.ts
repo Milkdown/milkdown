@@ -2,7 +2,12 @@ import { editorViewCtx, parserCtx, serializerCtx } from '@milkdown/core'
 import { getMarkdown } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
-import { emphasisSchema, strongSchema } from '..'
+import {
+  commonmark,
+  emphasisSchema,
+  remarkCjkFriendlyPlugin,
+  strongSchema,
+} from '..'
 import { roundTrip, withEditor } from './test-utils'
 
 // https://github.com/Milkdown/milkdown/issues/2403
@@ -129,4 +134,17 @@ describe('marks next to a mark with the same marker', () => {
     expect(same, markdown).toBe(true)
     expect(markdown).toBe('*a **b*** c\n')
   })
+})
+
+// `remarkCjkFriendlyPlugin` takes over the handlers of strong and emphasis
+// nodes. Its handlers share the marker context of `remarkMarker`.
+describe('marks with remarkCjkFriendlyPlugin', () => {
+  it.each(['*a **b*** and `code`', '***a* b**', '**粗体：*强调***正文'])(
+    'keeps the markers of %j',
+    async (markdown) => {
+      expect(
+        await roundTrip(markdown, commonmark, remarkCjkFriendlyPlugin)
+      ).toBe(`${markdown}\n`)
+    }
+  )
 })

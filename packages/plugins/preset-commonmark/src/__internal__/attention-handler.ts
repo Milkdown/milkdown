@@ -19,9 +19,19 @@ const markerOf = (node: AttentionNode, state: State) => {
   return marker === '_' ? '_' : '*'
 }
 
-// The states that write each mark with its own marker only, with no
-// other marker to fall back to. A state is the state of one write.
-const ownMarkerOnly = new WeakSet<State>()
+/// What the handlers of one remark processor share about the markers of
+/// strong nodes and emphasis nodes.
+export interface MarkerContext {
+  /// The states that write each mark with its own marker only, with no
+  /// other marker to fall back to. A state is the state of one write.
+  ownMarkerOnly: WeakSet<State>
+}
+
+/// Get the marker context of a remark processor from its `data()`, and
+/// create it the first time. Every plugin of the processor that writes
+/// marks gets the same context this way.
+export const markerContextOf = (data: { markerContext?: MarkerContext }) =>
+  (data.markerContext ??= { ownMarkerOnly: new WeakSet() })
 
 /// Make a handler that writes a strong node or an emphasis node with the
 /// marker that the node has.
@@ -34,9 +44,13 @@ const ownMarkerOnly = new WeakSet<State>()
 ///
 /// The function is what a remark without the `attention` field calls. It
 /// writes the marker as it is.
+///
+/// While `keepMarkerIn` with the same `context` checks a node, the handler
+/// gives remark the marker of the node only.
 export function attentionHandler(
   type: AttentionNode['type'],
-  size: number
+  size: number,
+  context: MarkerContext
 ): AttentionHandle {
   const handle: Handle = (node: AttentionNode, _, state, info) => {
     const sequence = markerOf(node, state).repeat(size)
@@ -61,7 +75,7 @@ export function attentionHandler(
       const other = marker === '*' ? '_' : '*'
       return {
         construct: type,
-        markers: ownMarkerOnly.has(state) ? [marker] : [marker, other],
+        markers: context.ownMarkerOnly.has(state) ? [marker] : [marker, other],
         sizes: [size],
       }
     },
@@ -94,11 +108,16 @@ const shape = (node: MdastNode): string => {
 /// wrapper writes each mark with its own marker first and reads the
 /// markdown back with `parse`. When the marks read back the same, it
 /// keeps the markdown. Otherwise it writes the node again and lets remark
-/// choose the markers, as in `**a**__b__`, which reads as two marks.
+/// choose the markers, as in `__a__*b*`, which reads as two marks.
+///
+/// The marks are written with the handlers made by `attentionHandler`
+/// with the same `context`.
 export function keepMarkerIn(
   handle: Handle,
-  parse: (markdown: string) => MdastNode
+  parse: (markdown: string) => MdastNode,
+  context: MarkerContext
 ): Handle {
+  const { ownMarkerOnly } = context
   return (node: MdastNode, parent, state, info) => {
     if (ownMarkerOnly.has(state) || !hasAttention(node))
       return handle(node, parent, state, info)

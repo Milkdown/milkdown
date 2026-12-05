@@ -8,11 +8,14 @@ import { fromMarkdown } from 'mdast-util-from-markdown'
 import { defaultHandlers } from 'mdast-util-to-markdown'
 import { visit } from 'unist-util-visit'
 
+import type { MarkerContext } from '../__internal__'
+
 import {
   attentionHandler,
   isBulletMarker,
   isOrderedDelimiter,
   keepMarkerIn,
+  markerContextOf,
   withMeta,
 } from '../__internal__'
 
@@ -108,8 +111,10 @@ export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
         toMarkdownExtensions?: unknown[]
         micromarkExtensions?: FromMarkdownOptions['extensions']
         fromMarkdownExtensions?: FromMarkdownOptions['mdastExtensions']
+        markerContext?: MarkerContext
       }
       data.toMarkdownExtensions ??= []
+      const context = markerContextOf(data)
       // Read markdown back the way the editor reads it, with the
       // extensions of every plugin, also the ones added after this one.
       const parse = (markdown: string) =>
@@ -122,10 +127,10 @@ export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
       // before this plugin.
       data.toMarkdownExtensions.unshift({
         handlers: {
-          strong: attentionHandler('strong', 2),
-          emphasis: attentionHandler('emphasis', 1),
-          paragraph: keepMarkerIn(defaultHandlers.paragraph, parse),
-          heading: keepMarkerIn(defaultHandlers.heading, parse),
+          strong: attentionHandler('strong', 2, context),
+          emphasis: attentionHandler('emphasis', 1, context),
+          paragraph: keepMarkerIn(defaultHandlers.paragraph, parse, context),
+          heading: keepMarkerIn(defaultHandlers.heading, parse, context),
           ...(list ? { list: listHandler } : {}),
         },
       })
