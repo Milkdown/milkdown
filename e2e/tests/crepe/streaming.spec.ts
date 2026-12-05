@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { expect, test } from '@playwright/test'
 
@@ -26,6 +26,18 @@ async function simulateStream(
     await page.evaluate((t) => window.__pushChunk__(t), token)
     if (delayMs > 0) await page.waitForTimeout(delayMs)
   }
+}
+
+/// Click `target` and move the cursor to the start of its line.
+///
+/// ProseMirror treats a cursor at the start of the document within 200ms
+/// of focus as the browser resetting the selection on focus, and puts the
+/// selection of the state back. A `Home` right after the click is undone
+/// then when the line is the first one, so wait until that time is over.
+async function clickLineStart(page: Page, target: Locator) {
+  await target.click()
+  await page.waitForTimeout(250)
+  await page.keyboard.press('Home')
 }
 
 /// Wait for the streaming flush to apply by checking that the editor
@@ -328,8 +340,7 @@ test.describe('insert-at-cursor', () => {
 
     // Click at the start of second paragraph to place cursor between them
     const editor = page.locator('.editor')
-    await editor.locator('p').last().click()
-    await page.keyboard.press('Home')
+    await clickLineStart(page, editor.locator('p').last())
     await waitNextFrame(page)
 
     await simulateStream(page, ['Middle content.'], { insertAt: 'cursor' })
@@ -561,8 +572,7 @@ test.describe('replace-selection', () => {
 
     // Select "world" by keyboard: Home → move right 6 → shift-select 5
     const editor = page.locator('.editor')
-    await editor.locator('p').first().click()
-    await page.keyboard.press('Home')
+    await clickLineStart(page, editor.locator('p').first())
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight')
     await page.keyboard.down('Shift')
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight')
@@ -589,8 +599,7 @@ test.describe('replace-selection', () => {
     // document on a macOS browser and to the end of the line on Linux
     // and Windows, which makes the test platform-dependent.
     const editor = page.locator('.editor')
-    await editor.locator('p').nth(1).click()
-    await page.keyboard.press('Home')
+    await clickLineStart(page, editor.locator('p').nth(1))
     await page.keyboard.down('Shift')
     for (let i = 0; i < 'Middle paragraph.'.length; i++) {
       await page.keyboard.press('ArrowRight')
@@ -620,8 +629,7 @@ test.describe('replace-selection', () => {
 
     // Select "this text"
     const editor = page.locator('.editor')
-    await editor.locator('p').first().click()
-    await page.keyboard.press('Home')
+    await clickLineStart(page, editor.locator('p').first())
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight')
     await page.keyboard.down('Shift')
     for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight')
@@ -647,8 +655,7 @@ test.describe('replace-selection', () => {
 
     // Place cursor without selecting (collapsed selection)
     const editor = page.locator('.editor')
-    await editor.locator('p').first().click()
-    await page.keyboard.press('Home')
+    await clickLineStart(page, editor.locator('p').first())
     for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight')
     await waitNextFrame(page)
 
