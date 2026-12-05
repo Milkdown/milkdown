@@ -280,7 +280,11 @@ export class BlockService {
     if (stale && stale.$from.doc !== view.state.doc) {
       this.#syncActive(event.clientY)
       const grabbed = this.#active?.node.eq(stale.node) === true
-      if (!grabbed || !this.#createSelection()) {
+      // Selecting the block dispatches a transaction, which the host or a
+      // plugin can answer with a change of the document. The selection is
+      // then stale once more: cancel instead of looking again.
+      const selection = grabbed ? this.#createSelection() : null
+      if (!selection || selection.$from.doc !== view.state.doc) {
         this.#activeSelection = null
         event.preventDefault()
         return
