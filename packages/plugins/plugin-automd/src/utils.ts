@@ -23,7 +23,8 @@ export function keepLink(str: string) {
     let match = text.match(regexp)
     while (match && match.groups) {
       const { span } = match.groups
-      text = text.replace(regexp, span as string)
+      // A callback, since a URL may hold a replacement pattern such as `$&`.
+      text = text.replace(regexp, () => span as string)
 
       match = text.match(regexp)
     }
