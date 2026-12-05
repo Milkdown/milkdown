@@ -1,15 +1,21 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/transformer'
+import type { Options as FromMarkdownOptions } from 'mdast-util-from-markdown'
 import type { Handle } from 'mdast-util-to-markdown'
 
 import { $remark } from '@milkdown/utils'
+import { fromMarkdown } from 'mdast-util-from-markdown'
 import { defaultHandlers } from 'mdast-util-to-markdown'
 import { visit } from 'unist-util-visit'
+
+import type { MarkerContext } from '../__internal__'
 
 import {
   attentionHandler,
   isBulletMarker,
   isOrderedDelimiter,
+  keepMarkerIn,
+  markerContextOf,
   withMeta,
 } from '../__internal__'
 
@@ -77,6 +83,12 @@ export const keepsListMarker = (ctx: Ctx) =>
 /// handlers are an extension, so a handler from another remark plugin or
 /// from `remarkStringifyOptionsCtx` takes over.
 ///
+/// A strong node or an emphasis node takes the other marker only where
+/// its own marker does not read back, as for `__a__` right before `_b_`.
+/// The plugin writes a paragraph and a heading with the marker of each
+/// mark first, and reads the markdown back with the extensions of the
+/// editor to check it.
+///
 /// A list keeps the marker that the markdown has, whatever the `bullet`
 /// and `bulletOrdered` options of `remarkStringifyOptionsCtx` are. These
 /// options are for a list with no marker, for example one that a command
@@ -95,15 +107,30 @@ export const remarkMarker = $remark<'remarkMarker', RemarkMarkerOptions>(
   () =>
     function (options) {
       const list = options?.list !== false
-      const data = this.data() as { toMarkdownExtensions?: unknown[] }
+      const data = this.data() as {
+        toMarkdownExtensions?: unknown[]
+        micromarkExtensions?: FromMarkdownOptions['extensions']
+        fromMarkdownExtensions?: FromMarkdownOptions['mdastExtensions']
+        markerContext?: MarkerContext
+      }
       data.toMarkdownExtensions ??= []
+      const context = markerContextOf(data)
+      // Read markdown back the way the editor reads it, with the
+      // extensions of every plugin, also the ones added after this one.
+      const parse = (markdown: string) =>
+        fromMarkdown(markdown, {
+          extensions: data.micromarkExtensions,
+          mdastExtensions: data.fromMarkdownExtensions,
+        })
       // A later extension wins. Put this one first, so a handler from any
       // other remark plugin takes over, also from one that was added
       // before this plugin.
       data.toMarkdownExtensions.unshift({
         handlers: {
-          strong: attentionHandler('strong', 2),
-          emphasis: attentionHandler('emphasis', 1),
+          strong: attentionHandler('strong', 2, context),
+          emphasis: attentionHandler('emphasis', 1, context),
+          paragraph: keepMarkerIn(defaultHandlers.paragraph, parse, context),
+          heading: keepMarkerIn(defaultHandlers.heading, parse, context),
           ...(list ? { list: listHandler } : {}),
         },
       })

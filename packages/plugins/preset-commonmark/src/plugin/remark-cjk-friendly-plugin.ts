@@ -5,7 +5,9 @@ import { defaultHandlers } from 'mdast-util-to-markdown'
 import { cjkFriendlyAttention } from 'mdast-util-to-markdown-cjk-friendly/phrasing'
 import { cjkFriendlyExtension } from 'micromark-extension-cjk-friendly'
 
-import { attentionHandler, withMeta } from '../__internal__'
+import type { MarkerContext } from '../__internal__'
+
+import { attentionHandler, markerContextOf, withMeta } from '../__internal__'
 
 type Extension = {
   extensions?: Extension[]
@@ -30,17 +32,21 @@ const findHandler = (
     undefined
   )
 
-const strong = cjkFriendlyAttention(attentionHandler('strong', 2))
-const emphasis = cjkFriendlyAttention(attentionHandler('emphasis', 1))
-
-// The library checks the markers with its own rules once one of its
-// handlers ran for a document. It has no handler that does only that, so
-// this one writes nothing.
-const useCjkRules = cjkFriendlyAttention(
-  Object.assign((() => '') as Handle, {
-    attention: attentionHandler('strong', 2).attention,
-  })
-)
+// The handlers of the library for strong nodes and emphasis nodes. They
+// share the marker context of the processor with `remarkMarker`, so a
+// mark keeps its marker the same way.
+const cjkHandlers = (context: MarkerContext) => ({
+  strong: cjkFriendlyAttention(attentionHandler('strong', 2, context)),
+  emphasis: cjkFriendlyAttention(attentionHandler('emphasis', 1, context)),
+  // The library checks the markers with its own rules once one of its
+  // handlers ran for a document. It has no handler that does only that,
+  // so this one writes nothing.
+  useCjkRules: cjkFriendlyAttention(
+    Object.assign((() => '') as Handle, {
+      attention: attentionHandler('strong', 2, context).attention,
+    })
+  ),
+})
 
 /// This plugin makes a strong mark and an emphasis mark work next to
 /// Chinese, Japanese and Korean text.
@@ -80,7 +86,11 @@ export const remarkCjkFriendlyPlugin = $remark(
       const data = this.data() as {
         micromarkExtensions?: unknown[]
         toMarkdownExtensions?: Extension[]
+        markerContext?: MarkerContext
       }
+      const { strong, emphasis, useCjkRules } = cjkHandlers(
+        markerContextOf(data)
+      )
       data.micromarkExtensions ??= []
       data.micromarkExtensions.push(cjkFriendlyExtension())
 

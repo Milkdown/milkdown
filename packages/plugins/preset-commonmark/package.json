@@ -45,6 +45,7 @@
     "@milkdown/prose": "workspace:*",
     "@milkdown/transformer": "workspace:*",
     "@milkdown/utils": "workspace:*",
+    "mdast-util-from-markdown": "^2.0.0",
     "mdast-util-to-markdown": "^2.2.0",
     "mdast-util-to-markdown-cjk-friendly": "^1.0.2",
     "micromark-extension-cjk-friendly": "^2.0.2",

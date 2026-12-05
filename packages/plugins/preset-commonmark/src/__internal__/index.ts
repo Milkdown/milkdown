@@ -1,4 +1,9 @@
-export { attentionHandler } from './attention-handler'
+export {
+  attentionHandler,
+  keepMarkerIn,
+  markerContextOf,
+} from './attention-handler'
+export type { MarkerContext } from './attention-handler'
 export { cloneLeaf } from './clone-node'
 export { EMPTY_LINE_PLACEHOLDER, isBrHtmlValue } from './empty-line-br'
 export { isBulletMarker, isOrderedDelimiter } from './list-marker'
