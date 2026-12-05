@@ -1,7 +1,8 @@
-import { editorViewCtx, parserCtx } from '@milkdown/core'
+import { editorViewCtx, parserCtx, serializerCtx } from '@milkdown/core'
 import { getMarkdown } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
+import { emphasisSchema, strongSchema } from '..'
 import { roundTrip, withEditor } from './test-utils'
 
 // https://github.com/Milkdown/milkdown/issues/2403
@@ -52,5 +53,80 @@ describe('nested mark round-trip (#2403)', () => {
         ).toBe(true)
       })
     })
+  })
+})
+
+// A mark keeps its marker where the marker reads back, and takes the
+// other marker only where its own marker would not read back. Such marks
+// come from an edit, as the markdown of a parsed document reads back.
+describe('marks next to a mark with the same marker', () => {
+  type Mark = ['strong' | 'emphasis', '*' | '_']
+  type Part = [text: string, marks: Mark[]]
+
+  const build = (parts: Part[]) =>
+    withEditor('', (editor) =>
+      editor.action((ctx) => {
+        const schema = ctx.get(parserCtx)('').type.schema
+        const types = {
+          strong: strongSchema.type(ctx),
+          emphasis: emphasisSchema.type(ctx),
+        }
+        const doc = schema.node('doc', null, [
+          schema.node(
+            'paragraph',
+            null,
+            parts.map(([text, marks]) =>
+              schema.text(
+                text,
+                marks.map(([type, marker]) => types[type].create({ marker }))
+              )
+            )
+          ),
+        ])
+        const markdown = ctx.get(serializerCtx)(doc)
+        const parsed = ctx.get(parserCtx)(markdown)
+        // The text and the kind of its marks, without the marker.
+        const marks = (node: typeof doc) => {
+          const result: string[] = []
+          node.descendants((child) => {
+            if (child.isText)
+              result.push(
+                `${child.text}:${child.marks.map((m) => m.type.name)}`
+              )
+          })
+          return result.join('|')
+        }
+        return {
+          markdown,
+          same: parsed.eq(doc),
+          sameMarks: marks(parsed) === marks(doc),
+        }
+      })
+    )
+
+  it('takes the other marker where its own does not read back', async () => {
+    // `__a___b_` is plain text: `_` does not open or close inside a word.
+    const { markdown, sameMarks } = await build([
+      ['a', [['strong', '_']]],
+      ['b', [['emphasis', '_']]],
+    ])
+    expect(markdown).toBe('__a__*b*\n')
+    expect(sameMarks, markdown).toBe(true)
+  })
+
+  it('keeps the marker where it reads back', async () => {
+    const { markdown, same } = await build([
+      ['a ', [['emphasis', '*']]],
+      [
+        'b',
+        [
+          ['emphasis', '*'],
+          ['strong', '*'],
+        ],
+      ],
+      [' c', []],
+    ])
+    expect(same, markdown).toBe(true)
+    expect(markdown).toBe('*a **b*** c\n')
   })
 })

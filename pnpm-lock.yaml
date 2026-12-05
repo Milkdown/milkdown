@@ -1046,6 +1046,9 @@ importers:
       '@milkdown/utils':
         specifier: workspace:*
         version: link:../../utils
+      mdast-util-from-markdown:
+        specifier: ^2.0.0
+        version: 2.0.3(supports-color@7.2.0)
       mdast-util-to-markdown:
         specifier: ^2.2.0
         version: 2.2.0
