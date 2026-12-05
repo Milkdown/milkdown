@@ -13,7 +13,14 @@ import {
 import { exitCode } from '@milkdown/prose/commands'
 import { redo, undo } from '@milkdown/prose/history'
 import { TextSelection } from '@milkdown/prose/state'
-import { createApp, ref, watchEffect, type App, type WatchHandle } from 'vue'
+import {
+  createApp,
+  ref,
+  watchEffect,
+  type App,
+  type Ref,
+  type WatchHandle,
+} from 'vue'
 
 import type { CodeBlockConfig } from '../config'
 import type { LanguageLoader } from './loader'
@@ -71,6 +78,11 @@ export class CodeMirrorBlock implements NodeView {
   private languageName: string = ''
   private disposeSelectedWatcher: WatchHandle
   private teardownTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * Whether only the preview is shown. It lives here, not in the block UI,
+   * so that it survives a teardown. Set on the first mount.
+   */
+  private previewOnlyMode: Ref<boolean> | null = null
 
   private readonly languageConf: Compartment
   private readonly readOnlyConf: Compartment
@@ -172,6 +184,7 @@ export class CodeMirrorBlock implements NodeView {
 
       this.app = this.createApp()
       this.app.mount(this.dom)
+      this.releaseHeight()
     } catch (error) {
       // Don't rethrow. The caller can be ProseMirror in the middle of a
       // state update, or the shared intersection observer, which would
@@ -196,12 +209,30 @@ export class CodeMirrorBlock implements NodeView {
     // Don't tear down if the user is focused on this block
     if (this.cm.hasFocus || this.selected.value) return
 
+    const { height } = this.dom.getBoundingClientRect()
+
     this.app.unmount()
     this.cm.destroy()
     this.initialized = false
     this.languageName = ''
 
     this.renderPlaceholder()
+    this.holdHeight(height)
+  }
+
+  /**
+   * Keep the height of the torn down block, so that the document does not
+   * jump when the placeholder is shorter or taller than the block UI.
+   */
+  private holdHeight(height: number) {
+    if (height <= 0) return
+    this.dom.style.boxSizing = 'border-box'
+    this.dom.style.minHeight = `${height}px`
+  }
+
+  private releaseHeight() {
+    this.dom.style.removeProperty('box-sizing')
+    this.dom.style.removeProperty('min-height')
   }
 
   private scheduleTeardown() {
@@ -253,11 +284,15 @@ export class CodeMirrorBlock implements NodeView {
   }
 
   private createApp = () => {
+    this.previewOnlyMode ??= ref(
+      this.config.previewOnlyByDefault ?? !this.view.editable
+    )
     const app = createApp(CodeBlock, {
       text: this.text,
       selected: this.selected,
       codemirror: this.cm,
       language: this.language,
+      previewOnlyMode: this.previewOnlyMode,
       getAllLanguages: this.getAllLanguages,
       getReadOnly: () => !this.view.editable,
       setLanguage: this.setLanguage,
@@ -387,8 +422,10 @@ export class CodeMirrorBlock implements NodeView {
       const code = this.dom.querySelector(
         '.milkdown-code-block-placeholder code'
       )
-      if (code) {
+      if (code && code.textContent !== node.textContent) {
         code.textContent = node.textContent
+        // The kept height belongs to the old content.
+        this.releaseHeight()
       }
       return true
     }

@@ -29,6 +29,7 @@ export type CodeBlockProps = {
   getReadOnly: () => boolean
   codemirror: CodeMirror
   language: Ref<string>
+  previewOnlyMode: Ref<boolean>
   getAllLanguages: () => Array<LanguageInfo>
   setLanguage: (language: string) => void
   config: Omit<CodeBlockConfig, 'languages' | 'extensions'>
@@ -56,6 +57,10 @@ export const CodeBlock = defineComponent<CodeBlockProps>({
       type: Object,
       required: true,
     },
+    previewOnlyMode: {
+      type: Object,
+      required: true,
+    },
     getAllLanguages: {
       type: Function,
       required: true,
@@ -70,9 +75,7 @@ export const CodeBlock = defineComponent<CodeBlockProps>({
     },
   },
   setup(props) {
-    const previewOnlyByDefault =
-      props.config.previewOnlyByDefault ?? props.getReadOnly()
-    const previewOnlyMode = ref(previewOnlyByDefault)
+    const previewOnlyMode = props.previewOnlyMode
     const codemirrorHostRef = ref<HTMLDivElement>()
     const preview = ref<null | string | HTMLElement>(null)
 
