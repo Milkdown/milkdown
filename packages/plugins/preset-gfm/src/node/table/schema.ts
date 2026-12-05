@@ -35,11 +35,14 @@ const originalSchema = tableNodes({
   tableGroup: 'block',
   cellContent: 'paragraph',
   cellAttributes: {
+    // A column of a GFM table can have no alignment (`| --- |`), and its
+    // cells then have a `null` alignment. Such a cell gets no inline style, so
+    // the style sheet of the host decides how it looks.
     alignment: {
       default: 'left',
       getFromDOM: (dom) => dom.style.textAlign || 'left',
       setDOMAttr: (value, attrs) => {
-        attrs.style = `text-align: ${value || 'left'}`
+        if (value) attrs.style = `text-align: ${value}`
       },
     },
   },
