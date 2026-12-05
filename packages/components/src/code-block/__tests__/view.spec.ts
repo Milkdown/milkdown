@@ -240,3 +240,84 @@ describe('CodeMirrorBlock component errors', () => {
     await expect(editor.destroy()).resolves.toBe(editor)
   })
 })
+
+describe('CodeMirrorBlock teardown', () => {
+  const renderPreview = () => '<p>preview</p>'
+  const hostOf = (dom: HTMLElement) =>
+    dom.querySelector<HTMLElement>('.codemirror-host')
+
+  async function tearDown(dom: HTMLElement) {
+    setVisible(dom, false)
+    vi.advanceTimersByTime(CodeMirrorBlock.TEARDOWN_DELAY)
+    await nextTick()
+  }
+
+  async function remount(dom: HTMLElement) {
+    setVisible(dom, true)
+    await nextTick()
+  }
+
+  it('keeps the preview only mode after a teardown', async () => {
+    vi.useFakeTimers()
+    const { dom } = await createEditor({ renderPreview })
+    await remount(dom)
+    expect(hostOf(dom)?.classList.contains('hidden')).toBe(false)
+
+    dom.querySelector<HTMLElement>('.preview-toggle-button')!.click()
+    await nextTick()
+    expect(hostOf(dom)?.classList.contains('hidden')).toBe(true)
+
+    await tearDown(dom)
+    expect(placeholderOf(dom)).not.toBeNull()
+
+    await remount(dom)
+    expect(hostOf(dom)?.classList.contains('hidden')).toBe(true)
+  })
+
+  it('keeps the code visible after a teardown when it was shown', async () => {
+    vi.useFakeTimers()
+    const { dom } = await createEditor({
+      renderPreview,
+      previewOnlyByDefault: true,
+    })
+    await remount(dom)
+    expect(hostOf(dom)?.classList.contains('hidden')).toBe(true)
+
+    dom.querySelector<HTMLElement>('.preview-toggle-button')!.click()
+    await nextTick()
+
+    await tearDown(dom)
+    await remount(dom)
+    expect(hostOf(dom)?.classList.contains('hidden')).toBe(false)
+  })
+
+  it('keeps the height of the block while it is torn down', async () => {
+    vi.useFakeTimers()
+    const { dom } = await createEditor({ renderPreview })
+    await remount(dom)
+    dom.getBoundingClientRect = () => ({ height: 120 }) as DOMRect
+
+    await tearDown(dom)
+    expect(placeholderOf(dom)).not.toBeNull()
+    expect(dom.style.minHeight).toBe('120px')
+    expect(dom.style.boxSizing).toBe('border-box')
+
+    await remount(dom)
+    expect(placeholderOf(dom)).toBeNull()
+    expect(dom.style.minHeight).toBe('')
+    expect(dom.style.boxSizing).toBe('')
+  })
+
+  it('drops the kept height when the content changes while torn down', async () => {
+    vi.useFakeTimers()
+    const { view, dom } = await createEditor({ renderPreview })
+    await remount(dom)
+    dom.getBoundingClientRect = () => ({ height: 120 }) as DOMRect
+    await tearDown(dom)
+
+    view.dispatch(view.state.tr.insertText('// ', 1))
+
+    expect(placeholderOf(dom)?.textContent).toBe('// const a = 1')
+    expect(dom.style.minHeight).toBe('')
+  })
+})
