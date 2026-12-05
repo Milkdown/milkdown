@@ -19,6 +19,25 @@ import { $prose } from '@milkdown/utils'
 import { isPureText } from './__internal__/is-pure-text'
 import { withMeta } from './__internal__/with-meta'
 
+// The language modes of VSCode whose text is not code.
+function isProseLanguage(language: string | null) {
+  return language === 'markdown' || language === 'plaintext'
+}
+
+// VSCode describes a copied selection in `vscode-editor-data`. Another app
+// can write anything there, so data that does not parse is ignored.
+function readVSCodeLanguage(clipboardData: DataTransfer): string | null {
+  const data = clipboardData.getData('vscode-editor-data')
+  if (!data) return null
+
+  try {
+    const mode: unknown = JSON.parse(data)?.mode
+    return typeof mode === 'string' && mode.length > 0 ? mode : null
+  } catch {
+    return null
+  }
+}
+
 function dispatchPasteSlice(view: EditorView, slice: Slice): boolean {
   const node = isTextOnlySlice(slice)
   if (node) {
@@ -79,29 +98,28 @@ export const clipboard = $prose((ctx) => {
 
         const text = clipboardData.getData('text/plain')
 
-        // if is copied from vscode, try to create a code block
-        const vscodeData = clipboardData.getData('vscode-editor-data')
-        if (vscodeData) {
-          const data = JSON.parse(vscodeData)
-          const language = data?.mode
-          if (text && language) {
-            const { tr } = view.state
-            const codeBlock = getNodeFromSchema('code_block', schema)
+        // Text copied from VSCode in a programming language becomes a code
+        // block. Markdown and plain text are prose, and are parsed as
+        // markdown. The HTML next to them is only syntax highlighting.
+        const language = readVSCodeLanguage(clipboardData)
+        const isProse = isProseLanguage(language)
+        if (text && language && !isProse) {
+          const { tr } = view.state
+          const codeBlock = getNodeFromSchema('code_block', schema)
 
-            tr.replaceSelectionWith(codeBlock.create({ language }))
-              .setSelection(
-                TextSelection.near(
-                  tr.doc.resolve(Math.max(0, tr.selection.from - 2))
-                )
+          tr.replaceSelectionWith(codeBlock.create({ language }))
+            .setSelection(
+              TextSelection.near(
+                tr.doc.resolve(Math.max(0, tr.selection.from - 2))
               )
-              .insertText(text.replace(/\r\n?/g, '\n'))
+            )
+            .insertText(text.replace(/\r\n?/g, '\n'))
 
-            view.dispatch(tr)
-            return true
-          }
+          view.dispatch(tr)
+          return true
         }
 
-        const html = clipboardData.getData('text/html')
+        const html = isProse ? '' : clipboardData.getData('text/html')
         if (html.length === 0 && text.length === 0) return false
 
         // Present HTML brings a pre-processed Slice from ProseMirror.

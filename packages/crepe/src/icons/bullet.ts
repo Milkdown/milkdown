@@ -5,13 +5,6 @@ export const bulletIcon = `
     height="24"
     viewBox="0 0 24 24"
   >
-    <g clip-path="url(#clip0_952_6527)">
-      <circle cx="12" cy="12" r="3" />
-    </g>
-    <defs>
-      <clipPath id="clip0_952_6527">
-        <rect width="24" height="24" />
-      </clipPath>
-    </defs>
+    <circle cx="12" cy="12" r="3" />
   </svg>
 `

@@ -49,6 +49,41 @@ test('paste code from vscode', async ({ page }) => {
   await expect(page.locator('.editor pre code')).toHaveText('const a = 1;')
 })
 
+test('paste markdown from vscode', async ({ page }) => {
+  await focusEditor(page)
+  await paste(page, {
+    'text/plain': '# Heading\n\nSome **bold** text',
+    'text/html':
+      '<div style="font-family: monospace"><div><span># Heading</span></div><br><div><span>Some **bold** text</span></div></div>',
+    'vscode-editor-data': JSON.stringify({ mode: 'markdown' }),
+  })
+
+  await expect(page.locator('.editor pre')).toHaveCount(0)
+  expect(await getMarkdown(page)).toBe('# Heading\n\nSome **bold** text\n')
+})
+
+test('paste plain text from vscode', async ({ page }) => {
+  await focusEditor(page)
+  await paste(page, {
+    'text/plain': 'Just a sentence',
+    'vscode-editor-data': JSON.stringify({ mode: 'plaintext' }),
+  })
+
+  await expect(page.locator('.editor pre')).toHaveCount(0)
+  expect(await getMarkdown(page)).toBe('Just a sentence\n')
+})
+
+test('paste with broken vscode data', async ({ page }) => {
+  await focusEditor(page)
+  await paste(page, {
+    'text/plain': 'Some **bold** text',
+    'vscode-editor-data': '{not json',
+  })
+
+  await expect(page.locator('.editor pre')).toHaveCount(0)
+  expect(await getMarkdown(page)).toBe('Some **bold** text\n')
+})
+
 test('paste html', async ({ page }) => {
   await focusEditor(page)
   await paste(page, {

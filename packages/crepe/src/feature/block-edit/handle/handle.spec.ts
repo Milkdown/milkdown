@@ -3,6 +3,7 @@ import type * as BlockModule from '@milkdown/kit/plugin/block'
 import type { ActiveNode, BlockProvider } from '@milkdown/kit/plugin/block'
 
 import { editorViewCtx } from '@milkdown/kit/core'
+import { blockConfig } from '@milkdown/kit/plugin/block'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { Crepe } from '../../../core'
@@ -72,5 +73,25 @@ describe('block handle', () => {
     expect(getHandle()).toBeEmptyDOMElement()
     await crepe.destroy()
     expect(getHandle()).toBeNull()
+  })
+
+  test('leaves an inline formula to its block', async () => {
+    const crepe = new Crepe({ defaultValue: 'Hello $x$ world' })
+    await crepe.create()
+    const { ctx } = crepe.editor
+    const { doc } = ctx.get(editorViewCtx).state
+    const { filterNodes } = ctx.get(blockConfig.key)
+
+    let formula = -1
+    doc.descendants((node, pos) => {
+      if (node.type.name === 'math_inline') formula = pos
+    })
+    expect(formula).toBeGreaterThan(0)
+
+    // The pointer is on the formula: the lookup has to move to the paragraph.
+    expect(filterNodes(doc.resolve(formula), doc.nodeAt(formula)!)).toBe(false)
+    expect(filterNodes(doc.resolve(0), doc.firstChild!)).toBe(true)
+
+    await crepe.destroy()
   })
 })
