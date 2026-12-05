@@ -275,11 +275,13 @@ export class BlockService {
     // The document can change between mousedown and dragstart, by a remote
     // edit or by the host. The selection of mousedown then points into the
     // old document. Look for the block under the pointer again, as mousedown
-    // does, and cancel the drag when no block is there.
+    // does, and cancel the drag unless the block that was grabbed is there.
     const stale = this.#activeSelection
     if (stale && stale.$from.doc !== view.state.doc) {
       this.#syncActive(event.clientY)
-      if (!this.#createSelection()) {
+      const grabbed = this.#active?.node.eq(stale.node) === true
+      if (!grabbed || !this.#createSelection()) {
+        this.#activeSelection = null
         event.preventDefault()
         return
       }
@@ -292,7 +294,7 @@ export class BlockService {
     if (event.dataTransfer && selection) {
       const slice = selection.content()
       // A read-only editor only lets a block be dragged out: the drag is a
-      // copy, also when the editor becomes editable before the drop.
+      // copy.
       const move = view.editable
       event.dataTransfer.effectAllowed = move ? 'copyMove' : 'copy'
       const { dom, text } = view.serializeForClipboard(slice)
@@ -309,11 +311,15 @@ export class BlockService {
       // the move deletes that node. Without it prosemirror falls back to
       // `tr.deleteSelection()` on the live selection at drop time, which
       // can strip the text and leave an empty block.
-      const dragging: Dragging = {
-        slice,
-        move,
-        node: move ? selection : undefined,
-      }
+      //
+      // Prosemirror decides at drop time whether a drag moves, from the
+      // drop event alone. A drag out of a read-only editor leaves no
+      // `view.dragging`, so a drop into this editor, once it is editable
+      // again, inserts the data like a drop from outside and deletes
+      // nothing.
+      const dragging: Dragging | null = move
+        ? { slice, move, node: selection }
+        : null
       view.dragging = dragging
     }
   }
