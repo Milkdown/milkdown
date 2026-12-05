@@ -3,25 +3,7 @@ import type { EditorState } from '../../state'
 import type { Captured, Options } from './common'
 
 import { InputRule } from '../../inputrules'
-
-// `MarkSpec.code` declares that the content of a span is literal.
-// `prosemirror-inputrules` keys its own `inCodeMark` barrier off the same flag.
-function hasCodeMark(marks: readonly Mark[]) {
-  return marks.some((mark) => mark.type.spec.code)
-}
-
-function rangeHasCodeMark(state: EditorState, from: number, to: number) {
-  // `nodesBetween` on an empty range still visits the node containing the
-  // position, which would report a code mark that the range does not cover.
-  if (from >= to) return false
-
-  let found = false
-  state.doc.nodesBetween(from, to, (node) => {
-    if (node.isInline && hasCodeMark(node.marks)) found = true
-    return !found
-  })
-  return found
-}
+import { hasCodeMark, rangeHasCodeMark } from './code-mark'
 
 // The character being typed carries no marks of its own yet, so they have to be
 // inferred from the insertion point, exactly like the editor does when it

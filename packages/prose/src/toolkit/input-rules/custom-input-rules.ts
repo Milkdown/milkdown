@@ -4,6 +4,7 @@ import type { EditorView } from '../../view'
 
 import { Plugin, PluginKey } from '../../state'
 import { android, chrome } from '../browser'
+import { hasCodeMark, rangeHasCodeMark } from './code-mark'
 
 function run(
   view: EditorView,
@@ -16,7 +17,7 @@ function run(
   if (view.composing) return false
   const state = view.state
   const $from = state.doc.resolve(from)
-  if ($from.parent.type.spec.code) return false
+  const inCodeNode = Boolean($from.parent.type.spec.code)
   const textBefore =
     $from.parent.textBetween(
       Math.max(0, $from.parentOffset - 500),
@@ -34,12 +35,23 @@ function run(
         to: number
       ) => Transaction
       undoable?: boolean
+      inCode?: boolean | 'only'
+      inCodeMark?: boolean
     }
+    // The same barriers as `prosemirror-inputrules`: a rule runs in a code
+    // node only when it sets `inCode`, and it stays out of a code mark when it
+    // sets `inCodeMark: false`.
+    const skipCodeMark = matcher.inCodeMark === false
+    if (skipCodeMark && hasCodeMark($from.marks())) continue
+    if (inCodeNode ? !matcher.inCode : matcher.inCode === 'only') continue
+
     const match = matcher.match.exec(textBefore)
-    const tr =
-      match &&
-      match[0] &&
-      matcher.handler(state, match, from - (match[0].length - text.length), to)
+    if (!match || !match[0]) continue
+
+    const start = from - (match[0].length - text.length)
+    if (skipCodeMark && rangeHasCodeMark(state, start, $from.pos)) continue
+
+    const tr = matcher.handler(state, match, start, to)
     if (!tr) continue
     if (matcher.undoable !== false)
       tr.setMeta(plugin, { transform: tr, from, to, text })
