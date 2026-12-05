@@ -8,6 +8,9 @@ export const trailingPunctuationRegexp = /[.,:;!?\s\u2042\u2234\u2205]+$/
 export const keepLinkRegexp =
   /\[(?<span>((www|https:\/\/|http:\/\/)[^\s\]]+))]\((?<url>[^\s\]]+)\)/
 
+// A URL that the serializer wrote as an autolink: `<https://example.com>`.
+export const keepAutolinkRegexp = /<(?<span>(https:\/\/|http:\/\/)[^\s<>]+)>/
+
 export function punctuationRegexp(holePlaceholder: string) {
   return new RegExp(`\\\\(?=[^\\w\\s${holePlaceholder}\\\\]|_)`, 'g')
 }

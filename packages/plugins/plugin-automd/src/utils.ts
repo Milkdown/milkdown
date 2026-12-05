@@ -5,20 +5,28 @@ import type { SyncNodePlaceholder } from './config'
 import {
   asterisk,
   asteriskHolder,
+  keepAutolinkRegexp,
   keepLinkRegexp,
   punctuationRegexp,
   underline,
   underlineHolder,
 } from './regexp'
 
+// Turn a link whose text is a URL back into the bare URL, so that the parser
+// reads the URL again together with what is typed next to it. The serializer
+// writes such a link as `[url](href)`, or as `<url>` when the text and the
+// href are the same. Text typed right after a link is outside the link, so
+// both forms have to give way to the text that follows them.
 export function keepLink(str: string) {
   let text = str
-  let match = text.match(keepLinkRegexp)
-  while (match && match.groups) {
-    const { span } = match.groups
-    text = text.replace(keepLinkRegexp, span as string)
+  for (const regexp of [keepLinkRegexp, keepAutolinkRegexp]) {
+    let match = text.match(regexp)
+    while (match && match.groups) {
+      const { span } = match.groups
+      text = text.replace(regexp, span as string)
 
-    match = text.match(keepLinkRegexp)
+      match = text.match(regexp)
+    }
   }
   return text
 }
