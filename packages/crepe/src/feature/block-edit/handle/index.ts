@@ -16,6 +16,7 @@ import { createApp, type App } from 'vue'
 import type { BlockEditFeatureConfig } from '../index'
 
 import { menuIcon, plusIcon } from '../../../icons'
+import { mathInlineId } from '../../latex/constants'
 import { menuAPI } from '../menu'
 import { BlockHandle } from './component'
 
@@ -122,9 +123,13 @@ export function configureBlockHandle(
   config?: BlockEditFeatureConfig
 ) {
   ctx.set(blockConfig.key, {
-    filterNodes: (pos) => {
+    filterNodes: (pos, node) => {
+      // An inline formula is an atom: it is the node under the pointer, and
+      // never a parent of the position. The handle belongs to its block.
+      if (node.type.name === mathInlineId) return false
+
       const filter = findParent((node) =>
-        ['table', 'blockquote', 'math_inline'].includes(node.type.name)
+        ['table', 'blockquote'].includes(node.type.name)
       )(pos)
       if (filter) return false
 
