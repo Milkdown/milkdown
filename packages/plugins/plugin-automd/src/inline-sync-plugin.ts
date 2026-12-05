@@ -35,13 +35,14 @@ export const inlineSyncPlugin = $prose((ctx: Ctx) => {
         const meta = tr.getMeta(inlineSyncPluginKey)
         if (meta) return null
 
-        const context = getContextByState(ctx, newState)
-        if (!context) return null
-
+        // This change supersedes the sync that an earlier one asked for.
         if (requestId) {
           cancelAnimationFrame(requestId)
           requestId = null
         }
+
+        const context = getContextByState(ctx, newState)
+        if (!context) return null
 
         const { prevNode, nextNode, text } = context
 
