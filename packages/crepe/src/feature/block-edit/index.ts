@@ -19,6 +19,9 @@ import { configureMenu, menu, menuAPI } from './menu'
 interface BlockEditConfig {
   handleAddIcon: string
   handleDragIcon: string
+  /// Keep the block handle in a read-only editor, to drag a block out of
+  /// it. The button that adds a block is hidden there. `false` by default.
+  handleInReadonly: boolean
   buildMenu: (builder: GroupBuilder<SlashMenuItem>) => void
   /// Render the slash menu with the UI of the host, in place of the menu
   /// of Crepe. Crepe still decides when the menu opens, where it is, and

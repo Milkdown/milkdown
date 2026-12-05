@@ -197,17 +197,29 @@ function liftFirstListItem(ctx: Ctx): Command {
     // selection should be empty and at the start of the node
     if (!empty || $from.parentOffset !== 0) return false
 
+    const listItemType = listItemSchema.type(ctx)
     const parentItem = $from.node(-1)
-    if (parentItem.type !== listItemSchema.type(ctx)) return false
+    if (parentItem.type !== listItemType) return false
 
-    return joinBackward(state, dispatch, view)
+    if (joinBackward(state, dispatch, view)) return true
+
+    // `joinBackward` cannot take the first block out of an item that also
+    // holds a nested list, since the item would then start with a list. Lift
+    // the whole item instead. Without it no command handles the key, and the
+    // browser deletes on its own.
+    return liftListItem(listItemType)(state, dispatch)
   }
 }
 
-/// The command to remove list item **only if**:
+/// The command for a backspace at the start of a block in a list item.
 ///
-/// - Selection is at the start of the list item.
-/// - List item is the only child of the list.
+/// It joins the block with what is before it. That takes the block out of the
+/// list when it is the first block of the first item, and joins it to the
+/// item before otherwise. When the block cannot be joined, it lifts the list
+/// item.
+///
+/// It runs only when the selection is empty and at the start of a block that
+/// is a direct child of a list item.
 ///
 /// Most of the time, you shouldn't use this command directly.
 export const liftFirstListItemCommand = $command(

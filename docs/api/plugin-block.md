@@ -71,6 +71,7 @@ Editor.make()
 @blockSpec
 
 @blockConfig
+@BlockConfig
 
 @ActiveNode
 @DeriveContext

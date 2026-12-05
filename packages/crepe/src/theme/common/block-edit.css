@@ -32,6 +32,11 @@
         background: var(--crepe-color-selected);
       }
     }
+
+    /* A read-only editor keeps the handle only to drag a block out. */
+    &[data-readonly='true'] .operation-item.add {
+      display: none;
+    }
   }
 
   .milkdown-slash-menu {

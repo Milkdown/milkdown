@@ -16,10 +16,21 @@ export const defaultNodeFilter: FilterNodes = (pos) => {
   return true
 }
 
+/// The config of the block plugin.
+export interface BlockConfig {
+  /// A function to filter nodes that can be dragged.
+  filterNodes: FilterNodes
+  /// Whether the block handle also shows in a read-only editor.
+  /// A read-only editor takes no drop, so the handle then only drags a block
+  /// out of the editor. `false` by default.
+  showInReadonly?: boolean
+}
+
 /// A slice contains the block config.
 /// Possible properties:
 /// - `filterNodes`: A function to filter nodes that can be dragged.
-export const blockConfig = $ctx<{ filterNodes: FilterNodes }, 'blockConfig'>(
+/// - `showInReadonly`: Whether the block handle also shows in a read-only editor.
+export const blockConfig = $ctx<BlockConfig, 'blockConfig'>(
   { filterNodes: defaultNodeFilter },
   'blockConfig'
 )

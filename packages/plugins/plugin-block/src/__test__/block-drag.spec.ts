@@ -71,11 +71,12 @@ function itemTexts(view: EditorView) {
 }
 
 function createDataTransfer() {
+  const data = new Map<string, string>()
   return {
     effectAllowed: '',
-    clearData: () => {},
-    setData: () => {},
-    getData: () => '',
+    clearData: () => data.clear(),
+    setData: (type: string, value: string) => data.set(type, value),
+    getData: (type: string) => data.get(type) ?? '',
     setDragImage: () => {},
   }
 }
@@ -196,5 +197,133 @@ describe('block drag', () => {
     await new Promise((resolve) => setTimeout(resolve, 60))
 
     expect(view.dragging).toBeNull()
+  })
+
+  describe('when the document changes between mousedown and dragstart', () => {
+    // Another editor inserts an item at the top of the list: "item 2" moves
+    // from 11 to 21.
+    function insertAbove() {
+      view.dispatch(view.state.tr.insert(1, listItem('item 0')))
+    }
+
+    it('drags the block that is under the pointer now', () => {
+      insertAbove()
+      // The pointer is still on the handle of "item 2".
+      view.posAtCoords = () => ({
+        pos: SECOND_ITEM_PARAGRAPH + 11,
+        inside: SECOND_ITEM_PARAGRAPH + 10,
+        affinity: 0,
+      })
+      dispatchDragEvent(handle, 'dragstart', { clientY: 0 })
+
+      const { node } = (view.dragging ?? {}) as { node?: NodeSelection }
+      expect(node?.$from.doc).toBe(view.state.doc)
+      expect(node?.node.textContent).toBe('item 2')
+    })
+
+    it('cancels the drag when another block is under the pointer', () => {
+      insertAbove()
+      // "item 1" is now where "item 2" was.
+      view.posAtCoords = () => ({
+        pos: SECOND_ITEM_PARAGRAPH + 1,
+        inside: SECOND_ITEM_PARAGRAPH,
+        affinity: 0,
+      })
+      const selection = view.state.selection
+      const event = new Event('dragstart', { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: createDataTransfer(), clientY: 0 })
+      handle.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(view.dragging).toBeNull()
+      expect(view.state.selection.eq(selection)).toBe(true)
+    })
+
+    it('cancels the drag when selecting the block changes the document', () => {
+      insertAbove()
+      view.posAtCoords = () => ({
+        pos: SECOND_ITEM_PARAGRAPH + 11,
+        inside: SECOND_ITEM_PARAGRAPH + 10,
+        affinity: 0,
+      })
+      // The host answers the selection with a change of the document.
+      view.setProps({
+        dispatchTransaction: (tr) => {
+          view.updateState(view.state.apply(tr))
+          if (tr.selectionSet && !tr.docChanged)
+            view.updateState(
+              view.state.apply(view.state.tr.insert(1, listItem('item -1')))
+            )
+        },
+      })
+      const event = new Event('dragstart', { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: createDataTransfer(), clientY: 0 })
+      handle.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(view.dragging).toBeNull()
+      expect(view.dom.dataset.dragging).not.toBe('true')
+    })
+
+    it('cancels the drag when no block is under the pointer', () => {
+      insertAbove()
+      view.posAtCoords = () => null
+      const event = new Event('dragstart', { bubbles: true, cancelable: true })
+      Object.assign(event, { dataTransfer: createDataTransfer(), clientY: 0 })
+      handle.dispatchEvent(event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(view.dragging).toBeNull()
+      expect(view.dom.dataset.dragging).not.toBe('true')
+    })
+  })
+
+  describe('out of a read-only editor', () => {
+    beforeEach(() => {
+      view.setProps({ editable: () => false })
+    })
+
+    it('allows a copy only', () => {
+      const dataTransfer = createDataTransfer()
+      dispatchDragEvent(handle, 'dragstart', { dataTransfer })
+
+      expect(dataTransfer.effectAllowed).toBe('copy')
+      expect(dataTransfer.getData('text/plain')).toBe('item 2')
+      expect(view.dragging).toBeNull()
+    })
+
+    it('deletes nothing when the editor is editable again at the drop', () => {
+      const dataTransfer = createDataTransfer()
+      dispatchDragEvent(handle, 'dragstart', { dataTransfer })
+
+      view.setProps({ editable: () => true })
+      // The live selection is the text of "item 3", which a move without a
+      // recorded node would delete.
+      const { doc } = view.state
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(doc, SECOND_ITEM + 12, SECOND_ITEM + 18)
+        )
+      )
+      view.posAtCoords = () => ({
+        pos: FOURTH_ITEM_TEXT_END,
+        inside: FOURTH_ITEM_TEXT_END - 7,
+        affinity: 0,
+      })
+      dispatchDragEvent(view.dom, 'drop', {
+        dataTransfer,
+        clientX: 0,
+        clientY: 0,
+      })
+
+      // The data is inserted like a drop from outside: this schema reads no
+      // list item from HTML, so the text lands at the drop position.
+      expect(itemTexts(view)).toEqual([
+        'item 1',
+        'item 2',
+        'item 3',
+        'item 4item 2',
+      ])
+    })
   })
 })

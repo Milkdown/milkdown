@@ -22,6 +22,9 @@ export const linkSchema = $markSchema('link', (ctx) => ({
     href: { validate: 'string' },
     title: { default: null, validate: 'string|null' },
   },
+  // A link has a closed end. Text typed right after it stays outside it,
+  // and that is also the only way to leave a link that ends a block.
+  inclusive: false,
   parseDOM: [
     {
       tag: 'a[href]',

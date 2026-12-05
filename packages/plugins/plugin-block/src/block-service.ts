@@ -108,6 +108,18 @@ export class BlockService {
   }
 
   /// @internal
+  /// The handle follows the pointer in an editable editor, and in a read-only
+  /// one when the config asks for it.
+  #enabled = (view: EditorView): boolean => {
+    if (view.editable) return true
+    try {
+      return this.#ctx?.get(blockConfig.key).showInReadonly === true
+    } catch {
+      return false
+    }
+  }
+
+  /// @internal
   get #view() {
     return this.#ctx?.get(editorViewCtx)
   }
@@ -254,16 +266,41 @@ export class BlockService {
 
   /// @internal
   #handleDragStart = (event: DragEvent) => {
-    this.#dragging = true
-
     const view = this.#view
-    if (!view) return
+    if (!view) {
+      this.#dragging = true
+      return
+    }
+
+    // The document can change between mousedown and dragstart, by a remote
+    // edit or by the host. The selection of mousedown then points into the
+    // old document. Look for the block under the pointer again, as mousedown
+    // does, and cancel the drag unless the block that was grabbed is there.
+    const stale = this.#activeSelection
+    if (stale && stale.$from.doc !== view.state.doc) {
+      this.#syncActive(event.clientY)
+      const grabbed = this.#active?.node.eq(stale.node) === true
+      // Selecting the block dispatches a transaction, which the host or a
+      // plugin can answer with a change of the document. The selection is
+      // then stale once more: cancel instead of looking again.
+      const selection = grabbed ? this.#createSelection() : null
+      if (!selection || selection.$from.doc !== view.state.doc) {
+        this.#activeSelection = null
+        event.preventDefault()
+        return
+      }
+    }
+
+    this.#dragging = true
     view.dom.dataset.dragging = 'true'
 
     const selection = this.#activeSelection
     if (event.dataTransfer && selection) {
       const slice = selection.content()
-      event.dataTransfer.effectAllowed = 'copyMove'
+      // A read-only editor only lets a block be dragged out: the drag is a
+      // copy.
+      const move = view.editable
+      event.dataTransfer.effectAllowed = move ? 'copyMove' : 'copy'
       const { dom, text } = view.serializeForClipboard(slice)
       event.dataTransfer.clearData()
       event.dataTransfer.setData(
@@ -278,11 +315,15 @@ export class BlockService {
       // the move deletes that node. Without it prosemirror falls back to
       // `tr.deleteSelection()` on the live selection at drop time, which
       // can strip the text and leave an empty block.
-      const dragging: Dragging = {
-        slice,
-        move: true,
-        node: selection,
-      }
+      //
+      // Prosemirror decides at drop time whether a drag moves, from the
+      // drop event alone. A drag out of a read-only editor leaves no
+      // `view.dragging`, so a drop into this editor, once it is editable
+      // again, inserts the data like a drop from outside and deletes
+      // nothing.
+      const dragging: Dragging | null = move
+        ? { slice, move, node: selection }
+        : null
       view.dragging = dragging
     }
   }
@@ -325,7 +366,7 @@ export class BlockService {
 
   /// @internal
   #find = (view: EditorView, y: number): ActiveNode | null => {
-    if (!view.editable) return null
+    if (!this.#enabled(view)) return null
 
     const rect = view.dom.getBoundingClientRect()
     if (y < rect.top || y > rect.bottom) return null
@@ -347,7 +388,7 @@ export class BlockService {
 
   /// @internal
   mousemoveCallback = (view: EditorView, event: MouseEvent) => {
-    if (view.composing || !view.editable) return false
+    if (view.composing || !this.#enabled(view)) return false
 
     this.#mousemoveCallback(view, event)
 

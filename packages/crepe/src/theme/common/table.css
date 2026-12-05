@@ -10,6 +10,9 @@
       border: 1px solid
         color-mix(in srgb, var(--crepe-color-outline), transparent 80%);
       padding: 4px 16px;
+      /* A cell without an alignment has no inline style. Without this rule
+         the browser centers such a header cell. */
+      text-align: start;
       .ProseMirror-selectednode {
         background-color: transparent !important;
       }
