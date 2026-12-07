@@ -114,6 +114,13 @@ interface ListItemFeatureConfig {
   bulletIcon?: string // Custom bullet list icon
   checkBoxCheckedIcon?: string // Custom checked checkbox icon
   checkBoxUncheckedIcon?: string // Custom unchecked checkbox icon
+  // Numbering style for each level of nested ordered lists. The styles repeat
+  // for deeper levels. Default: ['decimal', 'lower-alpha', 'lower-roman'],
+  // which shows 1. → a. → i. Use ['decimal'] to number every level with digits.
+  // Display only: the markdown output keeps decimal numbers.
+  orderedListMarkers?: Array<
+    'decimal' | 'lower-alpha' | 'upper-alpha' | 'lower-roman' | 'upper-roman'
+  >
 }
 
 // Example:

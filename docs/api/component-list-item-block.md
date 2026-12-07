@@ -83,3 +83,24 @@ ctx.set(listItemBlockConfig.key, {
   },
 })
 ```
+
+## Nested ordered list numbering
+
+`formatOrderedLabel(label, depth, markers?)` formats an ordered label, such as `3.`, with a different numbering style for each level. By default it cycles through `decimal`, `lower-alpha` and `lower-roman` (`1.` → `a.` → `i.`). The available styles are `decimal`, `lower-alpha`, `upper-alpha`, `lower-roman` and `upper-roman`. Numbers that a style cannot show, such as 0, stay decimal.
+
+This only changes the display. The markdown output keeps decimal numbers.
+
+```typescript
+import {
+  formatOrderedLabel,
+  listItemBlockConfig,
+} from '@milkdown/components/list-item-block'
+
+ctx.set(listItemBlockConfig.key, {
+  renderLabel: ({ label, listType, checked, depth }) => {
+    if (checked != null) return checked ? '☑' : '□'
+    if (listType === 'bullet') return '•'
+    return formatOrderedLabel(label, depth, ['decimal', 'upper-alpha'])
+  },
+})
+```
