@@ -77,14 +77,20 @@ function collectDepths(doc: Node, type: NodeType) {
 // Returns a lookup for the depth of the list item at a position.
 // Resolving each item's position would scan the siblings at every level, so
 // the items of a wide list would cost quadratic time. One pass over the
-// document fills a map instead. The lookup keeps the map of the latest
-// document only. Each editor creates its own lookup.
+// document fills a map instead. The maps are keyed weakly by document, so a
+// document that is no longer used is not kept alive by its map. The view
+// plugin keeps the constructor of the last editor after that editor closes.
+// Each editor creates its own lookup.
 function createDepthLookup(type: NodeType) {
-  let cache: { doc: Node; depths: Map<number, number> } | undefined
+  const cache = new WeakMap<Node, Map<number, number>>()
   return (doc: Node, pos: number | undefined) => {
     if (pos == null) return 1
-    if (cache?.doc !== doc) cache = { doc, depths: collectDepths(doc, type) }
-    return cache.depths.get(pos) ?? 1
+    let depths = cache.get(doc)
+    if (!depths) {
+      depths = collectDepths(doc, type)
+      cache.set(doc, depths)
+    }
+    return depths.get(pos) ?? 1
   }
 }
 
