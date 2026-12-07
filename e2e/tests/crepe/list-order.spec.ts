@@ -50,3 +50,23 @@ test('normalizes a moved ordered item without changing preceding content', async
       '1. First item\n\n1) Second item\n\n2) Bullet one\n\n3) Bullet two\n'
   )
 })
+
+test('numbers nested ordered lists by level', async ({ page }) => {
+  await page.goto('/crepe/')
+  const editor = page.locator('.editor')
+  const markdown =
+    '1. one\n2. two\n   1. two a\n   2. two b\n      1. two b i\n      2. two b ii\n'
+  await setMarkdown(page, markdown)
+  await waitNextFrame(page)
+
+  await expect(editor.locator('.label.ordered')).toHaveText([
+    '1.',
+    '2.',
+    'a.',
+    'b.',
+    'i.',
+    'ii.',
+  ])
+  // The markers only change the display.
+  expect(await getMarkdown(page)).toBe(markdown)
+})

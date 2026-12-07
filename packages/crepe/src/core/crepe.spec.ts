@@ -4,6 +4,7 @@ import { LanguageDescription } from '@codemirror/language'
 import { languages as defaultLanguages } from '@codemirror/language-data'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { codeBlockConfig } from '@milkdown/kit/component/code-block'
+import { listItemBlockConfig } from '@milkdown/kit/component/list-item-block'
 import { afterEach, expect, test } from 'vitest'
 
 import { Crepe } from './crepe'
@@ -54,4 +55,30 @@ test('uses the default theme and languages when they are not given', async () =>
   expect(config.languages).toEqual(defaultLanguages)
   expect(config.extensions).toContain(oneDark)
   expect(config.searchPlaceholder).toBe('Find a language')
+})
+
+const renderOrderedLabel = (crepe: Crepe, depth: number) =>
+  crepe.editor.ctx.get(listItemBlockConfig.key).renderLabel({
+    label: '2.',
+    listType: 'ordered',
+    checked: null,
+    depth,
+  })
+
+test('numbers nested ordered lists with 1. → a. → i. by default', async () => {
+  const crepe = await createCrepe({})
+
+  expect([1, 2, 3, 4].map((depth) => renderOrderedLabel(crepe, depth))).toEqual(
+    ['2.', 'b.', 'ii.', '2.']
+  )
+})
+
+test('uses the ordered list markers in the list item config', async () => {
+  const crepe = await createCrepe({
+    featureConfigs: {
+      [Crepe.Feature.ListItem]: { orderedListMarkers: ['decimal'] },
+    },
+  })
+
+  expect(renderOrderedLabel(crepe, 2)).toBe('2.')
 })
