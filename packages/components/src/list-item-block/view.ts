@@ -1,4 +1,4 @@
-import type { Node } from '@milkdown/prose/model'
+import type { Node, NodeType } from '@milkdown/prose/model'
 import type { Selection } from '@milkdown/prose/state'
 import type { EditorView, NodeViewConstructor } from '@milkdown/prose/view'
 
@@ -55,16 +55,43 @@ function scheduleRestore(
   captures.set(item, selection)
 }
 
-// A top-level item has depth 1. Each list item that contains the item adds
-// one level. Other wrappers, such as a blockquote, do not add a level.
-function getDepth(view: EditorView, node: Node, pos: number | undefined) {
-  if (pos == null) return 1
-  const $pos = view.state.doc.resolve(pos)
-  let depth = 1
-  for (let d = $pos.depth; d > 0; d--) {
-    if ($pos.node(d).type === node.type) depth++
+// The depth of each list item in a document, by position. A top-level item
+// has depth 1. Each list item that contains the item adds one level. Other
+// wrappers, such as a blockquote, do not add a level.
+// Resolving each item's position would scan the siblings at every level, so
+// the items of a wide list would cost quadratic time. One pass over the
+// document fills the map instead. Each view keeps the map of its latest
+// document only.
+const depthCaches = new WeakMap<
+  EditorView,
+  { doc: Node; depths: Map<number, number> }
+>()
+
+function collectDepths(doc: Node, type: NodeType) {
+  const depths = new Map<number, number>()
+  const visit = (parent: Node, start: number, depth: number) => {
+    parent.forEach((child, offset) => {
+      // List items cannot be inside a textblock.
+      if (child.inlineContent || child.isLeaf) return
+      const pos = start + offset
+      const childDepth = child.type === type ? depth + 1 : depth
+      if (child.type === type) depths.set(pos, childDepth)
+      visit(child, pos + 1, childDepth)
+    })
   }
-  return depth
+  visit(doc, 0, 0)
+  return depths
+}
+
+function getDepth(view: EditorView, type: NodeType, pos: number | undefined) {
+  if (pos == null) return 1
+  const { doc } = view.state
+  let cache = depthCaches.get(view)
+  if (cache?.doc !== doc) {
+    cache = { doc, depths: collectDepths(doc, type) }
+    depthCaches.set(view, cache)
+  }
+  return cache.depths.get(pos) ?? 1
 }
 
 export const listItemBlockView = $view(
@@ -84,11 +111,13 @@ export const listItemBlockView = $view(
       const readonly = ref(!view.editable)
       const config = ctx.get(listItemBlockConfig.key)
       const selected = ref(false)
-      // Computed on first read and then cached. Resolving the position costs
-      // time in long lists, and most renderers never read the depth. A view
-      // keeps its depth: an item that moves to another level, or whose
-      // ancestor moves, gets a new parent and so a new view.
-      const depth = computed(() => getDepth(view, initialNode, getPos()))
+      // Computed on first read and then cached, because most renderers never
+      // read the depth. The cache is not invalidated: with the commonmark and
+      // gfm schemas, an item cannot change level without getting a new view.
+      // A custom schema that lets a list item be replaced by another node with
+      // the same content can make ProseMirror move the children's views over,
+      // and they then keep their old depth.
+      const depth = computed(() => getDepth(view, initialNode.type, getPos()))
       const setAttr = (attr: string, value: unknown) => {
         if (!view.editable) return
         const pos = getPos()
