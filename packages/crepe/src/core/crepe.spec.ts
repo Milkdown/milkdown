@@ -82,3 +82,35 @@ test('uses the ordered list markers in the list item config', async () => {
 
   expect(renderOrderedLabel(crepe, 2)).toBe('2.')
 })
+
+test('reads the depth only for ordered items that need it', async () => {
+  const readDepth = (
+    crepe: Crepe,
+    listType: string,
+    checked: boolean | null
+  ) => {
+    let read = false
+    crepe.editor.ctx.get(listItemBlockConfig.key).renderLabel({
+      label: '2.',
+      listType,
+      checked,
+      get depth() {
+        read = true
+        return 2
+      },
+    })
+    return read
+  }
+
+  const crepe = await createCrepe({})
+  expect(readDepth(crepe, 'bullet', null)).toBe(false)
+  expect(readDepth(crepe, 'ordered', true)).toBe(false)
+  expect(readDepth(crepe, 'ordered', null)).toBe(true)
+
+  const numbersOnly = await createCrepe({
+    featureConfigs: {
+      [Crepe.Feature.ListItem]: { orderedListMarkers: ['decimal'] },
+    },
+  })
+  expect(readDepth(numbersOnly, 'ordered', null)).toBe(false)
+})

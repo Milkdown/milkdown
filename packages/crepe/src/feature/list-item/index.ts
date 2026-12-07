@@ -31,16 +31,20 @@ export interface ListItemConfig {
 export type ListItemFeatureConfig = Partial<ListItemConfig>
 
 function configureListItem(ctx: Ctx, config?: ListItemFeatureConfig) {
+  const markers = config?.orderedListMarkers ?? defaultOrderedListMarkers
+  const numbersOnly = markers.every((marker) => marker === 'decimal')
+
   ctx.set(listItemBlockConfig.key, {
-    renderLabel: ({ label, listType, checked, depth }) => {
+    // `props.depth` is computed when it is read, so read it only for ordered
+    // items whose markers depend on it. Destructuring would read it for every
+    // item.
+    renderLabel: (props) => {
+      const { label, listType, checked } = props
       if (checked == null) {
         if (listType === 'bullet') return config?.bulletIcon ?? bulletIcon
+        if (numbersOnly) return label
 
-        return formatOrderedLabel(
-          label,
-          depth,
-          config?.orderedListMarkers ?? defaultOrderedListMarkers
-        )
+        return formatOrderedLabel(label, props.depth, markers)
       }
 
       if (checked) return config?.checkBoxCheckedIcon ?? checkBoxCheckedIcon
