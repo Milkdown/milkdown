@@ -21,7 +21,8 @@ type ListItemProps = {
   config: ListItemBlockConfig
   readonly: Ref<boolean>
   selected: Ref<boolean>
-  depth: Ref<number>
+  // Optional for direct mounts that predate it. Defaults to 1.
+  depth?: Ref<number>
   setAttr: <T extends keyof Attrs>(attr: T, value: Attrs[T]) => void
   onMount: (div: Element) => void
 }
@@ -54,7 +55,7 @@ export const ListItem = defineComponent<ListItemProps>({
     },
     depth: {
       type: Object,
-      required: true,
+      required: false,
     },
     setAttr: {
       type: Function,
@@ -99,7 +100,7 @@ export const ListItem = defineComponent<ListItemProps>({
         listType: listType.value,
         checked: checked.value,
         readonly: readonly.value,
-        depth: depth.value,
+        depth: depth?.value ?? 1,
       })
     })
 

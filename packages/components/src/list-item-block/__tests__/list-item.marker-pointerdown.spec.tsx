@@ -83,3 +83,24 @@ test.each([false, true])(
     expect(onPointerDown).not.toHaveBeenCalled()
   }
 )
+
+test('renders without a depth prop and reports depth 1', () => {
+  const renderLabel = vi.fn(() => '<svg />')
+  const { container } = render(ListItem, {
+    props: {
+      label: ref(''),
+      checked: ref(null),
+      listType: ref('bullet'),
+      readonly: ref(false),
+      selected: ref(false),
+      config: { renderLabel },
+      setAttr: vi.fn(),
+      onMount: () => {},
+    },
+  })
+
+  expect(container.querySelector('.label-wrapper .milkdown-icon')).toBeTruthy()
+  expect(renderLabel).toHaveBeenCalledWith(
+    expect.objectContaining({ depth: 1 })
+  )
+})
