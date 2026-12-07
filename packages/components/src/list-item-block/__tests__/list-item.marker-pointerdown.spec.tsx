@@ -28,6 +28,7 @@ function renderListItem(attrs: {
       listType: ref(attrs.listType ?? 'bullet'),
       readonly: ref(false),
       selected: ref(false),
+      depth: ref(1),
       config,
       setAttr,
       onMount: () => {},

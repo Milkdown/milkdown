@@ -55,6 +55,18 @@ function scheduleRestore(
   captures.set(item, selection)
 }
 
+// A top-level item has depth 1. Each list item that contains the item adds
+// one level. Other wrappers, such as a blockquote, do not add a level.
+function getDepth(view: EditorView, node: Node, pos: number | undefined) {
+  if (pos == null) return 1
+  const $pos = view.state.doc.resolve(pos)
+  let depth = 1
+  for (let d = $pos.depth; d > 0; d--) {
+    if ($pos.node(d).type === node.type) depth++
+  }
+  return depth
+}
+
 export const listItemBlockView = $view(
   listItemSchema.node,
   (ctx): NodeViewConstructor => {
@@ -72,6 +84,7 @@ export const listItemBlockView = $view(
       const readonly = ref(!view.editable)
       const config = ctx.get(listItemBlockConfig.key)
       const selected = ref(false)
+      const depth = ref(getDepth(view, initialNode, getPos()))
       const setAttr = (attr: string, value: unknown) => {
         if (!view.editable) return
         const pos = getPos()
@@ -111,6 +124,7 @@ export const listItemBlockView = $view(
         readonly,
         config,
         selected,
+        depth,
         setAttr,
         onMount,
       })
@@ -129,6 +143,10 @@ export const listItemBlockView = $view(
         contentDOM,
         update: (updatedNode) => {
           if (updatedNode.type !== initialNode.type) return false
+
+          // A moved item usually gets a new view, but recompute the depth in
+          // case this view is reused at another level.
+          depth.value = getDepth(view, updatedNode, getPos())
 
           if (
             updatedNode.sameMarkup(node) &&

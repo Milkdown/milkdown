@@ -21,6 +21,7 @@ type ListItemProps = {
   config: ListItemBlockConfig
   readonly: Ref<boolean>
   selected: Ref<boolean>
+  depth: Ref<number>
   setAttr: <T extends keyof Attrs>(attr: T, value: Attrs[T]) => void
   onMount: (div: Element) => void
 }
@@ -51,6 +52,10 @@ export const ListItem = defineComponent<ListItemProps>({
       type: Object,
       required: true,
     },
+    depth: {
+      type: Object,
+      required: true,
+    },
     setAttr: {
       type: Function,
       required: true,
@@ -69,6 +74,7 @@ export const ListItem = defineComponent<ListItemProps>({
     setAttr,
     onMount,
     selected,
+    depth,
   }) {
     const contentWrapperRef: VNodeRef = (div) => {
       if (div == null) return
@@ -93,6 +99,7 @@ export const ListItem = defineComponent<ListItemProps>({
         listType: listType.value,
         checked: checked.value,
         readonly: readonly.value,
+        depth: depth.value,
       })
     })
 
