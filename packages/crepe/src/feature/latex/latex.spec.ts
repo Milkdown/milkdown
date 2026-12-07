@@ -264,6 +264,29 @@ describe('inline math in crepe', () => {
     expect(reopened.getMarkdown()).toBe(markdown)
     await reopened.destroy()
   })
+
+  // Typing `$` after `$` and inline math must not replace the math (#2603).
+  test('keeps math when a dollar sign is typed after it', async () => {
+    const crepe = new Crepe({ defaultValue: '' })
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+
+    for (const char of '$$1=1$$') {
+      const { from, to } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, to, char, () => view.state.tr.insertText(char, from, to))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText(char, from, to))
+    }
+
+    const paragraph = view.state.doc.firstChild!
+    expect(paragraph.childCount).toBe(3)
+    expect(paragraph.child(0).text).toBe('$')
+    expect(paragraph.child(1).type.name).toBe('math_inline')
+    expect(paragraph.child(1).attrs.value).toBe('1=1')
+    expect(paragraph.child(2).text).toBe('$')
+    await crepe.destroy()
+  })
 })
 
 describe('inline math input rule', () => {
@@ -271,10 +294,17 @@ describe('inline math input rule', () => {
     expect(mathInlineRegex.test(text)).toBe(true)
   })
 
-  test.each(['Lunch was $5 and dinner $', '$ x$', '$x $', '$$', '$'])(
-    'does not match "%s"',
-    (text) => {
-      expect(mathInlineRegex.test(text)).toBe(false)
-    }
-  )
+  test.each([
+    'Lunch was $5 and dinner $',
+    '$ x$',
+    '$x $',
+    '$$',
+    '$',
+    '$\uFFFC$',
+    'a $x\uFFFCy$',
+    '$\uFFFCx$',
+    '$x\uFFFC$',
+  ])('does not match "%s"', (text) => {
+    expect(mathInlineRegex.test(text)).toBe(false)
+  })
 })
