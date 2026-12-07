@@ -51,4 +51,16 @@ describe('formatOrderedLabel', () => {
   it('freezes the default markers', () => {
     expect(Object.isFrozen(defaultOrderedListMarkers)).toBe(true)
   })
+
+  it('handles long labels that do not end after the number in linear time', () => {
+    const label = `${'1'.repeat(100_000)}\nrest`
+    const start = performance.now()
+    expect(formatOrderedLabel(label, 2)).toBe(label)
+    expect(performance.now() - start).toBeLessThan(100)
+  })
+
+  it('keeps the suffix after the number', () => {
+    expect(formatOrderedLabel('3)', 2)).toBe('c)')
+    expect(formatOrderedLabel('3.\nnext', 3)).toBe('iii.\nnext')
+  })
 })

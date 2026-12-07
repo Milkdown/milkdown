@@ -81,17 +81,20 @@ export function formatOrderedLabel(
   depth: number,
   markers: readonly OrderedListMarker[] = defaultOrderedListMarkers
 ): string {
-  const match = /^(\d+)(.*)$/.exec(label)
-  if (!match || markers.length === 0) return label
+  if (markers.length === 0) return label
+  const marker = markers[(Math.max(depth, 1) - 1) % markers.length]!
+  // Decimal labels are shown as they are, so skip the parsing.
+  if (marker === 'decimal') return label
 
-  const [, digits, suffix] = match
+  // Labels from imported HTML or JSON can be any string. Match only the
+  // leading digits, which takes one pass, and keep the rest as the suffix.
+  const digits = /^\d+/.exec(label)?.[0]
+  if (!digits) return label
   const value = Number(digits)
-  // A label from imported HTML or JSON can hold any number of digits. Very
-  // long ones become Infinity, which toAlpha would loop on forever, and
-  // ones past the safe range lose precision. Keep such labels as they are.
+  // Very long numbers become Infinity, which toAlpha would loop on forever,
+  // and ones past the safe range lose precision. Keep such labels as they are.
   if (!Number.isSafeInteger(value)) return label
 
-  const index = (Math.max(depth, 1) - 1) % markers.length
-  const formatted = formatNumber(value, markers[index]!)
-  return formatted == null ? label : `${formatted}${suffix}`
+  const formatted = formatNumber(value, marker)
+  return formatted == null ? label : `${formatted}${label.slice(digits.length)}`
 }
