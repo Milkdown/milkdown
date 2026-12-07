@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatOrderedLabel } from '../ordered-label'
+import { defaultOrderedListMarkers, formatOrderedLabel } from '../ordered-label'
 
 describe('formatOrderedLabel', () => {
   it('cycles decimal, lower-alpha and lower-roman by depth', () => {
@@ -39,5 +39,16 @@ describe('formatOrderedLabel', () => {
   it('returns a label without a number unchanged', () => {
     expect(formatOrderedLabel('•', 2)).toBe('•')
     expect(formatOrderedLabel('3.', 2, [])).toBe('3.')
+  })
+
+  it('keeps labels with numbers past the safe integer range', () => {
+    const huge = `${'9'.repeat(310)}.`
+    expect(formatOrderedLabel(huge, 2)).toBe(huge)
+    expect(formatOrderedLabel(huge, 3)).toBe(huge)
+    expect(formatOrderedLabel('9007199254740993.', 2)).toBe('9007199254740993.')
+  })
+
+  it('freezes the default markers', () => {
+    expect(Object.isFrozen(defaultOrderedListMarkers)).toBe(true)
   })
 })

@@ -9,11 +9,9 @@ export type OrderedListMarker =
 /// The styles that `formatOrderedLabel` cycles through by default:
 /// `1.` at the top level, `a.` one level down, `i.` two levels down, then
 /// `1.` again.
-export const defaultOrderedListMarkers: readonly OrderedListMarker[] = [
-  'decimal',
-  'lower-alpha',
-  'lower-roman',
-]
+// Frozen because every editor that does not pass its own markers shares it.
+export const defaultOrderedListMarkers: readonly OrderedListMarker[] =
+  Object.freeze(['decimal', 'lower-alpha', 'lower-roman'])
 
 function toAlpha(value: number) {
   let result = ''
@@ -87,7 +85,13 @@ export function formatOrderedLabel(
   if (!match || markers.length === 0) return label
 
   const [, digits, suffix] = match
+  const value = Number(digits)
+  // A label from imported HTML or JSON can hold any number of digits. Very
+  // long ones become Infinity, which toAlpha would loop on forever, and
+  // ones past the safe range lose precision. Keep such labels as they are.
+  if (!Number.isSafeInteger(value)) return label
+
   const index = (Math.max(depth, 1) - 1) % markers.length
-  const formatted = formatNumber(Number(digits), markers[index]!)
+  const formatted = formatNumber(value, markers[index]!)
   return formatted == null ? label : `${formatted}${suffix}`
 }
