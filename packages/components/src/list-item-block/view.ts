@@ -4,7 +4,7 @@ import type { EditorView, NodeViewConstructor } from '@milkdown/prose/view'
 
 import { listItemSchema } from '@milkdown/preset-commonmark'
 import { $view } from '@milkdown/utils'
-import { createApp, ref, watchEffect } from 'vue'
+import { computed, createApp, ref, watchEffect } from 'vue'
 
 import { withMeta } from '../__internal__/meta'
 import { ListItem } from './component'
@@ -55,6 +55,18 @@ function scheduleRestore(
   captures.set(item, selection)
 }
 
+// A top-level item has depth 1. Each list item that contains the item adds
+// one level. Other wrappers, such as a blockquote, do not add a level.
+function getDepth(view: EditorView, node: Node, pos: number | undefined) {
+  if (pos == null) return 1
+  const $pos = view.state.doc.resolve(pos)
+  let depth = 1
+  for (let d = $pos.depth; d > 0; d--) {
+    if ($pos.node(d).type === node.type) depth++
+  }
+  return depth
+}
+
 export const listItemBlockView = $view(
   listItemSchema.node,
   (ctx): NodeViewConstructor => {
@@ -72,6 +84,11 @@ export const listItemBlockView = $view(
       const readonly = ref(!view.editable)
       const config = ctx.get(listItemBlockConfig.key)
       const selected = ref(false)
+      // Computed on first read and then cached. Resolving the position costs
+      // time in long lists, and most renderers never read the depth. A view
+      // keeps its depth: an item that moves to another level, or whose
+      // ancestor moves, gets a new parent and so a new view.
+      const depth = computed(() => getDepth(view, initialNode, getPos()))
       const setAttr = (attr: string, value: unknown) => {
         if (!view.editable) return
         const pos = getPos()
@@ -111,6 +128,7 @@ export const listItemBlockView = $view(
         readonly,
         config,
         selected,
+        depth,
         setAttr,
         onMount,
       })

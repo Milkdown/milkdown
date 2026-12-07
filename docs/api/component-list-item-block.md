@@ -34,9 +34,9 @@ You can write your own renderer for list items by updating the `listItemBlockCon
 
 ## Configuration Options
 
-| Option        | Type                                                                                            | Default   | Description                                                            |
-| ------------- | ----------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------- |
-| `renderLabel` | `(props: { label: string; listType: string; readonly?: boolean; checked?: boolean }) => string` | See below | Function to render the label for each list item. Must return a string. |
+| Option        | Type                                                                                                           | Default   | Description                                                                                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `renderLabel` | `(props: { label: string; listType: string; readonly?: boolean; checked?: boolean; depth: number }) => string` | See below | Function to render the label for each list item. Must return a string. `depth` is the nesting level of the item: 1 for a top-level item, 2 for an item in a nested list, and so on. |
 
 **Default:**
 
@@ -66,6 +66,20 @@ ctx.set(listItemBlockConfig.key, {
       return label // e.g. '1.', '2.', ...
     }
     return checked ? '[x]' : '[ ]'
+  },
+})
+```
+
+**Example: a different marker for each level**
+
+```typescript
+const bullets = ['●', '■', '◆']
+
+ctx.set(listItemBlockConfig.key, {
+  renderLabel: ({ label, listType, checked, depth }) => {
+    if (checked != null) return checked ? '☑' : '□'
+    if (listType === 'bullet') return bullets[(depth - 1) % bullets.length]!
+    return label
   },
 })
 ```

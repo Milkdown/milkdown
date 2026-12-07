@@ -21,6 +21,8 @@ type ListItemProps = {
   config: ListItemBlockConfig
   readonly: Ref<boolean>
   selected: Ref<boolean>
+  // Optional for direct mounts that predate it. Defaults to 1.
+  depth?: Readonly<Ref<number>>
   setAttr: <T extends keyof Attrs>(attr: T, value: Attrs[T]) => void
   onMount: (div: Element) => void
 }
@@ -51,6 +53,10 @@ export const ListItem = defineComponent<ListItemProps>({
       type: Object,
       required: true,
     },
+    depth: {
+      type: Object,
+      required: false,
+    },
     setAttr: {
       type: Function,
       required: true,
@@ -69,6 +75,7 @@ export const ListItem = defineComponent<ListItemProps>({
     setAttr,
     onMount,
     selected,
+    depth,
   }) {
     const contentWrapperRef: VNodeRef = (div) => {
       if (div == null) return
@@ -93,6 +100,10 @@ export const ListItem = defineComponent<ListItemProps>({
         listType: listType.value,
         checked: checked.value,
         readonly: readonly.value,
+        // A getter, so the depth is computed only for renderers that read it.
+        get depth() {
+          return depth?.value ?? 1
+        },
       })
     })
 

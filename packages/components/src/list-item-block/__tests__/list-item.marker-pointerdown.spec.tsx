@@ -1,6 +1,6 @@
 import { render } from '@testing-library/vue'
 import { expect, test, vi } from 'vitest'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { ListItemBlockConfig } from '../config'
 
@@ -28,6 +28,7 @@ function renderListItem(attrs: {
       listType: ref(attrs.listType ?? 'bullet'),
       readonly: ref(false),
       selected: ref(false),
+      depth: ref(1),
       config,
       setAttr,
       onMount: () => {},
@@ -82,3 +83,51 @@ test.each([false, true])(
     expect(onPointerDown).not.toHaveBeenCalled()
   }
 )
+
+test('renders without a depth prop and reports depth 1', () => {
+  const renderLabel = vi.fn(() => '<svg />')
+  const { container } = render(ListItem, {
+    props: {
+      label: ref(''),
+      checked: ref(null),
+      listType: ref('bullet'),
+      readonly: ref(false),
+      selected: ref(false),
+      config: { renderLabel },
+      setAttr: vi.fn(),
+      onMount: () => {},
+    },
+  })
+
+  expect(container.querySelector('.label-wrapper .milkdown-icon')).toBeTruthy()
+  expect(renderLabel).toHaveBeenCalledWith(
+    expect.objectContaining({ depth: 1 })
+  )
+})
+
+test('computes the depth only when renderLabel reads it', () => {
+  const computeDepth = vi.fn(() => 2)
+  const depth = computed(computeDepth)
+  const mount = (renderLabel: ListItemBlockConfig['renderLabel']) =>
+    render(ListItem, {
+      props: {
+        label: ref(''),
+        checked: ref(null),
+        listType: ref('bullet'),
+        readonly: ref(false),
+        selected: ref(false),
+        depth,
+        config: { renderLabel },
+        setAttr: vi.fn(),
+        onMount: () => {},
+      },
+    })
+
+  mount(() => '<svg />')
+  expect(computeDepth).not.toHaveBeenCalled()
+
+  const renderLabel = vi.fn(({ depth }: { depth: number }) => `${depth}`)
+  mount(renderLabel)
+  expect(computeDepth).toHaveBeenCalledOnce()
+  expect(renderLabel).toHaveReturnedWith('2')
+})
