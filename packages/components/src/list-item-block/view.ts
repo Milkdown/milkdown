@@ -55,18 +55,9 @@ function scheduleRestore(
   captures.set(item, selection)
 }
 
-// The depth of each list item in a document, by position. A top-level item
-// has depth 1. Each list item that contains the item adds one level. Other
-// wrappers, such as a blockquote, do not add a level.
-// Resolving each item's position would scan the siblings at every level, so
-// the items of a wide list would cost quadratic time. One pass over the
-// document fills the map instead. Each view keeps the map of its latest
-// document only.
-const depthCaches = new WeakMap<
-  EditorView,
-  { doc: Node; depths: Map<number, number> }
->()
-
+// Collects the depth of each list item in a document, by position. A
+// top-level item has depth 1. Each list item that contains the item adds one
+// level. Other wrappers, such as a blockquote, do not add a level.
 function collectDepths(doc: Node, type: NodeType) {
   const depths = new Map<number, number>()
   const visit = (parent: Node, start: number, depth: number) => {
@@ -83,20 +74,24 @@ function collectDepths(doc: Node, type: NodeType) {
   return depths
 }
 
-function getDepth(view: EditorView, type: NodeType, pos: number | undefined) {
-  if (pos == null) return 1
-  const { doc } = view.state
-  let cache = depthCaches.get(view)
-  if (cache?.doc !== doc) {
-    cache = { doc, depths: collectDepths(doc, type) }
-    depthCaches.set(view, cache)
+// Returns a lookup for the depth of the list item at a position.
+// Resolving each item's position would scan the siblings at every level, so
+// the items of a wide list would cost quadratic time. One pass over the
+// document fills a map instead. The lookup keeps the map of the latest
+// document only. Each editor creates its own lookup.
+function createDepthLookup(type: NodeType) {
+  let cache: { doc: Node; depths: Map<number, number> } | undefined
+  return (doc: Node, pos: number | undefined) => {
+    if (pos == null) return 1
+    if (cache?.doc !== doc) cache = { doc, depths: collectDepths(doc, type) }
+    return cache.depths.get(pos) ?? 1
   }
-  return cache.depths.get(pos) ?? 1
 }
 
 export const listItemBlockView = $view(
   listItemSchema.node,
   (ctx): NodeViewConstructor => {
+    const getDepth = createDepthLookup(listItemSchema.type(ctx))
     return (initialNode, view, getPos) => {
       const dom = document.createElement('div')
       dom.className = 'milkdown-list-item-block'
@@ -117,7 +112,7 @@ export const listItemBlockView = $view(
       // A custom schema that lets a list item be replaced by another node with
       // the same content can make ProseMirror move the children's views over,
       // and they then keep their old depth.
-      const depth = computed(() => getDepth(view, initialNode.type, getPos()))
+      const depth = computed(() => getDepth(view.state.doc, getPos()))
       const setAttr = (attr: string, value: unknown) => {
         if (!view.editable) return
         const pos = getPos()
