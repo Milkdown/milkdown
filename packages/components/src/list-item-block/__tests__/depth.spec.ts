@@ -1,6 +1,6 @@
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { sinkListItem } from '@milkdown/prose/schema-list'
+import { liftListItem, sinkListItem } from '@milkdown/prose/schema-list'
 import { TextSelection } from '@milkdown/prose/state'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -75,4 +75,18 @@ it('updates the depth when an item is nested deeper', async () => {
   sinkListItem(state.schema.nodes.list_item!)(view.state, view.dispatch)
 
   expect(labels(view.dom)).toEqual(['bullet:1', 'bullet:2'])
+})
+
+it('updates the depth of an item and its children when the item is lifted', async () => {
+  const view = await createEditor(['- a', '  - b', '    - c'].join('\n'))
+  let itemB = -1
+  view.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'paragraph' && node.textContent === 'b')
+      itemB = pos + 1
+  })
+  const { state } = view
+  view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, itemB)))
+  liftListItem(state.schema.nodes.list_item!)(view.state, view.dispatch)
+
+  expect(labels(view.dom)).toEqual(['bullet:1', 'bullet:1', 'bullet:2'])
 })

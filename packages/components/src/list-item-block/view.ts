@@ -4,7 +4,7 @@ import type { EditorView, NodeViewConstructor } from '@milkdown/prose/view'
 
 import { listItemSchema } from '@milkdown/preset-commonmark'
 import { $view } from '@milkdown/utils'
-import { createApp, ref, watchEffect } from 'vue'
+import { computed, createApp, ref, watchEffect } from 'vue'
 
 import { withMeta } from '../__internal__/meta'
 import { ListItem } from './component'
@@ -84,7 +84,11 @@ export const listItemBlockView = $view(
       const readonly = ref(!view.editable)
       const config = ctx.get(listItemBlockConfig.key)
       const selected = ref(false)
-      const depth = ref(getDepth(view, initialNode, getPos()))
+      // Computed on first read and then cached. Resolving the position costs
+      // time in long lists, and most renderers never read the depth. A view
+      // keeps its depth: an item that moves to another level, or whose
+      // ancestor moves, gets a new parent and so a new view.
+      const depth = computed(() => getDepth(view, initialNode, getPos()))
       const setAttr = (attr: string, value: unknown) => {
         if (!view.editable) return
         const pos = getPos()
@@ -143,10 +147,6 @@ export const listItemBlockView = $view(
         contentDOM,
         update: (updatedNode) => {
           if (updatedNode.type !== initialNode.type) return false
-
-          // A moved item usually gets a new view, but recompute the depth in
-          // case this view is reused at another level.
-          depth.value = getDepth(view, updatedNode, getPos())
 
           if (
             updatedNode.sameMarkup(node) &&

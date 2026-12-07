@@ -22,7 +22,7 @@ type ListItemProps = {
   readonly: Ref<boolean>
   selected: Ref<boolean>
   // Optional for direct mounts that predate it. Defaults to 1.
-  depth?: Ref<number>
+  depth?: Readonly<Ref<number>>
   setAttr: <T extends keyof Attrs>(attr: T, value: Attrs[T]) => void
   onMount: (div: Element) => void
 }
@@ -100,7 +100,10 @@ export const ListItem = defineComponent<ListItemProps>({
         listType: listType.value,
         checked: checked.value,
         readonly: readonly.value,
-        depth: depth?.value ?? 1,
+        // A getter, so the depth is computed only for renderers that read it.
+        get depth() {
+          return depth?.value ?? 1
+        },
       })
     })
 
