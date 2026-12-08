@@ -16,7 +16,6 @@
       .ProseMirror-selectednode {
         background-color: transparent !important;
       }
-      &.focused-cell,
       &:has(.ProseMirror-selectednode) {
         outline: 1px solid var(--crepe-color-primary);
         outline-offset: -1px;
@@ -48,7 +47,6 @@
       }
       th,
       td {
-        &.focused-cell,
         &:has(.ProseMirror-selectednode) {
           outline: none;
         }

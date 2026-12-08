@@ -15,9 +15,15 @@ export type RenderType =
 
 export interface TableBlockConfig {
   renderButton: (renderType: RenderType) => string
+  /// Whether the first click in a cell selects the cell.
+  /// A click in the selected cell then puts the caret in it.
+  /// When `false`, a click puts the caret in the cell directly.
+  /// Defaults to `true`.
+  selectCellOnClick?: boolean
 }
 
 const defaultTableBlockConfig: TableBlockConfig = {
+  selectCellOnClick: true,
   renderButton: (renderType) => {
     switch (renderType) {
       case 'add_row':

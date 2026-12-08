@@ -33,9 +33,10 @@ You can configure the component by updating the `tableBlockConfig` ctx in `edito
 
 ## Configuration Options
 
-| Option         | Type                                 | Default   | Description                                                                |
-| -------------- | ------------------------------------ | --------- | -------------------------------------------------------------------------- |
-| `renderButton` | `(renderType: RenderType) => string` | See below | Function to render the button for each table action. Must return a string. |
+| Option              | Type                                 | Default   | Description                                                                                                    |
+| ------------------- | ------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------- |
+| `renderButton`      | `(renderType: RenderType) => string` | See below | Function to render the button for each table action. Must return a string.                                     |
+| `selectCellOnClick` | `boolean`                            | `true`    | Whether the first click in a cell selects the cell. When `false`, a click puts the caret in the cell directly. |
 
 Where `RenderType` is one of:
 
@@ -105,5 +106,20 @@ ctx.update(tableBlockConfig.key, (defaultConfig) => ({
         return '=='
     }
   },
+}))
+```
+
+## Cell Selection on Click
+
+By default, the first click in a cell selects the cell, and typing then replaces its content. A click in the selected cell puts the caret in it.
+
+Set `selectCellOnClick` to `false` to put the caret in a cell on the first click.
+
+```typescript
+import { tableBlockConfig } from '@milkdown/components/table-block'
+
+ctx.update(tableBlockConfig.key, (defaultConfig) => ({
+  ...defaultConfig,
+  selectCellOnClick: false,
 }))
 ```

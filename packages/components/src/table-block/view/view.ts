@@ -8,6 +8,9 @@ import type {
 } from '@milkdown/prose/view'
 
 import { tableSchema } from '@milkdown/preset-gfm'
+import { findParent } from '@milkdown/prose'
+import { NodeSelection, TextSelection } from '@milkdown/prose/state'
+import { CellSelection } from '@milkdown/prose/tables'
 import { $view } from '@milkdown/utils'
 import { createApp, shallowRef, type App, type ShallowRef } from 'vue'
 
@@ -56,11 +59,67 @@ export class TableNodeView implements NodeView {
   update(node: Node) {
     if (node.type !== this.node.type) return false
 
-    // An unchanged node is accepted too. Its decorations may have changed, and
-    // rejecting it would make prosemirror rebuild the whole table.
+    if (node.sameMarkup(this.node) && node.content.eq(this.node.content))
+      return false
+
     this.node = node
     this.nodeRef.value = node
 
+    return true
+  }
+
+  #handleClick(event: PointerEvent) {
+    const view = this.view
+    if (!view.editable) return false
+
+    const { state } = view
+    const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })
+
+    if (!pos) return false
+
+    const $pos = state.doc.resolve(pos.inside)
+    const node = findParent(
+      (node) =>
+        node.type.name === 'table_cell' || node.type.name === 'table_header'
+    )($pos)
+
+    if (!node) return false
+
+    // A click inside the cell that already holds the caret keeps the
+    // text selection instead of replacing it with a node selection.
+    if (state.selection instanceof TextSelection) {
+      const currentNode = findParent(
+        (node) =>
+          node.type.name === 'table_cell' || node.type.name === 'table_header'
+      )(state.selection.$from)
+      if (currentNode?.node === node.node) return false
+    }
+
+    const { from, to } = node
+
+    const selection = NodeSelection.create(state.doc, from + 1)
+    if (state.selection.eq(selection)) return false
+
+    // The dispatch is deferred so it lands after the caret the browser places
+    // for this click, which sits inside the clicked cell. Any other change
+    // since the click is newer, so keep it. A changed document also makes
+    // `selection` stale, so skip it too.
+    const select = () => {
+      const current = view.state
+      if (current.doc !== state.doc) return
+
+      const { selection: currentSelection } = current
+      const placedByClick =
+        currentSelection instanceof TextSelection &&
+        currentSelection.from > from &&
+        currentSelection.to < to
+      if (!currentSelection.eq(state.selection) && !placedByClick) return
+
+      view.dispatch(current.tr.setSelection(selection).scrollIntoView())
+    }
+
+    if (state.selection instanceof CellSelection) setTimeout(select, 20)
+    else requestAnimationFrame(select)
     return true
   }
 
@@ -75,9 +134,16 @@ export class TableNodeView implements NodeView {
     // The handles and buttons around the table are not content.
     // prosemirror-view cancels the default action of a mousedown it handles,
     // which would keep the row and column drag handles from starting a drag.
-    // A mousedown in a cell is left to prosemirror, so a click puts the caret
-    // where it lands.
-    return !!target.closest('button') || !this.contentDOM.contains(target)
+    if (target.closest('button') || !this.contentDOM.contains(target))
+      return true
+
+    // Without cell selection on click, a mousedown in a cell is left to
+    // prosemirror, which puts the caret where the click lands.
+    const { selectCellOnClick = true } = this.ctx.get(tableBlockConfig.key)
+    if (selectCellOnClick && target.closest('th, td'))
+      return this.#handleClick(e as PointerEvent)
+
+    return false
   }
 
   ignoreMutation(mutation: ViewMutationRecord) {

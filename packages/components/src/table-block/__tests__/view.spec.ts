@@ -5,16 +5,40 @@ import { commonmark } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { CellSelection } from '@milkdown/prose/tables'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TableNodeView } from '../view/view'
 
-import { tableBlock } from '..'
+import { tableBlock, tableBlockConfig, type TableBlockConfig } from '..'
+
+// A manual frame clock. `runFrame` runs the queued callbacks.
+const frames = new Map<number, FrameRequestCallback>()
+let nextFrameId = 0
+
+function runFrame() {
+  const due = Array.from(frames.keys())
+  for (const id of due) {
+    const callback = frames.get(id)
+    frames.delete(id)
+    callback?.(performance.now())
+  }
+}
 
 const editors: Editor[] = []
 
+beforeEach(() => {
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.set(++nextFrameId, callback)
+    return nextFrameId
+  })
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
+})
+
 afterEach(async () => {
+  vi.useRealTimers()
   for (const editor of editors.splice(0)) await editor.destroy()
+  frames.clear()
+  vi.unstubAllGlobals()
 })
 
 const markdown = `
@@ -24,10 +48,14 @@ const markdown = `
 | Bob   | 31  |
 `
 
-async function createEditor(value = markdown) {
+async function createEditor(
+  value = markdown,
+  config: Partial<TableBlockConfig> = {}
+) {
   const editor = Editor.make()
     .config((ctx) => {
       ctx.set(defaultValueCtx, value)
+      ctx.update(tableBlockConfig.key, (prev) => ({ ...prev, ...config }))
     })
     .use(commonmark)
     .use(gfm)
@@ -69,6 +97,12 @@ function mousedownOn(view: EditorView, target: Element | null) {
   return getTableNodeView(view).stopEvent(event)
 }
 
+// Sends a mousedown to the table node view, aimed at the cell holding `text`.
+function clickCell(view: EditorView, text: string) {
+  pointAt(view, findText(view, text))
+  expect(mousedownOn(view, view.dom.querySelector('td'))).toBe(true)
+}
+
 function getTableNodeView(view: EditorView) {
   const dom = view.dom.querySelector('.milkdown-table-block') as HTMLElement & {
     pmViewDesc?: { spec?: TableNodeView }
@@ -82,6 +116,13 @@ function setCaret(view: EditorView, pos: number) {
   view.dispatch(
     view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
   )
+}
+
+// The cell's paragraph starts one position before its text.
+function expectCellSelected(view: EditorView, text: string) {
+  const { selection } = view.state
+  expect(selection).toBeInstanceOf(NodeSelection)
+  expect(selection.from).toBe(findText(view, text) - 1)
 }
 
 describe('table block mousedown', () => {
@@ -117,15 +158,18 @@ describe('table block mousedown', () => {
     expect(mousedownOn(view, img)).toBe(false)
   })
 
-  it('leaves a mousedown in a cell to prosemirror', async () => {
+  it('leaves a second click in a selected cell to prosemirror', async () => {
     const view = await createEditor()
-    pointAt(view, findText(view, 'Alice'))
+    clickCell(view, 'Alice')
+    runFrame()
+    expectCellSelected(view, 'Alice')
 
-    expect(mousedownOn(view, view.dom.querySelector('td'))).toBe(false)
-    expect(mousedownOn(view, view.dom.querySelector('th'))).toBe(false)
+    const paragraph = view.nodeDOM(findText(view, 'Alice') - 1) as Element
+    expect(paragraph).toHaveProperty('draggable', true)
+    expect(mousedownOn(view, paragraph)).toBe(false)
   })
 
-  it('leaves a mousedown in a cell to prosemirror while the table is node-selected', async () => {
+  it('selects the clicked cell while the table is node-selected', async () => {
     const view = await createEditor()
     view.dispatch(
       view.state.tr.setSelection(
@@ -136,52 +180,109 @@ describe('table block mousedown', () => {
       'draggable',
       true
     )
-    pointAt(view, findText(view, 'Bob'))
 
-    expect(mousedownOn(view, view.dom.querySelector('td'))).toBe(false)
+    clickCell(view, 'Bob')
+    runFrame()
+
+    expectCellSelected(view, 'Bob')
   })
 })
 
-describe('table block focused cell', () => {
-  const focusedCells = (view: EditorView) =>
-    Array.from(view.dom.querySelectorAll('.focused-cell'), (cell) => [
-      cell.tagName,
-      cell.textContent,
-    ])
-
-  it('marks the cell that holds the caret', async () => {
+describe('table block cell click', () => {
+  it('selects the clicked cell when nothing changed meanwhile', async () => {
     const view = await createEditor()
-    const table = view.dom.querySelector('.milkdown-table-block')
+    clickCell(view, 'Alice')
 
-    setCaret(view, findText(view, 'Alice') + 2)
-    expect(focusedCells(view)).toEqual([['TD', 'Alice']])
+    runFrame()
 
-    setCaret(view, findText(view, 'name'))
-    expect(focusedCells(view)).toEqual([['TH', 'name']])
-
-    // Moving the mark keeps the table's node view.
-    expect(view.dom.querySelector('.milkdown-table-block')).toBe(table)
+    expectCellSelected(view, 'Alice')
   })
 
-  it('marks no cell for a selection that is not text in one cell', async () => {
-    const view = await createEditor(`${markdown}\nafter\n`)
-    const { doc } = view.state
+  it('selects the clicked cell after the browser puts the caret in it', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+
+    // The browser's own handling of the click puts the caret in that cell.
+    setCaret(view, findText(view, 'Alice') + 2)
+    runFrame()
+
+    expectCellSelected(view, 'Alice')
+  })
+
+  it('selects the clicked cell when leaving a cell selection', async () => {
+    const view = await createEditor()
     const alice = findText(view, 'Alice')
-
-    setCaret(view, findText(view, 'after'))
-    expect(focusedCells(view)).toEqual([])
-
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(doc, alice, findText(view, '28') + 1)
-      )
-    )
-    expect(focusedCells(view)).toEqual([])
-
+    const age = findText(view, '28')
     // A cell starts two positions before its text.
     view.dispatch(
-      view.state.tr.setSelection(CellSelection.create(doc, alice - 2))
+      view.state.tr.setSelection(
+        CellSelection.create(view.state.doc, alice - 2, age - 2)
+      )
     )
-    expect(focusedCells(view)).toEqual([])
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    clickCell(view, 'Bob')
+    setCaret(view, findText(view, 'Bob') + 1)
+    vi.advanceTimersByTime(20)
+
+    expectCellSelected(view, 'Bob')
+  })
+
+  it('does not overwrite a newer selection with the deferred click selection', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+
+    // A newer selection in another cell arrives before the frame runs.
+    setCaret(view, findText(view, '28') + 1)
+    const newer = view.state.selection
+
+    runFrame()
+
+    expect(view.state.selection.eq(newer)).toBe(true)
+  })
+
+  it('skips the deferred click selection when the document changed', async () => {
+    const view = await createEditor()
+    const before = view.state.selection
+    clickCell(view, 'Alice')
+
+    // An edit after the table changes the document but not the selection.
+    view.dispatch(
+      view.state.tr.insertText('x', view.state.doc.content.size - 2)
+    )
+    expect(view.state.selection.eq(before)).toBe(true)
+
+    expect(() => runFrame()).not.toThrow()
+    expect(view.state.selection.eq(before)).toBe(true)
+  })
+})
+
+describe('table block without cell selection on click', () => {
+  it('leaves a mousedown in a cell to prosemirror', async () => {
+    const view = await createEditor(markdown, { selectCellOnClick: false })
+    const before = view.state.selection
+    pointAt(view, findText(view, 'Alice'))
+
+    expect(mousedownOn(view, view.dom.querySelector('td'))).toBe(false)
+    expect(mousedownOn(view, view.dom.querySelector('th'))).toBe(false)
+
+    runFrame()
+    expect(view.state.selection.eq(before)).toBe(true)
+  })
+
+  it('still keeps prosemirror from handling a mousedown on a drag handle', async () => {
+    const view = await createEditor(markdown, { selectCellOnClick: false })
+
+    expect(
+      mousedownOn(view, view.dom.querySelector('[data-role="col-drag-handle"]'))
+    ).toBe(true)
+  })
+
+  it('selects the clicked cell when the option is left out of the config', async () => {
+    const view = await createEditor(markdown, { selectCellOnClick: undefined })
+    clickCell(view, 'Alice')
+    runFrame()
+
+    expectCellSelected(view, 'Alice')
   })
 })
