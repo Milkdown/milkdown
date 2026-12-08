@@ -81,6 +81,36 @@ describe('slash menu', () => {
     await crepe.destroy()
   })
 
+  // The add button puts a block in a list item when it adds after a nested
+  // block. The menu it opens has to outlive the debounced update.
+  test('opens in a list item for the API, not for a typed slash', async () => {
+    const crepe = new Crepe({ defaultValue: '- a\n' })
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+
+    // An empty paragraph after the text of the item.
+    const end = view.state.doc.firstChild!.firstChild!.nodeSize
+    const tr = view.state.tr.insert(
+      end,
+      view.state.schema.nodes.paragraph!.create()
+    )
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)))
+    expect(view.state.selection.$from.node(-1).type.name).toBe('list_item')
+
+    const api = crepe.editor.ctx.get(menuAPI.key)
+    api.show(view.state.selection.from)
+    await wait(50)
+    expect(getMenu()).toHaveAttribute('data-show', 'true')
+
+    api.hide()
+    view.dispatch(view.state.tr.insertText('/'))
+    await wait(50)
+    expect(getMenu()).toHaveAttribute('data-show', 'false')
+
+    await crepe.destroy()
+  })
+
   test('can be destroyed before it is ever shown', async () => {
     const crepe = new Crepe()
     await crepe.create()

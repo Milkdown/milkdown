@@ -69,10 +69,13 @@ class MenuView implements PluginView {
       content: this.#content,
       debounce: 20,
       shouldShow(this: SlashProvider, view: EditorView) {
-        if (
-          isInCodeBlock(view.state.selection) ||
-          isInList(view.state.selection)
-        )
+        if (isInCodeBlock(view.state.selection)) return false
+
+        const pos = self.#programmaticallyPos
+
+        // A typed slash opens no menu in a list item. The add button opens
+        // it there too: the block it adds can land in a list item.
+        if (typeof pos !== 'number' && isInList(view.state.selection))
           return false
 
         const currentText = this.getContent(view, (node) =>
@@ -84,8 +87,6 @@ class MenuView implements PluginView {
         if (!isSelectionAtEndOfNode(view.state.selection)) {
           return false
         }
-
-        const pos = self.#programmaticallyPos
 
         if (typeof pos === 'number') {
           const maxSize = view.state.doc.nodeSize - 2

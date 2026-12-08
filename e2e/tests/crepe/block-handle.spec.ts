@@ -2,7 +2,7 @@ import type { Locator } from '@playwright/test'
 
 import { expect, test } from '@playwright/test'
 
-import { focusEditor, setMarkdown, waitNextFrame } from '../misc'
+import { focusEditor, getMarkdown, setMarkdown, waitNextFrame } from '../misc'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/crepe/')
@@ -109,4 +109,31 @@ test('should keep the handle hidden after adding a block', async ({ page }) => {
   await waitNextFrame(page)
   await waitNextFrame(page)
   await expect(blockHandle).toHaveAttribute('data-show', 'false')
+})
+
+test('should keep the slash menu open after adding a block in a list item', async ({
+  page,
+}) => {
+  const editor = page.locator('.editor')
+  await focusEditor(page)
+  await setMarkdown(page, '- initial\n\n  second line\n')
+  await waitNextFrame(page)
+
+  // The second paragraph of the item: the new block lands in the item too.
+  await editor.locator('li p').nth(1).hover()
+  const blockHandle = page.locator('.milkdown-block-handle')
+  await expect(blockHandle).toHaveAttribute('data-show', 'true')
+  await blockHandle.locator('.operation-item').first().click()
+
+  // The menu rechecks itself after a debounce. It must still be open then.
+  const slashMenu = page.locator('.milkdown-slash-menu')
+  await page.waitForTimeout(100)
+  await expect(slashMenu).toHaveAttribute('data-show', 'true')
+
+  await slashMenu.locator('li span').getByText('Quote', { exact: true }).click()
+  await expect(slashMenu).toHaveAttribute('data-show', 'false')
+  await page.keyboard.type('new')
+  expect(await getMarkdown(page)).toBe(
+    '- initial\n\n  second line\n\n  > new\n'
+  )
 })
