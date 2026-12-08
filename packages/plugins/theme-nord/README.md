@@ -1,6 +1,6 @@
 # @milkdown/theme-nord
 
-THe nord theme of [milkdown](https://milkdown.dev/).
+The nord theme of [milkdown](https://milkdown.dev/).
 
 # Official Documentation
 
