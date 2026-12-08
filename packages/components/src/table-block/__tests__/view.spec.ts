@@ -4,6 +4,7 @@ import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
+import { CellSelection } from '@milkdown/prose/tables'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { TableNodeView } from '../view/view'
@@ -138,5 +139,49 @@ describe('table block mousedown', () => {
     pointAt(view, findText(view, 'Bob'))
 
     expect(mousedownOn(view, view.dom.querySelector('td'))).toBe(false)
+  })
+})
+
+describe('table block focused cell', () => {
+  const focusedCells = (view: EditorView) =>
+    Array.from(view.dom.querySelectorAll('.focused-cell'), (cell) => [
+      cell.tagName,
+      cell.textContent,
+    ])
+
+  it('marks the cell that holds the caret', async () => {
+    const view = await createEditor()
+    const table = view.dom.querySelector('.milkdown-table-block')
+
+    setCaret(view, findText(view, 'Alice') + 2)
+    expect(focusedCells(view)).toEqual([['TD', 'Alice']])
+
+    setCaret(view, findText(view, 'name'))
+    expect(focusedCells(view)).toEqual([['TH', 'name']])
+
+    // Moving the mark keeps the table's node view.
+    expect(view.dom.querySelector('.milkdown-table-block')).toBe(table)
+  })
+
+  it('marks no cell for a selection that is not text in one cell', async () => {
+    const view = await createEditor(`${markdown}\nafter\n`)
+    const { doc } = view.state
+    const alice = findText(view, 'Alice')
+
+    setCaret(view, findText(view, 'after'))
+    expect(focusedCells(view)).toEqual([])
+
+    view.dispatch(
+      view.state.tr.setSelection(
+        TextSelection.create(doc, alice, findText(view, '28') + 1)
+      )
+    )
+    expect(focusedCells(view)).toEqual([])
+
+    // A cell starts two positions before its text.
+    view.dispatch(
+      view.state.tr.setSelection(CellSelection.create(doc, alice - 2))
+    )
+    expect(focusedCells(view)).toEqual([])
   })
 })

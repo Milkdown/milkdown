@@ -56,9 +56,8 @@ export class TableNodeView implements NodeView {
   update(node: Node) {
     if (node.type !== this.node.type) return false
 
-    if (node.sameMarkup(this.node) && node.content.eq(this.node.content))
-      return false
-
+    // An unchanged node is accepted too. Its decorations may have changed, and
+    // rejecting it would make prosemirror rebuild the whole table.
     this.node = node
     this.nodeRef.value = node
 

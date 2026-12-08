@@ -180,11 +180,18 @@ test('clicking a cell puts the caret in it, also when leaving a cell selection',
     })
   const caretIn = (text: string) => ({ type: 'text', empty: true, text })
 
+  // The cell that holds the caret is the one that gets the outline.
+  const focused = pom.editorTable().locator('.focused-cell')
+
   await alice.click()
   await expect.poll(selection).toEqual(caretIn('Alice'))
+  await expect(focused).toHaveText(['Alice'])
+  await expect(alice).toHaveCSS('outline-style', 'solid')
 
   await name.click()
   await expect.poll(selection).toEqual(caretIn('Name'))
+  await expect(focused).toHaveText(['Name'])
+  await expect(alice).toHaveCSS('outline-style', 'none')
 
   // Typing after the first click in a cell adds to its text. The click lands
   // in the cell's left padding, away from the line handles on its border.
@@ -203,9 +210,11 @@ test('clicking a cell puts the caret in it, also when leaving a cell selection',
   })
   await page.mouse.up()
   await expect.poll(selection).toMatchObject({ type: 'cell' })
+  await expect(focused).toHaveCount(0)
 
   await bob.click()
   await expect.poll(selection).toEqual(caretIn('XBob'))
+  await expect(focused).toHaveText(['XBob'])
 })
 
 const googleDocsTableWithoutHeader = `
