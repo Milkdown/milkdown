@@ -1,4 +1,6 @@
+import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/transformer'
+import type { Join } from 'mdast-util-to-markdown'
 
 import { $remark } from '@milkdown/utils'
 import { SKIP, visitParents } from 'unist-util-visit-parents'
@@ -61,6 +63,38 @@ function visitEmptyLine(ast: Node, blockContainers: ReadonlySet<string>) {
   )
 }
 
+// A placeholder that is alone on its line starts an HTML block, and
+// that block ends at a blank line only. A tight list item has no blank
+// line between its children, so the block on the next line would be read
+// as part of the HTML. Put a blank line after the placeholder there. The
+// item reads back as a loose one, which is the only way markdown has to
+// keep the two apart.
+//
+// A paragraph after the placeholder gets a blank line from remark
+// already. The placeholder of a task item comes after the checkbox on
+// the same line, so it starts no HTML block.
+const joinPlaceholder: Join = (left, _right, parent) => {
+  if (left.type !== 'paragraph' || left.children?.length !== 1) return
+  const child = left.children[0]!
+  if (child.type !== 'html' || !isBrHtmlValue(child.value)) return
+  if (!('spread' in parent) || parent.spread !== false) return
+  if (
+    parent.type === 'listItem' &&
+    typeof parent.checked === 'boolean' &&
+    parent.children[0] === left
+  )
+    return
+  return 1
+}
+
+/// @internal
+/// Whether the serializer writes an empty paragraph as the `<br />`
+/// placeholder. It does while `remarkPreserveEmptyLinePlugin` is in use.
+export const preservesEmptyLine = (ctx: Ctx) =>
+  // The slice type, not the string id: string lookups scan every
+  // registered slice.
+  ctx.isInjected(remarkPreserveEmptyLinePlugin.options.key)
+
 /// This plugin makes the empty-line placeholder of the serializer
 /// round-trip. The serializer writes a preserved empty paragraph as a
 /// lone `<br />`. See `paragraphSchema`. On load this plugin folds the
@@ -74,6 +108,12 @@ function visitEmptyLine(ast: Node, blockContainers: ReadonlySet<string>) {
 /// block-level HTML into paragraphs; this plugin also folds unwrapped
 /// block-level `<br>`s itself, so it stays safe without the transformer.
 ///
+/// A placeholder gets a blank line after it where the block on the next
+/// line would be read as part of it, as in a tight list item. A tight
+/// list item that starts with a block other than a paragraph, such as
+/// `- ***`, gets no placeholder for the empty paragraph that the schema
+/// puts before that block.
+///
 /// The serializer writes the placeholder only while this plugin is in
 /// use. To write no `<br />` for an empty paragraph, leave the plugin out
 /// of the preset. An empty paragraph then has no markdown form and is gone
@@ -86,9 +126,16 @@ function visitEmptyLine(ast: Node, blockContainers: ReadonlySet<string>) {
 /// ```
 export const remarkPreserveEmptyLinePlugin = $remark(
   'remark-preserve-empty-line',
-  (ctx) => () => (ast: Node) =>
-    // Read per run so containers registered after setup are picked up.
-    visitEmptyLine(ast, getBlockContainerTypes(ctx))
+  (ctx) =>
+    function () {
+      const data = this.data() as { toMarkdownExtensions?: unknown[] }
+      data.toMarkdownExtensions ??= []
+      data.toMarkdownExtensions.push({ join: [joinPlaceholder] })
+
+      return (ast: Node) =>
+        // Read per run so containers registered after setup are picked up.
+        visitEmptyLine(ast, getBlockContainerTypes(ctx))
+    }
 )
 
 withMeta(remarkPreserveEmptyLinePlugin.plugin, {
