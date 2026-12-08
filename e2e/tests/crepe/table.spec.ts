@@ -156,7 +156,7 @@ test('should be able to drag and drop a row', async ({ page }) => {
   await expect(thirdCell).toContainText('First Cell')
 })
 
-test('clicking a cell selects it, also when leaving a cell selection', async ({
+test('clicking a cell puts the caret in it, also when leaving a cell selection', async ({
   page,
 }) => {
   await setMarkdown(
@@ -164,6 +164,7 @@ test('clicking a cell selects it, also when leaving a cell selection', async ({
     '| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 25 |\n'
   )
   const pom = new TablePageObjectModel(page)
+  const name = pom.cell(0, 0)
   const alice = pom.cell(1, 0)
   const age = pom.cell(1, 1)
   const bob = pom.cell(2, 0)
@@ -171,21 +172,28 @@ test('clicking a cell selects it, also when leaving a cell selection', async ({
   const selection = () =>
     page.evaluate(() => {
       const { selection } = window.__view__.state
-      const node =
-        'node' in selection ? (selection.node as { textContent: string }) : null
       return {
         type: selection.toJSON().type as string,
-        text: node?.textContent ?? null,
+        empty: selection.empty,
+        text: selection.$from.parent.textContent,
       }
     })
+  const caretIn = (text: string) => ({ type: 'text', empty: true, text })
 
   await alice.click()
-  await expect.poll(selection).toEqual({ type: 'node', text: 'Alice' })
+  await expect.poll(selection).toEqual(caretIn('Alice'))
 
-  // A second click puts the caret in the cell, so a drag from there
-  // selects cells.
-  await alice.click()
-  await expect.poll(selection).toMatchObject({ type: 'text' })
+  await name.click()
+  await expect.poll(selection).toEqual(caretIn('Name'))
+
+  // Typing after the first click in a cell adds to its text. The click lands
+  // in the cell's left padding, away from the line handles on its border.
+  const { height } = (await bob.boundingBox())!
+  await bob.click({ position: { x: 8, y: height / 2 } })
+  await page.keyboard.type('X')
+  await expect(bob).toHaveText('XBob')
+
+  // A drag that starts in another cell selects cells.
   const from = (await alice.boundingBox())!
   const to = (await age.boundingBox())!
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
@@ -197,7 +205,7 @@ test('clicking a cell selects it, also when leaving a cell selection', async ({
   await expect.poll(selection).toMatchObject({ type: 'cell' })
 
   await bob.click()
-  await expect.poll(selection).toEqual({ type: 'node', text: 'Bob' })
+  await expect.poll(selection).toEqual(caretIn('XBob'))
 })
 
 const googleDocsTableWithoutHeader = `
