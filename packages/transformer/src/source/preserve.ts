@@ -61,7 +61,9 @@ interface Piece {
 
 // A byte order mark and the blank lines at the start of a text.
 const LEADING = /^\uFEFF?(?:[ \t]*(?:\r\n|\n|\r))*/
-const TRAILING = /\s*$/
+// `trimEnd` drops what `\s` matches. A `/\s*$/` scan would start over at
+// every whitespace character of a run that does not reach the end.
+const trailingBlank = (text: string) => text.slice(text.trimEnd().length)
 
 /// Write the markdown of a document so that every block that still has
 /// the content it was loaded with keeps the text it had in the source.
@@ -230,7 +232,7 @@ export function preserveSource({
       )
         seams.push(piece.current!)
     })
-    markdown += TRAILING.exec(source.slice(tail))![0]
+    markdown += trailingBlank(source.slice(tail))
 
     const reused = out
       .filter((piece) => piece.current != null)
