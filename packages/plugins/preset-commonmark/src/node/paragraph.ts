@@ -1,5 +1,3 @@
-import type { Ctx } from '@milkdown/ctx'
-
 import { commandsCtx } from '@milkdown/core'
 import { setBlockType } from '@milkdown/prose/commands'
 import { $command, $nodeAttr, $nodeSchema, $useKeymap } from '@milkdown/utils'
@@ -9,7 +7,7 @@ import {
   serializeText,
   withMeta,
 } from '../__internal__'
-import { remarkPreserveEmptyLinePlugin } from '../plugin/remark-preserve-empty-line'
+import { preservesEmptyLine } from '../plugin/remark-preserve-empty-line'
 
 /// HTML attributes for paragraph node.
 export const paragraphAttr = $nodeAttr('paragraph')
@@ -41,7 +39,7 @@ export const paragraphSchema = $nodeSchema('paragraph', (ctx) => ({
       state.openNode('paragraph')
       if (
         (!node.content || node.content.size === 0) &&
-        shouldPreserveEmptyLine(ctx)
+        preservesEmptyLine(ctx)
       ) {
         state.addNode('html', undefined, EMPTY_LINE_PLACEHOLDER)
       } else {
@@ -51,12 +49,6 @@ export const paragraphSchema = $nodeSchema('paragraph', (ctx) => ({
     },
   },
 }))
-
-function shouldPreserveEmptyLine(ctx: Ctx) {
-  // The slice type, not the string id: string lookups scan every
-  // registered slice.
-  return ctx.isInjected(remarkPreserveEmptyLinePlugin.options.key)
-}
 
 withMeta(paragraphSchema.node, {
   displayName: 'NodeSchema<paragraph>',
