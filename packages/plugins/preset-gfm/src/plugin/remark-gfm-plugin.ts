@@ -6,6 +6,40 @@ import remarkGFM from 'remark-gfm'
 
 import { withMeta } from '../__internal__'
 
+interface FlowNode {
+  type: string
+  children?: FlowNode[]
+  spread?: boolean | null
+}
+
+// The blank lines between two blocks, or nothing to let the serializer
+// decide.
+//
+// The serializer writes the blocks of a tight list item without a blank
+// line between them. A row of a table cannot continue a paragraph from a
+// shallower container: the parser reads it as more text of that
+// paragraph. So a table after a container that ends with a paragraph
+// needs a blank line.
+function joinTable(
+  left: FlowNode,
+  right: FlowNode,
+  parent: FlowNode
+): number | undefined {
+  if (right.type !== 'table' || parent.spread !== false) return
+
+  let tail = left
+  while (
+    (tail.type === 'blockquote' ||
+      tail.type === 'list' ||
+      tail.type === 'listItem') &&
+    tail.children?.length
+  )
+    tail = tail.children[tail.children.length - 1]!
+
+  if (tail === left) return
+  return tail.type === 'paragraph' || tail.type === 'definition' ? 1 : undefined
+}
+
 /// This plugin wraps
 /// [remark-gfm](https://github.com/remarkjs/remark-gfm).
 ///
@@ -16,8 +50,22 @@ import { withMeta } from '../__internal__'
 /// ```typescript
 /// ctx.set(remarkGFMPlugin.options.key, { tablePipeAlign: false })
 /// ```
+///
+/// The plugin also keeps a table apart from the text before it. In a tight
+/// list item, a table that follows a nested list or a block quote gets a
+/// blank line before it.
 export const remarkGFMPlugin: $Remark<'remarkGFM', Options | null | undefined> =
-  $remark('remarkGFM', () => remarkGFM)
+  $remark(
+    'remarkGFM',
+    () =>
+      function (options) {
+        remarkGFM.call(this, options)
+
+        const data = this.data() as { toMarkdownExtensions?: unknown[] }
+        data.toMarkdownExtensions ??= []
+        data.toMarkdownExtensions.push({ join: [joinTable] })
+      }
+  )
 
 withMeta(remarkGFMPlugin.plugin, {
   displayName: 'Remark<remarkGFMPlugin>',
