@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TableNodeView } from '../view/view'
 
-import { tableBlock } from '..'
+import { tableBlock, tableBlockConfig, type TableBlockConfig } from '..'
 
 // A manual frame clock. `runFrame` runs the queued callbacks.
 const frames = new Map<number, FrameRequestCallback>()
@@ -48,10 +48,14 @@ const markdown = `
 | Bob   | 31  |
 `
 
-async function createEditor(value = markdown) {
+async function createEditor(
+  value = markdown,
+  config: Partial<TableBlockConfig> = {}
+) {
   const editor = Editor.make()
     .config((ctx) => {
       ctx.set(defaultValueCtx, value)
+      ctx.update(tableBlockConfig.key, (prev) => ({ ...prev, ...config }))
     })
     .use(commonmark)
     .use(gfm)
@@ -250,5 +254,35 @@ describe('table block cell click', () => {
 
     expect(() => runFrame()).not.toThrow()
     expect(view.state.selection.eq(before)).toBe(true)
+  })
+})
+
+describe('table block without cell selection on click', () => {
+  it('leaves a mousedown in a cell to prosemirror', async () => {
+    const view = await createEditor(markdown, { selectCellOnClick: false })
+    const before = view.state.selection
+    pointAt(view, findText(view, 'Alice'))
+
+    expect(mousedownOn(view, view.dom.querySelector('td'))).toBe(false)
+    expect(mousedownOn(view, view.dom.querySelector('th'))).toBe(false)
+
+    runFrame()
+    expect(view.state.selection.eq(before)).toBe(true)
+  })
+
+  it('still keeps prosemirror from handling a mousedown on a drag handle', async () => {
+    const view = await createEditor(markdown, { selectCellOnClick: false })
+
+    expect(
+      mousedownOn(view, view.dom.querySelector('[data-role="col-drag-handle"]'))
+    ).toBe(true)
+  })
+
+  it('selects the clicked cell when the option is left out of the config', async () => {
+    const view = await createEditor(markdown, { selectCellOnClick: undefined })
+    clickCell(view, 'Alice')
+    runFrame()
+
+    expectCellSelected(view, 'Alice')
   })
 })

@@ -137,7 +137,11 @@ export class TableNodeView implements NodeView {
     if (target.closest('button') || !this.contentDOM.contains(target))
       return true
 
-    if (target.closest('th, td')) return this.#handleClick(e as PointerEvent)
+    // Without cell selection on click, a mousedown in a cell is left to
+    // prosemirror, which puts the caret where the click lands.
+    const { selectCellOnClick = true } = this.ctx.get(tableBlockConfig.key)
+    if (selectCellOnClick && target.closest('th, td'))
+      return this.#handleClick(e as PointerEvent)
 
     return false
   }

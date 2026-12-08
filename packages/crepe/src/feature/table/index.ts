@@ -26,6 +26,9 @@ interface TableConfig {
   alignRightIcon: string
   colDragHandleIcon: string
   rowDragHandleIcon: string
+  /// Whether the first click in a cell selects the cell instead of putting
+  /// the caret in it. Defaults to `true`.
+  selectCellOnClick: boolean
 }
 
 export type TableFeatureConfig = Partial<TableConfig>
@@ -36,6 +39,8 @@ export const table: DefineFeature<TableFeatureConfig> = (editor, config) => {
     .config((ctx) => {
       ctx.update(tableBlockConfig.key, (defaultConfig) => ({
         ...defaultConfig,
+        selectCellOnClick:
+          config?.selectCellOnClick ?? defaultConfig.selectCellOnClick,
         renderButton: (renderType) => {
           switch (renderType) {
             case 'add_row':
