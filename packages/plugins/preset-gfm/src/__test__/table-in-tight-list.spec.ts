@@ -22,25 +22,45 @@ function addTableAtEndOfFirstItem(editor: Editor) {
 }
 
 describe('table in a tight list item', () => {
+  const table = '  |    |    |\n  | :- | :- |\n  |    |    |\n'
+
+  // The markdown of the item, then what is written after the table is
+  // added, then what is written after that is read back. The blank line
+  // before the table makes the item loose when it is read back.
   const cases = [
-    ['a paragraph', '- a\n'],
-    ['a nested list', '- a\n  - b\n'],
-    ['a nested block quote', '- a\n  > b\n'],
-    ['a list in a block quote', '- a\n  > - b\n'],
+    ['a paragraph', '- a\n', `- a\n${table}`, `- a\n${table}`],
+    [
+      'a nested list',
+      '- a\n  - b\n',
+      `- a\n  - b\n\n${table}`,
+      `- a\n\n  - b\n\n${table}`,
+    ],
+    [
+      'a nested block quote',
+      '- a\n  > b\n',
+      `- a\n  > b\n\n${table}`,
+      `- a\n\n  > b\n\n${table}`,
+    ],
+    [
+      'a list in a block quote',
+      '- a\n  > - b\n',
+      `- a\n  > - b\n\n${table}`,
+      `- a\n\n  > - b\n\n${table}`,
+    ],
   ] as const
 
-  cases.forEach(([name, markdown]) => {
+  cases.forEach(([name, markdown, written, readBack]) => {
     it(`is read back after ${name}`, async () => {
       const output = await withEditor(markdown, addTableAtEndOfFirstItem)
+      expect(output).toBe(written)
 
-      // The blank line before the table makes the item loose when it is
-      // read back, so the markdown is compared from the second read on.
       const again = await withEditor(output, (editor) => {
         const doc = editor.ctx.get(editorViewCtx).state.doc
         const item = doc.firstChild!.firstChild!
-        expect(item.lastChild!.type.name, output).toBe('table')
+        expect(item.lastChild!.type.name).toBe('table')
         return editor.action(getMarkdown())
       })
+      expect(again).toBe(readBack)
       expect(await roundTrip(again)).toBe(again)
     })
   })
