@@ -1,5 +1,34 @@
 # @milkdown/preset-commonmark
 
+## 7.25.0
+
+### Minor Changes
+
+- 743c896: Milkdown minor version release.
+
+  ## Feat
+  - feat(components): add an option to turn off table cell selection on click (#2612)
+  - feat(crepe): number nested ordered lists by level (#2606)
+  - feat(components): pass list nesting depth to renderLabel (#2605)
+
+  ## Fix
+  - fix(preset-commonmark): keep the block after an empty paragraph in a tight list item (#2614)
+  - fix(transformer): read trailing blank text without a polynomial regex (#2613)
+  - fix(crepe): keep the slash menu open when a block is added in a list item (#2609)
+  - fix(preset-gfm): keep a table readable after a nested block in a tight list item (#2608)
+  - fix(crepe): keep inline math when a dollar sign is typed after it (#2604)
+  - fix(doc): typo in README.md for theme-nord (#2615)
+
+### Patch Changes
+
+- Updated dependencies [743c896]
+  - @milkdown/core@7.25.0
+  - @milkdown/ctx@7.25.0
+  - @milkdown/exception@7.25.0
+  - @milkdown/prose@7.25.0
+  - @milkdown/transformer@7.25.0
+  - @milkdown/utils@7.25.0
+
 ## 7.24.0
 
 ### Minor Changes
