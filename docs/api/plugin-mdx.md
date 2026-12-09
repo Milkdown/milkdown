@@ -143,7 +143,11 @@ a { b
 
 This document loads as three `mdx_invalid` nodes. The tags are errors too once the text between them is gone.
 
-A node stays `mdx_invalid` when its text is fixed. The text is parsed again when the markdown is loaded again.
+The text of the node can be edited. `mdxInvalidUpgradePlugin` reads it again after every edit. Once all of the text is valid, the node becomes the nodes it parses into, and the cursor stays where it is in the text. An undo takes back the edit together with the new nodes, so the node comes back with the text it had before.
+
+When the selection leaves a node that was edited, or the editor loses focus, the plugin also takes a part of the text that is valid and leaves the rest as an `mdx_invalid` node.
+
+When a node is valid again, the plugin also reads it together with the `mdx_invalid` nodes around it. In the example above, fixing `a { b` makes the three nodes one `Callout` again.
 
 Each error costs one more pass over the text around it. After `maxAttempts` errors, 32 by default, the text that still fails is kept as one node.
 
@@ -157,6 +161,7 @@ editor.config((ctx) => {
 
 @remarkMdxRecoverPlugin
 @MdxRecoverOptions
+@mdxInvalidUpgradePlugin
 
 ## Existing HTML Nodes
 

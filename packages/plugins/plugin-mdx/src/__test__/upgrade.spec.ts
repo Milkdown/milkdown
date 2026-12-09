@@ -1,0 +1,253 @@
+import type { Editor } from '@milkdown/core'
+
+import { history, undo } from '@milkdown/prose/history'
+import { Selection, TextSelection } from '@milkdown/prose/state'
+import { $prose } from '@milkdown/utils'
+import { describe, expect, it } from 'vitest'
+
+import { markdownOf, viewOf, withEditor } from './test-utils'
+
+const docOf = (editor: Editor) => viewOf(editor).state.doc.toString()
+
+// Put the cursor in a top-level block and replace `search` in its text.
+function edit(editor: Editor, index: number, search: string, text: string) {
+  const view = viewOf(editor)
+  const { doc } = view.state
+  let pos = 0
+  for (let i = 0; i < index; i++) pos += doc.child(i).nodeSize
+  const from = pos + 1 + doc.child(index).textContent.indexOf(search)
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, from)))
+  view.dispatch(view.state.tr.insertText(text, from, from + search.length))
+}
+
+// Put the cursor after `search` in a top-level block and type `text`.
+function typeAfter(
+  editor: Editor,
+  index: number,
+  search: string,
+  text: string,
+  meta?: string
+) {
+  const view = viewOf(editor)
+  const { doc } = view.state
+  let pos = 0
+  for (let i = 0; i < index; i++) pos += doc.child(i).nodeSize
+  const at = doc.child(index).textContent.indexOf(search) + search.length
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(doc, pos + 1 + at))
+  )
+  const tr = view.state.tr.insertText(text)
+  view.dispatch(meta ? tr.setMeta(meta, 1) : tr)
+}
+
+const cursorOf = (editor: Editor) => viewOf(editor).state.selection.$head
+
+// Move the cursor to the end of the document.
+function leave(editor: Editor) {
+  const view = viewOf(editor)
+  view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)))
+}
+
+describe('mdx invalid upgrade', () => {
+  it('reads a node again as soon as its text is valid', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      typeAfter(editor, 0, '<br', ' ')
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("a <br > b"), paragraph("c"))'
+      )
+
+      typeAfter(editor, 0, '<br ', '/')
+      expect(docOf(editor)).toBe(
+        'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+      )
+      expect(markdownOf(editor)).toBe('a <br /> b\n\nc\n')
+    })
+  })
+
+  it('keeps the cursor where it is in the text', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      typeAfter(editor, 0, '<br', ' /')
+
+      const $head = cursorOf(editor)
+      expect($head.nodeBefore?.type.name).toBe('mdx_jsx_text')
+      expect($head.nodeAfter?.text).toBe(' b')
+    })
+
+    await withEditor('a { b\n\nc\n', (editor) => {
+      edit(editor, 0, ' {', '')
+      typeAfter(editor, 0, 'a b', '!')
+
+      const $head = cursorOf(editor)
+      expect($head.parent.textContent).toBe('a b!')
+      expect($head.parentOffset).toBe(4)
+    })
+
+    await withEditor('**a** <br> b\n\nc\n', (editor) => {
+      edit(editor, 0, '<br> ', '')
+
+      const $head = cursorOf(editor)
+      expect($head.parent.textContent).toBe('a b')
+      expect($head.parentOffset).toBe(2)
+    })
+  })
+
+  it('undoes the edit together with the new nodes', async () => {
+    await withEditor(
+      'a <br> b\n\nc\n',
+      (editor) => {
+        const view = viewOf(editor)
+        typeAfter(editor, 0, '<br', ' /')
+        expect(docOf(editor)).toBe(
+          'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+        )
+
+        undo(view.state, view.dispatch)
+        expect(docOf(editor)).toBe(
+          'doc(mdx_invalid("a <br> b"), paragraph("c"))'
+        )
+      },
+      { plugins: [$prose(() => history())] }
+    )
+  })
+
+  it('leaves a node that was not edited', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      const view = viewOf(editor)
+      const { doc } = view.state
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 2)))
+      leave(editor)
+
+      expect(view.state.doc.eq(doc)).toBe(true)
+    })
+  })
+
+  it('keeps a node that is still not valid, with the new message', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      const view = viewOf(editor)
+      const before = view.state.doc.child(0).attrs.message
+      edit(editor, 0, '<br>', '{')
+      expect(view.state.doc.child(0).attrs.message).toBe(before)
+      leave(editor)
+
+      const node = view.state.doc.child(0)
+      expect(node.type.name).toBe('mdx_invalid')
+      expect(node.textContent).toBe('a { b')
+      expect(node.attrs.message).not.toBe(before)
+      expect(node.attrs.message).not.toBe('')
+    })
+  })
+
+  it('reads the valid part of a node when the cursor leaves it', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      edit(editor, 0, 'a ', 'a\n\n')
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("a\\n\\n<br> b"), paragraph("c"))'
+      )
+
+      leave(editor)
+      expect(docOf(editor)).toBe(
+        'doc(paragraph("a"), mdx_invalid("<br> b"), paragraph("c"))'
+      )
+    })
+  })
+
+  it('joins the tags of a component when its content is fixed', async () => {
+    await withEditor('<Callout>\n\na { b\n\n</Callout>\n\nc\n', (editor) => {
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("<Callout>"), mdx_invalid("a { b"), ' +
+          'mdx_invalid("</Callout>"), paragraph("c"))'
+      )
+
+      edit(editor, 1, '{', 'x')
+      expect(docOf(editor)).toBe(
+        'doc(mdx_jsx_flow(paragraph("a x b")), paragraph("c"))'
+      )
+      expect(markdownOf(editor)).toBe('<Callout>\n  a x b\n</Callout>\n\nc\n')
+    })
+  })
+
+  it('keeps the cursor when the tags join', async () => {
+    await withEditor('<Callout>\n\na { b\n\n</Callout>\n\nc\n', (editor) => {
+      typeAfter(editor, 1, 'a ', '\\')
+
+      expect(docOf(editor)).toBe(
+        'doc(mdx_jsx_flow(paragraph("a { b")), paragraph("c"))'
+      )
+      const $head = cursorOf(editor)
+      expect($head.parent.textContent).toBe('a { b')
+      expect($head.parentOffset).toBe(2)
+    })
+  })
+
+  it('joins nested tags', async () => {
+    const markdown = '<A>\n\n<B>\n\na { b\n\n</B>\n\n</A>\n\nc\n'
+    await withEditor(markdown, (editor) => {
+      edit(editor, 2, '{', 'x')
+
+      expect(docOf(editor)).toBe(
+        'doc(mdx_jsx_flow(mdx_jsx_flow(paragraph("a x b"))), paragraph("c"))'
+      )
+    })
+  })
+
+  it('joins a tag that got its partner when the cursor leaves it', async () => {
+    await withEditor('<Foo>\n\nb\n\n</Bar>\n\nc\n', (editor) => {
+      edit(editor, 2, 'Bar', 'Foo')
+      leave(editor)
+      expect(docOf(editor)).toBe(
+        'doc(mdx_jsx_flow(paragraph("b")), paragraph("c"))'
+      )
+    })
+
+    await withEditor('<Bar>\n\nb\n\n</Foo>\n\nc\n', (editor) => {
+      edit(editor, 0, 'Bar', 'Foo')
+      leave(editor)
+      expect(docOf(editor)).toBe(
+        'doc(mdx_jsx_flow(paragraph("b")), paragraph("c"))'
+      )
+    })
+  })
+
+  it('does not join tags that have an error between them', async () => {
+    await withEditor('<Foo>\n\na <br>\n\nb {\n\n</Foo>\n\nc\n', (editor) => {
+      edit(editor, 1, '<br>', 'x')
+
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("<Foo>"), paragraph("a x"), mdx_invalid("b {"), ' +
+          'mdx_invalid("</Foo>"), paragraph("c"))'
+      )
+    })
+  })
+
+  it('makes an empty paragraph of a node with no text', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      edit(editor, 0, 'a <br> b', '')
+
+      expect(docOf(editor)).toBe('doc(paragraph, paragraph("c"))')
+      expect(cursorOf(editor).pos).toBe(1)
+    })
+  })
+
+  it('waits for an input method to finish', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      typeAfter(editor, 0, '<br', ' /', 'composition')
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("a <br /> b"), paragraph("c"))'
+      )
+
+      leave(editor)
+      expect(docOf(editor)).toBe(
+        'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+      )
+    })
+  })
+
+  it('reads a node again when the editor loses focus', async () => {
+    await withEditor('a <br> b\n', (editor) => {
+      typeAfter(editor, 0, '<br', ' /', 'composition')
+      viewOf(editor).dom.dispatchEvent(new FocusEvent('blur'))
+
+      expect(docOf(editor)).toBe('doc(paragraph("a ", mdx_jsx_text, " b"))')
+    })
+  })
+})
