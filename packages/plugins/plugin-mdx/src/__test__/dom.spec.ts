@@ -27,6 +27,8 @@ describe('mdx nodes in the DOM', () => {
       '<Callout title="x">\n\ntext\n\n</Callout>\n',
     ],
     ['an element in a line', 'a <Kbd>Ctrl</Kbd> b\n'],
+    ['spaces at the ends of an element in a line', 'a<Kbd> b </Kbd>c\n'],
+    ['a space after a mark in an element', 'a <Kbd>x **b** </Kbd> c\n'],
   ])('reads %s as the node it was', async (_name, markdown) => {
     const { before, after } = await throughDom(markdown)
     expect(after).toEqual(before)

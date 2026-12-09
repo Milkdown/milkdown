@@ -76,7 +76,15 @@ export const mdxJsxTextSchema = $nodeSchema('mdx_jsx_text', () => ({
   inline: true,
   content: 'inline*',
   attrs: attrs(),
-  parseDOM: [{ tag: 'span[data-type="mdx-jsx-text"]', getAttrs: attrsOfDom }],
+  parseDOM: [
+    {
+      tag: 'span[data-type="mdx-jsx-text"]',
+      getAttrs: attrsOfDom,
+      // The parser drops a space at the start and at the end of a node
+      // otherwise, and `<Kbd> a </Kbd>` has both.
+      preserveWhitespace: true,
+    },
+  ],
   toDOM: (node) => ['span', domAttrsOf('mdx-jsx-text', node), 0],
   parseMarkdown: {
     match: (node) => node.type === 'mdxJsxTextElement',
