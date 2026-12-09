@@ -631,4 +631,90 @@ describe('serializer-state', () => {
       },
     ])
   })
+
+  it('keeps a mark open around a node with content', () => {
+    const state = new SerializerState(schema)
+    const container = (content: Fragment, marks: Mark[]) =>
+      ({ type: 'blockquote', content, marks }) as unknown as Node
+
+    state.openNode('doc')
+    state.openNode('paragraph')
+    state.next(
+      fragment(
+        text('a', [boldMark]),
+        container(fragment(text('b'), text('c', [italicMark])), [boldMark]),
+        text('d', [boldMark])
+      )
+    )
+    state.closeNode()
+
+    expect(state.top()?.children).toEqual([
+      {
+        type: 'paragraph',
+        children: [
+          {
+            type: 'bold',
+            isMark: true,
+            children: [
+              { type: 'text', value: 'a' },
+              {
+                type: 'blockquote',
+                children: [
+                  { type: 'text', value: 'b' },
+                  {
+                    type: 'italic',
+                    isMark: true,
+                    children: [{ type: 'text', value: 'c' }],
+                  },
+                ],
+              },
+              { type: 'text', value: 'd' },
+            ],
+          },
+        ],
+      },
+    ])
+  })
+
+  it('writes a mark in a node that has the same mark around it', () => {
+    const state = new SerializerState(schema)
+    const container = (content: Fragment, marks: Mark[]) =>
+      ({ type: 'blockquote', content, marks }) as unknown as Node
+
+    state.openNode('doc')
+    state.openNode('paragraph')
+    state.next(
+      fragment(
+        container(fragment(text('a', [boldMark]), text('b')), [boldMark]),
+        text('c', [boldMark])
+      )
+    )
+    state.closeNode()
+
+    expect(state.top()?.children).toEqual([
+      {
+        type: 'paragraph',
+        children: [
+          {
+            type: 'bold',
+            isMark: true,
+            children: [
+              {
+                type: 'blockquote',
+                children: [
+                  {
+                    type: 'bold',
+                    isMark: true,
+                    children: [{ type: 'text', value: 'a' }],
+                  },
+                  { type: 'text', value: 'b' },
+                ],
+              },
+              { type: 'text', value: 'c' },
+            ],
+          },
+        ],
+      },
+    ])
+  })
 })

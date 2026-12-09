@@ -47,6 +47,10 @@ export class ParserState extends Stack<Node, ParserStackElement> {
   #marks: readonly Mark[] = Mark.none
 
   /// @internal
+  /// The marks that were active when each open node was opened.
+  #outerMarks: (readonly Mark[])[] = []
+
+  /// @internal
   #parsed: Parsed | null = null
 
   /// Create a parser from schema and remark instance.
@@ -121,14 +125,20 @@ export class ParserState extends Stack<Node, ParserStackElement> {
 
   /// Open a new node, the next operations will
   /// add nodes into that new node until `closeNode` is called.
+  ///
+  /// The marks that are active belong to the node itself, not to what is
+  /// in it: the content of the node starts with no marks, and the marks
+  /// are active again once the node is closed.
   openNode = (nodeType: NodeType, attrs?: Attrs) => {
     this.open(ParserStackElement.create(nodeType, [], attrs))
+    this.#outerMarks.push(this.#marks)
+    this.#marks = Mark.none
     return this
   }
 
   /// @internal
   #closeNodeAndPush = (): Node => {
-    this.#marks = Mark.none
+    this.#marks = this.#outerMarks.pop() ?? Mark.none
     const element = this.close()
 
     return this.#addNodeAndPush(element.type, element.attrs, element.content)
