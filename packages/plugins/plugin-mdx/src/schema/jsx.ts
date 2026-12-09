@@ -3,12 +3,13 @@ import { $nodeSchema } from '@milkdown/utils'
 import { withMeta } from '../__internal__/with-meta'
 import { cleanAttributes, parseAttributes } from '../attributes'
 
-const attrs = {
+// Called by each schema, so no editor shares the default array.
+const attrs = () => ({
   /// The name of the tag. `null` for a fragment `<>`.
   name: { default: null },
   /// The attributes, as `MdxJsxAttributeNode[]`.
   attributes: { default: [] },
-}
+})
 
 const domAttrsOf = (
   type: string,
@@ -31,7 +32,7 @@ export const mdxJsxFlowSchema = $nodeSchema('mdx_jsx_flow', () => ({
   group: 'block',
   content: 'block*',
   defining: true,
-  attrs,
+  attrs: attrs(),
   parseDOM: [{ tag: 'div[data-type="mdx-jsx-flow"]', getAttrs: attrsOfDom }],
   toDOM: (node) => ['div', domAttrsOf('mdx-jsx-flow', node), 0],
   parseMarkdown: {
@@ -74,7 +75,7 @@ export const mdxJsxTextSchema = $nodeSchema('mdx_jsx_text', () => ({
   group: 'inline',
   inline: true,
   content: 'inline*',
-  attrs,
+  attrs: attrs(),
   parseDOM: [{ tag: 'span[data-type="mdx-jsx-text"]', getAttrs: attrsOfDom }],
   toDOM: (node) => ['span', domAttrsOf('mdx-jsx-text', node), 0],
   parseMarkdown: {

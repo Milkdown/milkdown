@@ -2,6 +2,12 @@ import { $nodeSchema } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__/with-meta'
 
+// A rule for an element of MDX has to be asked before the rule of the
+// commonmark preset for the same tag, which takes every `pre` at the
+// default priority of 50 and every `code` at 100.
+const PRE_PRIORITY = 60
+const CODE_PRIORITY = 110
+
 /// Schema for the `import` and `export` statements of an MDX document.
 /// The node holds the source as text. The editor does not run it.
 export const mdxEsmSchema = $nodeSchema('mdx_esm', () => ({
@@ -10,7 +16,13 @@ export const mdxEsmSchema = $nodeSchema('mdx_esm', () => ({
   marks: '',
   code: true,
   defining: true,
-  parseDOM: [{ tag: 'pre[data-type="mdx-esm"]', preserveWhitespace: 'full' }],
+  parseDOM: [
+    {
+      tag: 'pre[data-type="mdx-esm"]',
+      priority: PRE_PRIORITY,
+      preserveWhitespace: 'full',
+    },
+  ],
   toDOM: () => ['pre', { 'data-type': 'mdx-esm' }, ['code', 0]],
   parseMarkdown: {
     match: (node) => node.type === 'mdxjsEsm',
@@ -52,6 +64,7 @@ export const mdxFlowExpressionSchema = $nodeSchema(
     parseDOM: [
       {
         tag: 'pre[data-type="mdx-flow-expression"]',
+        priority: PRE_PRIORITY,
         preserveWhitespace: 'full',
       },
     ],
@@ -96,6 +109,7 @@ export const mdxTextExpressionSchema = $nodeSchema(
     parseDOM: [
       {
         tag: 'code[data-type="mdx-text-expression"]',
+        priority: CODE_PRIORITY,
         getAttrs: (dom) => ({ value: dom.dataset.value ?? '' }),
       },
     ],
