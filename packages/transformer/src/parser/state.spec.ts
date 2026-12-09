@@ -197,6 +197,61 @@ describe('parser-state', () => {
     })
   })
 
+  it('keeps marks around a node with content', () => {
+    const state = new ParserState(schema)
+    state.openNode(docNodeType)
+
+    state
+      .openNode(paragraphNodeType)
+      .openMark(boldType)
+      .addText('a ')
+      .openNode(blockquoteNodeType)
+      .addText('b')
+      .closeNode()
+      .addText(' c')
+      .closeMark(boldType)
+      .closeNode()
+
+    expect(state.top()).toMatchObject({
+      content: [
+        {
+          name: 'paragraphNode',
+          marks: [],
+          content: [
+            { text: 'a ', marks: ['bold'] },
+            {
+              name: 'blockquoteNode',
+              marks: ['bold'],
+              content: [{ text: 'b', marks: [] }],
+            },
+            { text: ' c', marks: ['bold'] },
+          ],
+        },
+      ],
+    })
+  })
+
+  it('does not leak marks that a node left open', () => {
+    const state = new ParserState(schema)
+    state.openNode(docNodeType)
+
+    state
+      .openNode(paragraphNodeType)
+      .openMark(boldType)
+      .addText('a')
+      .closeNode()
+      .openNode(paragraphNodeType)
+      .addText('b')
+      .closeNode()
+
+    expect(state.top()).toMatchObject({
+      content: [
+        { name: 'paragraphNode', marks: [] },
+        { name: 'paragraphNode', content: [{ text: 'b', marks: [] }] },
+      ],
+    })
+  })
+
   it('build', () => {
     const state = new ParserState(schema)
     state.openNode(docNodeType)

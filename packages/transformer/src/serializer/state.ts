@@ -55,6 +55,11 @@ export class SerializerState extends Stack<
   /// @internal
   #openMarks: OpenMark[] = []
   /// @internal
+  /// For each open node that is not a mark, how many marks were open when
+  /// it was opened. Those marks are around the node, so nothing in the
+  /// node can close them.
+  #markFloors: number[] = []
+  /// @internal
   /// The top-level nodes that `injectRoot` ran, each with the number of
   /// markdown nodes it wrote.
   #topLevel: { node: Node; count: number }[] = []
@@ -101,6 +106,10 @@ export class SerializerState extends Stack<
     super()
     this.schema = schema
   }
+
+  /// @internal
+  /// The index of the first open mark that the open node can close.
+  #markFloor = () => this.#markFloors.at(-1) ?? 0
 
   /// @internal
   #matchTarget = (node: Node | Mark): NodeType | MarkType => {
@@ -167,7 +176,7 @@ export class SerializerState extends Stack<
       (a, b) => getPriority(a) - getPriority(b) || getSpan(b) - getSpan(a)
     )
     const continuing: Mark[] = []
-    this.#openMarks.forEach(({ mark }) => {
+    this.#openMarks.slice(this.#markFloor()).forEach(({ mark }) => {
       const index = rest.findIndex((x) => x.eq(mark))
       if (index >= 0) continuing.push(...rest.splice(index, 1))
     })
@@ -181,7 +190,7 @@ export class SerializerState extends Stack<
   /// first mark that ends here.
   #closeEndedMarks = (next?: Node) => {
     const nextMarks = next?.marks
-    let keep = 0
+    let keep = this.#markFloor()
     while (keep < this.#openMarks.length) {
       const { mark, spanning } = this.#openMarks[keep] as OpenMark
       if (spanning && nextMarks?.some((x) => x.eq(mark))) keep++
@@ -196,7 +205,10 @@ export class SerializerState extends Stack<
     const marks = this.#orderMarks(node.marks, siblings, index)
     const owner = marks.find((mark) => this.#runProseMark(mark, node))
     if (owner) {
-      const open = this.#openMarks.find((x) => x.mark.eq(owner))
+      // The innermost one: the same mark can be open around the node too.
+      const open = this.#openMarks
+        .slice(this.#markFloor())
+        .find((x) => x.mark.eq(owner))
       if (open) open.selfContained = true
     } else {
       this.#runProseNode(node)
@@ -256,6 +268,7 @@ export class SerializerState extends Stack<
   /// add nodes into that new node until `closeNode` is called.
   openNode = (type: string, value?: string, props?: JSONRecord) => {
     this.open(SerializerStackElement.create(type, undefined, value, props))
+    this.#markFloors.push(this.#openMarks.length)
     return this
   }
 
@@ -302,6 +315,7 @@ export class SerializerState extends Stack<
 
   /// @internal
   #closeNodeAndPush = (): MarkdownNode => {
+    this.#markFloors.pop()
     const element = this.close()
 
     return this.#addNodeAndPush(
@@ -351,12 +365,22 @@ export class SerializerState extends Stack<
     value?: string,
     props?: JSONRecord
   ) => {
-    const isIn = this.#openMarks.some((x) => x.mark.eq(mark))
+    // A mark around the node that is open is not a mark of what is in the
+    // node: the same mark in the node is written again.
+    const isIn = this.#openMarks
+      .slice(this.#markFloor())
+      .some((x) => x.mark.eq(mark))
 
     if (isIn) return this
 
     this.#openMarks.push({ mark, spanning: value == null })
-    return this.openNode(type, value, { ...props, isMark: true })
+    this.open(
+      SerializerStackElement.create(type, undefined, value, {
+        ...props,
+        isMark: true,
+      })
+    )
+    return this
   }
 
   /// @internal
@@ -528,6 +552,7 @@ export class SerializerState extends Stack<
     // do not end up in this document.
     this.elements = []
     this.#openMarks = []
+    this.#markFloors = []
     this.#topLevel = []
     this.#tree = tree
     this.next(tree)
