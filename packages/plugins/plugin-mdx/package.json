@@ -44,6 +44,10 @@
     "@milkdown/prose": "workspace:*",
     "@milkdown/transformer": "workspace:*",
     "@milkdown/utils": "workspace:*",
-    "remark-mdx": "^3.1.0"
+    "remark-mdx": "^3.1.0",
+    "unist-util-visit-parents": "^6.0.1"
+  },
+  "devDependencies": {
+    "@milkdown/preset-gfm": "workspace:*"
   }
 }

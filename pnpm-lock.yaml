@@ -934,6 +934,13 @@ importers:
       remark-mdx:
         specifier: ^3.1.0
         version: 3.1.1(supports-color@7.2.0)
+      unist-util-visit-parents:
+        specifier: ^6.0.1
+        version: 6.1.0
+    devDependencies:
+      '@milkdown/preset-gfm':
+        specifier: workspace:*
+        version: link:../preset-gfm
 
   packages/plugins/plugin-prism:
     dependencies:
