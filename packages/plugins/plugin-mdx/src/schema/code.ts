@@ -1,6 +1,7 @@
 import { $nodeSchema } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__/with-meta'
+import { MDX_INVALID } from '../recover'
 
 // A rule for an element of MDX has to be asked before the rule of the
 // commonmark preset for the same tag, which takes every `pre` at the
@@ -139,5 +140,60 @@ withMeta(mdxTextExpressionSchema.node, {
 })
 withMeta(mdxTextExpressionSchema.ctx, {
   displayName: 'NodeSchemaCtx<mdxTextExpression>',
+  group: 'Mdx',
+})
+
+/// Schema for a piece of the document that is not valid MDX. The node
+/// holds the text as it is in the markdown, and the serializer writes it
+/// back unchanged. `message` is what the parser said about it.
+///
+/// The node stays what it is when the text is fixed. The text is parsed
+/// again when the markdown is loaded again.
+export const mdxInvalidSchema = $nodeSchema('mdx_invalid', () => ({
+  group: 'block',
+  content: 'text*',
+  marks: '',
+  code: true,
+  defining: true,
+  attrs: {
+    message: { default: '', validate: 'string' },
+  },
+  parseDOM: [
+    {
+      tag: 'pre[data-type="mdx-invalid"]',
+      priority: PRE_PRIORITY,
+      preserveWhitespace: 'full',
+      getAttrs: (dom) => ({ message: dom.dataset.message ?? '' }),
+    },
+  ],
+  toDOM: (node) => [
+    'pre',
+    { 'data-type': 'mdx-invalid', 'data-message': node.attrs.message },
+    ['code', 0],
+  ],
+  parseMarkdown: {
+    match: (node) => node.type === MDX_INVALID,
+    runner: (state, node, type) => {
+      const message = typeof node.message === 'string' ? node.message : ''
+      state.openNode(type, { message })
+      if (node.value) state.addText(node.value as string)
+      state.closeNode()
+    },
+  },
+  toMarkdown: {
+    match: (node) => node.type.name === 'mdx_invalid',
+    runner: (state, node) => {
+      if (node.textContent)
+        state.addNode(MDX_INVALID, undefined, node.textContent)
+    },
+  },
+}))
+
+withMeta(mdxInvalidSchema.node, {
+  displayName: 'NodeSchema<mdxInvalid>',
+  group: 'Mdx',
+})
+withMeta(mdxInvalidSchema.ctx, {
+  displayName: 'NodeSchemaCtx<mdxInvalid>',
   group: 'Mdx',
 })
