@@ -101,7 +101,78 @@ describe('mdx recovery', () => {
     const markdown = 'a\r\n\r\n  b <br>\r\n  c\r\n\r\nd\r\n'
 
     expect(await docOf(markdown)).toBe(
-      'doc(paragraph("a"), mdx_invalid("  b <br>\\r\\n  c"), paragraph("d"))'
+      'doc(mdx_invalid("a\\r\\n\\r\\n  b <br>\\r\\n  c"), paragraph("d"))'
+    )
+  })
+
+  it('counts the line of an error from the first line of the text', async () => {
+    expect(await docOf('\n\n<Foo a=>\n\n# Heading\n')).toBe(
+      'doc(mdx_invalid("<Foo a=>"), heading("Heading"))'
+    )
+  })
+
+  it.each([
+    [
+      'above an error',
+      '- first\n\n  a <br>\n\nb\n',
+      'doc(mdx_invalid("- first\\n\\n  a <br>"), paragraph("b"))',
+    ],
+    [
+      'below an error',
+      '- a <br>\n\n  last\n\nb\n',
+      'doc(mdx_invalid("- a <br>\\n\\n  last"), paragraph("b"))',
+    ],
+    [
+      'on both sides of an error',
+      '- first\n\n  a <br>\n\n  last\n\n  - more\n',
+      'doc(mdx_invalid("- first\\n\\n  a <br>\\n\\n  last\\n\\n  - more"))',
+    ],
+  ])(
+    'keeps the indented text of a list item %s with the item',
+    async (_name, markdown, doc) => {
+      expect(await docOf(markdown)).toBe(doc)
+      expect(await roundTrip(markdown)).toBe(markdown)
+    }
+  )
+
+  it.each([
+    [
+      'below the error',
+      '[link][id]\n\na <br>\n\n[id]: https://example.com\n',
+      'doc(paragraph(link("link")), mdx_invalid("a <br>"))',
+      '[link](https://example.com)\n\na <br>\n',
+    ],
+    [
+      'above the error',
+      '[id]: https://example.com\n\na <br>\n\n[link][id] and [id]\n',
+      'doc(mdx_invalid("a <br>"), paragraph(link("link"), " and ", link("id")))',
+      'a <br>\n\n[link](https://example.com) and [id](https://example.com)\n',
+    ],
+  ])(
+    'reads a reference with a definition %s as a link',
+    async (_name, markdown, doc, written) => {
+      expect(await docOf(markdown)).toBe(doc)
+      expect(await roundTrip(markdown)).toBe(written)
+    }
+  )
+
+  it('keeps the positions of a part that got a definition', async () => {
+    const markdown = '[id]: /x\n\na <br>\n\nb\n\n[c][id]\n'
+    const tree = await treeOf(markdown)
+    const last = tree.children!.at(-1)!
+
+    expect(last.type).toBe('paragraph')
+    expect(
+      markdown.slice(last.position!.start.offset, last.position!.end.offset)
+    ).toBe('[c][id]')
+  })
+
+  it('leaves a part alone that would take a definition as its text', async () => {
+    // The code block is still open at the end of its part.
+    const markdown = '[id]: /x\n\na <br>\n\n```\n[c][id]\n'
+
+    expect(await docOf(markdown)).toBe(
+      'doc(mdx_invalid("a <br>"), code_block("[c][id]"))'
     )
   })
 

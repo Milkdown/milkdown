@@ -47,9 +47,11 @@ interface ParserHost {
 /// is, and the text around it is parsed as usual.
 ///
 /// A piece is the lines around the error, up to the next blank line on
-/// each side. An error inside a component takes the tags of the
-/// component with it, one after the other, since a tag with no partner
-/// is an error too. No text gets lost.
+/// each side. Text that is indented after a blank line stays with the
+/// piece above it, so an error in a list item takes the item and what
+/// is indented around it. An error inside a component takes the tags of
+/// the component with it, one after the other, since a tag with no
+/// partner is an error too. No text gets lost.
 export const remarkMdxRecoverPlugin = $remark<
   'remarkMdxRecover',
   MdxRecoverOptions

@@ -27,6 +27,8 @@ interface Line {
   /// Where the text of the line ends, before the line ending.
   to: number
   blank: boolean
+  /// Whether the line starts with white space.
+  indented: boolean
 }
 
 function linesOf(text: string): Line[] {
@@ -36,7 +38,13 @@ function linesOf(text: string): Line[] {
   for (;;) {
     const match = pattern.exec(text)
     const to = match ? match.index : text.length
-    lines.push({ from, to, blank: text.slice(from, to).trim() === '' })
+    const line = text.slice(from, to)
+    lines.push({
+      from,
+      to,
+      blank: line.trim() === '',
+      indented: /^[ \t]/.test(line),
+    })
     if (!match) break
     from = match.index + match[0].length
   }
@@ -92,6 +100,24 @@ function shift(node: unknown, lines: number, offset: number) {
   shift(value, lines, offset)
 }
 
+// A run of lines of the text, and the nodes it was read as.
+interface Part {
+  /// The lines that were parsed, with `to` not included. An `mdxInvalid`
+  /// node was not parsed and has none.
+  lines?: { from: number; to: number }
+  nodes: RecoverNode[]
+}
+
+const DEFINITION = 'definition'
+
+function definitionsOf(nodes: RecoverNode[], found: RecoverNode[] = []) {
+  for (const node of nodes) {
+    if (node.type === DEFINITION) found.push(node)
+    else if (node.children) definitionsOf(node.children, found)
+  }
+  return found
+}
+
 class Recovery {
   readonly #text: string
   readonly #lines: Line[]
@@ -129,7 +155,7 @@ class Recovery {
   }
 
   // Parse the lines `from` to `to`, with `to` not included.
-  nodes(from: number, to: number): RecoverNode[] {
+  #parts(from: number, to: number): Part[] {
     while (from < to && this.#lines[from]!.blank) from++
     while (to > from && this.#lines[to - 1]!.blank) to--
     if (from >= to) return []
@@ -142,32 +168,35 @@ class Recovery {
     } catch (error) {
       const parseError = parseErrorOf(error)
       if (!parseError) throw error
-      return this.recover(from, to, parseError)
+      return this.#recover(from, to, parseError)
     }
 
     const children = tree.children ?? []
     if (from > 0) shift(children, from, start)
-    return children
+    return [{ lines: { from, to }, nodes: children }]
   }
 
   // Split the lines `from` to `to`, which the parser threw `error` on.
-  recover(from: number, to: number, error: ParseError): RecoverNode[] {
+  #recover(from: number, to: number, error: ParseError): Part[] {
     // The message names a tag with its place in the text that was parsed.
     // That place is gone with the next edit above it, and a node that says
     // another line is another node to everything that compares documents.
     const reason = error.reason.replace(POSITION_IN_REASON, '')
 
+    // The line of the error is counted from the first line that was
+    // parsed.
+    const origin = from
     while (from < to - 1 && this.#lines[from]!.blank) from++
     while (to - 1 > from && this.#lines[to - 1]!.blank) to--
 
     this.#attempts--
     if (this.#attempts < 0 || error.line == null)
-      return [this.#invalid(from, to, reason)]
+      return [{ nodes: [this.#invalid(from, to, reason)] }]
 
     // The error is about one line. Take the lines around it up to the
     // next blank line on each side: that is the smallest piece of text
     // that reads as a block of its own.
-    let at = Math.min(Math.max(from + error.line - 1, from), to - 1)
+    let at = Math.min(Math.max(origin + error.line - 1, from), to - 1)
     while (at > from && this.#lines[at]!.blank) at--
     while (at < to - 1 && this.#lines[at]!.blank) at++
     let first = at
@@ -175,15 +204,94 @@ class Recovery {
     let last = at + 1
     while (last < to && !this.#lines[last]!.blank) last++
 
+    // Text that is indented after a blank line can belong to the block
+    // above it, as the second paragraph of a list item does. On its own
+    // it would be read as a block of the document. So such text is not
+    // cut off from what is above it.
+    while (first > from && this.#lines[first]!.indented) {
+      first--
+      while (first > from && this.#lines[first]!.blank) first--
+      while (first > from && !this.#lines[first - 1]!.blank) first--
+    }
+    for (;;) {
+      let next = last
+      while (next < to && this.#lines[next]!.blank) next++
+      if (next >= to || !this.#lines[next]!.indented) break
+      last = next + 1
+      while (last < to && !this.#lines[last]!.blank) last++
+    }
+
     return [
-      ...this.nodes(from, first),
-      this.#invalid(first, last, reason),
-      ...this.nodes(last, to),
+      ...this.#parts(from, first),
+      { nodes: [this.#invalid(first, last, reason)] },
+      ...this.#parts(last, to),
     ]
   }
 
-  get lineCount() {
-    return this.#lines.length
+  // Parse the lines of a part again, with the text of `definitions`
+  // after them. `null` when that does not read as the lines and then the
+  // definitions.
+  #parseWith(
+    { from, to }: { from: number; to: number },
+    definitions: string[]
+  ): RecoverNode[] | null {
+    const start = this.#lines[from]!.from
+    const own = this.#text.slice(start, this.#lines[to - 1]!.to)
+    let tree: RecoverNode
+    try {
+      tree = this.#parse(`${own}\n\n${definitions.join('\n\n')}`)
+    } catch (error) {
+      if (!parseErrorOf(error)) throw error
+      return null
+    }
+
+    const children = tree.children ?? []
+    const kept = children.filter((node) => {
+      const end = node.position?.end.offset
+      return end != null && end <= own.length
+    })
+    const added = children.slice(kept.length)
+    if (
+      added.length !== definitions.length ||
+      added.some((node) => node.type !== DEFINITION)
+    )
+      return null
+
+    if (from > 0) shift(kept, from, start)
+    return kept
+  }
+
+  // A reference such as `[text][id]` is a link only when the text that
+  // is parsed has the definition of `id`. The parts were parsed each on
+  // its own, so give every part the definitions of the other parts.
+  #shareDefinitions(parts: Part[]) {
+    const sources = parts.map(({ lines, nodes }) =>
+      lines
+        ? definitionsOf(nodes).flatMap(({ position }) => {
+            const { start, end } = position ?? {}
+            return start?.offset != null && end?.offset != null
+              ? [this.#text.slice(start.offset, end.offset)]
+              : []
+          })
+        : []
+    )
+    if (sources.every((source) => source.length === 0)) return
+
+    parts.forEach((part, index) => {
+      if (!part.lines) return
+      const others = sources.flatMap((source, at) =>
+        at === index ? [] : source
+      )
+      if (others.length === 0) return
+      part.nodes = this.#parseWith(part.lines, others) ?? part.nodes
+    })
+  }
+
+  // The nodes of the whole text, which the parser threw `error` on.
+  recover(error: ParseError): RecoverNode[] {
+    const parts = this.#recover(0, this.#lines.length, error)
+    this.#shareDefinitions(parts)
+    return parts.flatMap((part) => part.nodes)
   }
 
   get end(): Point {
@@ -205,6 +313,10 @@ class Recovery {
 /// each on its own, so every failure takes at least one line out of what
 /// is left to parse. After `attempts` failures, the text that still fails
 /// stays as one node.
+///
+/// Text that is indented after a blank line stays with the piece above
+/// it. A definition of a link counts for all of the text, also for a
+/// reference in another piece.
 export function parseWithRecovery(
   text: string,
   parse: (text: string) => RecoverNode,
@@ -221,7 +333,7 @@ export function parseWithRecovery(
   const recovery = new Recovery(text, parse, attempts)
   return {
     type: 'root',
-    children: recovery.recover(0, recovery.lineCount, parseError),
+    children: recovery.recover(parseError),
     position: { start: { line: 1, column: 1, offset: 0 }, end: recovery.end },
   }
 }
