@@ -229,7 +229,9 @@ class Recovery {
       while (top > from && !this.#lines[top - 1]!.blank) top--
     }
     if (this.#hasItem(top, first)) first = top
-    while (this.#hasItem(first, last)) {
+    // Asked once: more lines below do not take the item away.
+    const below = this.#hasItem(first, last)
+    while (below) {
       let next = last
       while (next < to && this.#lines[next]!.blank) next++
       if (next >= to || !this.#lines[next]!.indented) break
