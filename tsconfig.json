@@ -27,6 +27,7 @@
     { "path": "./packages/plugins/preset-commonmark" },
     { "path": "./packages/plugins/plugin-emoji" },
     { "path": "./packages/plugins/plugin-highlight" },
+    { "path": "./packages/plugins/plugin-mdx" },
     { "path": "./packages/plugins/plugin-prism" },
     { "path": "./packages/plugins/plugin-streaming" },
     { "path": "./packages/plugins/preset-gfm" },
