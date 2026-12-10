@@ -110,6 +110,10 @@ interface Part {
 
 const DEFINITION = 'definition'
 
+// The start of a block that takes the indented text below it as its
+// content: an item of a list, or the definition of a footnote.
+const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|^[ \t]*\[\^[^\]]+\]:/
+
 function definitionsOf(nodes: RecoverNode[], found: RecoverNode[] = []) {
   for (const node of nodes) {
     if (node.type === DEFINITION) found.push(node)
@@ -152,6 +156,15 @@ class Recovery {
         },
       },
     }
+  }
+
+  // Whether a line from `from` to `to` starts an item.
+  #hasItem(from: number, to: number) {
+    for (let index = from; index < to; index++) {
+      const { from: start, to: end } = this.#lines[index]!
+      if (ITEM.test(this.#text.slice(start, end))) return true
+    }
+    return false
   }
 
   // Parse the lines `from` to `to`, with `to` not included.
@@ -204,16 +217,19 @@ class Recovery {
     let last = at + 1
     while (last < to && !this.#lines[last]!.blank) last++
 
-    // Text that is indented after a blank line can belong to the block
+    // Text that is indented after a blank line can belong to an item
     // above it, as the second paragraph of a list item does. On its own
     // it would be read as a block of the document. So such text is not
-    // cut off from what is above it.
-    while (first > from && this.#lines[first]!.indented) {
-      first--
-      while (first > from && this.#lines[first]!.blank) first--
-      while (first > from && !this.#lines[first - 1]!.blank) first--
+    // cut off from the item. With no item above it, it is a block of the
+    // document already.
+    let top = first
+    while (top > from && this.#lines[top]!.indented) {
+      top--
+      while (top > from && this.#lines[top]!.blank) top--
+      while (top > from && !this.#lines[top - 1]!.blank) top--
     }
-    for (;;) {
+    if (this.#hasItem(top, first)) first = top
+    while (this.#hasItem(first, last)) {
       let next = last
       while (next < to && this.#lines[next]!.blank) next++
       if (next >= to || !this.#lines[next]!.indented) break
@@ -314,9 +330,9 @@ class Recovery {
 /// is left to parse. After `attempts` failures, the text that still fails
 /// stays as one node.
 ///
-/// Text that is indented after a blank line stays with the piece above
-/// it. A definition of a link counts for all of the text, also for a
-/// reference in another piece.
+/// Text that is indented after a blank line stays with the item of a
+/// list above it. A definition of a link counts for all of the text, also
+/// for a reference in another piece.
 export function parseWithRecovery(
   text: string,
   parse: (text: string) => RecoverNode,

@@ -101,7 +101,7 @@ describe('mdx recovery', () => {
     const markdown = 'a\r\n\r\n  b <br>\r\n  c\r\n\r\nd\r\n'
 
     expect(await docOf(markdown)).toBe(
-      'doc(mdx_invalid("a\\r\\n\\r\\n  b <br>\\r\\n  c"), paragraph("d"))'
+      'doc(paragraph("a"), mdx_invalid("  b <br>\\r\\n  c"), paragraph("d"))'
     )
   })
 
@@ -134,6 +134,22 @@ describe('mdx recovery', () => {
       expect(await roundTrip(markdown)).toBe(markdown)
     }
   )
+
+  it('leaves indented text with no item above it a block of its own', async () => {
+    const markdown = 'a <br>\n\n  [id]: /url\n\n[link][id]\n'
+
+    expect(await docOf(markdown)).toBe(
+      'doc(mdx_invalid("a <br>"), paragraph(link("link")))'
+    )
+  })
+
+  it('keeps the indented text of a footnote with the footnote', async () => {
+    const markdown = '[^1]: a <br>\n\n    b\n\nc\n'
+
+    expect(await docOf(markdown)).toBe(
+      'doc(mdx_invalid("[^1]: a <br>\\n\\n    b"), paragraph("c"))'
+    )
+  })
 
   it.each([
     [
