@@ -6,6 +6,7 @@ import { imageBlock } from './image-block'
 import { multiEditor } from './multi-editor'
 import { automd } from './plugin-automd'
 import { listener } from './plugin-listener'
+import { mdx } from './plugin-mdx'
 import { commonmark } from './preset-commonmark'
 import { gfm } from './preset-gfm'
 
@@ -15,6 +16,7 @@ export const cases: { title: string; link: string }[] = [
   multiEditor,
   listener,
   automd,
+  mdx,
   crepe,
   crepeDiff,
   crepeStreaming,

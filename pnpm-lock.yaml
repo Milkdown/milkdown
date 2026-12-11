@@ -398,6 +398,9 @@ importers:
       '@milkdown/plugin-listener':
         specifier: workspace:*
         version: link:../packages/plugins/plugin-listener
+      '@milkdown/plugin-mdx':
+        specifier: workspace:*
+        version: link:../packages/plugins/plugin-mdx
       '@milkdown/preset-commonmark':
         specifier: workspace:*
         version: link:../packages/plugins/preset-commonmark
