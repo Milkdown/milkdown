@@ -1,11 +1,26 @@
 import type { Editor } from '@milkdown/core'
 
-import { history, undo } from '@milkdown/prose/history'
+import { history, redo, undo } from '@milkdown/prose/history'
 import { Selection, TextSelection } from '@milkdown/prose/state'
-import { $prose } from '@milkdown/utils'
+import { $node, $prose } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
 import { markdownOf, viewOf, withEditor } from './test-utils'
+
+// A block that takes paragraphs and invalid nodes, and no component.
+const box = $node('box', () => ({
+  group: 'block',
+  content: '(paragraph | mdx_invalid)+',
+  parseDOM: [{ tag: 'div[data-type="box"]' }],
+  toDOM: () => ['div', { 'data-type': 'box' }, 0],
+  parseMarkdown: { match: () => false, runner: () => {} },
+  toMarkdown: {
+    match: (node) => node.type.name === 'box',
+    runner: (state, node) => {
+      state.next(node.content)
+    },
+  },
+}))
 
 const docOf = (editor: Editor) => viewOf(editor).state.doc.toString()
 
@@ -91,6 +106,24 @@ describe('mdx invalid upgrade', () => {
     })
   })
 
+  it('keeps the cursor before markdown syntax that follows it', async () => {
+    await withEditor('a <br> **b** c\n\nd\n', (editor) => {
+      typeAfter(editor, 0, '<br', ' /')
+
+      const $head = cursorOf(editor)
+      expect($head.nodeBefore?.type.name).toBe('mdx_jsx_text')
+      expect($head.nodeAfter?.text).toBe(' ')
+    })
+
+    await withEditor('a { b [c](d)\n\ne\n', (editor) => {
+      edit(editor, 0, '{ ', '')
+
+      const $head = cursorOf(editor)
+      expect($head.parent.textContent).toBe('a b c')
+      expect($head.parentOffset).toBe(2)
+    })
+  })
+
   it('undoes the edit together with the new nodes', async () => {
     await withEditor(
       'a <br> b\n\nc\n',
@@ -105,6 +138,29 @@ describe('mdx invalid upgrade', () => {
         expect(docOf(editor)).toBe(
           'doc(mdx_invalid("a <br> b"), paragraph("c"))'
         )
+      },
+      { plugins: [$prose(() => history())] }
+    )
+  })
+
+  it('gives a node the message of its text again after an undo', async () => {
+    await withEditor(
+      'a <br> b\n\nc\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const before = view.state.doc.child(0).attrs.message
+        edit(editor, 0, '<br>', '{')
+        leave(editor)
+        const changed = view.state.doc.child(0).attrs.message
+        expect(changed).not.toBe(before)
+
+        undo(view.state, view.dispatch)
+        expect(view.state.doc.child(0).textContent).toBe('a <br> b')
+        expect(view.state.doc.child(0).attrs.message).toBe(before)
+
+        redo(view.state, view.dispatch)
+        expect(view.state.doc.child(0).textContent).toBe('a { b')
+        expect(view.state.doc.child(0).attrs.message).toBe(changed)
       },
       { plugins: [$prose(() => history())] }
     )
@@ -206,6 +262,37 @@ describe('mdx invalid upgrade', () => {
         'doc(mdx_jsx_flow(paragraph("b")), paragraph("c"))'
       )
     })
+  })
+
+  it('leaves the tags in a parent that does not take the component', async () => {
+    await withEditor(
+      'c\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const { schema } = view.state
+        const invalid = (text: string) =>
+          schema.nodes.mdx_invalid!.create(null, schema.text(text))
+        const node = schema.nodes.box!.create(null, [
+          invalid('<Callout>'),
+          schema.nodes.paragraph!.create(null, schema.text('a')),
+          invalid('</Callout'),
+        ])
+        view.dispatch(view.state.tr.insert(0, node))
+        const at = view.state.doc.child(0).nodeSize - 2
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, at))
+        )
+        expect(cursorOf(editor).parent.textContent).toBe('</Callout')
+        view.dispatch(view.state.tr.insertText('>'))
+        leave(editor)
+
+        expect(docOf(editor)).toBe(
+          'doc(box(mdx_invalid("<Callout>"), paragraph("a"), ' +
+            'mdx_invalid("</Callout>")), paragraph("c"))'
+        )
+      },
+      { plugins: [box] }
+    )
   })
 
   it('does not join tags that have an error between them', async () => {

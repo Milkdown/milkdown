@@ -9,6 +9,7 @@ import {
   PluginKey,
   Selection as PMSelection,
 } from '@milkdown/prose/state'
+import { Transform } from '@milkdown/prose/transform'
 import { $prose } from '@milkdown/utils'
 
 import { withMeta } from './__internal__/with-meta'
@@ -103,29 +104,81 @@ function wrap(
   const inner = blocks.cut(open.nodeSize, blocks.size - close.nodeSize)
   if (!element.content.eq(inner)) return null
 
-  const start = tr.steps.length
+  // Try the steps on a transform of its own. A parent that does not take
+  // the element leaves `tr` as it is then, and the caller replaces the
+  // range.
+  const attempt = new Transform(tr.doc)
   try {
-    tr.delete(to - close.nodeSize, to).delete(from, from + open.nodeSize)
-    const $from = tr.doc.resolve(from)
-    const $to = tr.doc.resolve(from + inner.size)
+    attempt.delete(to - close.nodeSize, to).delete(from, from + open.nodeSize)
+    const $from = attempt.doc.resolve(from)
+    const $to = attempt.doc.resolve(from + inner.size)
     const blockRange = $from.blockRange($to, (node) => node === $from.parent)
-    if (!blockRange) throw new RangeError('No range to wrap')
-    tr.wrap(blockRange, [{ type: element.type, attrs: element.attrs }])
+    if (!blockRange) return null
+    attempt.wrap(blockRange, [{ type: element.type, attrs: element.attrs }])
   } catch {
-    // Take the steps back and let the caller replace the range.
-    while (tr.steps.length > start) {
-      const index = tr.steps.length - 1
-      tr.step(tr.steps[index]!.invert(tr.docs[index]!))
-    }
     return null
   }
+  attempt.steps.forEach((step) => tr.step(step))
   return { from, to: from + element.nodeSize }
 }
 
-// Put the cursor where it was in the text. The text after the cursor in
-// the node is the end of the text of what the node became, as far as
-// both are the same.
-function restoreCursor(tr: Transaction, range: Range, tail: string) {
+// A character that no text has, to find a place of the text again in
+// what the text parses into.
+const MARKER = '\uE000'
+// How far after the cursor the marker is tried. A cursor in the syntax
+// of a tag has its place after the tag.
+const MARKER_REACH = 2
+
+// Where the place `offset` of `text` is in `content`, which is what
+// `text` parses into: the offset in `content`. The text is read again
+// with a marker at the place. The place is known when that gives
+// `content` with the marker in it and nothing else.
+function placeOf(
+  text: string,
+  offset: number,
+  content: Fragment,
+  tools: Tools
+): number | null {
+  if (text.includes(MARKER)) return null
+  const marked = parse(
+    text.slice(0, offset) + MARKER + text.slice(offset),
+    tools
+  )
+  if (!marked) return null
+
+  const places: number[] = []
+  marked.descendants((node, pos) => {
+    if (!node.isText || !node.text) return
+    let at = node.text.indexOf(MARKER)
+    while (at >= 0) {
+      places.push(pos + at)
+      at = node.text.indexOf(MARKER, at + 1)
+    }
+  })
+  if (places.length !== 1) return null
+
+  const place = places[0]!
+  try {
+    const doc = tools.type.schema.topNodeType.create(null, marked)
+    const rest = new Transform(doc).delete(place, place + 1).doc.content
+    return rest.eq(content) ? place : null
+  } catch {
+    return null
+  }
+}
+
+// Put the cursor where it was in the text. `text` is the text of the
+// node, `offset` is where the cursor was in it, and `content` is what
+// the node became.
+function restoreCursor(
+  tr: Transaction,
+  range: Range,
+  text: string,
+  offset: number,
+  content: Fragment,
+  tools: Tools
+) {
+  const tail = text.slice(offset)
   const places: number[] = []
   const chars: string[] = []
   tr.doc.nodesBetween(range.from, range.to, (node, pos) => {
@@ -142,11 +195,25 @@ function restoreCursor(tr: Transaction, range: Range, tail: string) {
     at--
     rest--
   }
-  const selection =
+  const byTail = () =>
     at < places.length
       ? PMSelection.near(tr.doc.resolve(places[at]!), 1)
       : PMSelection.near(tr.doc.resolve(range.to), -1)
-  tr.setSelection(selection)
+
+  // The text after the cursor is the end of the text of the content, as
+  // far as both are the same. With all of it the same, that is the place.
+  // Markdown syntax after the cursor is not in the text of the content,
+  // so the place is looked for with a marker then.
+  if (rest > 0) {
+    const reach = Math.min(offset + MARKER_REACH, text.length)
+    for (let next = offset; next <= reach; next++) {
+      const place = placeOf(text, next, content, tools)
+      if (place == null) continue
+      tr.setSelection(PMSelection.near(tr.doc.resolve(range.from + place), 1))
+      return
+    }
+  }
+  tr.setSelection(byTail())
 }
 
 // Replace a node whose text is valid, with the cursor in it.
@@ -164,7 +231,7 @@ function upgradeAtCursor(
 
   const range = replace(tr, { from: pos, to: pos + node.nodeSize }, content)
   if (!range) return
-  restoreCursor(tr, range, text.slice(cursor - pos - 1))
+  restoreCursor(tr, range, text, cursor - pos - 1, content, tools)
   widen(tr, range, tools)
 }
 
@@ -242,6 +309,42 @@ function upgrade(tr: Transaction, pos: number, tools: Tools) {
     )
 }
 
+// An undo or a redo gives a node the text it had, with the message of
+// the text it has now. Give the nodes it changed the message of their
+// text. The history keeps this with the undo or the redo it follows.
+function refreshMessages(
+  state: EditorState,
+  transactions: readonly Transaction[],
+  tools: Tools
+) {
+  const found = new Map<number, Node>()
+  transactions.forEach((tr, index) => {
+    const later = transactions.slice(index + 1)
+    const toNow = (pos: number, assoc: number) =>
+      later.reduce((mapped, next) => next.mapping.map(mapped, assoc), pos)
+    tr.mapping.maps.forEach((map, at) => {
+      const rest = tr.mapping.slice(at + 1)
+      map.forEach((_from, _to, from, to) => {
+        const start = toNow(rest.map(from, -1), -1)
+        const end = toNow(rest.map(to, 1), 1)
+        state.doc.nodesBetween(start, end, (node, pos) => {
+          if (node.type === tools.type) found.set(pos, node)
+        })
+      })
+    })
+  })
+
+  const tr = state.tr
+  found.forEach((node, pos) => {
+    const content = parse(node.textContent, tools)
+    const first = content?.firstChild
+    if (content?.childCount !== 1 || first?.type !== tools.type) return
+    if (first.attrs.message !== node.attrs.message)
+      tr.setNodeAttribute(pos, 'message', first.attrs.message)
+  })
+  return tr.steps.length > 0 ? tr : null
+}
+
 const key = new PluginKey<boolean>('MILKDOWN_MDX_INVALID_UPGRADE')
 
 // A node that is longer than this is not read on every edit.
@@ -280,6 +383,39 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     return tr.steps.length > 0 ? tr : null
   }
 
+  const live = (
+    transactions: readonly Transaction[],
+    oldState: EditorState,
+    newState: EditorState
+  ) => {
+    const changed = transactions.some((tr) => tr.docChanged)
+    if (!changed && !key.getState(oldState)) return null
+
+    const type = mdxInvalidSchema.type(ctx)
+    const before = invalidAround(oldState, type)
+    if (!before) return null
+    const pos = transactions.reduce(
+      (mapped, tr) => tr.mapping.map(mapped, 1),
+      before.pos
+    )
+    const node = newState.doc.nodeAt(pos)
+    if (node?.type !== type) return null
+    if (!isInside(newState.selection, pos, node)) return run(newState, pos)
+
+    // The selection is still in the node. Leave an undo alone, and
+    // text that an input method is still composing.
+    const { selection } = newState
+    if (!changed || !selection.empty) return null
+    if (node.content.size > MAX_LIVE_LENGTH) return null
+    if (
+      transactions.some(
+        (tr) => isHistoryTransaction(tr) || tr.getMeta('composition') != null
+      )
+    )
+      return null
+    return runAtCursor(newState, pos)
+  }
+
   return new Plugin<boolean>({
     key,
     // Whether the node that the selection is in was edited since the
@@ -298,32 +434,12 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
       },
     },
     appendTransaction: (transactions, oldState, newState) => {
-      const changed = transactions.some((tr) => tr.docChanged)
-      if (!changed && !key.getState(oldState)) return null
-
-      const type = mdxInvalidSchema.type(ctx)
-      const before = invalidAround(oldState, type)
-      if (!before) return null
-      const pos = transactions.reduce(
-        (mapped, tr) => tr.mapping.map(mapped, 1),
-        before.pos
+      const appended = live(transactions, oldState, newState)
+      if (appended) return appended
+      const restored = transactions.some(
+        (tr) => tr.docChanged && isHistoryTransaction(tr)
       )
-      const node = newState.doc.nodeAt(pos)
-      if (node?.type !== type) return null
-      if (!isInside(newState.selection, pos, node)) return run(newState, pos)
-
-      // The selection is still in the node. Leave an undo alone, and
-      // text that an input method is still composing.
-      const { selection } = newState
-      if (!changed || !selection.empty) return null
-      if (node.content.size > MAX_LIVE_LENGTH) return null
-      if (
-        transactions.some(
-          (tr) => isHistoryTransaction(tr) || tr.getMeta('composition') != null
-        )
-      )
-        return null
-      return runAtCursor(newState, pos)
+      return restored ? refreshMessages(newState, transactions, tools()) : null
     },
     props: {
       handleDOMEvents: {
