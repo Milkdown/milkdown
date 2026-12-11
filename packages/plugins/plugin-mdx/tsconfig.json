@@ -13,6 +13,7 @@
     { "path": "../preset-commonmark" },
     { "path": "../../prose" },
     { "path": "../../transformer" },
-    { "path": "../../utils" }
+    { "path": "../../utils" },
+    { "path": "../preset-gfm" }
   ]
 }

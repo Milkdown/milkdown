@@ -1,6 +1,11 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
-import { remarkMdxPlugin, remarkMdxRecoverPlugin } from './remark'
+import {
+  mdxBlockContainer,
+  remarkMdxEmptyLinePlugin,
+  remarkMdxPlugin,
+  remarkMdxRecoverPlugin,
+} from './remark'
 import {
   mdxEsmSchema,
   mdxFlowExpressionSchema,
@@ -29,6 +34,8 @@ export * from './types'
 export const mdx: MilkdownPlugin[] = [
   remarkMdxPlugin,
   remarkMdxRecoverPlugin,
+  remarkMdxEmptyLinePlugin,
+  mdxBlockContainer,
   mdxEsmSchema,
   mdxFlowExpressionSchema,
   mdxTextExpressionSchema,
