@@ -61,7 +61,7 @@ const Callout: MdxComponentSpec = {
   render: ({ props }) => {
     const dom = document.createElement('div')
     dom.className = 'callout'
-    dom.dataset.type = typeof props.type === 'string' ? props.type : 'info'
+    dom.dataset.variant = typeof props.type === 'string' ? props.type : 'info'
     const contentDOM = document.createElement('div')
     dom.append(contentDOM)
     return { dom, contentDOM }

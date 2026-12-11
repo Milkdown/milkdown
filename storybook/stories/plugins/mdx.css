@@ -39,7 +39,7 @@ pre[data-type='mdx-invalid'] {
 
 .callout {
   @apply border-l-4 border-sky-500 bg-sky-50 px-4 py-1 my-2;
-  &[data-type='warning'] {
+  &[data-variant='warning'] {
     @apply border-amber-500 bg-amber-50;
   }
 }

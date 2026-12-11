@@ -53,7 +53,7 @@ const Callout: MdxComponentSpec = {
 
     const update = (next: typeof props) => {
       const { type, title: text } = next
-      dom.dataset.type = typeof type === 'string' ? type : 'info'
+      dom.dataset.variant = typeof type === 'string' ? type : 'info'
       title.textContent = typeof text === 'string' ? text : ''
     }
     update(props)

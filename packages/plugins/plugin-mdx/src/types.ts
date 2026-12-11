@@ -45,6 +45,8 @@ export interface MdxComponentRenderContext {
 
 /// What a component view gives back.
 export interface MdxComponentRendered {
+  /// The element of the component. The editor sets `data-type` on it, so
+  /// keep a value of the component in another attribute.
   dom: HTMLElement
   /// The element that the editor puts the children of the component in.
   /// A view without it shows no children.
