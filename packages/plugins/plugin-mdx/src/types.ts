@@ -1,3 +1,5 @@
+import type { Ctx } from '@milkdown/ctx'
+
 /// The value of a JSX attribute, as `mdast-util-mdx-jsx` has it: a string
 /// for `title="x"`, `null` for an attribute with no value, and an
 /// expression for `count={3}`.
@@ -16,3 +18,66 @@ export type MdxJsxAttributeNode =
 /// The value of an attribute as a component gets it. The editor runs no
 /// code of the document, so an expression is the text of its source.
 export type MdxPropValue = string | true | { expression: string }
+
+/// What an editor of attributes needs to know about one of them.
+export interface MdxPropSpec {
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'expression'
+  /// The values of an `enum`.
+  options?: readonly string[]
+  default?: MdxPropValue
+  required?: boolean
+  label?: string
+}
+
+/// What a component view gets to render with.
+export interface MdxComponentRenderContext {
+  /// The name of the component. `null` for a fragment `<>`.
+  name: string | null
+  /// The attributes that have a name. The values come from the document,
+  /// so they are not safe to use as HTML.
+  props: Record<string, MdxPropValue>
+  /// The spread attributes, as source text.
+  spreads: readonly string[]
+  /// Whether the component is in a line of text.
+  inline: boolean
+  ctx: Ctx
+}
+
+/// What a component view gives back.
+export interface MdxComponentRendered {
+  dom: HTMLElement
+  /// The element that the editor puts the children of the component in.
+  /// A view without it shows no children.
+  contentDOM?: HTMLElement
+  /// Called when the attributes change. A view without it is made again.
+  update?: (
+    props: Record<string, MdxPropValue>,
+    spreads: readonly string[]
+  ) => void
+  destroy?: () => void
+}
+
+/// Make the view of a component in the editor.
+export type MdxComponentRender = (
+  context: MdxComponentRenderContext
+) => MdxComponentRendered
+
+/// A component that the editor knows.
+export interface MdxComponentSpec {
+  /// Whether the component takes children, and of which kind.
+  content: 'none' | 'block' | 'inline'
+  props?: Record<string, MdxPropSpec>
+  /// The view of the component. Without it the component gets the view
+  /// of a component that is not known.
+  render?: MdxComponentRender
+  label?: string
+  icon?: string
+  description?: string
+}
+
+/// The components that an editor knows.
+export interface MdxComponentsConfig {
+  components: Record<string, MdxComponentSpec>
+  /// The view of a component that is not in `components`.
+  fallback?: MdxComponentRender
+}
