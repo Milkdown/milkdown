@@ -16,6 +16,7 @@ import {
   mdxJsxTextSchema,
   mdxTextExpressionSchema,
 } from './schema'
+import { mdxInvalidUpgradePlugin } from './upgrade'
 import { mdxJsxFlowView, mdxJsxTextView } from './view'
 
 export {
@@ -29,6 +30,7 @@ export { mdxComponentsConfig } from './config'
 export * from './remark'
 export * from './schema'
 export * from './types'
+export * from './upgrade'
 export * from './view'
 
 /// All plugins exported by this package. Use it after the commonmark
@@ -49,6 +51,7 @@ export const mdx: MilkdownPlugin[] = [
   mdxJsxFlowSchema,
   mdxJsxTextSchema,
   mdxInvalidSchema,
+  mdxInvalidUpgradePlugin,
   mdxJsxFlowView,
   mdxJsxTextView,
   insertMdxJsxCommand,
