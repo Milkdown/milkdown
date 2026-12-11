@@ -102,7 +102,7 @@ const TEXT_ELEMENT = 'mdxJsxTextElement'
 
 // The containers of the commonmark preset, for an editor that does not
 // have the slice.
-const DEFAULT_BLOCK_CONTAINERS = [
+const DEFAULT_BLOCK_CONTAINERS: readonly string[] = [
   'root',
   'blockquote',
   'listItem',
@@ -110,7 +110,10 @@ const DEFAULT_BLOCK_CONTAINERS = [
 ]
 
 // The same parents as in `remarkPreserveEmptyLinePlugin`.
-const PLACEHOLDER_PARENTS = new Set(['paragraph', 'tableCell'])
+const PLACEHOLDER_PARENTS: ReadonlySet<string> = new Set([
+  'paragraph',
+  'tableCell',
+])
 
 type JsxNode = Node & {
   name?: string | null
