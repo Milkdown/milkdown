@@ -450,7 +450,9 @@ describe('mdx invalid upgrade', () => {
       expect(docOf(editor)).toBe(
         'doc(mdx_invalid("[d]: https://example.com"), paragraph("[c][d]"))'
       )
-      expect(markdownOf(editor)).toContain('[d]: https://example.com')
+      expect(markdownOf(editor)).toBe(
+        '[d]: https://example.com\n\n\\[c]\\[d]\n'
+      )
     })
   })
 
@@ -461,7 +463,23 @@ describe('mdx invalid upgrade', () => {
       leave(editor)
 
       expect(viewOf(editor).state.doc.child(0).type.name).toBe('mdx_invalid')
-      expect(markdownOf(editor)).toContain('[d]: https://example.com')
+      // The paragraph was parsed when the text had no definition, so it is
+      // plain text.
+      expect(markdownOf(editor)).toBe(`${text}\n\n\\[c]\\[d]\n`)
+    })
+  })
+
+  it('clears the message of a node that stays with valid text', async () => {
+    await withEditor('a { b\n\n[c][d]\n', (editor) => {
+      const view = viewOf(editor)
+      expect(view.state.doc.child(0).attrs.message).not.toBe('')
+
+      edit(editor, 0, 'a { b', '> [d]: https://example.com\n>\n> e')
+      leave(editor)
+
+      const node = view.state.doc.child(0)
+      expect(node.type.name).toBe('mdx_invalid')
+      expect(node.attrs.message).toBe('')
     })
   })
 

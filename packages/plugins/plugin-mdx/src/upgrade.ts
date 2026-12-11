@@ -75,6 +75,22 @@ function hasInvalid(content: Fragment, type: NodeType) {
   return found
 }
 
+// The message of a node whose text parses into `content`: what the
+// parser says about the first part that is not valid, and nothing when
+// all of it is valid.
+function messageOf(content: Fragment, type: NodeType): string {
+  let message = ''
+  let found = false
+  content.descendants((node) => {
+    if (found) return false
+    if (node.type !== type) return true
+    found = true
+    message = String(node.attrs.message ?? '')
+    return false
+  })
+  return message
+}
+
 function parse(markdown: string, { parser }: Tools): Fragment | null {
   try {
     return parser(markdown).content
@@ -317,7 +333,16 @@ function upgrade(tr: Transaction, pos: number, tools: Tools) {
   const same = content.childCount === 1 && first?.type === tools.type
 
   if (!same) {
-    if (!tools.keepsAll(node.textContent)) return
+    if (!tools.keepsAll(node.textContent)) {
+      // The node stays, and what its message says can be gone.
+      const message = messageOf(content, tools.type)
+      if (message !== node.attrs.message)
+        tr.setNodeAttribute(pos, 'message', message).setMeta(
+          'addToHistory',
+          false
+        )
+      return
+    }
     const range = replace(tr, own, content)
     if (range && !hasInvalid(content, tools.type)) widen(tr, range, tools)
     return
@@ -370,10 +395,10 @@ function refreshMessages(
   const tr = state.tr
   found.forEach((pos, node) => {
     const content = parse(node.textContent, tools)
-    const first = content?.firstChild
-    if (content?.childCount !== 1 || first?.type !== tools.type) return
-    if (first.attrs.message !== node.attrs.message)
-      tr.setNodeAttribute(pos, 'message', first.attrs.message)
+    if (!content) return
+    const message = messageOf(content, tools.type)
+    if (message !== node.attrs.message)
+      tr.setNodeAttribute(pos, 'message', message)
   })
   return tr.steps.length > 0 ? tr : null
 }
@@ -390,7 +415,10 @@ const MAX_LIVE_LENGTH = 10000
 /// the node. Once all of it is valid, the node is replaced by the nodes
 /// the text parses into, and the cursor stays where it is in the text.
 /// The edit and the replacement are one step of the history, so an undo
-/// gives the node back with the text it had before the edit.
+/// gives the node back with the text it had before the edit. A
+/// replacement that comes later, when the selection leaves or the editor
+/// loses focus, can be a step of its own: an undo then gives the node
+/// back with the text it had after the edit.
 ///
 /// When the selection leaves a node that was edited, or the editor loses
 /// focus, the plugin also takes a part of the text that is valid, and
@@ -401,7 +429,8 @@ const MAX_LIVE_LENGTH = 10000
 /// nodes around it, so the tags that an error split off join again.
 ///
 /// An undo or a redo replaces no node. A node also stays when its text
-/// has a link definition, which has no node in the document.
+/// has a link definition, which has no node in the document. Such a node
+/// has no message once its text is valid.
 export const mdxInvalidUpgradePlugin = $prose((ctx) => {
   const tools = (): Tools => ({
     type: mdxInvalidSchema.type(ctx),
