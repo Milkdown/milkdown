@@ -103,6 +103,80 @@ The values in `props` come from the document. Do not put them in `innerHTML`.
 @MdxComponentRendered
 @defaultMdxComponentRender
 
+## React And Vue
+
+`@milkdown/react` and `@milkdown/vue` have `useMdxComponentRender`. It gives a function that makes the `render` of a component from a React or a Vue component. The components are shown in the tree of `MilkdownProvider`, so they read the same contexts as the rest of the app.
+
+The component gets `name`, `props`, `spreads` and `inline`, and `contentRef`. Give `contentRef` as the `ref` of the element that holds the children.
+
+```tsx
+import type { MdxComponentProps } from '@milkdown/react'
+
+import { Milkdown, useEditor, useMdxComponentRender } from '@milkdown/react'
+
+const Callout: FC<MdxComponentProps> = ({ props, contentRef }) => (
+  <div className="callout" data-variant={String(props.type ?? 'info')}>
+    <div ref={contentRef} />
+  </div>
+)
+
+const MilkdownEditor: FC = () => {
+  const render = useMdxComponentRender()
+  useEditor((root) =>
+    Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, root)
+        ctx.update(mdxComponentsConfig.key, (prev) => ({
+          ...prev,
+          components: {
+            ...prev.components,
+            Callout: { content: 'block', render: render(Callout) },
+          },
+        }))
+      })
+      .use(commonmark)
+      .use(mdx)
+  )
+  return <Milkdown />
+}
+```
+
+With Vue, `useMdxComponentRender` is called in `setup`, and the component declares the five props.
+
+```tsx
+import { Milkdown, useEditor, useMdxComponentRender } from '@milkdown/vue'
+
+const Callout = defineComponent({
+  props: ['name', 'props', 'spreads', 'inline', 'contentRef'],
+  setup: (props) => () =>
+    h('div', { class: 'callout' }, [h('div', { ref: props.contentRef })]),
+})
+
+const MilkdownEditor = defineComponent({
+  setup() {
+    const render = useMdxComponentRender()
+    useEditor((root) =>
+      Editor.make()
+        .config((ctx) => {
+          ctx.set(rootCtx, root)
+          ctx.update(mdxComponentsConfig.key, (prev) => ({
+            ...prev,
+            components: {
+              ...prev.components,
+              Callout: { content: 'block', render: render(Callout) },
+            },
+          }))
+        })
+        .use(commonmark)
+        .use(mdx)
+    )
+    return () => h(Milkdown)
+  },
+})
+```
+
+The framework shows the component a moment after the editor makes the element. Until then, the element has only its children.
+
 ## Commands
 
 ```typescript
