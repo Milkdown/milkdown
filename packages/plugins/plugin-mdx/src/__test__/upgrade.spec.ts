@@ -454,6 +454,17 @@ describe('mdx invalid upgrade', () => {
     })
   })
 
+  it('keeps a node with a link definition in a block', async () => {
+    await withEditor('a { b\n\n[c][d]\n', (editor) => {
+      const text = '> [d]: https://example.com\n>\n> e'
+      edit(editor, 0, 'a { b', text)
+      leave(editor)
+
+      expect(viewOf(editor).state.doc.child(0).type.name).toBe('mdx_invalid')
+      expect(markdownOf(editor)).toContain('[d]: https://example.com')
+    })
+  })
+
   it('reads a node again when the editor loses focus', async () => {
     await withEditor('a <br> b\n', (editor) => {
       typeAfter(editor, 0, '<br', ' /', 'composition')

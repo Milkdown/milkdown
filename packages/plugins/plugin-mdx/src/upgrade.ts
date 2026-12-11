@@ -30,6 +30,19 @@ interface Range {
   to: number
 }
 
+interface MarkdownTree {
+  type: string
+  children?: MarkdownTree[]
+}
+
+// Whether a markdown tree has a link definition, at any depth. The
+// parser takes every one out of the tree, and it tells only about the
+// ones at the top level.
+function hasDefinition(tree: MarkdownTree): boolean {
+  if (tree.type === 'definition') return true
+  return tree.children?.some(hasDefinition) ?? false
+}
+
 // The `mdx_invalid` node that the selection starts in.
 function invalidAround(state: EditorState, type: NodeType) {
   const { $from } = state.selection
@@ -396,9 +409,10 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     serializer: ctx.get(serializerCtx),
     keepsAll: (markdown) => {
       try {
+        const remark = ctx.get(remarkCtx)
+        if (hasDefinition(remark.parse(markdown) as MarkdownTree)) return false
         const state = new ParserState(ctx.get(schemaCtx))
-        const { detached } = state.run(ctx.get(remarkCtx), markdown).toResult()
-        return detached.length === 0
+        return state.run(remark, markdown).toResult().detached.length === 0
       } catch {
         return false
       }
