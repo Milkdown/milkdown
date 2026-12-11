@@ -400,6 +400,60 @@ describe('mdx invalid upgrade', () => {
     })
   })
 
+  it('does not read a node that an undo gave its text back', async () => {
+    await withEditor(
+      'a\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const { schema } = view.state
+        // Text that is valid, in a node that says it is not.
+        const node = schema.nodes.mdx_invalid!.create(null, schema.text('b'))
+        view.dispatch(
+          view.state.tr.insert(0, node).setMeta('addToHistory', false)
+        )
+        typeAfter(editor, 0, 'b', '{')
+        expect(docOf(editor)).toBe('doc(mdx_invalid("b{"), paragraph("a"))')
+
+        undo(view.state, view.dispatch)
+        leave(editor)
+        expect(docOf(editor)).toBe('doc(mdx_invalid("b"), paragraph("a"))')
+      },
+      { plugins: [$prose(() => history())] }
+    )
+  })
+
+  it('reads only the node that was edited when the editor loses focus', async () => {
+    await withEditor('a\n\nc { d\n', (editor) => {
+      const view = viewOf(editor)
+      const { schema } = view.state
+      const node = schema.nodes.mdx_invalid!.create(null, schema.text('b'))
+      view.dispatch(view.state.tr.insert(0, node))
+      typeAfter(editor, 2, 'c ', '!')
+
+      // The selection starts in the first node and ends in the edited one.
+      const { doc, selection } = view.state
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(doc, 1, selection.to))
+      )
+      view.dom.dispatchEvent(new FocusEvent('blur'))
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("b"), paragraph("a"), mdx_invalid("c !{ d"))'
+      )
+    })
+  })
+
+  it('keeps a node whose text is a link definition', async () => {
+    await withEditor('a { b\n\n[c][d]\n', (editor) => {
+      edit(editor, 0, 'a { b', '[d]: https://example.com')
+      leave(editor)
+
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("[d]: https://example.com"), paragraph("[c][d]"))'
+      )
+      expect(markdownOf(editor)).toContain('[d]: https://example.com')
+    })
+  })
+
   it('reads a node again when the editor loses focus', async () => {
     await withEditor('a <br> b\n', (editor) => {
       typeAfter(editor, 0, '<br', ' /', 'composition')

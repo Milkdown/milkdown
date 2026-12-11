@@ -2,7 +2,7 @@ import type { Fragment, Node, NodeType } from '@milkdown/prose/model'
 import type { EditorState, Selection, Transaction } from '@milkdown/prose/state'
 import type { Parser, Serializer } from '@milkdown/transformer'
 
-import { parserCtx, serializerCtx } from '@milkdown/core'
+import { parserCtx, remarkCtx, schemaCtx, serializerCtx } from '@milkdown/core'
 import { isHistoryTransaction } from '@milkdown/prose/history'
 import {
   Plugin,
@@ -10,6 +10,7 @@ import {
   Selection as PMSelection,
 } from '@milkdown/prose/state'
 import { Transform } from '@milkdown/prose/transform'
+import { ParserState } from '@milkdown/transformer'
 import { $prose } from '@milkdown/utils'
 
 import { withMeta } from './__internal__/with-meta'
@@ -19,6 +20,9 @@ interface Tools {
   type: NodeType
   parser: Parser
   serializer: Serializer
+  /// Whether all of a text is in the nodes it parses into. A link
+  /// definition is not: the parser takes it out of the document.
+  keepsAll: (markdown: string) => boolean
 }
 
 interface Range {
@@ -34,6 +38,13 @@ function invalidAround(state: EditorState, type: NodeType) {
     if (node.type === type) return { pos: $from.before(depth), node }
   }
   return null
+}
+
+// The node that was edited, or the one that the selection starts in.
+function targetOf(state: EditorState, edited: number | null, type: NodeType) {
+  if (edited == null) return invalidAround(state, type)
+  const node = state.doc.nodeAt(edited)
+  return node?.type === type ? { pos: edited, node } : null
 }
 
 function isInside(selection: Selection, pos: number, node: Node) {
@@ -82,6 +93,7 @@ function reparse(tr: Transaction, range: Range, tools: Tools) {
   }
   const content = parse(markdown, tools)
   if (!content || hasInvalid(content, tools.type)) return null
+  if (!tools.keepsAll(markdown)) return null
   return wrap(tr, range, blocks, content, tools) ?? replace(tr, range, content)
 }
 
@@ -233,6 +245,7 @@ function upgradeAtCursor(
   const text = node.textContent
   const content = parse(text, tools)
   if (!content || hasInvalid(content, tools.type)) return
+  if (!tools.keepsAll(text)) return
 
   const range = replace(tr, { from: pos, to: pos + node.nodeSize }, content)
   if (!range) return
@@ -291,6 +304,7 @@ function upgrade(tr: Transaction, pos: number, tools: Tools) {
   const same = content.childCount === 1 && first?.type === tools.type
 
   if (!same) {
+    if (!tools.keepsAll(node.textContent)) return
     const range = replace(tr, own, content)
     if (range && !hasInvalid(content, tools.type)) widen(tr, range, tools)
     return
@@ -351,7 +365,9 @@ function refreshMessages(
   return tr.steps.length > 0 ? tr : null
 }
 
-const key = new PluginKey<boolean>('MILKDOWN_MDX_INVALID_UPGRADE')
+// The state is where the node is that was edited since the selection
+// got in it, if any.
+const key = new PluginKey<number | null>('MILKDOWN_MDX_INVALID_UPGRADE')
 
 // A node that is longer than this is not read on every edit.
 const MAX_LIVE_LENGTH = 10000
@@ -370,11 +386,23 @@ const MAX_LIVE_LENGTH = 10000
 /// A tag of a component is not valid without its partner. When a node
 /// is valid again, the plugin also reads it together with the invalid
 /// nodes around it, so the tags that an error split off join again.
+///
+/// An undo or a redo replaces no node. A node also stays when its text
+/// has a link definition, which has no node in the document.
 export const mdxInvalidUpgradePlugin = $prose((ctx) => {
   const tools = (): Tools => ({
     type: mdxInvalidSchema.type(ctx),
     parser: ctx.get(parserCtx),
     serializer: ctx.get(serializerCtx),
+    keepsAll: (markdown) => {
+      try {
+        const state = new ParserState(ctx.get(schemaCtx))
+        const { detached } = state.run(ctx.get(remarkCtx), markdown).toResult()
+        return detached.length === 0
+      } catch {
+        return false
+      }
+    },
   })
 
   const run = (state: EditorState, pos: number) => {
@@ -395,7 +423,8 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     newState: EditorState
   ) => {
     const type = mdxInvalidSchema.type(ctx)
-    const before = invalidAround(oldState, type)
+    const edited = key.getState(oldState) ?? null
+    const before = targetOf(oldState, edited, type)
     if (!before) return null
     const pos = transactions.reduce(
       (mapped, tr) => tr.mapping.map(mapped, 1),
@@ -405,7 +434,7 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     if (node?.type !== type) return null
     // A change in another part of the document is not an edit of the node.
     const changed = !node.content.eq(before.node.content)
-    if (!changed && !key.getState(oldState)) return null
+    if (!changed && edited == null) return null
     if (!isInside(newState.selection, pos, node)) return run(newState, pos)
 
     // The selection is still in the node. Leave an undo alone, and
@@ -422,21 +451,24 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     return runAtCursor(newState, pos)
   }
 
-  return new Plugin<boolean>({
+  return new Plugin<number | null>({
     key,
-    // Whether the node that the selection is in was edited since the
-    // selection got there.
     state: {
-      init: () => false,
+      init: () => null,
       apply: (tr, edited, oldState, newState) => {
+        // An undo or a redo is not an edit, and what it gives back is
+        // not read again when the selection leaves.
+        if (tr.docChanged && isHistoryTransaction(tr)) return null
+
         const type = mdxInvalidSchema.type(ctx)
-        const before = invalidAround(oldState, type)
-        if (!before) return false
+        const before = targetOf(oldState, edited, type)
+        if (!before) return null
         const pos = tr.mapping.map(before.pos, 1)
         const node = newState.doc.nodeAt(pos)
         if (node?.type !== type || !isInside(newState.selection, pos, node))
-          return false
-        return edited || !node.content.eq(before.node.content)
+          return null
+        const changed = !node.content.eq(before.node.content)
+        return edited != null || changed ? pos : null
       },
     },
     appendTransaction: (transactions, oldState, newState) => {
@@ -453,9 +485,8 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
       handleDOMEvents: {
         blur: (view) => {
           const { state } = view
-          if (!key.getState(state)) return false
-          const found = invalidAround(state, mdxInvalidSchema.type(ctx))
-          const tr = found && run(state, found.pos)
+          const edited = key.getState(state)
+          const tr = edited == null ? null : run(state, edited)
           if (tr) view.dispatch(tr)
           return false
         },
