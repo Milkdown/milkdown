@@ -118,6 +118,11 @@ function wrap(
   } catch {
     return null
   }
+  // A step can fill a parent with nodes it needs. Take the steps only
+  // when they give the element in place of the range and nothing else.
+  const size = tr.doc.content.size - (to - from) + element.nodeSize
+  if (attempt.doc.content.size !== size) return null
+  if (!attempt.doc.nodeAt(from)?.eq(element)) return null
   attempt.steps.forEach((step) => tr.step(step))
   return { from, to: from + element.nodeSize }
 }
@@ -313,29 +318,30 @@ function upgrade(tr: Transaction, pos: number, tools: Tools) {
 // the text it has now. Give the nodes it changed the message of their
 // text. The history keeps this with the undo or the redo it follows.
 function refreshMessages(
+  oldState: EditorState,
   state: EditorState,
-  transactions: readonly Transaction[],
   tools: Tools
 ) {
-  const found = new Map<number, Node>()
-  transactions.forEach((tr, index) => {
-    const later = transactions.slice(index + 1)
-    const toNow = (pos: number, assoc: number) =>
-      later.reduce((mapped, next) => next.mapping.map(mapped, assoc), pos)
-    tr.mapping.maps.forEach((map, at) => {
-      const rest = tr.mapping.slice(at + 1)
-      map.forEach((_from, _to, from, to) => {
-        const start = toNow(rest.map(from, -1), -1)
-        const end = toNow(rest.map(to, 1), 1)
-        state.doc.nodesBetween(start, end, (node, pos) => {
-          if (node.type === tools.type) found.set(pos, node)
-        })
-      })
+  // The part of the document that is not the same as before.
+  const start = oldState.doc.content.findDiffStart(state.doc.content)
+  const end = oldState.doc.content.findDiffEnd(state.doc.content)
+  if (start == null || !end) return null
+
+  // A node that was not changed is the very same node as before.
+  const invalidIn = (doc: Node, to: number) => {
+    const nodes = new Map<Node, number>()
+    const from = Math.min(start, to)
+    doc.nodesBetween(from, Math.max(start, to), (node, pos) => {
+      if (node.type === tools.type) nodes.set(node, pos)
     })
-  })
+    return nodes
+  }
+  const before = invalidIn(oldState.doc, end.a)
+  const found = invalidIn(state.doc, end.b)
+  before.forEach((_pos, node) => found.delete(node))
 
   const tr = state.tr
-  found.forEach((node, pos) => {
+  found.forEach((pos, node) => {
     const content = parse(node.textContent, tools)
     const first = content?.firstChild
     if (content?.childCount !== 1 || first?.type !== tools.type) return
@@ -434,12 +440,14 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
       },
     },
     appendTransaction: (transactions, oldState, newState) => {
-      const appended = live(transactions, oldState, newState)
-      if (appended) return appended
+      // An undo or a redo only gets the messages of its nodes again. It
+      // does not replace a node.
       const restored = transactions.some(
         (tr) => tr.docChanged && isHistoryTransaction(tr)
       )
-      return restored ? refreshMessages(newState, transactions, tools()) : null
+      return restored
+        ? refreshMessages(oldState, newState, tools())
+        : live(transactions, oldState, newState)
     },
     props: {
       handleDOMEvents: {

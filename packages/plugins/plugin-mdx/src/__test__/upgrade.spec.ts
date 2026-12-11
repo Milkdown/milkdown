@@ -7,20 +7,42 @@ import { describe, expect, it } from 'vitest'
 
 import { markdownOf, viewOf, withEditor } from './test-utils'
 
-// A block that takes paragraphs and invalid nodes, and no component.
-const box = $node('box', () => ({
-  group: 'block',
-  content: '(paragraph | mdx_invalid)+',
-  parseDOM: [{ tag: 'div[data-type="box"]' }],
-  toDOM: () => ['div', { 'data-type': 'box' }, 0],
-  parseMarkdown: { match: () => false, runner: () => {} },
-  toMarkdown: {
-    match: (node) => node.type.name === 'box',
-    runner: (state, node) => {
-      state.next(node.content)
+// A block with content of its own.
+const boxOf = (content: string) =>
+  $node('box', () => ({
+    group: 'block',
+    content,
+    parseDOM: [{ tag: 'div[data-type="box"]' }],
+    toDOM: () => ['div', { 'data-type': 'box' }, 0],
+    parseMarkdown: { match: () => false, runner: () => {} },
+    toMarkdown: {
+      match: (node) => node.type.name === 'box',
+      runner: (state, node) => {
+        state.next(node.content)
+      },
     },
-  },
-}))
+  }))
+
+// Put a box with two tags around a paragraph first in the document, type
+// the end of the closing tag and leave it.
+function closeTagInBox(editor: Editor) {
+  const view = viewOf(editor)
+  const { schema } = view.state
+  const invalid = (text: string) =>
+    schema.nodes.mdx_invalid!.create(null, schema.text(text))
+  const node = schema.nodes.box!.create(null, [
+    invalid('<Callout>'),
+    schema.nodes.paragraph!.create(null, schema.text('a')),
+    invalid('</Callout'),
+  ])
+  view.dispatch(view.state.tr.insert(0, node))
+  const at = view.state.doc.child(0).nodeSize - 2
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, at))
+  )
+  view.dispatch(view.state.tr.insertText('>'))
+  leave(editor)
+}
 
 const docOf = (editor: Editor) => viewOf(editor).state.doc.toString()
 
@@ -41,7 +63,8 @@ function typeAfter(
   index: number,
   search: string,
   text: string,
-  meta?: string
+  meta?: string,
+  addToHistory = true
 ) {
   const view = viewOf(editor)
   const { doc } = view.state
@@ -52,6 +75,7 @@ function typeAfter(
     view.state.tr.setSelection(TextSelection.create(doc, pos + 1 + at))
   )
   const tr = view.state.tr.insertText(text)
+  if (!addToHistory) tr.setMeta('addToHistory', false)
   view.dispatch(meta ? tr.setMeta(meta, 1) : tr)
 }
 
@@ -166,6 +190,28 @@ describe('mdx invalid upgrade', () => {
     )
   })
 
+  it('does not replace a node with an undo', async () => {
+    await withEditor(
+      'a <br> b\n\nc { d\n\ne\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const before = view.state.doc.child(1).attrs.message
+        edit(editor, 1, '{', '<br>')
+        // The cursor goes to the first node, and an edit that is not in
+        // the history makes its text valid.
+        typeAfter(editor, 0, '<br', ' /', 'composition', false)
+        expect(view.state.doc.child(1).attrs.message).not.toBe(before)
+
+        undo(view.state, view.dispatch)
+        expect(docOf(editor)).toBe(
+          'doc(mdx_invalid("a <br /> b"), mdx_invalid("c { d"), paragraph("e"))'
+        )
+        expect(view.state.doc.child(1).attrs.message).toBe(before)
+      },
+      { plugins: [$prose(() => history())] }
+    )
+  })
+
   it('leaves a node that was not edited', async () => {
     await withEditor('a <br> b\n\nc\n', (editor) => {
       const view = viewOf(editor)
@@ -268,30 +314,32 @@ describe('mdx invalid upgrade', () => {
     await withEditor(
       'c\n',
       (editor) => {
-        const view = viewOf(editor)
-        const { schema } = view.state
-        const invalid = (text: string) =>
-          schema.nodes.mdx_invalid!.create(null, schema.text(text))
-        const node = schema.nodes.box!.create(null, [
-          invalid('<Callout>'),
-          schema.nodes.paragraph!.create(null, schema.text('a')),
-          invalid('</Callout'),
-        ])
-        view.dispatch(view.state.tr.insert(0, node))
-        const at = view.state.doc.child(0).nodeSize - 2
-        view.dispatch(
-          view.state.tr.setSelection(TextSelection.create(view.state.doc, at))
-        )
-        expect(cursorOf(editor).parent.textContent).toBe('</Callout')
-        view.dispatch(view.state.tr.insertText('>'))
-        leave(editor)
-
+        closeTagInBox(editor)
         expect(docOf(editor)).toBe(
           'doc(box(mdx_invalid("<Callout>"), paragraph("a"), ' +
             'mdx_invalid("</Callout>")), paragraph("c"))'
         )
       },
-      { plugins: [box] }
+      { plugins: [boxOf('(paragraph | mdx_invalid)+')] }
+    )
+  })
+
+  it('joins the tags with no other node where a parent needs nodes', async () => {
+    await withEditor(
+      'c\n',
+      (editor) => {
+        closeTagInBox(editor)
+        expect(docOf(editor)).toBe(
+          'doc(box(mdx_jsx_flow(paragraph("a"))), paragraph("c"))'
+        )
+      },
+      {
+        plugins: [
+          boxOf(
+            '(mdx_invalid paragraph | mdx_jsx_flow) mdx_invalid | mdx_jsx_flow'
+          ),
+        ],
+      }
     )
   })
 
