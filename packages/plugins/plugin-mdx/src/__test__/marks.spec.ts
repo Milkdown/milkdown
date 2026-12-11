@@ -50,4 +50,11 @@ describe('mdx marks', () => {
 
     expect(await roundTrip(markdown)).toBe(markdown)
   })
+
+  it('does not parse a mark that crosses a tag', async () => {
+    const markdown = '*a <Foo>b*</Foo>\n'
+
+    expect(await docOf(markdown)).toBe('doc(mdx_invalid("*a <Foo>b*</Foo>"))')
+    expect(await roundTrip(markdown)).toBe(markdown)
+  })
 })
