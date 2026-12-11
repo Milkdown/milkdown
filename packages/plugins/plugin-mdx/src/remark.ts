@@ -1,7 +1,10 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { Node, RemarkPluginRaw } from '@milkdown/transformer'
 
-import { blockContainerTypes } from '@milkdown/preset-commonmark'
+import {
+  blockContainerTypes,
+  remarkPreserveEmptyLinePlugin,
+} from '@milkdown/preset-commonmark'
 import { $remark } from '@milkdown/utils'
 import remarkMdx from 'remark-mdx'
 import { SKIP, visitParents } from 'unist-util-visit-parents'
@@ -127,9 +130,16 @@ const isPlaceholder = (node: Node) => {
 /// not look at. This plugin does the same for the element: a `<br />`
 /// with no attributes is an empty paragraph when it is alone in a
 /// paragraph or a table cell, or on its own between blocks.
+///
+/// The serializer writes the `<br />` only while
+/// `remarkPreserveEmptyLinePlugin` is in use. Without that plugin an
+/// empty paragraph has no markdown form, so this plugin leaves every
+/// `<br />` the element it is.
 export const remarkMdxEmptyLinePlugin = $remark(
   'remarkMdxEmptyLine',
   (ctx) => () => (tree: Node) => {
+    if (!ctx.isInjected(remarkPreserveEmptyLinePlugin.options.key)) return
+
     const containers = new Set<string>(
       ctx.isInjected(blockContainerTypes.key)
         ? ctx.get(blockContainerTypes.key)
@@ -182,11 +192,16 @@ export const mdxBlockContainer: MilkdownPlugin = (ctx) => async () => {
       ctx.update(blockContainerTypes.key, change)
   }
 
-  update((types) =>
-    types.includes(FLOW_ELEMENT) ? types : [...types, FLOW_ELEMENT]
-  )
+  // An entry that was there already belongs to someone else, and it
+  // stays when this plugin goes.
+  let added = false
+  update((types) => {
+    if (types.includes(FLOW_ELEMENT)) return types
+    added = true
+    return [...types, FLOW_ELEMENT]
+  })
   return () => {
-    update((types) => types.filter((type) => type !== FLOW_ELEMENT))
+    if (added) update((types) => types.filter((type) => type !== FLOW_ELEMENT))
   }
 }
 

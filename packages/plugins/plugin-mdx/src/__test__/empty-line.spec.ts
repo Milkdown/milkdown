@@ -1,8 +1,14 @@
-import { blockContainerTypes } from '@milkdown/preset-commonmark'
+import { defaultValueCtx, Editor } from '@milkdown/core'
+import {
+  blockContainerTypes,
+  commonmark,
+  remarkPreserveEmptyLinePlugin,
+} from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
 import { describe, expect, it } from 'vitest'
 
-import { docOf, roundTrip, withEditor } from './test-utils'
+import { mdx, mdxBlockContainer } from '..'
+import { docOf, markdownOf, roundTrip, viewOf, withEditor } from './test-utils'
 
 describe('mdx empty line', () => {
   it.each([
@@ -45,6 +51,53 @@ describe('mdx empty line', () => {
   it('registers the flow element as a block container', async () => {
     await withEditor('', (editor) => {
       expect(editor.ctx.get(blockContainerTypes.key)).toContain(
+        'mdxJsxFlowElement'
+      )
+    })
+  })
+
+  it('leaves a `br` an element with no empty line plugin', async () => {
+    const markdown = 'a\n\n<br />\n\nb\n'
+    const editor = Editor.make().config((ctx) => {
+      ctx.set(defaultValueCtx, markdown)
+    })
+    editor
+      .use(
+        commonmark.filter(
+          (plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin)
+        )
+      )
+      .use(mdx)
+    await editor.create()
+    try {
+      expect(viewOf(editor).state.doc.toString()).toBe(
+        'doc(paragraph("a"), mdx_jsx_flow, paragraph("b"))'
+      )
+      expect(markdownOf(editor)).toBe(markdown)
+    } finally {
+      await editor.destroy()
+    }
+  })
+
+  it('leaves a container that it did not add when it is removed', async () => {
+    const own = 'mdxJsxFlowElement'
+    await withEditor(
+      '',
+      async (editor) => {
+        await editor.remove(mdxBlockContainer)
+        expect(editor.ctx.get(blockContainerTypes.key)).toContain(own)
+      },
+      {
+        config: (ctx) =>
+          ctx.update(blockContainerTypes.key, (types) => [...types, own]),
+      }
+    )
+  })
+
+  it('takes the container that it added away when it is removed', async () => {
+    await withEditor('', async (editor) => {
+      await editor.remove(mdxBlockContainer)
+      expect(editor.ctx.get(blockContainerTypes.key)).not.toContain(
         'mdxJsxFlowElement'
       )
     })
