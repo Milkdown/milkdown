@@ -106,6 +106,16 @@ describe('mdx component view', () => {
     })
   })
 
+  it('keeps the components of one editor away from another', async () => {
+    await withEditor('', (editor) => {
+      const config = editor.ctx.get(mdxComponentsConfig.key)
+      config.components.Callout = { content: 'block' }
+    })
+    await withEditor('', (editor) => {
+      expect(editor.ctx.get(mdxComponentsConfig.key).components).toEqual({})
+    })
+  })
+
   it('tells the view about new attributes', async () => {
     const update = vi.fn()
     const destroy = vi.fn()

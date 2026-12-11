@@ -61,11 +61,18 @@ export const insertMdxJsxCommand = $command(
       node = mdxJsxFlowSchema.type(ctx).create({ name, attributes }, children)
     }
 
-    const { $from } = state.selection
-    if (inline && !$from.parent.inlineContent) return false
+    // A parent such as a code block takes text and no other inline node.
+    const { $from, $to } = state.selection
+    if (
+      inline &&
+      !$from.parent.canReplaceWith($from.index(), $to.index(), node.type)
+    )
+      return false
     if (!dispatch) return true
 
-    const tr = state.tr.replaceSelectionWith(node)
+    // An element between blocks does not take the marks of the text at
+    // the cursor.
+    const tr = state.tr.replaceSelectionWith(node, inline)
     // The cursor goes in the content of the element, where it has one.
     if (!inline && node.childCount > 0) {
       let pos = -1

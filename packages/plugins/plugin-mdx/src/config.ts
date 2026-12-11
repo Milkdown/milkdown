@@ -1,8 +1,16 @@
-import { $ctx } from '@milkdown/utils'
+import type { Ctx } from '@milkdown/ctx'
+import type { $Ctx } from '@milkdown/utils'
+
+import { createSlice } from '@milkdown/ctx'
 
 import type { MdxComponentSpec, MdxComponentsConfig } from './types'
 
 import { withMeta } from './__internal__/with-meta'
+
+const slice = createSlice<MdxComponentsConfig, 'mdxComponentsConfig'>(
+  { components: {} },
+  'mdxComponentsConfig'
+)
 
 /// The components that the editor knows, by name. Each editor has its own.
 ///
@@ -24,10 +32,20 @@ import { withMeta } from './__internal__/with-meta'
 ///   }))
 /// })
 /// ```
-export const mdxComponentsConfig = $ctx<
+export const mdxComponentsConfig: $Ctx<
   MdxComponentsConfig,
   'mdxComponentsConfig'
->({ components: {} }, 'mdxComponentsConfig')
+> = Object.assign(
+  (ctx: Ctx) => {
+    // A value of its own for each editor, so a change to the value of
+    // one editor does not reach another.
+    ctx.inject(slice, { components: {} })
+    return () => () => {
+      ctx.remove(slice)
+    }
+  },
+  { key: slice }
+)
 
 withMeta(mdxComponentsConfig, {
   displayName: 'Ctx<mdxComponentsConfig>',

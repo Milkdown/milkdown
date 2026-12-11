@@ -92,6 +92,37 @@ describe('insertMdxJsxCommand', () => {
     )
   })
 
+  it('puts the cursor in a component that is inserted in text with marks', async () => {
+    await withEditor(
+      '**ab**\n',
+      (editor) => {
+        select(editor, 2)
+        editor.action(callCommand(insertMdxJsxCommand.key, { name: 'Callout' }))
+
+        const view = viewOf(editor)
+        view.dispatch(view.state.tr.insertText('x'))
+        expect(markdownOf(editor)).toBe(
+          '**a**\n\n<Callout type="info">\n  x\n</Callout>\n\n**b**\n'
+        )
+      },
+      options
+    )
+  })
+
+  it('does not insert an inline component where only text goes', async () => {
+    await withEditor(
+      '```\nab\n```\n',
+      (editor) => {
+        select(editor, 2)
+        expect(
+          editor.action(callCommand(insertMdxJsxCommand.key, { name: 'Kbd' }))
+        ).toBe(false)
+        expect(markdownOf(editor)).toBe('```\nab\n```\n')
+      },
+      options
+    )
+  })
+
   it('inserts a component that is not in the config with blocks', async () => {
     await withEditor(
       '',
