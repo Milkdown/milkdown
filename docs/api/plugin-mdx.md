@@ -1,0 +1,194 @@
+# @milkdown/plugin-mdx
+
+[MDX](https://mdxjs.com/) support for [milkdown](https://milkdown.dev/). JSX elements are nodes of the document, and the markdown in them stays markdown that can be edited.
+
+## Usage
+
+```typescript
+import { Editor } from '@milkdown/kit/core'
+import { mdx } from '@milkdown/kit/plugin/mdx'
+import { commonmark } from '@milkdown/kit/preset/commonmark'
+
+const editor = await Editor.make().use(commonmark).use(mdx).create()
+```
+
+@mdx
+
+## MDX Is Not Markdown
+
+MDX is a dialect. It is not a superset of markdown, so turn it on only for documents that are MDX.
+
+| Change                 | What it means                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| HTML is read as JSX    | `<div>` is a JSX element. A tag that is not closed, such as `<br>`, is an error. |
+| No indented code       | Indented code is a paragraph. Fenced code works as usual.                        |
+| No autolinks           | `<https://example.com>` is an error. The serializer writes `[text](url)`.        |
+| `{` and `<` are syntax | The serializer escapes them in text.                                             |
+| The parser can fail    | See [Text That Is Not Valid MDX](#text-that-is-not-valid-mdx).                   |
+
+## Nodes
+
+| MDX                              | Node                  |
+| -------------------------------- | --------------------- |
+| `import` and `export` statements | `mdx_esm`             |
+| `{expression}` between blocks    | `mdx_flow_expression` |
+| `{expression}` in a line of text | `mdx_text_expression` |
+| `<Callout>` between blocks       | `mdx_jsx_flow`        |
+| `<Kbd>` in a line of text        | `mdx_jsx_text`        |
+| Text that is not valid MDX       | `mdx_invalid`         |
+
+The JSX nodes have two attributes: `name`, which is `null` for a fragment `<>`, and `attributes`, a list of `MdxJsxAttributeNode`. An element with no content is written as `<Callout />`.
+
+An element that is alone on its line and has its content on that same line, such as `<a>b</a>`, is an element in a paragraph. That is how MDX reads it.
+
+The editor never runs the JavaScript of a document. Statements and expressions are text.
+
+## Components
+
+Tell the editor about your components with `mdxComponentsConfig`. Each editor has its own config.
+
+```typescript
+import type { MdxComponentSpec } from '@milkdown/kit/plugin/mdx'
+
+import { mdxComponentsConfig } from '@milkdown/kit/plugin/mdx'
+
+const Callout: MdxComponentSpec = {
+  content: 'block',
+  props: {
+    type: { type: 'enum', options: ['info', 'warning'], default: 'info' },
+    title: { type: 'string' },
+  },
+  render: ({ props }) => {
+    const dom = document.createElement('div')
+    dom.className = 'callout'
+    dom.dataset.variant = typeof props.type === 'string' ? props.type : 'info'
+    const contentDOM = document.createElement('div')
+    dom.append(contentDOM)
+    return { dom, contentDOM }
+  },
+}
+
+editor.config((ctx) => {
+  ctx.update(mdxComponentsConfig.key, (prev) => ({
+    ...prev,
+    components: { ...prev.components, Callout },
+  }))
+})
+```
+
+| Field                          | What it does                                                           |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| `content`                      | Says how `insertMdxJsxCommand` inserts the component.                  |
+| `props`                        | The default values for a new element. A UI can build a form from them. |
+| `render`                       | The view of the component in the editor.                               |
+| `label`, `icon`, `description` | For a UI that lists the components, such as a slash menu.              |
+
+Three things to know:
+
+- **The children are not passed to `render`.** They are content of the document. Give the editor a `contentDOM` element to put them in. A component from your site needs a version for the editor.
+- **Expressions are not evaluated.** `title="x"` is the string `'x'`, an attribute with no value is `true`, and `count={3}` is `{ expression: '3' }`. Use `parseMdxLiteral` to read a literal.
+- **The config has nothing to do with `import`.** The editor looks a component up by the name of its tag. It does not read the statements of the document, and it adds none.
+
+A component that is not in the config gets a view with its tag and its content. Set `fallback` to replace that view.
+
+The values in `props` come from the document. Do not put them in `innerHTML`.
+
+@mdxComponentsConfig
+@MdxComponentsConfig
+@MdxComponentSpec
+@MdxPropSpec
+@MdxPropValue
+@MdxComponentRender
+@MdxComponentRenderContext
+@MdxComponentRendered
+@defaultMdxComponentRender
+
+## Commands
+
+```typescript
+import {
+  insertMdxJsxCommand,
+  updateMdxJsxAttributesCommand,
+} from '@milkdown/kit/plugin/mdx'
+import { callCommand } from '@milkdown/kit/utils'
+
+editor.action(callCommand(insertMdxJsxCommand.key, { name: 'Callout' }))
+editor.action(
+  callCommand(updateMdxJsxAttributesCommand.key, {
+    props: { type: 'warning' },
+  })
+)
+```
+
+@insertMdxJsxCommand
+@InsertMdxJsxPayload
+@updateMdxJsxAttributesCommand
+@UpdateMdxJsxAttributesPayload
+
+## Text That Is Not Valid MDX
+
+Editing the document never makes invalid MDX: the serializer escapes `{` and `<` in text. Invalid MDX comes from outside, when a document is loaded, pasted or streamed.
+
+The parser of MDX throws on it. `remarkMdxRecoverPlugin` catches that. The lines around the error, up to the next blank line on each side, become an `mdx_invalid` node. Text that is indented after a blank line stays with the item of a list above it, so an error in a list item takes the item and what is indented below it. The node keeps the text as it is and the serializer writes it back unchanged. Its `message` attribute has what the parser said. The text around it is parsed as usual.
+
+An error in a component takes the tags of the component with it:
+
+```markdown
+<Callout>
+
+a { b
+
+</Callout>
+```
+
+This document loads as three `mdx_invalid` nodes. The tags are errors too once the text between them is gone.
+
+A node stays `mdx_invalid` when its text is fixed. The text is parsed again when the markdown is loaded again.
+
+Each error costs one more pass over the text around it. After `maxAttempts` errors, 32 by default, the text that still fails is kept as one node.
+
+```typescript
+import { remarkMdxRecoverPlugin } from '@milkdown/kit/plugin/mdx'
+
+editor.config((ctx) => {
+  ctx.set(remarkMdxRecoverPlugin.options.key, { maxAttempts: 8 })
+})
+```
+
+@remarkMdxRecoverPlugin
+@MdxRecoverOptions
+
+## Existing HTML Nodes
+
+With MDX the parser makes no `html` node. A document can still get one, for example from HTML that is pasted. The serializer writes the HTML as it is, and HTML is not always valid JSX. Such a piece is an `mdx_invalid` node the next time the markdown is loaded.
+
+The empty line placeholder `<br />` is valid JSX. `remarkMdxEmptyLinePlugin` reads it back as an empty paragraph, also inside a component.
+
+## Attributes
+
+@MdxJsxAttributeNode
+@MdxJsxAttributeValue
+@attributesToProps
+@propsToAttributes
+@mergeProps
+@parseMdxLiteral
+
+## Schemas
+
+@mdxEsmSchema
+@mdxFlowExpressionSchema
+@mdxTextExpressionSchema
+@mdxJsxFlowSchema
+@mdxJsxTextSchema
+@mdxInvalidSchema
+
+## Views
+
+@mdxJsxFlowView
+@mdxJsxTextView
+
+## Remark Plugins
+
+@remarkMdxPlugin
+@remarkMdxEmptyLinePlugin
+@mdxBlockContainer

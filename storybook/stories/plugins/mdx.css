@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+.milkdown-mdx-jsx {
+  @apply border border-dashed border-slate-400 rounded;
+}
+
+div.milkdown-mdx-jsx {
+  @apply my-2;
+}
+
+.milkdown-mdx-jsx-label {
+  @apply bg-slate-200 text-slate-600 text-xs font-mono px-2 py-1 select-none;
+}
+
+div.milkdown-mdx-jsx-content {
+  @apply px-4 py-1;
+}
+
+span.milkdown-mdx-jsx-content {
+  @apply px-1;
+}
+
+pre[data-type='mdx-esm'],
+pre[data-type='mdx-flow-expression'] {
+  @apply bg-slate-100 text-sm px-4 py-2 my-2 rounded;
+}
+
+code[data-type='mdx-text-expression'] {
+  @apply bg-slate-100 text-sm px-1 rounded;
+}
+
+pre[data-type='mdx-invalid'] {
+  @apply bg-red-50 border border-red-300 text-sm px-4 py-2 my-2 rounded;
+  &::before {
+    @apply block text-xs text-red-700 mb-1;
+    content: attr(data-message);
+  }
+}
+
+.callout {
+  @apply border-l-4 border-sky-500 bg-sky-50 px-4 py-1 my-2;
+  &[data-variant='warning'] {
+    @apply border-amber-500 bg-amber-50;
+  }
+}
+
+.callout-title {
+  @apply text-xs font-bold uppercase select-none;
+}
+
+kbd {
+  @apply border border-slate-400 rounded px-1 text-sm bg-white;
+}

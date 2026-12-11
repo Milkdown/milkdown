@@ -661,6 +661,9 @@ importers:
       '@milkdown/plugin-listener':
         specifier: workspace:*
         version: link:../plugins/plugin-listener
+      '@milkdown/plugin-mdx':
+        specifier: workspace:*
+        version: link:../plugins/plugin-mdx
       '@milkdown/plugin-slash':
         specifier: workspace:*
         version: link:../plugins/plugin-slash
