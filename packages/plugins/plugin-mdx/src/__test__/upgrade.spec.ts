@@ -223,6 +223,29 @@ describe('mdx invalid upgrade', () => {
     })
   })
 
+  it('leaves a node when another part of the document is edited', async () => {
+    await withEditor('a\n\nc\n', (editor) => {
+      const view = viewOf(editor)
+      const { schema } = view.state
+      // Text that is valid, in a node that says it is not.
+      const node = schema.nodes.mdx_invalid!.create(null, schema.text('b'))
+      view.dispatch(view.state.tr.insert(0, node))
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+      )
+
+      const end = view.state.doc.content.size - 1
+      view.dispatch(view.state.tr.insertText('!', end))
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("b"), paragraph("a"), paragraph("c!"))'
+      )
+      leave(editor)
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("b"), paragraph("a"), paragraph("c!"))'
+      )
+    })
+  })
+
   it('keeps a node that is still not valid, with the new message', async () => {
     await withEditor('a <br> b\n\nc\n', (editor) => {
       const view = viewOf(editor)

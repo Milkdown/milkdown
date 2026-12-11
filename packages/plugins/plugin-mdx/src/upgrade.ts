@@ -394,9 +394,6 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     oldState: EditorState,
     newState: EditorState
   ) => {
-    const changed = transactions.some((tr) => tr.docChanged)
-    if (!changed && !key.getState(oldState)) return null
-
     const type = mdxInvalidSchema.type(ctx)
     const before = invalidAround(oldState, type)
     if (!before) return null
@@ -406,6 +403,9 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     )
     const node = newState.doc.nodeAt(pos)
     if (node?.type !== type) return null
+    // A change in another part of the document is not an edit of the node.
+    const changed = !node.content.eq(before.node.content)
+    if (!changed && !key.getState(oldState)) return null
     if (!isInside(newState.selection, pos, node)) return run(newState, pos)
 
     // The selection is still in the node. Leave an undo alone, and
@@ -436,7 +436,7 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
         const node = newState.doc.nodeAt(pos)
         if (node?.type !== type || !isInside(newState.selection, pos, node))
           return false
-        return edited || tr.docChanged
+        return edited || !node.content.eq(before.node.content)
       },
     },
     appendTransaction: (transactions, oldState, newState) => {
