@@ -1,6 +1,7 @@
 import { $nodeSchema } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__/with-meta'
+import { invalidMessageOf } from '../config'
 import { MDX_INVALID } from '../recover'
 
 // A rule for an element of MDX has to be asked before the rule of the
@@ -145,11 +146,12 @@ withMeta(mdxTextExpressionSchema.ctx, {
 
 /// Schema for a piece of the document that is not valid MDX. The node
 /// holds the text as it is in the markdown, and the serializer writes it
-/// back unchanged. `message` is what the parser said about it.
+/// back unchanged. `message` is what the parser said about it, as
+/// `formatMessage` of `mdxInvalidConfig` gives it.
 ///
 /// The text can be edited. `mdxInvalidUpgradePlugin` replaces the node
 /// once the text is valid.
-export const mdxInvalidSchema = $nodeSchema('mdx_invalid', () => ({
+export const mdxInvalidSchema = $nodeSchema('mdx_invalid', (ctx) => ({
   group: 'block',
   content: 'text*',
   marks: '',
@@ -174,7 +176,15 @@ export const mdxInvalidSchema = $nodeSchema('mdx_invalid', () => ({
   parseMarkdown: {
     match: (node) => node.type === MDX_INVALID,
     runner: (state, node, type) => {
-      const message = typeof node.message === 'string' ? node.message : ''
+      const { message: reason, ruleId, source } = node
+      const message =
+        typeof reason === 'string'
+          ? invalidMessageOf(ctx, {
+              reason,
+              ...(typeof ruleId === 'string' ? { ruleId } : null),
+              ...(typeof source === 'string' ? { source } : null),
+            })
+          : ''
       state.openNode(type, { message })
       if (node.value) state.addText(node.value as string)
       state.closeNode()

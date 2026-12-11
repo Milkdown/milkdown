@@ -3,7 +3,9 @@ import type { Editor } from '@milkdown/core'
 import { parserCtx, remarkCtx } from '@milkdown/core'
 import { describe, expect, it } from 'vitest'
 
-import { remarkMdxRecoverPlugin } from '..'
+import type { MdxInvalidError } from '..'
+
+import { mdxInvalidConfig, remarkMdxRecoverPlugin } from '..'
 import { parseWithRecovery } from '../recover'
 import { docOf, roundTrip, viewOf, withEditor } from './test-utils'
 
@@ -202,6 +204,60 @@ describe('mdx recovery', () => {
         'Expected a closing tag for `<Foo>`'
       )
     })
+  })
+
+  it('formats the message with what the parser said', async () => {
+    const seen: MdxInvalidError[] = []
+    await withEditor(
+      'a <br>\n\nb\n\nc {d\n',
+      (editor) => {
+        const { doc } = viewOf(editor).state
+        expect(doc.child(0).attrs.message).toBe('[end-tag-mismatch]')
+        expect(doc.child(2).attrs.message).toBe('[unexpected-eof]')
+      },
+      {
+        config: (ctx) => {
+          ctx.update(mdxInvalidConfig.key, (prev) => ({
+            ...prev,
+            formatMessage: (error) => {
+              seen.push(error)
+              return `[${error.ruleId}]`
+            },
+          }))
+        },
+      }
+    )
+
+    expect(seen).toContainEqual({
+      reason: 'Expected a closing tag for `<br>` before the end of `paragraph`',
+      ruleId: 'end-tag-mismatch',
+      source: 'mdast-util-mdx-jsx',
+    })
+    expect(seen).toContainEqual({
+      reason:
+        'Unexpected end of file in expression, expected a corresponding closing brace for `{`',
+      ruleId: 'unexpected-eof',
+      source: 'micromark-extension-mdx-expression',
+    })
+  })
+
+  it('keeps the message of the parser when the format gives no text', async () => {
+    await withEditor(
+      'a <br>\n',
+      (editor) => {
+        expect(viewOf(editor).state.doc.child(0).attrs.message).toBe(
+          'Expected a closing tag for `<br>` before the end of `paragraph`'
+        )
+      },
+      {
+        config: (ctx) => {
+          ctx.update(mdxInvalidConfig.key, (prev) => ({
+            ...prev,
+            formatMessage: () => undefined as unknown as string,
+          }))
+        },
+      }
+    )
   })
 
   it('gives positions in the whole text', async () => {

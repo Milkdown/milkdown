@@ -1,7 +1,7 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import { insertMdxJsxCommand, updateMdxJsxAttributesCommand } from './command'
-import { mdxComponentsConfig } from './config'
+import { mdxComponentsConfig, mdxInvalidConfig } from './config'
 import {
   mdxBlockContainer,
   remarkMdxEmptyLinePlugin,
@@ -26,7 +26,7 @@ export {
   propsToAttributes,
 } from './attributes'
 export * from './command'
-export { mdxComponentsConfig } from './config'
+export { mdxComponentsConfig, mdxInvalidConfig } from './config'
 export * from './remark'
 export * from './schema'
 export * from './types'
@@ -41,6 +41,7 @@ export * from './view'
 /// ```
 export const mdx: MilkdownPlugin[] = [
   mdxComponentsConfig,
+  mdxInvalidConfig,
   remarkMdxPlugin,
   remarkMdxRecoverPlugin,
   remarkMdxEmptyLinePlugin,
