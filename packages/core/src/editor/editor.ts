@@ -149,7 +149,9 @@ export class Editor {
 
   /// @internal
   readonly #cleanupInternal = async () => {
-    await Promise.all(
+    // Every cleanup runs to its end, also when another one fails. The first
+    // error is thrown after that.
+    const results = await Promise.allSettled(
       [...this.#sysPluginStore.entries()].map(async ([_, { cleanup }]) => {
         if (typeof cleanup === 'function') return cleanup()
 
@@ -157,6 +159,8 @@ export class Editor {
       })
     )
     this.#sysPluginStore.clear()
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
 
   /// @internal
@@ -331,8 +335,13 @@ export class Editor {
       // Also when the cleanup of a user plugin fails. The view and the
       // slices of the internal plugins must not outlive the editor. They
       // go last, since the cleanup of a user plugin can read them.
-      await this.#cleanupInternal()
-      this.#setStatus(EditorStatus.Destroyed)
+      try {
+        await this.#cleanupInternal()
+      } finally {
+        // Also when an internal cleanup fails, which the one of the view
+        // does when a node view throws in its `destroy`.
+        this.#setStatus(EditorStatus.Destroyed)
+      }
     }
   }
 

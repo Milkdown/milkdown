@@ -150,15 +150,20 @@ export const editorView: MilkdownPlugin = (ctx) => {
     ctx.done(EditorViewReady)
 
     return () => {
-      view?.destroy()
-      ctx
-        .remove(rootCtx)
-        .remove(editorViewCtx)
-        .remove(editorViewOptionsCtx)
-        .remove(rootDOMCtx)
-        .remove(rootAttrsCtx)
-        .remove(editorViewTimerCtx)
-        .clearTimer(EditorViewReady)
+      try {
+        view?.destroy()
+      } finally {
+        // Also when the view fails to destroy, which it does when a node
+        // view throws in its `destroy`. The slices must not outlive it.
+        ctx
+          .remove(rootCtx)
+          .remove(editorViewCtx)
+          .remove(editorViewOptionsCtx)
+          .remove(rootDOMCtx)
+          .remove(rootAttrsCtx)
+          .remove(editorViewTimerCtx)
+          .clearTimer(EditorViewReady)
+      }
     }
   }
 }

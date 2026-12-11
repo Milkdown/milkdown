@@ -1,4 +1,5 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
+import type { NodeViewConstructor } from '@milkdown/prose/view'
 
 import {
   defaultValueCtx,
@@ -6,6 +7,7 @@ import {
   editorStateCtx,
   EditorStatus,
   editorViewCtx,
+  nodeViewCtx,
   rootCtx,
   rootDOMCtx,
   schemaCtx,
@@ -130,6 +132,40 @@ describe('editor view after a failed destroy', () => {
       expect(ctx.get(serializerCtx)(ctx.get(editorStateCtx).doc)).toBe(markdown)
     })
 
+    await editor.destroy()
+  })
+
+  it('destroys the editor when a node view fails to destroy', async () => {
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .config((ctx) => {
+        const failing: NodeViewConstructor = () => {
+          const dom = document.createElement('p')
+          return {
+            dom,
+            contentDOM: dom,
+            destroy: () => {
+              throw new Error('node view failed')
+            },
+          }
+        }
+        ctx.update(nodeViewCtx, (views) =>
+          views.concat([['paragraph', failing]])
+        )
+      })
+      .use(commonmark)
+      .create()
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    await expect(editor.destroy()).rejects.toThrow('node view failed')
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(editor.ctx.isInjected(editorViewCtx)).toBe(false)
+    expect(editor.ctx.isInjected(schemaCtx)).toBe(false)
+
+    // The editor can be created again.
+    await editor.enableView(false).create()
+    expect(editor.status).toBe(EditorStatus.Created)
     await editor.destroy()
   })
 
