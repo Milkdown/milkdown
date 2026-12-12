@@ -645,6 +645,32 @@ describe('editor that is created while it is destroyed', () => {
     expect(editor.status).toBe(EditorStatus.Destroyed)
   })
 
+  it('is not taken back by a destroy that was asked for before it', async () => {
+    const slow = slowCleanup()
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+
+    const creating = editor.create()
+    // It waits for the create to end, and asks again after some time.
+    const destroying = editor.destroy()
+    await creating
+    const recreating = editor.create()
+    // The destroy asks again while the recreation destroys the editor.
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(editor.status).toBe(EditorStatus.OnDestroy)
+    slow.release()
+    await Promise.all([destroying, recreating])
+
+    expect(editor.status).toBe(EditorStatus.Created)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    const destroyingAgain = editor.destroy()
+    slow.release()
+    await destroyingAgain
+  })
+
   it('does not recreate when a destroy is asked for in the meantime', async () => {
     const slow = slowCleanup()
     const counter = counting()

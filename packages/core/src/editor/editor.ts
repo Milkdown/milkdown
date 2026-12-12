@@ -410,19 +410,28 @@ export class Editor {
   /// If you want to clear all plugins, set `clearPlugins` to `true`.
   /// When the cleanup of a plugin fails, the editor is still destroyed, and
   /// the returned promise rejects with that error.
-  readonly destroy = async (clearPlugins = false): Promise<Editor> => {
+  readonly destroy = (clearPlugins = false): Promise<Editor> =>
+    this.#destroy(clearPlugins, false)
+
+  /// @internal
+  readonly #destroy = async (
+    clearPlugins: boolean,
+    asksAgain: boolean
+  ): Promise<Editor> => {
     if (
       this.#status === EditorStatus.Destroyed ||
       this.#status === EditorStatus.OnDestroy
     ) {
-      this.#waitingCreate = undefined
+      // A destroy that asks again is older than a create that waits now,
+      // so it does not take that create back.
+      if (!asksAgain) this.#waitingCreate = undefined
       return this
     }
 
     if (this.#status === EditorStatus.OnCreate) {
       return new Promise((resolve) => {
         setTimeout(() => {
-          resolve(this.destroy(clearPlugins))
+          resolve(this.#destroy(clearPlugins, true))
         }, 50)
       })
     }
