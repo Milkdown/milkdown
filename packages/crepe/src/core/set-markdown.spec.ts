@@ -434,6 +434,29 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('adds a listener from the OnCreate callback of a create that follows a destroy that failed', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    await builder.create()
+    const mounted = vi.fn()
+    builder.editor.onStatusChange((status) => {
+      // The destroy ends here, before the cleanup of any plugin.
+      if (status === EditorStatus.OnDestroy) throw new Error('status failed')
+    })
+    await expect(builder.destroy()).rejects.toThrow('status failed')
+
+    builder.editor.onStatusChange((status) => {
+      if (status === EditorStatus.OnCreate)
+        builder.on((listener) => listener.mounted(mounted))
+    })
+    await builder.create()
+    try {
+      expect(mounted).toHaveBeenCalledTimes(1)
+    } finally {
+      builder.editor.onStatusChange(() => undefined)
+      await builder.destroy()
+    }
+  })
+
   it('keeps a markdown that is given while a creation that failed is cleaned up', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     let fails = true
