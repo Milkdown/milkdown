@@ -80,15 +80,15 @@ export class CrepeBuilder {
   #viewReady = false
 
   /// @internal
-  /// Whether `create` of this builder is running. It is also true while
-  /// a recreation destroys the editor that was there.
-  #creating = false
+  /// How many calls of `create` of this builder are running. A call also
+  /// runs while it waits for the editor that was there to be destroyed.
+  #creating = 0
 
   /// @internal
   /// Whether a creation is running, also one that was started on
   /// `editor` directly.
   readonly #isCreating = () =>
-    this.#creating || this.#editor.status === EditorStatus.OnCreate
+    this.#creating > 0 || this.#editor.status === EditorStatus.OnCreate
 
   /// @internal
   /// The listener manager of the current creation. It is set when the
@@ -218,18 +218,20 @@ export class CrepeBuilder {
 
   /// Create the editor.
   create = async () => {
-    // Only the call that starts the creation ends it.
-    const first = !this.#creating
-    this.#creating = true
+    this.#creating += 1
     let editor: Editor
     try {
       editor = await this.#editor.create()
     } catch (error) {
-      this.#afterCreate = null
-      this.#pendingListeners = []
+      // What waits is for a creation of this builder. When another call
+      // still runs, it is for that one, and not for the one that failed.
+      if (this.#creating === 1) {
+        this.#afterCreate = null
+        this.#pendingListeners = []
+      }
       throw error
     } finally {
-      if (first) this.#creating = false
+      this.#creating -= 1
     }
     return editor
   }
@@ -238,7 +240,7 @@ export class CrepeBuilder {
   destroy = () => {
     // A creation that waits for the editor to be destroyed does not start
     // after this. What was given for it must not go to a later creation.
-    if (this.#creating && this.#editor.status !== EditorStatus.OnCreate) {
+    if (this.#creating > 0 && this.#editor.status !== EditorStatus.OnCreate) {
       this.#afterCreate = null
       this.#pendingListeners = []
     }

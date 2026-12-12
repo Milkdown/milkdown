@@ -234,6 +234,46 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('keeps what is given for a later create when an earlier one fails', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    let fails = true
+    builder.editor.use(() => async () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      if (fails) throw new Error('cleanup failed')
+    })
+    const seen: string[] = []
+    await builder.create()
+    try {
+      // The recreation destroys the editor first, and that fails.
+      const first = builder.create()
+      const destroying = builder.destroy()
+      const later = builder.create()
+      builder.setMarkdown('kept\n')
+      builder.on((listener) => {
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+      await expect(first).rejects.toThrow('cleanup failed')
+      await Promise.all([destroying, later])
+      await vi.waitFor(() =>
+        expect(builder.editor.status).toBe(EditorStatus.Created)
+      )
+      expect(builder.getMarkdown()).toBe('kept\n')
+
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual(['b\n'])
+
+      // It was no config: a creation after this one starts from the
+      // default value again.
+      fails = false
+      await builder.create()
+      expect(builder.getMarkdown()).toBe('a\n')
+    } finally {
+      fails = false
+      await builder.destroy()
+    }
+  })
+
   it('adds a listener from the OnCreate callback of a recreation to the new editor', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     await builder.create()
