@@ -149,7 +149,9 @@ export class Editor {
 
   /// @internal
   readonly #cleanupInternal = async () => {
-    await Promise.all(
+    // Every cleanup runs to its end, also when another one fails. The first
+    // error is thrown after that.
+    const results = await Promise.allSettled(
       [...this.#sysPluginStore.entries()].map(async ([_, { cleanup }]) => {
         if (typeof cleanup === 'function') return cleanup()
 
@@ -157,6 +159,8 @@ export class Editor {
       })
     )
     this.#sysPluginStore.clear()
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
 
   /// @internal
@@ -325,15 +329,29 @@ export class Editor {
   /// @internal
   readonly #teardown = async (clearPlugins = false) => {
     this.#setStatus(EditorStatus.OnDestroy)
+    let failed: { reason: unknown } | undefined
     try {
       await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
-    } finally {
-      // Also when the cleanup of a user plugin fails. The view and the
-      // slices of the internal plugins must not outlive the editor. They
-      // go last, since the cleanup of a user plugin can read them.
-      await this.#cleanupInternal()
-      this.#setStatus(EditorStatus.Destroyed)
+    } catch (reason) {
+      failed = { reason }
     }
+    // Also when the cleanup of a user plugin fails. The view and the
+    // slices of the internal plugins must not outlive the editor. They go
+    // last, since the cleanup of a user plugin can read them.
+    try {
+      await this.#cleanupInternal()
+    } catch (reason) {
+      failed = { reason }
+    }
+    // Also when an internal cleanup fails, which the one of the view does
+    // when a node view throws in its `destroy`. The error of a cleanup is
+    // the one to report, not one of the status callback.
+    try {
+      this.#setStatus(EditorStatus.Destroyed)
+    } catch (reason) {
+      failed ??= { reason }
+    }
+    if (failed) throw failed.reason
   }
 
   /// Destroy the editor.
