@@ -45,13 +45,22 @@ const isOneCharacter = (text: string): boolean => {
   return !segments.next().done && !!segments.next().done
 }
 
+/// Whether the view of the node at `pos` shows the content of the node.
+/// A view with no `contentDOM` does not: the place in it is not on the
+/// screen, and the editor takes the node as one thing.
+const showsContent = (view: EditorView, pos: number): boolean =>
+  // The editor answers with `atom` for a place in such a view.
+  !('atom' in view.domAtPos(pos + 1))
+
 /// Where a press of an arrow key puts the caret when the browser would
 /// put it on the wrong side of an edge of an inline element. `null` when
-/// the browser has it right.
+/// the browser has it right, and when the element shows no content: the
+/// editor selects that one as a node.
 const stepOf = (
   $pos: ResolvedPos,
   type: NodeType,
-  forward: boolean
+  forward: boolean,
+  shows: (pos: number) => boolean
 ): number | null => {
   const { parent, parentOffset, nodeBefore } = $pos
   const step = forward ? 1 : -1
@@ -59,7 +68,10 @@ const stepOf = (
   // At an edge, go one place on: the caret is in the element after one
   // press, and out of it after one more.
   const next = forward ? $pos.nodeAfter : nodeBefore
-  if (next?.type === type) return $pos.pos + step
+  if (next?.type === type) {
+    const start = forward ? $pos.pos : $pos.pos - next.nodeSize
+    return shows(start) ? $pos.pos + step : null
+  }
   const atEdge = forward ? parentOffset === parent.content.size : !parentOffset
   if (parent.type === type && atEdge) return $pos.pos + step
 
@@ -118,7 +130,9 @@ export const mdxCaretPlugin = $prose((ctx) => {
         if (!$pos) return false
 
         const forward = (key === 'ArrowRight') !== isRtl(view, $pos.pos)
-        const target = stepOf($pos, type, forward)
+        const target = stepOf($pos, type, forward, (pos) =>
+          showsContent(view, pos)
+        )
         if (target == null) return false
 
         view.dispatch(

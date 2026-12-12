@@ -3,6 +3,7 @@ import type { Editor } from '@milkdown/core'
 import { TextSelection } from '@milkdown/prose/state'
 import { describe, expect, it } from 'vitest'
 
+import { mdxComponentsConfig } from '..'
 import { viewOf, withEditor } from './test-utils'
 
 const guard = 'img.ProseMirror-separator'
@@ -156,6 +157,33 @@ describe('mdx caret', () => {
       expect(press(editor, 'ArrowRight')).toEqual({ handled: true, head: 5 })
       expect(press(editor, 'ArrowLeft')).toEqual({ handled: true, head: 6 })
     })
+  })
+
+  it('leaves an element whose view shows no content to the editor', async () => {
+    await withEditor(
+      'a <Badge /> b\n',
+      (editor) => {
+        // The places: 1 `a ` 3, the element, 5 ` b` 7. The place in the
+        // element is not on the screen.
+        setCaret(editor, 3)
+        expect(press(editor, 'ArrowRight')).toEqual({ handled: false, head: 3 })
+
+        setCaret(editor, 5)
+        expect(press(editor, 'ArrowLeft')).toEqual({ handled: false, head: 5 })
+      },
+      {
+        config: (ctx) => {
+          ctx.set(mdxComponentsConfig.key, {
+            components: {
+              Badge: {
+                content: 'none',
+                render: () => ({ dom: document.createElement('span') }),
+              },
+            },
+          })
+        },
+      }
+    )
   })
 
   it('goes from an element to the one it is in', async () => {
