@@ -134,22 +134,25 @@ export class CrepeBuilder {
     // What is for a creation before this one was never set: that
     // creation failed before its view was there. The rest is for this
     // creation now.
-    const claim = () => {
-      const given = this.#afterCreate
-      if (given && !given.running)
-        this.#afterCreate = { ...given, running: true }
-      const pending = this.#pendingListeners
-      this.#pendingListeners = []
-      pending.forEach((fn) => fn(manager))
-    }
-    if (this.#afterCreate?.running) this.#afterCreate = null
-    claim()
+    const given = this.#afterCreate
+    this.#afterCreate =
+      given && !given.running ? { ...given, running: true } : null
+    const pending = this.#pendingListeners
+    this.#pendingListeners = []
+    pending.forEach((fn) => fn(manager))
+    this.#tracked = true
+    // A plugin after this one can fail when it is prepared. Then no
+    // plugin is loaded, and nothing tells that the creation ended. The
+    // plugins are loaded right after they are prepared, so it is known
+    // after this turn.
+    let loads = false
+    void Promise.resolve().then(() => {
+      if (loads) return
+      this.#tracked = false
+      if (this.#afterCreate?.running) this.#afterCreate = null
+    })
     return async () => {
-      // The creation counts as tracked from here, and not from the time
-      // this plugin was prepared: a plugin after this one can fail when
-      // it is prepared, and then nothing tells that the creation ended.
-      this.#tracked = true
-      claim()
+      loads = true
       try {
         await ctx.wait(EditorViewReady)
       } catch (error) {

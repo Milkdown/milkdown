@@ -372,6 +372,36 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('drops what a plugin gave while it was prepared for a creation that failed', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    let fails = true
+    // It is prepared after the plugin of the builder that tracks.
+    builder.editor.use(() => {
+      if (fails) {
+        builder.setMarkdown('for the one that fails\n')
+        builder.on((listener) => {
+          listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+        })
+        throw new Error('create failed')
+      }
+      return async () => {}
+    })
+    try {
+      // Both are started on the editor, not on the builder.
+      await expect(builder.editor.create()).rejects.toThrow('create failed')
+      fails = false
+      await builder.editor.create()
+      expect(builder.getMarkdown()).toBe('a\n')
+
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual([])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('adds a listener from the OnCreate callback of a recreation to the new editor', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     await builder.create()
