@@ -645,30 +645,80 @@ describe('editor that is created while it is destroyed', () => {
     expect(editor.status).toBe(EditorStatus.Destroyed)
   })
 
-  it('is not taken back by a destroy that was asked for before it', async () => {
-    const slow = slowCleanup()
-    const editor = Editor.make()
-      .config(withMarkdown)
-      .use(commonmark)
-      .use(slow.plugin)
+  it('destroys when the create ends, without a timer', async () => {
+    const editor = Editor.make().config(withMarkdown).use(commonmark)
+    const statuses: EditorStatus[] = []
+    editor.onStatusChange((status) => statuses.push(status))
+
+    vi.useFakeTimers()
+    try {
+      const creating = editor.create()
+      const destroying = editor.destroy()
+      // No timer runs here: the destroy waits for the create itself.
+      await creating
+      await destroying
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(statuses).toEqual([
+      EditorStatus.OnCreate,
+      EditorStatus.Created,
+      EditorStatus.OnDestroy,
+      EditorStatus.Destroyed,
+    ])
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('stays when a create is asked for after a destroy, while it is created', async () => {
+    const editor = Editor.make().config(withMarkdown).use(commonmark)
+    const statuses: EditorStatus[] = []
+    editor.onStatusChange((status) => statuses.push(status))
 
     const creating = editor.create()
-    // It waits for the create to end, and asks again after some time.
     const destroying = editor.destroy()
-    await creating
-    const recreating = editor.create()
-    // The destroy asks again while the recreation destroys the editor.
+    const creatingAgain = editor.create()
+    await Promise.all([creating, destroying, creatingAgain])
     await new Promise((resolve) => setTimeout(resolve, 80))
-    expect(editor.status).toBe(EditorStatus.OnDestroy)
-    slow.release()
-    await Promise.all([destroying, recreating])
 
-    expect(editor.status).toBe(EditorStatus.Created)
+    expect(statuses).toEqual([EditorStatus.OnCreate, EditorStatus.Created])
     expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+    await editor.destroy()
+  })
 
-    const destroyingAgain = editor.destroy()
-    slow.release()
-    await destroyingAgain
+  it('destroys once when two destroys wait for the create', async () => {
+    const editor = Editor.make().config(withMarkdown).use(commonmark)
+    const statuses: EditorStatus[] = []
+    editor.onStatusChange((status) => statuses.push(status))
+
+    const creating = editor.create()
+    await Promise.all([creating, editor.destroy(), editor.destroy()])
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.Destroyed))
+
+    expect(statuses).toEqual([
+      EditorStatus.OnCreate,
+      EditorStatus.Created,
+      EditorStatus.OnDestroy,
+      EditorStatus.Destroyed,
+    ])
+  })
+
+  it('waits for the create when a plugin is removed', async () => {
+    const extra: MilkdownPlugin = () => async () => {}
+    const editor = Editor.make().config(withMarkdown).use(commonmark).use(extra)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    vi.useFakeTimers()
+    try {
+      const creating = editor.create()
+      const removing = editor.remove(extra)
+      await creating
+      await removing
+    } finally {
+      vi.useRealTimers()
+      warn.mockRestore()
+    }
+    expect(editor.status).toBe(EditorStatus.Created)
   })
 
   it('does not recreate when a destroy is asked for in the meantime', async () => {
