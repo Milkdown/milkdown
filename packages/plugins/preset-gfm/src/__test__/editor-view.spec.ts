@@ -511,4 +511,71 @@ describe('editor that is created while it is destroyed', () => {
     expect(editor.status).toBe(EditorStatus.Created)
     expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
   })
+
+  it('waits when a status callback asks for the create', async () => {
+    const slow = slowCleanup()
+    const statuses: EditorStatus[] = []
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .create()
+
+    let creating: Promise<Editor> | undefined
+    editor.onStatusChange((status) => {
+      statuses.push(status)
+      if (status === EditorStatus.OnDestroy && !creating)
+        creating = editor.create()
+    })
+
+    const destroying = editor.destroy()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(statuses).toEqual([EditorStatus.OnDestroy])
+
+    slow.release()
+    await destroying
+    await creating
+
+    expect(statuses).toEqual([
+      EditorStatus.OnDestroy,
+      EditorStatus.Destroyed,
+      EditorStatus.OnCreate,
+      EditorStatus.Created,
+    ])
+    expect(editor.ctx.isInjected(editorViewCtx)).toBe(true)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    const destroyingAgain = editor.destroy()
+    slow.release()
+    await destroyingAgain
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('does not create when a destroy is asked for after the create', async () => {
+    const slow = slowCleanup()
+    const statuses: EditorStatus[] = []
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .create()
+    editor.onStatusChange((status) => statuses.push(status))
+
+    const destroying = editor.destroy()
+    const creating = editor.create()
+    // The one that asked for the create went away before it started.
+    const destroyingAgain = editor.destroy()
+    slow.release()
+    await Promise.all([destroying, creating, destroyingAgain])
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(statuses).toEqual([EditorStatus.OnDestroy, EditorStatus.Destroyed])
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+
+    // A create that is asked for after that starts as usual.
+    await editor.create()
+    expect(editor.status).toBe(EditorStatus.Created)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+  })
 })
