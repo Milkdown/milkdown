@@ -137,9 +137,6 @@ export class CrepeBuilder {
     const given = this.#afterCreate
     this.#afterCreate =
       given && !given.running ? { ...given, running: true } : null
-    const pending = this.#pendingListeners
-    this.#pendingListeners = []
-    pending.forEach((fn) => fn(manager))
     this.#tracked = true
     // A plugin after this one can fail when it is prepared. Then no
     // plugin is loaded, and nothing tells that the creation ended. The
@@ -151,6 +148,11 @@ export class CrepeBuilder {
       this.#tracked = false
       if (this.#afterCreate?.running) this.#afterCreate = null
     })
+    // Last, with the creation tracked: a listener that registers another
+    // one gets the manager of this creation for it.
+    const pending = this.#pendingListeners
+    this.#pendingListeners = []
+    pending.forEach((fn) => fn(manager))
     return async () => {
       loads = true
       try {

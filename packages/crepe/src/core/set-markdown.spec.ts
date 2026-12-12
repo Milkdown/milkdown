@@ -402,6 +402,38 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('adds a listener that a waiting listener registers to the same creation', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    let registered = false
+    builder.editor.onStatusChange((status) => {
+      if (status !== EditorStatus.OnCreate || registered) return
+      registered = true
+      // The outer one waits for the listener manager. The inner one is
+      // registered when the outer one runs.
+      builder.on(() => {
+        builder.on((listener) => {
+          listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+        })
+      })
+    })
+    await builder.create()
+    try {
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual(['b\n'])
+
+      // It was for that creation only.
+      seen.length = 0
+      await builder.create()
+      builder.setMarkdown('c\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual([])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('adds a listener from the OnCreate callback of a recreation to the new editor', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     await builder.create()
