@@ -159,7 +159,7 @@ editor.config((ctx) => {
 })
 ```
 
-The parser gives its messages in English. With `formatMessage` of `mdxInvalidConfig` the message of a node can be in another language, or say less. It gets the message of the parser as `reason`. When the parser gives them, it also gets `ruleId`, the kind of the error, and `source`, the package that raised it. The message is made when the text is parsed, so a node keeps the message it has when the option changes later.
+The parser gives its messages in English. With `formatMessage` of `mdxInvalidConfig` the message of a node can be in another language, or say less. It gets the message of the parser as `reason`. When the parser gives them, it also gets `ruleId`, the kind of the error, and `source`, the package that raised it. The message is made when the text is parsed, so a node keeps the message it has when the option changes later. When `formatMessage` throws, the node gets the message of the parser.
 
 ```typescript
 import { mdxInvalidConfig } from '@milkdown/kit/plugin/mdx'

@@ -86,7 +86,8 @@ const invalidSlice = createSlice<MdxInvalidConfig, 'mdxInvalidConfig'>(
 /// ```
 ///
 /// The message is made when the text is parsed. A node keeps the message
-/// it has when the option changes later.
+/// it has when the option changes later. When `formatMessage` throws, the
+/// node gets the message of the parser.
 export const mdxInvalidConfig: $Ctx<MdxInvalidConfig, 'mdxInvalidConfig'> =
   Object.assign(
     (ctx: Ctx) => {
@@ -108,8 +109,15 @@ withMeta(mdxInvalidConfig, {
 export function invalidMessageOf(ctx: Ctx, error: MdxInvalidError): string {
   // The schema can be used without the config.
   if (!ctx.isInjected(invalidSlice)) return error.reason
-  const message = ctx.get(invalidSlice).formatMessage(error)
-  return typeof message === 'string' ? message : error.reason
+  try {
+    const message = ctx.get(invalidSlice).formatMessage(error)
+    return typeof message === 'string' ? message : error.reason
+  } catch (cause) {
+    // The message is made while the document is parsed. An error here
+    // would stop the parser in the middle of the document.
+    console.error('[Milkdown]: `formatMessage` failed.', cause)
+    return error.reason
+  }
 }
 
 /// @internal

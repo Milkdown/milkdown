@@ -1,7 +1,7 @@
 import type { Editor } from '@milkdown/core'
 
 import { parserCtx, remarkCtx } from '@milkdown/core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { MdxInvalidError } from '..'
 
@@ -258,6 +258,33 @@ describe('mdx recovery', () => {
         },
       }
     )
+  })
+
+  it('keeps the message of the parser when the format throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await withEditor(
+        'a <br>\n',
+        (editor) => {
+          expect(viewOf(editor).state.doc.child(0).attrs.message).toBe(
+            'Expected a closing tag for `<br>` before the end of `paragraph`'
+          )
+          expect(error).toHaveBeenCalled()
+        },
+        {
+          config: (ctx) => {
+            ctx.update(mdxInvalidConfig.key, (prev) => ({
+              ...prev,
+              formatMessage: () => {
+                throw new Error('format failed')
+              },
+            }))
+          },
+        }
+      )
+    } finally {
+      error.mockRestore()
+    }
   })
 
   it('gives positions in the whole text', async () => {
