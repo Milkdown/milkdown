@@ -578,4 +578,92 @@ describe('editor that is created while it is destroyed', () => {
     expect(editor.status).toBe(EditorStatus.Created)
     expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
   })
+
+  // A plugin that counts how often it is loaded.
+  const counting = () => {
+    const count = { loaded: 0 }
+    const plugin: MilkdownPlugin = () => async () => {
+      count.loaded += 1
+    }
+    return { plugin, count }
+  }
+
+  it('creates once when a second create comes while the first one destroys', async () => {
+    const slow = slowCleanup()
+    const counter = counting()
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .use(counter.plugin)
+      .create()
+
+    // The first one destroys the created editor itself.
+    const creating = [editor.create(), editor.create()]
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.OnDestroy))
+    slow.release()
+    await Promise.all(creating)
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.Created))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(counter.count.loaded).toBe(2)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    const destroying = editor.destroy()
+    slow.release()
+    await destroying
+  })
+
+  it('does not start a create that was taken back when a later one waits', async () => {
+    const slow = slowCleanup()
+    const failing = { on: false }
+    const mayFail: MilkdownPlugin = () => async () => {
+      if (failing.on) throw new Error('create failed')
+    }
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .use(mayFail)
+      .create()
+
+    const destroying = editor.destroy()
+    const takenBack = editor.create()
+    await editor.destroy()
+    const later = editor.create()
+    failing.on = true
+    slow.release()
+    await destroying
+
+    // The error is for the create that started, not for the other one.
+    await expect(takenBack).resolves.toBe(editor)
+    const rejected = expect(later).rejects.toThrow('create failed')
+    // The create that failed cleans up the plugins that did load.
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.OnDestroy))
+    slow.release()
+    await rejected
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+  })
+
+  it('does not recreate when a destroy is asked for in the meantime', async () => {
+    const slow = slowCleanup()
+    const counter = counting()
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .use(counter.plugin)
+      .create()
+
+    const creating = editor.create()
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.OnDestroy))
+    const destroying = editor.destroy()
+    slow.release()
+    await Promise.all([creating, destroying])
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(counter.count.loaded).toBe(1)
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
 })

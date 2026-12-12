@@ -78,9 +78,10 @@ export class Editor {
   #tearingDown: Promise<void> | undefined
 
   /// @internal
-  /// Whether a create waits for the teardown to end. A destroy that is
-  /// asked for in that time turns it off, and the create does not start.
-  #createWaits = false
+  /// The create that starts when the teardown ends: the last one that
+  /// was asked for. A destroy that is asked for in that time clears it,
+  /// and no create starts.
+  #waitingCreate: object | undefined
 
   /// @internal
   readonly #ctx = new Ctx(this.#container, this.#clock)
@@ -287,24 +288,34 @@ export class Editor {
   /// If the editor is already created, it will be recreated.
   /// If the editor is being destroyed, the create starts when that ends.
   /// A destroy that is asked for while the create waits takes it back.
+  /// The same holds for a create that destroys a created editor first.
   /// When a plugin fails, the plugins that did load are cleaned up, the
   /// status becomes `Destroyed`, and the returned promise rejects with the
   /// error. The editor can be created again.
   readonly create = async (): Promise<Editor> => {
     if (this.#status === EditorStatus.OnCreate) return this
 
-    if (this.#status === EditorStatus.Created) await this.destroy()
-
     // A teardown that is still running reads the records of the plugins
     // and writes the status when it ends. A create that starts before
     // that loses its records and its status to it.
-    if (this.#tearingDown) {
-      this.#createWaits = true
-      while (this.#tearingDown) await this.#tearingDown
-      // It is off when another create waited too and was the first to go
-      // on, and when a destroy was asked for in the meantime.
-      if (!this.#createWaits) return this
-      this.#createWaits = false
+    if (this.#status === EditorStatus.Created || this.#tearingDown) {
+      const request = {}
+      this.#waitingCreate = request
+      try {
+        if (this.#status === EditorStatus.Created) await this.destroy()
+        while (this.#tearingDown) await this.#tearingDown
+      } catch (error) {
+        if (this.#waitingCreate === request) this.#waitingCreate = undefined
+        throw error
+      }
+      // It is another one when a later create waited too, and none when
+      // a destroy was asked for in the meantime.
+      if (this.#waitingCreate !== request) return this
+      this.#waitingCreate = undefined
+      // A create that did not have to wait was the first to go on. Read
+      // the status with the getter: the checks above made the type too
+      // narrow.
+      if (this.status === EditorStatus.OnCreate) return this
     }
 
     this.#setStatus(EditorStatus.OnCreate)
@@ -404,7 +415,7 @@ export class Editor {
       this.#status === EditorStatus.Destroyed ||
       this.#status === EditorStatus.OnDestroy
     ) {
-      this.#createWaits = false
+      this.#waitingCreate = undefined
       return this
     }
 
