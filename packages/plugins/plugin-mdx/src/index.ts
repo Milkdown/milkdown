@@ -1,5 +1,6 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
+import { mdxCaretPlugin } from './caret'
 import { insertMdxJsxCommand, updateMdxJsxAttributesCommand } from './command'
 import { mdxComponentsConfig } from './config'
 import {
@@ -25,6 +26,7 @@ export {
   parseMdxLiteral,
   propsToAttributes,
 } from './attributes'
+export * from './caret'
 export * from './command'
 export { mdxComponentsConfig } from './config'
 export * from './remark'
@@ -54,6 +56,7 @@ export const mdx: MilkdownPlugin[] = [
   mdxInvalidUpgradePlugin,
   mdxJsxFlowView,
   mdxJsxTextView,
+  mdxCaretPlugin,
   insertMdxJsxCommand,
   updateMdxJsxAttributesCommand,
 ].flat()

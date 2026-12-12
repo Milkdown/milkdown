@@ -108,21 +108,117 @@ test.describe('components', () => {
     )
     expect(await getMarkdown(page)).toBe(markdown)
   })
+})
 
-  // The browser puts the text in the element that is before the caret.
-  // `a <br />` becomes `a <br>x</br>`, and `<Kbd>k</Kbd>` becomes
-  // `<Kbd>kx</Kbd>`.
-  test.fixme('types after an inline component, not in it', async ({ page }) => {
+// At an edge of an inline component there are two places for the caret,
+// one in the component and one out of it, and the browser shows one.
+test.describe('caret at an inline component', () => {
+  /// Press a key some times, and give the place of the caret before the
+  /// first press and after each one.
+  async function walk(page: Page, key: string, times: number) {
+    const head = () => page.evaluate(() => window.__view__.state.selection.head)
+    const places = [await head()]
+    for (let i = 0; i < times; i += 1) {
+      await page.keyboard.press(key)
+      await waitNextFrame(page)
+      places.push(await head())
+    }
+    return places
+  }
+
+  test('types after a component at the end of a line', async ({ page }) => {
     await setMarkdown(page, 'Press <Kbd>Ctrl</Kbd>\n')
-    await focusEditor(page)
-    await page.evaluate(() => {
-      const paragraph = document.querySelector('.editor p')!
-      document.getSelection()?.collapse(paragraph, paragraph.childNodes.length)
-    })
+
+    // A click at the end of the line puts the caret in the component.
+    await setCaretAfter(page, 'Ctrl')
+    await page.keyboard.type('+')
+    expect(await getMarkdown(page)).toBe('Press <Kbd>Ctrl+</Kbd>\n')
+
+    await page.keyboard.press('ArrowRight')
     await waitNextFrame(page)
     await page.keyboard.type('!')
+    expect(await getMarkdown(page)).toBe('Press <Kbd>Ctrl+</Kbd>!\n')
+  })
 
-    expect(await getMarkdown(page)).toBe('Press <Kbd>Ctrl</Kbd>!\n')
+  test('types on each side of the start of a component', async ({ page }) => {
+    await setMarkdown(page, '<Kbd>k</Kbd> b\n')
+
+    await setCaretAfter(page, 'k')
+    await page.keyboard.press('ArrowLeft')
+    await waitNextFrame(page)
+    await page.keyboard.type('1')
+    expect(await getMarkdown(page)).toBe('<Kbd>1k</Kbd> b\n')
+
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowLeft')
+    await waitNextFrame(page)
+    await page.keyboard.type('2')
+    expect(await getMarkdown(page)).toBe('2<Kbd>1k</Kbd> b\n')
+  })
+
+  test('types between two components', async ({ page }) => {
+    await setMarkdown(page, '<Kbd>a</Kbd><Kbd>b</Kbd>\n')
+
+    await setCaretAfter(page, 'a')
+    await page.keyboard.press('ArrowRight')
+    await waitNextFrame(page)
+    await page.keyboard.type('+')
+
+    expect(await getMarkdown(page)).toBe('<Kbd>a</Kbd>+<Kbd>b</Kbd>\n')
+  })
+
+  test('goes past a component with no content', async ({ page }) => {
+    await setMarkdown(page, 'a <br />\n')
+
+    await setCaretAfter(page, 'a ')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await waitNextFrame(page)
+    await page.keyboard.type('b')
+
+    expect(await getMarkdown(page)).toBe('a <br />b\n')
+  })
+
+  test('stops on both sides of each edge with the arrow keys', async ({
+    page,
+  }) => {
+    // The places: 1 `a ` 3, 4 `k` 5 in the component, 6 ` b` 8.
+    await setMarkdown(page, 'a <Kbd>k</Kbd> b\n')
+
+    await setCaretAfter(page, 'a')
+    expect(await walk(page, 'ArrowRight', 7)).toEqual([2, 3, 4, 5, 6, 7, 8, 8])
+    expect(await walk(page, 'ArrowLeft', 7)).toEqual([8, 7, 6, 5, 4, 3, 2, 1])
+  })
+
+  test('takes an input method after a component', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Composition needs CDP')
+
+    await setMarkdown(page, 'Press <Kbd>Ctrl</Kbd>\n')
+    await setCaretAfter(page, 'Ctrl')
+    await page.keyboard.press('ArrowRight')
+    await waitNextFrame(page)
+
+    const client = await page.context().newCDPSession(page)
+    await client.send('Input.imeSetComposition', {
+      text: 'ni',
+      selectionStart: 2,
+      selectionEnd: 2,
+    })
+    await waitNextFrame(page)
+    await client.send('Input.imeSetComposition', {
+      text: 'nihao',
+      selectionStart: 5,
+      selectionEnd: 5,
+    })
+    await waitNextFrame(page)
+    await client.send('Input.insertText', { text: '你好' })
+    await waitNextFrame(page)
+
+    expect(await getMarkdown(page)).toBe('Press <Kbd>Ctrl</Kbd>你好\n')
+    await expect(page.locator('.editor kbd')).toHaveText('Ctrl')
   })
 })
 
