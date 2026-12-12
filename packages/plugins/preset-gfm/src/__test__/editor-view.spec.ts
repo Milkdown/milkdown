@@ -849,3 +849,108 @@ describe('editor that is created while it is destroyed', () => {
     expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
   })
 })
+
+describe('editor whose plugin waits for the editor itself', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+  })
+
+  it('gives up a create that a cleanup waits for', async () => {
+    let editor: Editor | undefined
+    const waits: MilkdownPlugin = () => async () => async () => {
+      // The create waits for the teardown, which waits for this cleanup.
+      await editor!.create()
+    }
+    editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(waits)
+      .create()
+
+    vi.useFakeTimers()
+    const destroying = editor.destroy()
+    const rejected = expect(destroying).rejects.toMatchObject({
+      code: 'lifecycleWaitTimeout',
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    await rejected
+
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('gives up a destroy that the cleanup of a failed create waits for', async () => {
+    let destroying: Promise<unknown> | undefined
+    const waits: MilkdownPlugin = () => async () => async () => {
+      await destroying
+    }
+    const failing: MilkdownPlugin = () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      throw new Error('create failed')
+    }
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(waits)
+      .use(failing)
+
+    vi.useFakeTimers()
+    const created = expect(editor.create()).rejects.toThrow('create failed')
+    destroying = editor.destroy()
+    const destroyed = expect(destroying).rejects.toMatchObject({
+      code: 'lifecycleWaitTimeout',
+    })
+    await vi.advanceTimersByTimeAsync(10_010)
+    await Promise.all([created, destroyed])
+
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('gives up a remove that the cleanup of a failed create waits for', async () => {
+    let removing: Promise<unknown> | undefined
+    const waits: MilkdownPlugin = () => async () => async () => {
+      await removing
+    }
+    const failing: MilkdownPlugin = () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      throw new Error('create failed')
+    }
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(waits)
+      .use(failing)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    vi.useFakeTimers()
+    const created = expect(editor.create()).rejects.toThrow('create failed')
+    removing = editor.remove(waits)
+    const removed = expect(removing).rejects.toMatchObject({
+      code: 'lifecycleWaitTimeout',
+    })
+    await vi.advanceTimersByTimeAsync(10_010)
+    await Promise.all([created, removed])
+    warn.mockRestore()
+
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+  })
+
+  it('leaves no timer behind when the wait ends in time', async () => {
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .create()
+
+    vi.useFakeTimers()
+    const destroying = editor.destroy()
+    const creating = editor.create()
+    await destroying
+    await creating
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
+
+    await editor.destroy()
+  })
+})

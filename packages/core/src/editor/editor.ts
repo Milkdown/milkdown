@@ -1,6 +1,7 @@
 import type { CtxRunner, MilkdownPlugin, Telemetry } from '@milkdown/ctx'
 
 import { Clock, Container, Ctx } from '@milkdown/ctx'
+import { lifecycleWaitTimeout } from '@milkdown/exception'
 
 import type { Config } from '../internal-plugin'
 
@@ -17,6 +18,11 @@ import {
   serializer,
 } from '../internal-plugin'
 import { noEditorView } from '../internal-plugin/editor-view'
+
+/// How long a create, a destroy or a remove waits for the create or the
+/// destroy that is running, in milliseconds. One that waits longer
+/// rejects. That is a way out for a plugin that waits for its own editor.
+const lifecycleWaitLimit = 10_000
 
 /// The status of the editor.
 export enum EditorStatus {
@@ -91,6 +97,25 @@ export class Editor {
   /// gives way when a create was asked for in the meantime. Another
   /// destroy does not make it give way: one of the two destroys.
   #askedCreate: object | undefined
+
+  /// @internal
+  /// A promise that rejects when a wait takes too long. `stop` is to be
+  /// called when the wait has ended.
+  readonly #limit = (
+    waiting: 'create' | 'destroy' | 'remove',
+    waitsFor: 'create' | 'destroy'
+  ) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const expired = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(lifecycleWaitTimeout(waiting, waitsFor, lifecycleWaitLimit))
+      }, lifecycleWaitLimit)
+    })
+    // It is raced with what is waited for. Without a race, nobody
+    // takes the rejection.
+    expired.catch(() => undefined)
+    return { expired, stop: () => clearTimeout(timer) }
+  }
 
   /// @internal
   readonly #ctx = new Ctx(this.#container, this.#clock)
@@ -275,6 +300,8 @@ export class Editor {
   }
 
   /// Remove a plugin or a list of plugins from the editor.
+  /// If the editor is being created, the remove starts when that ends.
+  /// A remove that waits for more than 10 seconds rejects.
   readonly remove = async (
     plugins: MilkdownPlugin | readonly MilkdownPlugin[]
   ): Promise<Editor> => {
@@ -282,7 +309,13 @@ export class Editor {
       console.warn(
         '[Milkdown]: You are trying to remove plugins when the editor is creating, this is not recommended, please check your code.'
       )
-      while (this.#creating) await this.#creating
+      const limit = this.#limit('remove', 'create')
+      try {
+        while (this.#creating)
+          await Promise.race([this.#creating, limit.expired])
+      } finally {
+        limit.stop()
+      }
     }
 
     await this.#cleanup([plugins].flat(), true)
@@ -295,6 +328,10 @@ export class Editor {
   /// When a create has to wait and a destroy or another create is asked
   /// for in that time, the last one that was asked for is the one that
   /// counts: this one comes back and does not create the editor.
+  /// A create that waits for more than 10 seconds rejects, and does not
+  /// create the editor. A plugin must not await the create, the destroy
+  /// or the remove of its own editor while it loads or cleans up: it
+  /// would wait for itself, and this limit is the only way out.
   /// When a plugin fails, the plugins that did load are cleaned up, the
   /// status becomes `Destroyed`, and the returned promise rejects with the
   /// error. The editor can be created again.
@@ -310,7 +347,15 @@ export class Editor {
     // A teardown that is still running reads the records of the plugins
     // and writes the status when it ends. A create that starts before
     // that loses its records and its status to it.
-    while (this.#tearingDown) await this.#tearingDown
+    if (this.#tearingDown) {
+      const limit = this.#limit('create', 'destroy')
+      try {
+        while (this.#tearingDown)
+          await Promise.race([this.#tearingDown, limit.expired])
+      } finally {
+        limit.stop()
+      }
+    }
 
     if (this.#asked !== request) return this
 
@@ -423,6 +468,8 @@ export class Editor {
   /// If the editor is being created, the destroy starts when that ends.
   /// When a create is asked for in that time, the destroy comes back and
   /// the editor stays.
+  /// A destroy that waits for more than 10 seconds rejects, and does not
+  /// destroy the editor.
   /// When the cleanup of a plugin fails, the editor is still destroyed, and
   /// the returned promise rejects with that error.
   readonly destroy = async (clearPlugins = false): Promise<Editor> => {
@@ -432,11 +479,16 @@ export class Editor {
     // Not for a destroy that is asked for while a create that failed is
     // cleaned up: that one comes back at once, like in any teardown.
     if (this.#status === EditorStatus.OnCreate) {
-      while (this.#creating) {
-        await this.#creating
-        // A create was asked for after this destroy. It can be running
-        // by now, and it is not one to wait for.
-        if (this.#askedCreate !== askedCreate) return this
+      const limit = this.#limit('destroy', 'create')
+      try {
+        while (this.#creating) {
+          await Promise.race([this.#creating, limit.expired])
+          // A create was asked for after this destroy. It can be running
+          // by now, and it is not one to wait for.
+          if (this.#askedCreate !== askedCreate) return this
+        }
+      } finally {
+        limit.stop()
       }
     }
 
