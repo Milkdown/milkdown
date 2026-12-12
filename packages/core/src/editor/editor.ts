@@ -316,9 +316,10 @@ export class Editor {
     // It is there before the create starts: a status callback can ask
     // for a destroy.
     let end = () => {}
-    this.#creating = new Promise<void>((resolve) => {
+    const creating = new Promise<void>((resolve) => {
       end = resolve
     })
+    this.#creating = creating
 
     // The first failure in time order is the one to report. A plugin that
     // waits for a failed plugin times out later.
@@ -350,24 +351,24 @@ export class Editor {
         fail(reason)
       }
 
-      if (!failed) this.#setStatus(EditorStatus.Created)
+      if (failed) {
+        try {
+          await this.#teardown()
+        } catch {
+          // The error of the create is the one to report.
+        }
+        throw failed.reason
+      }
+
+      this.#setStatus(EditorStatus.Created)
+      return this
     } finally {
-      // The ones that wait go on after this function has gone on: they
-      // find the editor created, or the teardown below running.
-      this.#creating = undefined
+      // The ones that wait go on when the editor is created, or when a
+      // create that failed is cleaned up. A create that waited for that
+      // cleanup has started by now: its promise is not the one to clear.
+      if (this.#creating === creating) this.#creating = undefined
       end()
     }
-
-    if (failed) {
-      try {
-        await this.#teardown()
-      } catch {
-        // The error of the create is the one to report.
-      }
-      throw failed.reason
-    }
-
-    return this
   }
 
   /// @internal
@@ -426,7 +427,10 @@ export class Editor {
   readonly destroy = async (clearPlugins = false): Promise<Editor> => {
     this.#ask(false)
 
-    while (this.#creating) await this.#creating
+    // Not for a destroy that is asked for while a create that failed is
+    // cleaned up: that one comes back at once, like in any teardown.
+    if (this.#status === EditorStatus.OnCreate)
+      while (this.#creating) await this.#creating
 
     // A create was asked for after this destroy.
     if (this.#asked?.create) return this

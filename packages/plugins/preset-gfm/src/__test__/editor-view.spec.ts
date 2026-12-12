@@ -721,6 +721,43 @@ describe('editor that is created while it is destroyed', () => {
     expect(editor.status).toBe(EditorStatus.Created)
   })
 
+  it('waits for the cleanup of a create that fails', async () => {
+    const slow = slowCleanup()
+    const failing: MilkdownPlugin = () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      throw new Error('create failed')
+    }
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .use(failing)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const creating = editor.create()
+    const ended: string[] = []
+    const destroying = editor.destroy().then(() => ended.push('destroy'))
+    const removing = editor.remove(failing).then(() => ended.push('remove'))
+    const rejected = expect(creating).rejects.toThrow('create failed')
+
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.OnDestroy))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    // The cleanup of the plugins that did load still runs.
+    expect(ended).toEqual([])
+
+    slow.release()
+    await Promise.all([rejected, destroying, removing])
+    warn.mockRestore()
+    expect(ended).toEqual(['destroy', 'remove'])
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+
+    // The next create is not held up by the one that failed.
+    await editor.remove(slow.plugin)
+    await expect(editor.create()).resolves.toBe(editor)
+    expect(editor.status).toBe(EditorStatus.Created)
+    await editor.destroy()
+  })
+
   it('does not recreate when a destroy is asked for in the meantime', async () => {
     const slow = slowCleanup()
     const counter = counting()
