@@ -72,7 +72,12 @@ export class CrepeBuilder {
   /// The markdown that was set while a creation was running, before its
   /// editor view was there. It is set once the view is there. Only the
   /// last one is kept: it would replace the ones before it anyway.
-  #afterCreate: (() => void) | null = null
+  ///
+  /// `running` tells which creation it is for: the one that was running
+  /// when it was given, or the next one that starts. A creation takes
+  /// what is for the next one when it starts, and drops what was for a
+  /// creation before it.
+  #afterCreate: { apply: () => void; running: boolean } | null = null
 
   /// @internal
   /// Whether the editor view of the current creation is there. It is
@@ -80,15 +85,33 @@ export class CrepeBuilder {
   #viewReady = false
 
   /// @internal
-  /// Whether `create` of this builder is running. It is also true while
-  /// a recreation destroys the editor that was there.
-  #creating = false
+  /// The calls of `create` of this builder that are running. A call also
+  /// runs while it waits for the editor that was there to be destroyed.
+  /// A destroy in that time takes the calls back, and they are not here
+  /// after it.
+  readonly #calls = new Set<object>()
 
   /// @internal
   /// Whether a creation is running, also one that was started on
-  /// `editor` directly.
+  /// `editor` directly, or a call of `create` waits to start one.
   readonly #isCreating = () =>
-    this.#creating || this.#editor.status === EditorStatus.OnCreate
+    this.#calls.size > 0 || this.#editor.status === EditorStatus.OnCreate
+
+  /// @internal
+  /// Whether the creation that is running has been tracked. It has not
+  /// in its `OnCreate` status callback, which comes before any plugin.
+  #tracked = false
+
+  /// @internal
+  /// Whether a creation is running and has been tracked. A creation
+  /// that ends says so: its cleanup runs, its wait for the view fails,
+  /// or its plugins are not loaded. The status is read as well, since
+  /// an editor that is created is tracked until it is destroyed, and
+  /// a destroy can fail before the cleanup runs.
+  readonly #isTracked = () => {
+    if (this.#editor.status !== EditorStatus.OnCreate) this.#tracked = false
+    return this.#tracked
+  }
 
   /// @internal
   /// The listener manager of the current creation. It is set when the
@@ -111,16 +134,41 @@ export class CrepeBuilder {
   readonly #trackCreation: MilkdownPlugin = (ctx) => {
     const manager = ctx.get(listenerCtx)
     this.#listenerManager = manager
+    // What is for a creation before this one was never set: that
+    // creation failed before its view was there. The rest is for this
+    // creation now.
+    const given = this.#afterCreate
+    this.#afterCreate =
+      given && !given.running ? { ...given, running: true } : null
+    this.#tracked = true
+    // A plugin after this one can fail when it is prepared. Then no
+    // plugin is loaded, and nothing tells that the creation ended. The
+    // plugins are loaded right after they are prepared, so it is known
+    // after this turn.
+    let loads = false
+    void Promise.resolve().then(() => {
+      if (loads) return
+      this.#tracked = false
+      if (this.#afterCreate?.running) this.#afterCreate = null
+    })
+    // Last, with the creation tracked: a listener that registers another
+    // one gets the manager of this creation for it.
     const pending = this.#pendingListeners
     this.#pendingListeners = []
     pending.forEach((fn) => fn(manager))
     return async () => {
-      await ctx.wait(EditorViewReady)
+      loads = true
+      try {
+        await ctx.wait(EditorViewReady)
+      } catch (error) {
+        this.#tracked = false
+        throw error
+      }
       this.#viewReady = true
       const waiting = this.#afterCreate
       this.#afterCreate = null
       try {
-        waiting?.()
+        waiting?.apply()
       } catch (error) {
         // The editor is there. A markdown that cannot be set must not
         // fail its creation.
@@ -128,6 +176,7 @@ export class CrepeBuilder {
       }
       return () => {
         this.#viewReady = false
+        this.#tracked = false
         if (this.#listenerManager === manager) this.#listenerManager = null
       }
     }
@@ -218,24 +267,38 @@ export class CrepeBuilder {
 
   /// Create the editor.
   create = async () => {
-    // Only the call that starts the creation ends it.
-    const first = !this.#creating
-    this.#creating = true
-    let editor: Editor
+    // A destroy that failed in its `OnDestroy` status callback ran the
+    // cleanup of no plugin, so the creation before it is still tracked.
+    // It is seen here, before the status is `OnCreate` again.
+    this.#isTracked()
+    const call = {}
+    this.#calls.add(call)
     try {
-      editor = await this.#editor.create()
+      return await this.#editor.create()
     } catch (error) {
-      this.#afterCreate = null
-      this.#pendingListeners = []
+      this.#calls.delete(call)
+      // When another call still runs, what waits is for its creation.
+      // When none does, no creation is left to take it.
+      if (this.#calls.size === 0) {
+        this.#afterCreate = null
+        this.#pendingListeners = []
+      }
       throw error
     } finally {
-      if (first) this.#creating = false
+      this.#calls.delete(call)
     }
-    return editor
   }
 
   /// Destroy the editor.
   destroy = () => {
+    // A creation that waits for the editor to be destroyed does not start
+    // after this. What was given for it must not go to a later creation,
+    // and what is given from now on is for a builder that is not created.
+    if (this.#calls.size > 0 && this.#editor.status !== EditorStatus.OnCreate) {
+      this.#calls.clear()
+      this.#afterCreate = null
+      this.#pendingListeners = []
+    }
     return this.#editor.destroy()
   }
 
@@ -297,7 +360,7 @@ export class CrepeBuilder {
       // During a creation, the markdown is for that creation only. Its
       // config can be read already, and a recreation that destroys the
       // editor first would keep a config for every later creation.
-      this.#afterCreate = apply
+      this.#afterCreate = { apply, running: this.#isTracked() }
     } else {
       this.#editor.config((ctx) => {
         ctx.set(defaultValueCtx, markdown)
@@ -324,8 +387,7 @@ export class CrepeBuilder {
       // or while a recreation destroys the editor, the listener waits for
       // it. A config could be read already, and would count for every
       // later creation.
-      const manager =
-        status === EditorStatus.OnCreate ? this.#listenerManager : null
+      const manager = this.#isTracked() ? this.#listenerManager : null
       if (manager) fn(manager)
       else this.#pendingListeners.push(fn)
       return this

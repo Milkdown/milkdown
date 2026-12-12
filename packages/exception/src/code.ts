@@ -13,6 +13,7 @@ export enum ErrorCode {
   missingRootElement = 'missingRootElement',
   missingNodeInSchema = 'missingNodeInSchema',
   missingMarkInSchema = 'missingMarkInSchema',
+  lifecycleWaitTimeout = 'lifecycleWaitTimeout',
 
   // collab plugin
   ctxNotBind = 'ctxNotBind',
