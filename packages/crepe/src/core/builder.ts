@@ -103,9 +103,8 @@ export class CrepeBuilder {
   #tracked = false
 
   /// @internal
-  /// Whether a creation is running and has been tracked. A creation
-  /// that fails before its view is there does not say that it ended,
-  /// so the status is read too.
+  /// Whether a creation is running and has been tracked. The status is
+  /// read too, for a creation that ended in a way that is not seen here.
   readonly #isTracked = () => {
     if (this.#editor.status !== EditorStatus.OnCreate) this.#tracked = false
     return this.#tracked
@@ -135,15 +134,28 @@ export class CrepeBuilder {
     // What is for a creation before this one was never set: that
     // creation failed before its view was there. The rest is for this
     // creation now.
-    const given = this.#afterCreate
-    this.#afterCreate =
-      given && !given.running ? { ...given, running: true } : null
-    this.#tracked = true
-    const pending = this.#pendingListeners
-    this.#pendingListeners = []
-    pending.forEach((fn) => fn(manager))
+    const claim = () => {
+      const given = this.#afterCreate
+      if (given && !given.running)
+        this.#afterCreate = { ...given, running: true }
+      const pending = this.#pendingListeners
+      this.#pendingListeners = []
+      pending.forEach((fn) => fn(manager))
+    }
+    if (this.#afterCreate?.running) this.#afterCreate = null
+    claim()
     return async () => {
-      await ctx.wait(EditorViewReady)
+      // The creation counts as tracked from here, and not from the time
+      // this plugin was prepared: a plugin after this one can fail when
+      // it is prepared, and then nothing tells that the creation ended.
+      this.#tracked = true
+      claim()
+      try {
+        await ctx.wait(EditorViewReady)
+      } catch (error) {
+        this.#tracked = false
+        throw error
+      }
       this.#viewReady = true
       const waiting = this.#afterCreate
       this.#afterCreate = null

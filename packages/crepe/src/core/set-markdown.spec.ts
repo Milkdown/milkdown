@@ -350,6 +350,28 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('keeps a markdown from the OnCreate callback of a retry on the editor itself', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    let fails = true
+    builder.editor.use(() => {
+      if (fails) throw new Error('create failed')
+      return async () => {}
+    })
+    builder.editor.onStatusChange((status) => {
+      if (status === EditorStatus.OnCreate && !fails)
+        builder.setMarkdown('for the retry\n')
+    })
+    try {
+      // Both are started on the editor, not on the builder.
+      await expect(builder.editor.create()).rejects.toThrow('create failed')
+      fails = false
+      await builder.editor.create()
+      expect(builder.getMarkdown()).toBe('for the retry\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('adds a listener from the OnCreate callback of a recreation to the new editor', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     await builder.create()
