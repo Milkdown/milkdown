@@ -73,6 +73,30 @@ function prepareViewDom(dom: Element) {
   dom.setAttribute('role', 'textbox')
 }
 
+/// Destroy the view to its end, also when a plugin view throws in its
+/// `destroy`. The first error is thrown after that.
+///
+/// ProseMirror takes a plugin view off its list before it destroys it,
+/// so another call goes on with the plugin views that are left, and then
+/// takes the editor out of the page. The view that puts the container of
+/// the editor back is the last one of them.
+function destroyView(view: EditorView) {
+  let failed: { reason: unknown } | undefined
+  // Each call that fails takes one plugin view off or more.
+  for (let left = view.state.plugins.length; left >= 0; left -= 1) {
+    try {
+      view.destroy()
+      break
+    } catch (reason) {
+      failed ??= { reason }
+      // The editor is out of the page, so the plugin views are done. What
+      // failed is a node view, and it fails again in another call.
+      if (!view.dom.parentNode) break
+    }
+  }
+  if (failed) throw failed.reason
+}
+
 const key = new PluginKey('MILKDOWN_VIEW_CLEAR')
 
 /// The editor view plugin.
@@ -151,7 +175,7 @@ export const editorView: MilkdownPlugin = (ctx) => {
 
     return () => {
       try {
-        view?.destroy()
+        destroyView(view)
       } finally {
         // Also when the view fails to destroy, which it does when a node
         // view throws in its `destroy`. The slices must not outlive it.

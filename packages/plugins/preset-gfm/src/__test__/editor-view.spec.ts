@@ -14,6 +14,8 @@ import {
   serializerCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
+import { Plugin } from '@milkdown/prose/state'
+import { $prose } from '@milkdown/utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const markdown = 'First paragraph\n\nSecond paragraph\n'
@@ -167,6 +169,40 @@ describe('editor view after a failed destroy', () => {
     await editor.enableView(false).create()
     expect(editor.status).toBe(EditorStatus.Created)
     await editor.destroy()
+  })
+
+  it('takes the editor out of the page when a plugin view fails to destroy', async () => {
+    const destroyed: string[] = []
+    const pluginWithView = (name: string, fails: boolean) =>
+      $prose(
+        () =>
+          new Plugin({
+            view: () => ({
+              destroy: () => {
+                destroyed.push(name)
+                if (fails) throw new Error(`${name} failed`)
+              },
+            }),
+          })
+      )
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(pluginWithView('first', true))
+      .use(pluginWithView('second', false))
+      .use(pluginWithView('third', true))
+      .create()
+    const view = editor.ctx.get(editorViewCtx)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    // The first error in time is the one to report.
+    await expect(editor.destroy()).rejects.toThrow('third failed')
+    // Every plugin view is destroyed once, the last one first.
+    expect(destroyed).toEqual(['third', 'second', 'first'])
+    expect(view.isDestroyed).toBe(true)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(document.querySelectorAll('.editor')).toHaveLength(0)
+    expect(editor.status).toBe(EditorStatus.Destroyed)
   })
 
   it('lets every plugin cleanup end before the internal cleanup', async () => {
