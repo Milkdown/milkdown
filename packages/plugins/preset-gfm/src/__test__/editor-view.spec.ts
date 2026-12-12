@@ -273,6 +273,40 @@ describe('editor view after a failed destroy', () => {
     expect(document.querySelectorAll('.editor')).toHaveLength(0)
   })
 
+  it('goes on when the plugins of the view were replaced', async () => {
+    const destroyed: string[] = []
+    let failing = false
+    const pluginWithView = (name: string, fails: boolean) =>
+      $prose(
+        () =>
+          new Plugin({
+            view: () => ({
+              destroy: () => {
+                destroyed.push(name)
+                if (fails && failing) throw new Error(`${name} failed`)
+              },
+            }),
+          })
+      )
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(pluginWithView('first', false))
+      .use(pluginWithView('second', true))
+      .create()
+    const view = editor.ctx.get(editorViewCtx)
+    // The plugin views are all made again.
+    view.setProps({ plugins: [] })
+    destroyed.length = 0
+    failing = true
+
+    await expect(editor.destroy()).rejects.toThrow('second failed')
+    expect(destroyed).toEqual(['second', 'first'])
+    expect(view.isDestroyed).toBe(true)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(document.querySelectorAll('.editor')).toHaveLength(0)
+  })
+
   it('lets every plugin cleanup end before the internal cleanup', async () => {
     const failing: MilkdownPlugin = () => async () => () => {
       throw new Error('cleanup failed')

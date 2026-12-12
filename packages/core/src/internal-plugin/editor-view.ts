@@ -89,7 +89,13 @@ function watchPluginViews() {
       }
     },
   })
-  return { plugin, areDestroyed: () => destroyed }
+  const areDestroyed = (view: EditorView) => {
+    if (view.props.plugins?.includes(plugin)) return destroyed
+    // `setProps` took the plugin off the view, so it says nothing. The
+    // view takes its element out of the page after the plugin views.
+    return !view.dom.parentNode
+  }
+  return { plugin, areDestroyed }
 }
 
 /// Destroy the view to its end, also when a plugin view throws in its
@@ -102,7 +108,10 @@ function watchPluginViews() {
 ///
 /// A node view that throws is not tried again. It is still in the view,
 /// so it fails again, and the node views before it are destroyed twice.
-function destroyView(view: EditorView, pluginViewsAreDestroyed: () => boolean) {
+function destroyView(
+  view: EditorView,
+  pluginViewsAreDestroyed: (view: EditorView) => boolean
+) {
   let failed: { reason: unknown } | undefined
   // Each call that fails takes one plugin view off or more, so there are
   // no more calls than plugins, and one to end.
@@ -113,7 +122,7 @@ function destroyView(view: EditorView, pluginViewsAreDestroyed: () => boolean) {
       break
     } catch (reason) {
       failed ??= { reason }
-      if (pluginViewsAreDestroyed()) break
+      if (pluginViewsAreDestroyed(view)) break
     }
   }
   if (failed) throw failed.reason
