@@ -53,6 +53,10 @@ function linesOf(text: string): Line[] {
 
 interface ParseError {
   reason: string
+  /// What kind of error it is, and which package raised it, as the error
+  /// says. A host can tell errors apart by these.
+  ruleId?: string
+  source?: string
   /// The line the error is about, counted from 1. `null` when the error
   /// does not say.
   line: number | null
@@ -64,19 +68,29 @@ const POSITION_IN_REASON = /\s*\((\d+):\d+-\d+:\d+\)/g
 // Any other error is a bug, and it must stay visible.
 function parseErrorOf(error: unknown): ParseError | null {
   if (typeof error !== 'object' || error === null) return null
-  const { reason, place } = error as { reason?: unknown; place?: unknown }
+  const { reason, place, ruleId, source } = error as {
+    reason?: unknown
+    place?: unknown
+    ruleId?: unknown
+    source?: unknown
+  }
   if (typeof reason !== 'string') return null
+  const kind = {
+    ...(typeof ruleId === 'string' ? { ruleId } : null),
+    ...(typeof source === 'string' ? { source } : null),
+  }
 
   const point =
     place && typeof place === 'object' && 'start' in place
       ? (place as Position).start
       : (place as Point | undefined)
-  if (typeof point?.line === 'number') return { reason, line: point.line }
+  if (typeof point?.line === 'number')
+    return { reason, line: point.line, ...kind }
 
   // A tag that is still open at the end of the text has no place. The
   // message says where the tag is.
   const match = new RegExp(POSITION_IN_REASON.source).exec(reason)
-  return { reason, line: match ? Number(match[1]) : null }
+  return { reason, line: match ? Number(match[1]) : null, ...kind }
 }
 
 function shift(node: unknown, lines: number, offset: number) {
@@ -140,13 +154,20 @@ class Recovery {
   }
 
   // The text of the lines `from` to `to`, as one node that keeps it.
-  #invalid(from: number, to: number, reason: string): RecoverNode {
+  #invalid(
+    from: number,
+    to: number,
+    reason: string,
+    { ruleId, source }: ParseError
+  ): RecoverNode {
     const first = this.#lines[from]!
     const last = this.#lines[to - 1]!
     return {
       type: MDX_INVALID,
       value: this.#text.slice(first.from, last.to),
       message: reason,
+      ...(ruleId == null ? null : { ruleId }),
+      ...(source == null ? null : { source }),
       position: {
         start: { line: from + 1, column: 1, offset: first.from },
         end: {
@@ -204,7 +225,7 @@ class Recovery {
 
     this.#attempts--
     if (this.#attempts < 0 || error.line == null)
-      return [{ nodes: [this.#invalid(from, to, reason)] }]
+      return [{ nodes: [this.#invalid(from, to, reason, error)] }]
 
     // The error is about one line. Take the lines around it up to the
     // next blank line on each side: that is the smallest piece of text
@@ -241,7 +262,7 @@ class Recovery {
 
     return [
       ...this.#parts(from, first),
-      { nodes: [this.#invalid(first, last, reason)] },
+      { nodes: [this.#invalid(first, last, reason, error)] },
       ...this.#parts(last, to),
     ]
   }

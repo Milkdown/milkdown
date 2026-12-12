@@ -5,6 +5,7 @@ import { Selection, TextSelection } from '@milkdown/prose/state'
 import { $node, $prose } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
+import { mdxInvalidConfig } from '..'
 import { markdownOf, viewOf, withEditor } from './test-utils'
 
 // A block with content of its own.
@@ -260,6 +261,28 @@ describe('mdx invalid upgrade', () => {
       expect(node.attrs.message).not.toBe(before)
       expect(node.attrs.message).not.toBe('')
     })
+  })
+
+  it('formats the new message of a node that is still not valid', async () => {
+    await withEditor(
+      'a <br> b\n\nc\n',
+      (editor) => {
+        const view = viewOf(editor)
+        expect(view.state.doc.child(0).attrs.message).toBe('end-tag-mismatch')
+        edit(editor, 0, '<br>', '{')
+        leave(editor)
+
+        expect(view.state.doc.child(0).attrs.message).toBe('unexpected-eof')
+      },
+      {
+        config: (ctx) => {
+          ctx.update(mdxInvalidConfig.key, (prev) => ({
+            ...prev,
+            formatMessage: ({ ruleId, reason }) => ruleId ?? reason,
+          }))
+        },
+      }
+    )
   })
 
   it('reads the valid part of a node when the cursor leaves it', async () => {
