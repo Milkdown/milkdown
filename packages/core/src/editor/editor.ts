@@ -82,16 +82,15 @@ export class Editor {
   #creating: Promise<void> | undefined
 
   /// @internal
-  /// What was asked for last: a create or a destroy. One that had to
-  /// wait gives way when another one was asked for in the meantime.
-  #asked: { readonly create: boolean } | undefined
+  /// What was asked for last, a create or a destroy. A create that had
+  /// to wait gives way when it is no longer that.
+  #asked: object | undefined
 
   /// @internal
-  readonly #ask = (create: boolean) => {
-    const request = { create }
-    this.#asked = request
-    return request
-  }
+  /// The create that was asked for last. A destroy that had to wait
+  /// gives way when a create was asked for in the meantime. Another
+  /// destroy does not make it give way: one of the two destroys.
+  #askedCreate: object | undefined
 
   /// @internal
   readonly #ctx = new Ctx(this.#container, this.#clock)
@@ -300,7 +299,9 @@ export class Editor {
   /// status becomes `Destroyed`, and the returned promise rejects with the
   /// error. The editor can be created again.
   readonly create = async (): Promise<Editor> => {
-    const request = this.#ask(true)
+    const request = {}
+    this.#asked = request
+    this.#askedCreate = request
 
     if (this.#status === EditorStatus.OnCreate) return this
 
@@ -425,7 +426,8 @@ export class Editor {
   /// When the cleanup of a plugin fails, the editor is still destroyed, and
   /// the returned promise rejects with that error.
   readonly destroy = async (clearPlugins = false): Promise<Editor> => {
-    this.#ask(false)
+    this.#asked = {}
+    const askedCreate = this.#askedCreate
 
     // Not for a destroy that is asked for while a create that failed is
     // cleaned up: that one comes back at once, like in any teardown.
@@ -434,7 +436,7 @@ export class Editor {
         await this.#creating
         // A create was asked for after this destroy. It can be running
         // by now, and it is not one to wait for.
-        if (this.#asked?.create) return this
+        if (this.#askedCreate !== askedCreate) return this
       }
     }
 

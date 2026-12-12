@@ -790,6 +790,43 @@ describe('editor that is created while it is destroyed', () => {
     await destroyingAgain
   })
 
+  it('gives way to a later create also when a destroy follows that create', async () => {
+    const slow = slowCleanup()
+    let fails = true
+    const failing: MilkdownPlugin = () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      if (fails) throw new Error('create failed')
+    }
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .use(failing)
+
+    const ended: string[] = []
+    const rejected = expect(editor.create()).rejects.toThrow('create failed')
+    const first = editor.destroy().then(() => ended.push('first destroy'))
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.OnDestroy))
+
+    fails = false
+    let second: Promise<unknown> | undefined
+    editor.onStatusChange((status) => {
+      if (status === EditorStatus.OnCreate && !second)
+        second = editor.destroy().then(() => ended.push('second destroy'))
+    })
+    const creating = editor.create().then(() => ended.push('create'))
+    slow.release()
+    await Promise.all([rejected, first, creating])
+    // The second destroy is the one that destroys the editor.
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.OnDestroy))
+    slow.release()
+    await second
+
+    expect(ended).toEqual(['first destroy', 'create', 'second destroy'])
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
   it('does not recreate when a destroy is asked for in the meantime', async () => {
     const slow = slowCleanup()
     const counter = counting()
