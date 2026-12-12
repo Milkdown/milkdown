@@ -758,6 +758,38 @@ describe('editor that is created while it is destroyed', () => {
     await editor.destroy()
   })
 
+  it('gives way to a create that is asked for while a failed create is cleaned up', async () => {
+    const slow = slowCleanup()
+    let fails = true
+    const failing: MilkdownPlugin = () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      if (fails) throw new Error('create failed')
+    }
+    const editor = Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .use(failing)
+
+    const ended: string[] = []
+    const rejected = expect(editor.create()).rejects.toThrow('create failed')
+    const destroying = editor.destroy().then(() => ended.push('destroy'))
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.OnDestroy))
+
+    fails = false
+    const creating = editor.create().then(() => ended.push('create'))
+    slow.release()
+    await Promise.all([rejected, destroying, creating])
+
+    // The destroy does not wait for the create that took its place.
+    expect(ended).toEqual(['destroy', 'create'])
+    expect(editor.status).toBe(EditorStatus.Created)
+
+    const destroyingAgain = editor.destroy()
+    slow.release()
+    await destroyingAgain
+  })
+
   it('does not recreate when a destroy is asked for in the meantime', async () => {
     const slow = slowCleanup()
     const counter = counting()

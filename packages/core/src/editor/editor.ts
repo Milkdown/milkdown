@@ -429,11 +429,14 @@ export class Editor {
 
     // Not for a destroy that is asked for while a create that failed is
     // cleaned up: that one comes back at once, like in any teardown.
-    if (this.#status === EditorStatus.OnCreate)
-      while (this.#creating) await this.#creating
-
-    // A create was asked for after this destroy.
-    if (this.#asked?.create) return this
+    if (this.#status === EditorStatus.OnCreate) {
+      while (this.#creating) {
+        await this.#creating
+        // A create was asked for after this destroy. It can be running
+        // by now, and it is not one to wait for.
+        if (this.#asked?.create) return this
+      }
+    }
 
     if (
       this.#status === EditorStatus.Destroyed ||
