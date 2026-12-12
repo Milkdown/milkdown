@@ -307,6 +307,57 @@ describe('editor view after a failed destroy', () => {
     expect(document.querySelectorAll('.editor')).toHaveLength(0)
   })
 
+  it('goes on when a plugin was put before the plugins of the view', async () => {
+    const destroyed: string[] = []
+    let failing = false
+    const extra = new Plugin({
+      view: () => ({
+        destroy: () => {
+          destroyed.push('extra')
+          if (failing) throw new Error('extra failed')
+        },
+      }),
+    })
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .create()
+    const view = editor.ctx.get(editorViewCtx)
+    view.setProps({ plugins: [extra, ...(view.props.plugins ?? [])] })
+    destroyed.length = 0
+    failing = true
+
+    await expect(editor.destroy()).rejects.toThrow('extra failed')
+    expect(destroyed).toEqual(['extra'])
+    expect(view.isDestroyed).toBe(true)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(document.querySelectorAll('.editor')).toHaveLength(0)
+  })
+
+  it('reports the error of the view, not one of the status callback', async () => {
+    const failing = $prose(
+      () =>
+        new Plugin({
+          view: () => ({
+            destroy: () => {
+              throw new Error('plugin view failed')
+            },
+          }),
+        })
+    )
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(failing)
+      .create()
+    editor.onStatusChange((status) => {
+      if (status === EditorStatus.Destroyed) throw new Error('callback failed')
+    })
+
+    await expect(editor.destroy()).rejects.toThrow('plugin view failed')
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+  })
+
   it('lets every plugin cleanup end before the internal cleanup', async () => {
     const failing: MilkdownPlugin = () => async () => () => {
       throw new Error('cleanup failed')

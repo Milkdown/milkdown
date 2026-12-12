@@ -329,20 +329,29 @@ export class Editor {
   /// @internal
   readonly #teardown = async (clearPlugins = false) => {
     this.#setStatus(EditorStatus.OnDestroy)
+    let failed: { reason: unknown } | undefined
     try {
       await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
-    } finally {
-      // Also when the cleanup of a user plugin fails. The view and the
-      // slices of the internal plugins must not outlive the editor. They
-      // go last, since the cleanup of a user plugin can read them.
-      try {
-        await this.#cleanupInternal()
-      } finally {
-        // Also when an internal cleanup fails, which the one of the view
-        // does when a node view throws in its `destroy`.
-        this.#setStatus(EditorStatus.Destroyed)
-      }
+    } catch (reason) {
+      failed = { reason }
     }
+    // Also when the cleanup of a user plugin fails. The view and the
+    // slices of the internal plugins must not outlive the editor. They go
+    // last, since the cleanup of a user plugin can read them.
+    try {
+      await this.#cleanupInternal()
+    } catch (reason) {
+      failed = { reason }
+    }
+    // Also when an internal cleanup fails, which the one of the view does
+    // when a node view throws in its `destroy`. The error of a cleanup is
+    // the one to report, not one of the status callback.
+    try {
+      this.#setStatus(EditorStatus.Destroyed)
+    } catch (reason) {
+      failed ??= { reason }
+    }
+    if (failed) throw failed.reason
   }
 
   /// Destroy the editor.

@@ -90,9 +90,10 @@ function watchPluginViews() {
     },
   })
   const areDestroyed = (view: EditorView) => {
-    if (view.props.plugins?.includes(plugin)) return destroyed
-    // `setProps` took the plugin off the view, so it says nothing. The
-    // view takes its element out of the page after the plugin views.
+    if (view.props.plugins?.[0] === plugin) return destroyed
+    // `setProps` took the plugin off the view or put a plugin before it,
+    // so it says nothing. The view takes its element out of the page
+    // after the plugin views.
     return !view.dom.parentNode
   }
   return { plugin, areDestroyed }
