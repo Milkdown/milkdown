@@ -406,3 +406,109 @@ describe('editor view after a failed destroy', () => {
     await editor.destroy()
   })
 })
+
+describe('editor that is created while it is destroyed', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  // A plugin with a cleanup that ends when `release` is called.
+  const slowCleanup = () => {
+    let release = () => {}
+    const plugin: MilkdownPlugin = () => async () => () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    return { plugin, release: () => release() }
+  }
+
+  it('waits for the destroy to end', async () => {
+    const slow = slowCleanup()
+    const statuses: EditorStatus[] = []
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .create()
+    editor.onStatusChange((status) => statuses.push(status))
+
+    const destroying = editor.destroy()
+    const creating = editor.create()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    // The create has not started: the old view is still there.
+    expect(statuses).toEqual([EditorStatus.OnDestroy])
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    slow.release()
+    await destroying
+    await creating
+
+    expect(statuses).toEqual([
+      EditorStatus.OnDestroy,
+      EditorStatus.Destroyed,
+      EditorStatus.OnCreate,
+      EditorStatus.Created,
+    ])
+    expect(editor.ctx.isInjected(editorViewCtx)).toBe(true)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    // The cleanups of the new create are there to run.
+    const destroyingAgain = editor.destroy()
+    slow.release()
+    await destroyingAgain
+    expect(editor.status).toBe(EditorStatus.Destroyed)
+    expect(editor.ctx.isInjected(schemaCtx)).toBe(false)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('creates once when it is asked twice', async () => {
+    const slow = slowCleanup()
+    let created = 0
+    const counter: MilkdownPlugin = () => async () => {
+      created += 1
+    }
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(slow.plugin)
+      .use(counter)
+      .create()
+    expect(created).toBe(1)
+
+    const destroying = editor.destroy()
+    const creating = [editor.create(), editor.create()]
+    slow.release()
+    await destroying
+    await Promise.all(creating)
+    // The second one comes back while the first one still creates.
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.Created))
+
+    expect(created).toBe(2)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+
+    const destroyingAgain = editor.destroy()
+    slow.release()
+    await destroyingAgain
+  })
+
+  it('creates after a destroy that fails', async () => {
+    const failing: MilkdownPlugin = () => async () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      throw new Error('cleanup failed')
+    }
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(failing)
+      .create()
+
+    const destroying = editor.destroy()
+    const creating = editor.create()
+
+    // The error is for the one that asked for the destroy.
+    await expect(destroying).rejects.toThrow('cleanup failed')
+    await creating
+    expect(editor.status).toBe(EditorStatus.Created)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
+  })
+})

@@ -74,6 +74,10 @@ export class Editor {
   readonly #sysPluginStore: EditorPluginStore = new Map()
 
   /// @internal
+  /// The teardown that is running, if there is one. It never rejects.
+  #tearingDown: Promise<void> | undefined
+
+  /// @internal
   readonly #ctx = new Ctx(this.#container, this.#clock)
 
   /// @internal
@@ -276,6 +280,7 @@ export class Editor {
 
   /// Create the editor with current config and plugins.
   /// If the editor is already created, it will be recreated.
+  /// If the editor is being destroyed, the create starts when that ends.
   /// When a plugin fails, the plugins that did load are cleaned up, the
   /// status becomes `Destroyed`, and the returned promise rejects with the
   /// error. The editor can be created again.
@@ -283,6 +288,14 @@ export class Editor {
     if (this.#status === EditorStatus.OnCreate) return this
 
     if (this.#status === EditorStatus.Created) await this.destroy()
+
+    // A teardown that is still running reads the records of the plugins
+    // and writes the status when it ends. A create that starts before
+    // that loses its records and its status to it.
+    while (this.#tearingDown) await this.#tearingDown
+    // Another create waited too, and it was the first to go on. Read the
+    // status with the getter: the checks above made the type too narrow.
+    if (this.status === EditorStatus.OnCreate) return this
 
     this.#setStatus(EditorStatus.OnCreate)
 
@@ -327,7 +340,23 @@ export class Editor {
   }
 
   /// @internal
-  readonly #teardown = async (clearPlugins = false) => {
+  readonly #teardown = (clearPlugins = false): Promise<void> => {
+    const running = this.#runTeardown(clearPlugins)
+    // It never rejects: the error is for the one that asked for the
+    // teardown, not for the one that waits for it.
+    const ended = running.then(
+      () => undefined,
+      () => undefined
+    )
+    this.#tearingDown = ended
+    void ended.then(() => {
+      if (this.#tearingDown === ended) this.#tearingDown = undefined
+    })
+    return running
+  }
+
+  /// @internal
+  readonly #runTeardown = async (clearPlugins: boolean) => {
     this.#setStatus(EditorStatus.OnDestroy)
     let failed: { reason: unknown } | undefined
     try {
