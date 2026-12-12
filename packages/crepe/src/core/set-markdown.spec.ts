@@ -180,6 +180,60 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('drops what was given for a recreation that a destroy takes back', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    await builder.create()
+    try {
+      // The recreation destroys the editor first, and waits for that.
+      const creating = builder.create()
+      builder.setMarkdown('taken back\n')
+      builder.on((listener) => {
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+      await Promise.all([creating, builder.destroy()])
+      expect(builder.editor.status).toBe(EditorStatus.Destroyed)
+
+      builder.setMarkdown('new\n')
+      await builder.create()
+      expect(builder.getMarkdown()).toBe('new\n')
+
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual([])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('keeps what is given for a create that comes after the destroy', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    const seen: string[] = []
+    await builder.create()
+    try {
+      const takenBack = builder.create()
+      builder.setMarkdown('taken back\n')
+      const destroying = builder.destroy()
+      // This one waits for the same teardown, and it is the one to start.
+      const creating = builder.create()
+      builder.setMarkdown('kept\n')
+      builder.on((listener) => {
+        listener.markdownUpdated((_ctx, markdown) => seen.push(markdown))
+      })
+      await Promise.all([takenBack, destroying, creating])
+      await vi.waitFor(() =>
+        expect(builder.editor.status).toBe(EditorStatus.Created)
+      )
+      expect(builder.getMarkdown()).toBe('kept\n')
+
+      builder.setMarkdown('b\n')
+      builder.editor.action((ctx) => ctx.get(listenerCtx).flush())
+      expect(seen).toEqual(['b\n'])
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('adds a listener from the OnCreate callback of a recreation to the new editor', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     await builder.create()

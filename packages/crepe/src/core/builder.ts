@@ -236,6 +236,12 @@ export class CrepeBuilder {
 
   /// Destroy the editor.
   destroy = () => {
+    // A creation that waits for the editor to be destroyed does not start
+    // after this. What was given for it must not go to a later creation.
+    if (this.#creating && this.#editor.status !== EditorStatus.OnCreate) {
+      this.#afterCreate = null
+      this.#pendingListeners = []
+    }
     return this.#editor.destroy()
   }
 
