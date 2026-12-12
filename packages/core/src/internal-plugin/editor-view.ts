@@ -73,25 +73,47 @@ function prepareViewDom(dom: Element) {
   dom.setAttribute('role', 'textbox')
 }
 
+/// A plugin for the view itself that says when the plugin views are all
+/// destroyed. It must be the first plugin of the view: ProseMirror
+/// destroys the plugin views from the last one to the first.
+function watchPluginViews() {
+  let destroyed = false
+  const plugin = new Plugin({
+    // The plugin views are made again when the plugins change.
+    view: () => {
+      destroyed = false
+      return {
+        destroy: () => {
+          destroyed = true
+        },
+      }
+    },
+  })
+  return { plugin, areDestroyed: () => destroyed }
+}
+
 /// Destroy the view to its end, also when a plugin view throws in its
 /// `destroy`. The first error is thrown after that.
 ///
 /// ProseMirror takes a plugin view off its list before it destroys it,
 /// so another call goes on with the plugin views that are left, and then
 /// takes the editor out of the page. The view that puts the container of
-/// the editor back is the last one of them.
-function destroyView(view: EditorView) {
+/// the editor back is one of them.
+///
+/// A node view that throws is not tried again. It is still in the view,
+/// so it fails again, and the node views before it are destroyed twice.
+function destroyView(view: EditorView, pluginViewsAreDestroyed: () => boolean) {
   let failed: { reason: unknown } | undefined
-  // Each call that fails takes one plugin view off or more.
-  for (let left = view.state.plugins.length; left >= 0; left -= 1) {
+  // Each call that fails takes one plugin view off or more, so there are
+  // no more calls than plugins, and one to end.
+  const plugins = (view.props.plugins?.length ?? 0) + view.state.plugins.length
+  for (let left = plugins; left >= 0; left -= 1) {
     try {
       view.destroy()
       break
     } catch (reason) {
       failed ??= { reason }
-      // The editor is out of the page, so the plugin views are done. What
-      // failed is a node view, and it fails again in another call.
-      if (!view.dom.parentNode) break
+      if (pluginViewsAreDestroyed()) break
     }
   }
   if (failed) throw failed.reason
@@ -152,6 +174,7 @@ export const editorView: MilkdownPlugin = (ctx) => {
     const options = ctx.get(editorViewOptionsCtx)
     const nodeViews = Object.fromEntries(ctx.get(nodeViewCtx))
     const markViews = Object.fromEntries(ctx.get(markViewCtx))
+    const pluginViews = watchPluginViews()
     const view = new EditorView(el as Node, {
       state,
       nodeViews,
@@ -168,6 +191,7 @@ export const editorView: MilkdownPlugin = (ctx) => {
         return slice
       },
       ...options,
+      plugins: [pluginViews.plugin, ...(options.plugins ?? [])],
     })
     prepareViewDom(view.dom)
     ctx.set(editorViewCtx, view)
@@ -175,7 +199,7 @@ export const editorView: MilkdownPlugin = (ctx) => {
 
     return () => {
       try {
-        destroyView(view)
+        destroyView(view, pluginViews.areDestroyed)
       } finally {
         // Also when the view fails to destroy, which it does when a node
         // view throws in its `destroy`. The slices must not outlive it.

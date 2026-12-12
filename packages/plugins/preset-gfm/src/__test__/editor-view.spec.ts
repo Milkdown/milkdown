@@ -7,6 +7,7 @@ import {
   editorStateCtx,
   EditorStatus,
   editorViewCtx,
+  editorViewOptionsCtx,
   nodeViewCtx,
   rootCtx,
   rootDOMCtx,
@@ -138,6 +139,7 @@ describe('editor view after a failed destroy', () => {
   })
 
   it('destroys the editor when a node view fails to destroy', async () => {
+    let destroys = 0
     const editor = await Editor.make()
       .config(withMarkdown)
       .config((ctx) => {
@@ -147,7 +149,9 @@ describe('editor view after a failed destroy', () => {
             dom,
             contentDOM: dom,
             destroy: () => {
-              throw new Error('node view failed')
+              destroys += 1
+              // The first paragraph is fine, the second one fails.
+              if (destroys > 1) throw new Error('node view failed')
             },
           }
         }
@@ -160,6 +164,8 @@ describe('editor view after a failed destroy', () => {
     expect(document.querySelectorAll('.milkdown')).toHaveLength(1)
 
     await expect(editor.destroy()).rejects.toThrow('node view failed')
+    // No node view is destroyed twice.
+    expect(destroys).toBe(2)
     expect(editor.status).toBe(EditorStatus.Destroyed)
     expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
     expect(editor.ctx.isInjected(editorViewCtx)).toBe(false)
@@ -203,6 +209,68 @@ describe('editor view after a failed destroy', () => {
     expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
     expect(document.querySelectorAll('.editor')).toHaveLength(0)
     expect(editor.status).toBe(EditorStatus.Destroyed)
+  })
+
+  it('goes on when a plugin view takes the editor out of the page and fails', async () => {
+    const destroyed: string[] = []
+    const first = $prose(
+      () =>
+        new Plugin({
+          view: () => ({ destroy: () => void destroyed.push('first') }),
+        })
+    )
+    const last = $prose(
+      () =>
+        new Plugin({
+          view: (view) => ({
+            destroy: () => {
+              view.dom.remove()
+              throw new Error('last failed')
+            },
+          }),
+        })
+    )
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(first)
+      .use(last)
+      .create()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await expect(editor.destroy()).rejects.toThrow('last failed')
+    expect(destroyed).toEqual(['first'])
+    expect(view.isDestroyed).toBe(true)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('destroys the views of the plugins of the view options', async () => {
+    const destroyed: string[] = []
+    const direct = (name: string) =>
+      new Plugin({
+        view: () => ({
+          destroy: () => {
+            destroyed.push(name)
+            throw new Error(`${name} failed`)
+          },
+        }),
+      })
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .config((ctx) => {
+        ctx.set(editorViewOptionsCtx, {
+          plugins: [direct('first'), direct('second')],
+        })
+      })
+      .use(commonmark)
+      .create()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await expect(editor.destroy()).rejects.toThrow('second failed')
+    expect(destroyed).toEqual(['second', 'first'])
+    expect(view.isDestroyed).toBe(true)
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+    expect(document.querySelectorAll('.editor')).toHaveLength(0)
   })
 
   it('lets every plugin cleanup end before the internal cleanup', async () => {
