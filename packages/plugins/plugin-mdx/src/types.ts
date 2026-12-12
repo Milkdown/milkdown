@@ -45,7 +45,8 @@ export interface MdxInvalidError {
 /// The options for the `mdx_invalid` node.
 export interface MdxInvalidConfig {
   /// The message of an `mdx_invalid` node, from what the parser said. It
-  /// defaults to the `reason`.
+  /// defaults to the `reason`. It runs while the document is parsed, so
+  /// it must not call the parser of the same editor.
   formatMessage: (error: MdxInvalidError) => string
 }
 

@@ -88,6 +88,9 @@ const invalidSlice = createSlice<MdxInvalidConfig, 'mdxInvalidConfig'>(
 /// The message is made when the text is parsed. A node keeps the message
 /// it has when the option changes later. When `formatMessage` throws, the
 /// node gets the message of the parser.
+///
+/// `formatMessage` runs while the document is parsed. It must not call
+/// the parser of the same editor.
 export const mdxInvalidConfig: $Ctx<MdxInvalidConfig, 'mdxInvalidConfig'> =
   Object.assign(
     (ctx: Ctx) => {
