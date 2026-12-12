@@ -103,8 +103,10 @@ export class CrepeBuilder {
   #tracked = false
 
   /// @internal
-  /// Whether a creation is running and has been tracked. The status is
-  /// read too, for a creation that ended in a way that is not seen here.
+  /// Whether a creation is running and has been tracked. A creation
+  /// that ends says so: its cleanup runs, its wait for the view fails,
+  /// or its plugins are not loaded. The status is read as well, since
+  /// an editor that is created is tracked until it is destroyed.
   readonly #isTracked = () => {
     if (this.#editor.status !== EditorStatus.OnCreate) this.#tracked = false
     return this.#tracked
@@ -264,8 +266,6 @@ export class CrepeBuilder {
 
   /// Create the editor.
   create = async () => {
-    // A creation that failed is seen here, before the next one starts.
-    this.#isTracked()
     const call = {}
     this.#calls.add(call)
     try {
@@ -289,7 +289,6 @@ export class CrepeBuilder {
     // A creation that waits for the editor to be destroyed does not start
     // after this. What was given for it must not go to a later creation,
     // and what is given from now on is for a builder that is not created.
-    this.#isTracked()
     if (this.#calls.size > 0 && this.#editor.status !== EditorStatus.OnCreate) {
       this.#calls.clear()
       this.#afterCreate = null
