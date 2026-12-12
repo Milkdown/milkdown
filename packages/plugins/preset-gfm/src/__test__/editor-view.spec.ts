@@ -937,6 +937,57 @@ describe('editor whose plugin waits for the editor itself', () => {
     expect(editor.status).toBe(EditorStatus.Destroyed)
   })
 
+  it('still destroys when a create ends after the destroy gave up', async () => {
+    // A create that is slow, with no plugin that waits for the editor.
+    const slow: MilkdownPlugin = () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 11_000))
+    }
+    const editor = Editor.make().config(withMarkdown).use(commonmark).use(slow)
+
+    vi.useFakeTimers()
+    const creating = editor.create()
+    const destroyed = expect(editor.destroy()).rejects.toMatchObject({
+      code: 'lifecycleWaitTimeout',
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    await destroyed
+    expect(editor.status).toBe(EditorStatus.OnCreate)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    await creating
+    await vi.waitFor(() => expect(editor.status).toBe(EditorStatus.Destroyed))
+    expect(document.querySelectorAll('.milkdown')).toHaveLength(0)
+  })
+
+  it('still removes when a create ends after the remove gave up', async () => {
+    let cleaned = 0
+    const slow: MilkdownPlugin = () => async () => {
+      await new Promise((resolve) => setTimeout(resolve, 11_000))
+      return () => {
+        cleaned += 1
+      }
+    }
+    const editor = Editor.make().config(withMarkdown).use(commonmark).use(slow)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    vi.useFakeTimers()
+    const creating = editor.create()
+    const removed = expect(editor.remove(slow)).rejects.toMatchObject({
+      code: 'lifecycleWaitTimeout',
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    await removed
+    await vi.advanceTimersByTimeAsync(1_000)
+    await creating
+    warn.mockRestore()
+
+    await vi.waitFor(() => expect(cleaned).toBe(1))
+    expect(editor.status).toBe(EditorStatus.Created)
+    vi.useRealTimers()
+    await editor.destroy()
+    expect(cleaned).toBe(1)
+  })
+
   it('leaves no timer behind when the wait ends in time', async () => {
     const editor = await Editor.make()
       .config(withMarkdown)

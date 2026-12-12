@@ -179,9 +179,13 @@ export function lifecycleWaitTimeout(
   waitsFor: 'create' | 'destroy',
   timeout: number
 ) {
+  const outcome =
+    waiting === 'create'
+      ? 'The editor is not created.'
+      : `The ${waiting} still runs when the create ends.`
   return new MilkdownError(
     ErrorCode.lifecycleWaitTimeout,
-    `The ${waiting} of the editor waited ${timeout}ms for a ${waitsFor} that did not end, and gave up. A plugin that awaits the create, the destroy or the remove of its own editor while it loads or cleans up waits for itself.`
+    `The ${waiting} of the editor waited ${timeout}ms for a ${waitsFor} that did not end. ${outcome} A plugin that awaits the create, the destroy or the remove of its own editor while it loads or cleans up waits for itself.`
   )
 }
 
