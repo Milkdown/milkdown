@@ -29,6 +29,26 @@ export interface MdxPropSpec {
   label?: string
 }
 
+/// What the parser said about a piece of text that is not valid MDX.
+export interface MdxInvalidError {
+  /// The message of the parser, in English, without the place of the
+  /// error.
+  reason: string
+  /// What kind of error it is, such as `unexpected-eof`, when the parser
+  /// says.
+  ruleId?: string
+  /// The package that raised the error, such as
+  /// `micromark-extension-mdx-jsx`, when the parser says.
+  source?: string
+}
+
+/// The options for the `mdx_invalid` node.
+export interface MdxInvalidConfig {
+  /// The message of an `mdx_invalid` node, from what the parser said. It
+  /// defaults to the `reason`.
+  formatMessage: (error: MdxInvalidError) => string
+}
+
 /// What a component view gets to render with.
 export interface MdxComponentRenderContext {
   /// The name of the component. `null` for a fragment `<>`.

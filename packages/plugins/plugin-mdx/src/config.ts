@@ -3,7 +3,12 @@ import type { $Ctx } from '@milkdown/utils'
 
 import { createSlice } from '@milkdown/ctx'
 
-import type { MdxComponentSpec, MdxComponentsConfig } from './types'
+import type {
+  MdxComponentSpec,
+  MdxComponentsConfig,
+  MdxInvalidConfig,
+  MdxInvalidError,
+} from './types'
 
 import { withMeta } from './__internal__/with-meta'
 
@@ -51,6 +56,69 @@ withMeta(mdxComponentsConfig, {
   displayName: 'Ctx<mdxComponentsConfig>',
   group: 'Mdx',
 })
+
+const defaultFormatMessage = ({ reason }: MdxInvalidError) => reason
+
+const invalidSlice = createSlice<MdxInvalidConfig, 'mdxInvalidConfig'>(
+  { formatMessage: defaultFormatMessage },
+  'mdxInvalidConfig'
+)
+
+/// The options for the `mdx_invalid` node. Each editor has its own.
+///
+/// The parser of MDX gives its messages in English. With `formatMessage`
+/// the message of a node can be in another language, or say less. It
+/// gets the message of the parser as `reason`, and `ruleId` and `source`
+/// to tell errors apart when the parser gives them.
+///
+/// ```typescript
+/// const messages: Record<string, string> = {
+///   'unexpected-eof': 'The tag or the expression is not closed.',
+/// }
+///
+/// editor.config((ctx) => {
+///   ctx.update(mdxInvalidConfig.key, (prev) => ({
+///     ...prev,
+///     formatMessage: ({ reason, ruleId }) =>
+///       (ruleId && messages[ruleId]) || reason,
+///   }))
+/// })
+/// ```
+///
+/// The message is made when the text is parsed. A node keeps the message
+/// it has when the option changes later. When `formatMessage` throws, the
+/// node gets the message of the parser.
+export const mdxInvalidConfig: $Ctx<MdxInvalidConfig, 'mdxInvalidConfig'> =
+  Object.assign(
+    (ctx: Ctx) => {
+      ctx.inject(invalidSlice, { formatMessage: defaultFormatMessage })
+      return () => () => {
+        ctx.remove(invalidSlice)
+      }
+    },
+    { key: invalidSlice }
+  )
+
+withMeta(mdxInvalidConfig, {
+  displayName: 'Ctx<mdxInvalidConfig>',
+  group: 'Mdx',
+})
+
+/// @internal
+/// The message of an `mdx_invalid` node, from what the parser said.
+export function invalidMessageOf(ctx: Ctx, error: MdxInvalidError): string {
+  // The schema can be used without the config.
+  if (!ctx.isInjected(invalidSlice)) return error.reason
+  try {
+    const message = ctx.get(invalidSlice).formatMessage(error)
+    return typeof message === 'string' ? message : error.reason
+  } catch (cause) {
+    // The message is made while the document is parsed. An error here
+    // would stop the parser in the middle of the document.
+    console.error('[Milkdown]: `formatMessage` failed.', cause)
+    return error.reason
+  }
+}
 
 /// @internal
 /// The spec of a component. A name such as `constructor` is not one.
