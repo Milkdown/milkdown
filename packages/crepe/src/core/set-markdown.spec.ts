@@ -274,6 +274,82 @@ describe('CrepeBuilder.setMarkdown', () => {
     }
   })
 
+  it('takes a markdown that is given after a destroy as one for a builder that is not created', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    await builder.create()
+    try {
+      // The recreation waits, and the destroy takes it back.
+      const creating = builder.create()
+      const destroying = builder.destroy()
+      // The call of `create` has not come back yet.
+      builder.setMarkdown('after the destroy\n')
+      await Promise.all([creating, destroying])
+
+      builder.setMarkdown('new\n')
+      await builder.create()
+      expect(builder.getMarkdown()).toBe('new\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('drops a markdown that was given for a creation that failed', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    let fails = true
+    builder.editor.use(() => {
+      if (fails) throw new Error('create failed')
+      return async () => {}
+    })
+    let retry: Promise<unknown> | undefined
+    builder.editor.onStatusChange((status) => {
+      if (status === EditorStatus.OnCreate && fails)
+        builder.setMarkdown('for the one that fails\n')
+      // The next creation is asked for while the first one is cleaned up.
+      if (status === EditorStatus.Destroyed && !retry) {
+        fails = false
+        retry = builder.create()
+      }
+    })
+    try {
+      await expect(builder.create()).rejects.toThrow('create failed')
+      await retry
+      await vi.waitFor(() =>
+        expect(builder.editor.status).toBe(EditorStatus.Created)
+      )
+      expect(builder.getMarkdown()).toBe('a\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
+  it('keeps a markdown that is given when the creation after a failed one starts', async () => {
+    const builder = new CrepeBuilder({ defaultValue: 'a\n' })
+    let fails = true
+    builder.editor.use(() => {
+      if (fails) throw new Error('create failed')
+      return async () => {}
+    })
+    let retry: Promise<unknown> | undefined
+    builder.editor.onStatusChange((status) => {
+      if (status === EditorStatus.OnCreate)
+        builder.setMarkdown(fails ? 'for the first\n' : 'for the second\n')
+      if (status === EditorStatus.Destroyed && !retry) {
+        fails = false
+        retry = builder.create()
+      }
+    })
+    try {
+      await expect(builder.create()).rejects.toThrow('create failed')
+      await retry
+      await vi.waitFor(() =>
+        expect(builder.editor.status).toBe(EditorStatus.Created)
+      )
+      expect(builder.getMarkdown()).toBe('for the second\n')
+    } finally {
+      await builder.destroy()
+    }
+  })
+
   it('adds a listener from the OnCreate callback of a recreation to the new editor', async () => {
     const builder = new CrepeBuilder({ defaultValue: 'a\n' })
     await builder.create()
