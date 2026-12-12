@@ -192,6 +192,19 @@ The empty line placeholder `<br />` is valid JSX. `remarkMdxEmptyLinePlugin` rea
 @mdxJsxFlowView
 @mdxJsxTextView
 
+## The Caret At An Inline Element
+
+An inline element such as `<Kbd>Ctrl</Kbd>` has content that can be edited, so there are two places for the caret at each of its edges: one in the element and one out of it. A browser shows one caret for both, and it does not always take the place that the editor has.
+
+`mdxCaretPlugin` is part of `mdx`. With it:
+
+- Text that is typed goes where the caret of the editor is. At the end of `Press <Kbd>Ctrl</Kbd>`, the text is in the element or after it, as the caret is.
+- The left and right arrow keys stop on both sides of an edge. To go out of an element at the end of a line, press the right arrow key once more: the caret does not move on the screen, and the next text is after the element.
+
+An element whose view has no `contentDOM` shows no content, so there is no place for the caret in it. The plugin leaves the arrow keys at such an element to the editor.
+
+@mdxCaretPlugin
+
 ## Remark Plugins
 
 @remarkMdxPlugin
