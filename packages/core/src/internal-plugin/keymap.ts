@@ -17,6 +17,7 @@ import {
 } from '@milkdown/prose/commands'
 import { undoInputRule } from '@milkdown/prose/inputrules'
 
+import { withMeta } from '../__internal__'
 import { SchemaReady } from './schema'
 
 /// @internal
@@ -165,3 +166,7 @@ export const keymap: MilkdownPlugin = (ctx) => {
     }
   }
 }
+
+withMeta(keymap, {
+  displayName: 'Keymap',
+})

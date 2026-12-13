@@ -6,10 +6,22 @@ import { $remark } from '@milkdown/kit/utils'
 import remarkMath from 'remark-math'
 import { visit } from 'unist-util-visit'
 
+import { withMeta } from '../../utils'
+
 export const remarkMathPlugin = $remark<'remarkMath', undefined>(
   'remarkMath',
   () => remarkMath
 )
+
+withMeta(remarkMathPlugin.plugin, {
+  displayName: 'Remark<remarkMath>',
+  group: 'Latex',
+})
+
+withMeta(remarkMathPlugin.options, {
+  displayName: 'RemarkConfig<remarkMath>',
+  group: 'Latex',
+})
 
 function visitMathBlock(ast: Node) {
   return visit(
@@ -39,6 +51,16 @@ export const remarkMathBlockPlugin = $remark(
   'remarkMathBlock',
   () => () => visitMathBlock
 )
+
+withMeta(remarkMathBlockPlugin.plugin, {
+  displayName: 'Remark<remarkMathBlock>',
+  group: 'Latex',
+})
+
+withMeta(remarkMathBlockPlugin.options, {
+  displayName: 'RemarkConfig<remarkMathBlock>',
+  group: 'Latex',
+})
 
 interface InlineMathNode extends Node {
   value: string
@@ -81,6 +103,16 @@ export const remarkInlineMathGuardPlugin = $remark(
   'remarkInlineMathGuard',
   () => () => visitInlineMath
 )
+
+withMeta(remarkInlineMathGuardPlugin.plugin, {
+  displayName: 'Remark<remarkInlineMathGuard>',
+  group: 'Latex',
+})
+
+withMeta(remarkInlineMathGuardPlugin.options, {
+  displayName: 'RemarkConfig<remarkInlineMathGuard>',
+  group: 'Latex',
+})
 
 /// Write a digit that directly follows inline math as a character reference.
 /// The guard reads `$x$2` as text, so math followed by a digit is saved as

@@ -14,6 +14,7 @@ import {
   sendIcon as defaultSendIcon,
   sendPromptIcon as defaultSendPromptIcon,
 } from '../../../icons'
+import { withMeta } from '../../../utils'
 import { AISuggestionsBuilder, applyDefaultSuggestions } from './suggestions'
 import {
   AIInstructionTooltipView,
@@ -35,6 +36,11 @@ export const aiInstructionTooltipAPI = $ctx(
   { ...defaultAPI },
   'aiInstructionTooltipAPI'
 )
+
+withMeta(aiInstructionTooltipAPI, {
+  displayName: 'Ctx<aiInstructionTooltipAPI>',
+  group: 'AI',
+})
 
 /// Open the AI instruction palette over a document range, the same as a
 /// click on the Crepe toolbar button. Read the range from the selection
@@ -59,6 +65,16 @@ export function useAIInstructionTooltipAPI(ctx: Ctx) {
 }
 
 export const aiInstructionTooltip = tooltipFactory('CREPE_AI_INSTRUCTION')
+
+withMeta(aiInstructionTooltip[0], {
+  displayName: 'Ctx<aiInstructionTooltipSpec>',
+  group: 'AI',
+})
+
+withMeta(aiInstructionTooltip[1], {
+  displayName: 'Prose<aiInstructionTooltip>',
+  group: 'AI',
+})
 
 /// Default strings for the instruction tooltip. Exported so the JSDoc on
 /// `AIFeatureConfig` and consumers stay in sync with what the resolver

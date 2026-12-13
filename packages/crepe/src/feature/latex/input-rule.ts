@@ -3,6 +3,7 @@ import { nodeRule } from '@milkdown/kit/prose'
 import { textblockTypeInputRule } from '@milkdown/kit/prose/inputrules'
 import { $inputRule } from '@milkdown/kit/utils'
 
+import { withMeta } from '../../utils'
 import { mathInlineSchema } from './inline-latex'
 
 /// Match for inline math typed in the editor.
@@ -31,3 +32,13 @@ export const mathBlockInputRule = $inputRule((ctx) =>
     language: 'LaTeX',
   }))
 )
+
+withMeta(mathInlineInputRule, {
+  displayName: 'InputRule<mathInlineInputRule>',
+  group: 'Latex',
+})
+
+withMeta(mathBlockInputRule, {
+  displayName: 'InputRule<mathBlockInputRule>',
+  group: 'Latex',
+})

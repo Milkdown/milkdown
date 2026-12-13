@@ -16,6 +16,7 @@ import type { ToolbarItem } from './config'
 
 import { crepeFeatureConfig } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
+import { withMeta } from '../../utils'
 import { Toolbar } from './component'
 
 export { keymapRef } from '../../utils/keyboard-shortcut'
@@ -45,6 +46,16 @@ interface ToolbarConfig {
 export type ToolbarFeatureConfig = Partial<ToolbarConfig>
 
 const toolbarTooltip = tooltipFactory('CREPE_TOOLBAR')
+
+withMeta(toolbarTooltip[0], {
+  displayName: 'Ctx<toolbarTooltipSpec>',
+  group: 'Toolbar',
+})
+
+withMeta(toolbarTooltip[1], {
+  displayName: 'Prose<toolbarTooltip>',
+  group: 'Toolbar',
+})
 
 class ToolbarView implements PluginView {
   #tooltipProvider: TooltipProvider

@@ -79,3 +79,8 @@ withMeta(imageBlockSchema.node, {
   displayName: 'NodeSchema<image-block>',
   group: 'ImageBlock',
 })
+
+withMeta(imageBlockSchema.ctx, {
+  displayName: 'NodeSchemaCtx<image-block>',
+  group: 'ImageBlock',
+})

@@ -16,11 +16,21 @@ import { createApp, ref, watch, type App, type Ref } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
-import { isInCodeBlock, isInList } from '../../../utils'
+import { isInCodeBlock, isInList, withMeta } from '../../../utils'
 import { Menu } from './component'
 import { getGroups } from './config'
 
 export const menu = slashFactory('CREPE_MENU')
+
+withMeta(menu[0], {
+  displayName: 'Ctx<menuSpec>',
+  group: 'BlockEdit',
+})
+
+withMeta(menu[1], {
+  displayName: 'Prose<menu>',
+  group: 'BlockEdit',
+})
 
 interface MenuAPI {
   show: (pos: number) => void
@@ -34,6 +44,11 @@ export const menuAPI = $ctx(
   } as MenuAPI,
   'menuAPICtx'
 )
+
+withMeta(menuAPI, {
+  displayName: 'Ctx<menuAPI>',
+  group: 'BlockEdit',
+})
 
 export function configureMenu(ctx: Ctx, config?: BlockEditFeatureConfig) {
   ctx.set(menu.key, {

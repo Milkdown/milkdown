@@ -1,6 +1,7 @@
 import { linkSchema } from '@milkdown/preset-commonmark'
 import { $command } from '@milkdown/utils'
 
+import { withMeta } from '../__internal__/meta'
 import { linkTooltipAPI } from './slices'
 
 export const toggleLinkCommand = $command('ToggleLink', (ctx) => {
@@ -16,4 +17,9 @@ export const toggleLinkCommand = $command('ToggleLink', (ctx) => {
     ctx.get(linkTooltipAPI.key).addLink(selection.from, selection.to)
     return true
   }
+})
+
+withMeta(toggleLinkCommand, {
+  displayName: 'Command<toggleLinkCommand>',
+  group: 'LinkTooltip',
 })

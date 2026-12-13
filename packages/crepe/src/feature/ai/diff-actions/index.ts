@@ -11,6 +11,7 @@ import {
   enterKeyIcon as defaultEnterKeyIcon,
   retryIcon as defaultRetryIcon,
 } from '../../../icons'
+import { withMeta } from '../../../utils'
 import { aiSessionCtx } from '../commands'
 import { DiffActionsPanelView, type ResolvedDiffActionsConfig } from './view'
 
@@ -69,7 +70,7 @@ function resolveDiffActionsConfig(
 export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
   const resolved = resolveDiffActionsConfig(options)
 
-  return $prose((ctx) => {
+  const plugin = $prose((ctx) => {
     return new Plugin({
       key: diffActionsPanelKey,
       view(view) {
@@ -91,5 +92,10 @@ export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
         },
       },
     })
+  })
+
+  return withMeta(plugin, {
+    displayName: 'Prose<aiDiffActionsPanel>',
+    group: 'AI',
   })
 }
