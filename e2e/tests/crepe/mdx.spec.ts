@@ -77,7 +77,7 @@ test('edit the props of a component in its panel', async ({ page }) => {
   await field('tone').locator('select').selectOption('warning')
   await expect.poll(() => getMarkdown(page)).toBe(card(' tone="warning"'))
 
-  const title = field('title').locator('input')
+  const title = field('title').locator('textarea')
   await expect(title).toHaveAttribute('placeholder', 'Untitled')
   await title.fill('Hello')
   // The value is written on blur, and the focus goes on to the next field.

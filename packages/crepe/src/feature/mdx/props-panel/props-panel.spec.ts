@@ -331,8 +331,8 @@ describe('the form', () => {
     panel.querySelector<HTMLButtonElement>('.mdx-props-edit')!.click()
     await nextTick()
 
-    const title = panel.querySelector<HTMLInputElement>(
-      '.mdx-prop-field[data-name="title"] input'
+    const title = panel.querySelector<HTMLTextAreaElement>(
+      '.mdx-prop-field[data-name="title"] textarea'
     )!
     title.focus()
     await new Promise((resolve) => requestAnimationFrame(resolve))
@@ -493,6 +493,23 @@ describe('writing the props', () => {
           value: '() => {\nstop()\n}',
         },
       },
+    ])
+  })
+
+  test('a string keeps its lines', async () => {
+    const { view } = await create(card(' title="a&#10;b"'))
+    await cursorAt(view, 'Body')
+    await openForm()
+
+    const area = control<HTMLTextAreaElement>('title')
+    expect(area.tagName).toBe('TEXTAREA')
+    expect(area.value).toBe('a\nb')
+    expect(area.rows).toBe(2)
+
+    await type('title', 'a\nc', 'enter')
+    const { attributes } = view.state.doc.nodeAt(jsxPos(view, 'Card'))!.attrs
+    expect(attributes).toEqual([
+      { type: 'mdxJsxAttribute', name: 'title', value: 'a\nc' },
     ])
   })
 

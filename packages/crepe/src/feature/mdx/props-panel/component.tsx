@@ -90,7 +90,8 @@ const FieldView = defineComponent({
         props.onClose()
         return
       }
-      // In the source of an expression, Enter with Shift makes a line.
+      // Enter with Shift makes a line in a string or in the source of an
+      // expression.
       if (event.key === 'Enter' && !event.isComposing && !event.shiftKey) {
         event.preventDefault()
         commitText(event)
@@ -147,17 +148,18 @@ const FieldView = defineComponent({
             ))}
           </select>
         )
-      } else if (field.control === 'raw') {
-        // A text input drops the line breaks of its value, and the
-        // source of an expression may have them.
+      } else if (field.control !== 'number') {
+        // A text input drops the line breaks of its value. A string and
+        // the source of an expression may have them.
+        const raw = field.control === 'raw'
         control = (
           <textarea
             id={id}
-            class="mdx-prop-input expression"
+            class={clsx('mdx-prop-input', raw && 'expression')}
             value={draft.value}
             rows={draft.value.split('\n').length}
             placeholder={field.placeholder}
-            spellcheck={false}
+            spellcheck={raw ? false : undefined}
             autocomplete="off"
             aria-required={field.spec.required ? 'true' : undefined}
             aria-invalid={invalid.value ? 'true' : undefined}
@@ -173,7 +175,7 @@ const FieldView = defineComponent({
         control = (
           <input
             id={id}
-            type={field.control === 'number' ? 'number' : 'text'}
+            type="number"
             class="mdx-prop-input"
             value={draft.value}
             placeholder={field.placeholder}
