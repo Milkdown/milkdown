@@ -167,12 +167,13 @@
 
     .mdx-props-form {
       position: absolute;
-      top: calc(100% + 4px);
-      right: 0;
+      top: 0;
+      left: 0;
       display: flex;
       flex-direction: column;
       gap: 8px;
       width: 260px;
+      overflow-y: auto;
       padding: 10px 12px;
       border-radius: 8px;
       background: var(--crepe-color-surface);

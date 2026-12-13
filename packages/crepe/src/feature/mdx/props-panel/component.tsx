@@ -1,3 +1,11 @@
+import {
+  autoUpdate,
+  computePosition,
+  flip,
+  offset,
+  shift,
+  size,
+} from '@floating-ui/dom'
 import { Icon } from '@milkdown/kit/component'
 import clsx from 'clsx'
 import {
@@ -229,6 +237,11 @@ const FieldView = defineComponent({
   },
 })
 
+// The space between the bar and the form, and between the form and the
+// edge of what it has to stay in.
+const FORM_GAP = 4
+const FORM_EDGE = 8
+
 export const PropsPanel = defineComponent({
   props: {
     config: { type: Object as PropType<MdxPropsPanelConfig>, required: true },
@@ -244,7 +257,41 @@ export const PropsPanel = defineComponent({
   setup(props) {
     // Ids for the labels, apart from any other panel on the page.
     const prefix = `milkdown-mdx-props-${Math.random().toString(36).slice(2, 9)}`
+    const barRef = ref<HTMLElement | null>(null)
     const formRef = ref<HTMLElement | null>(null)
+
+    // The form is placed below the bar, with its end at the end of the
+    // bar. Where there is no room, it goes above the bar or moves along
+    // it, and a form that is larger than the room gets a scrollbar.
+    watch(
+      formRef,
+      (form, _, onCleanup) => {
+        const bar = barRef.value
+        if (!form || !bar) return
+        const place = () => {
+          void computePosition(bar, form, {
+            placement: 'bottom-end',
+            middleware: [
+              offset(FORM_GAP),
+              flip({ padding: FORM_EDGE }),
+              shift({ padding: FORM_EDGE }),
+              size({
+                padding: FORM_EDGE,
+                apply({ availableWidth, availableHeight }) {
+                  form.style.maxWidth = `${Math.max(0, availableWidth)}px`
+                  form.style.maxHeight = `${Math.max(0, availableHeight)}px`
+                },
+              }),
+            ],
+          }).then(({ x, y }) => {
+            form.style.left = `${x}px`
+            form.style.top = `${y}px`
+          })
+        }
+        onCleanup(autoUpdate(bar, form, place))
+      },
+      { flush: 'post' }
+    )
 
     // A button that is pressed with the pointer does not take the focus
     // from the editor, so the user can go on typing.
@@ -286,7 +333,7 @@ export const PropsPanel = defineComponent({
       const formId = `${prefix}-form`
       return (
         <div class="mdx-props" onKeydown={onKeydown}>
-          <div class="mdx-props-bar">
+          <div ref={barRef} class="mdx-props-bar">
             <span class="mdx-props-label">{state.label}</span>
             <button
               type="button"
