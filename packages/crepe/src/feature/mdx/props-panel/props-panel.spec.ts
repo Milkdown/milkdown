@@ -641,8 +641,62 @@ describe('writing the props', () => {
     expect(field('on')!.classList.contains('invalid')).toBe(false)
     expect(serializer(view.state.doc)).toContain('<Icon on={stop} />')
 
+    // A `|` would end the cell.
+    await type('on', 'a | b', 'enter')
+    expect(field('on')!.classList.contains('invalid')).toBe(true)
+    expect(serializer(view.state.doc)).toContain('<Icon on={stop} />')
+
     // The parser never got the table.
     for (const [text] of reads.mock.calls) expect(text.length).toBeLessThan(200)
+  })
+
+  test('the last prop of a `br` stays in a large block too', async () => {
+    const br: MdxComponentSpec = {
+      content: 'inline',
+      props: { clear: { type: 'string' } },
+    }
+    const rows = '| some text here | and more there |\n'.repeat(400)
+    const markdown = `| <br clear="all" /> | b |\n| --- | --- |\n${rows}`
+    const { view, builder } = await create(markdown, { br })
+    view.focus()
+    view.dispatch(
+      view.state.tr.setSelection(
+        NodeSelection.create(view.state.doc, jsxPos(view, 'br'))
+      )
+    )
+    await nextTick()
+    await openForm()
+    const serializer = builder.editor.ctx.get(serializerCtx)
+
+    await type('clear', '', 'enter')
+    expect(field('clear')!.classList.contains('invalid')).toBe(true)
+    expect(serializer(view.state.doc)).toContain('<br clear="all" />')
+
+    await type('clear', 'left', 'enter')
+    expect(field('clear')!.classList.contains('invalid')).toBe(false)
+    expect(serializer(view.state.doc)).toContain('<br clear="left" />')
+  })
+
+  test('nothing is written when the check itself changes the document', async () => {
+    const { view, builder } = await create(card(' title="a"'))
+    await cursorAt(view, 'Body')
+    await openForm()
+
+    // A host does this from `formatMessage`, which the parser calls.
+    const parser = builder.editor.ctx.get(parserCtx)
+    let done = false
+    builder.editor.ctx.set(parserCtx, (text) => {
+      if (!done) {
+        done = true
+        view.dispatch(view.state.tr.insertText('x', 1))
+      }
+      return parser(text)
+    })
+
+    const before = builder.getMarkdown()
+    await type('title', 'typed', 'enter')
+    expect(builder.getMarkdown()).not.toContain('typed')
+    expect(builder.getMarkdown()).not.toBe(before)
   })
 
   test('a string with lines is written where it fits', async () => {

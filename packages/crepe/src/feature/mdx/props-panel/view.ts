@@ -22,7 +22,7 @@ import { isValidMdxExpression } from '../expression'
 import { PropsPanel, type MdxPropsPanelConfig } from './component'
 import { commitField, readFields } from './fields'
 import { fitsPlace } from './place'
-import { isSingleLine, targetAt } from './target'
+import { isInTable, isSingleLine, targetAt } from './target'
 
 /// What the component shows.
 export interface PanelState {
@@ -227,8 +227,13 @@ export class MdxPropsPanelView implements PluginView {
       isValidMdxExpression(this.#ctx, source, 'attribute')
     )
     if (result.kind !== 'write') return result
-    if (!this.#fits(target, name, result.value))
-      return { kind: 'invalid', reason: 'place' }
+    const { state } = view
+    const fits = this.#fits(target, name, result.value)
+    // The check runs the parser, and the parser calls `formatMessage`
+    // of the host. If that changed the document, the element may not be
+    // where it was.
+    if (view.state !== state) return { kind: 'skip' }
+    if (!fits) return { kind: 'invalid', reason: 'place' }
 
     const command = this.#ctx
       .get(commandsCtx)
@@ -255,10 +260,16 @@ export class MdxPropsPanelView implements PluginView {
     if (fits != null) return fits
 
     // The block of the element does not tell. What is known of the
-    // places is used: a line of text takes less than a block does, and
-    // a heading and a line of a table have one line.
-    if (value == null || value === true || !target.node.isInline) return true
+    // places is used.
+    // A `br` with no attributes is read as an empty line.
+    if (target.name === 'br' && attributes.length === 0) return false
+    if (value == null || value === true) return true
     const text = typeof value === 'string' ? value : value.expression
+    // A `|` ends the cell of a table.
+    if (text.includes('|') && isInTable(state, target.pos)) return false
+    // A line of text takes less than a block does, and a heading and a
+    // line of a table have one line.
+    if (!target.node.isInline) return true
     if (text.includes('\n') && isSingleLine(state, target.pos)) return false
     return typeof value === 'string'
       ? !/\n[ \t]*\n/.test(text)

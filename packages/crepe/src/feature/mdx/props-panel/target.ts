@@ -61,8 +61,13 @@ export function findPropsTarget(
 /// in the next line.
 export function isSingleLine(state: EditorState, pos: number): boolean {
   const $pos = state.doc.resolve(pos)
-  if ($pos.parent.type.name !== 'paragraph') return true
-  for (let depth = $pos.depth - 1; depth > 0; depth--)
+  return $pos.parent.type.name !== 'paragraph' || isInTable(state, pos)
+}
+
+/// Whether `pos` is in a table. A `|` there ends the cell.
+export function isInTable(state: EditorState, pos: number): boolean {
+  const $pos = state.doc.resolve(pos)
+  for (let depth = $pos.depth; depth > 0; depth--)
     if ($pos.node(depth).type.name === 'table') return true
   return false
 }
