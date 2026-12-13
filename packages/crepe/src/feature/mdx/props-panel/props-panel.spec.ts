@@ -7,6 +7,7 @@ import {
 } from '@milkdown/kit/plugin/mdx'
 import { undo, undoDepth } from '@milkdown/kit/prose/history'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
+import { replaceAll } from '@milkdown/kit/utils'
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 
@@ -995,6 +996,22 @@ describe('writing the props', () => {
 
 describe('changes to the document', () => {
   const create = useEditors()
+
+  // A new state of the editor makes the panel again, and it counts the
+  // elements from the start again.
+  test('a field of a panel that is gone writes nothing', async () => {
+    const { builder, view } = await create(card(' title="a"'))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const input = control('title')
+    input.focus()
+    input.value = 'draft'
+    input.dispatchEvent(new Event('input'))
+    builder.editor.action(replaceAll(card(' title="a"'), true))
+    input.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(card(' title="a"'))
+  })
 
   test('the panel survives a view that is made again', async () => {
     const render = vi.fn<MdxComponentRender>(() => {

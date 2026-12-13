@@ -50,6 +50,7 @@ export class MdxPropsPanelView implements PluginView {
   #frame = 0
   // A press on the panel that has not ended in a click yet.
   #pressed = false
+  #destroyed = false
 
   constructor(
     ctx: Ctx,
@@ -241,6 +242,10 @@ export class MdxPropsPanelView implements PluginView {
     input: FieldInput
   ): FieldCommit => {
     const view = this.#view
+    // A new state of the editor makes a new panel, and that one counts
+    // the elements from the start again. A field of the old panel
+    // writes nothing.
+    if (this.#destroyed) return { kind: 'skip' }
     // A field of a form that is gone, for an element that is not the
     // one of the panel now, writes nothing.
     if (serial !== this.#key.getState(view.state)?.serial)
@@ -317,6 +322,7 @@ export class MdxPropsPanelView implements PluginView {
   }
 
   destroy = () => {
+    this.#destroyed = true
     cancelAnimationFrame(this.#frame)
     this.#view.dom.removeEventListener('focus', this.#onFocusChange)
     this.#view.dom.removeEventListener('blur', this.#onFocusChange)
