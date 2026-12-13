@@ -48,6 +48,8 @@ export class MdxPropsPanelView implements PluginView {
   #serial = -1
   #open = false
   #frame = 0
+  // A press on the panel that has not ended in a click yet.
+  #pressed = false
 
   constructor(
     ctx: Ctx,
@@ -86,6 +88,8 @@ export class MdxPropsPanelView implements PluginView {
     view.dom.addEventListener('focus', this.#onFocusChange)
     view.dom.addEventListener('blur', this.#onFocusChange)
     content.addEventListener('focusout', this.#onFocusChange)
+    content.addEventListener('click', this.#onClick)
+    content.ownerDocument.addEventListener('pointerdown', this.#onPress, true)
 
     this.#render()
   }
@@ -166,10 +170,29 @@ export class MdxPropsPanelView implements PluginView {
     cancelAnimationFrame(this.#frame)
     this.#frame = requestAnimationFrame(() => {
       const shown = this.#state.value != null
-      const focused = this.#view.hasFocus() || this.#hasFocus()
+      const focused = this.#pressed || this.#view.hasFocus() || this.#hasFocus()
       if (shown && !focused) this.#hide()
       else if (!shown && focused) this.#render()
     })
+  }
+
+  // A touch on the panel can take the focus from the editor before the
+  // click comes, and Safari gives the focus to no button. The panel must
+  // not hide between the press and the click.
+  #onPress = (event: PointerEvent) => {
+    const pressed = event.composedPath().includes(this.#content)
+    if (this.#pressed && !pressed) this.#onFocusChange()
+    this.#pressed = pressed
+  }
+
+  // After a click on the panel that left the focus nowhere, the button
+  // takes it, so the panel stays until the focus goes somewhere else.
+  #onClick = () => {
+    this.#pressed = false
+    if (!this.#state.value || this.#view.hasFocus() || this.#hasFocus()) return
+    this.#content
+      .querySelector<HTMLElement>('.mdx-props-edit')
+      ?.focus({ preventScroll: true })
   }
 
   #toggle = () => {
@@ -286,6 +309,12 @@ export class MdxPropsPanelView implements PluginView {
     this.#view.dom.removeEventListener('focus', this.#onFocusChange)
     this.#view.dom.removeEventListener('blur', this.#onFocusChange)
     this.#content.removeEventListener('focusout', this.#onFocusChange)
+    this.#content.removeEventListener('click', this.#onClick)
+    this.#content.ownerDocument.removeEventListener(
+      'pointerdown',
+      this.#onPress,
+      true
+    )
     this.#app.unmount()
     this.#provider.destroy()
     this.#content.remove()
