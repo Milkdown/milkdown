@@ -318,6 +318,116 @@ describe('mdx recovery', () => {
     expect(await roundTrip(markdown, options)).toBe(markdown)
   })
 
+  it('keeps the text of nested components past the number of attempts', async () => {
+    const markdown = 'a\n\n<A>\n\n<B>\n\nb {\n\n</B>\n\nc\n\n</A>\n\nd\n'
+    const options = {
+      config: (ctx: Editor['ctx']) =>
+        ctx.set(remarkMdxRecoverPlugin.options.key, { maxAttempts: 2 }),
+    }
+
+    // The part before the error is parsed first, and it uses up the
+    // attempts. What is left fails as a whole and is kept as one node.
+    expect(await docOf(markdown, options)).toBe(
+      'doc(mdx_invalid("a\\n\\n<A>"), mdx_invalid("<B>"), mdx_invalid("b {"), ' +
+        'mdx_invalid("</B>\\n\\nc\\n\\n</A>\\n\\nd"))'
+    )
+    expect(await roundTrip(markdown, options)).toBe(markdown)
+  })
+
+  it('keeps all of a text with more errors than attempts', async () => {
+    const blocks = Array.from({ length: 40 }, (_, index) => [
+      `p${index}`,
+      [`<A${index}>`, `</B${index}>`, `c {${index}`, `d {${index} +}`][
+        index % 4
+      ]!,
+    ]).flat()
+    const markdown = `${blocks.join('\n\n')}\n`
+
+    await withEditor(markdown, (editor) => {
+      const { doc } = viewOf(editor).state
+      const invalid: string[] = []
+      doc.forEach((node) => {
+        if (node.type.name === 'mdx_invalid') invalid.push(node.textContent)
+      })
+      // One node for each of the first 32 errors, and one for the rest.
+      expect(invalid).toEqual([
+        ...blocks.filter((_, index) => index % 2 === 1).slice(0, 32),
+        blocks.slice(64).join('\n\n'),
+      ])
+    })
+    expect(await roundTrip(markdown)).toBe(markdown)
+  })
+
+  it('keeps all of a text with errors in components past the attempts', async () => {
+    const blocks = Array.from(
+      { length: 12 },
+      (_, index) => `<S${index}>\n\na${index} {\n\nb${index}\n\n</S${index}>`
+    )
+    const markdown = `${blocks.join('\n\n')}\n`
+    // Each component takes three attempts: the error, then the opening
+    // tag, then the closing tag.
+    const parts = Array.from(
+      { length: 10 },
+      (_, index) =>
+        `mdx_invalid("<S${index}>"), mdx_invalid("a${index} {"), ` +
+        `paragraph("b${index}"), mdx_invalid("</S${index}>")`
+    )
+    const rest = blocks.slice(10).join('\n\n').replace('<S10>\n\na10 {\n\n', '')
+
+    expect(await docOf(markdown)).toBe(
+      `doc(${parts.join(', ')}, mdx_invalid("<S10>"), ` +
+        `mdx_invalid("a10 {"), mdx_invalid(${JSON.stringify(rest)}))`
+    )
+    expect(await roundTrip(markdown)).toBe(markdown)
+  })
+
+  it('gives nodes that cover the text past the attempts', async () => {
+    const errors = ['<A>', '</B>', 'c {', 'd {1 +}']
+    const blocks = Array.from(
+      { length: 16 },
+      (_, index) =>
+        `<S>\n  e${index}\n\n  ${errors[index % 4]}\n\n  * f${index}\n</S>`
+    )
+    const markdown = `${blocks.join('\n\n')}\n`
+    const tree = await treeOf(markdown)
+
+    // Between the nodes there is only white space, and an invalid node
+    // has the text of its place.
+    let end = 0
+    for (const node of tree.children!) {
+      const { start, end: to } = node.position!
+      expect(markdown.slice(end, start.offset).trim()).toBe('')
+      if (node.type === 'mdxInvalid')
+        expect(node.value).toBe(markdown.slice(start.offset, to.offset))
+      end = to.offset
+    }
+    expect(markdown.slice(end).trim()).toBe('')
+    expect(tree.children!.at(-1)!.type).toBe('mdxInvalid')
+    expect(await roundTrip(markdown)).toBe(markdown)
+  })
+
+  // A valid block between the tags of a broken component is a block of
+  // the document, and the serializer writes it with no indentation. The
+  // text and the document stay the same, the bytes do not.
+  const broken =
+    '<S>\n  intro\n\n  <Box>\n\n  text\n\n  </Other>\n\n  outro\n</S>\n'
+
+  it('keeps the text of a valid block in a broken component', async () => {
+    const doc =
+      'doc(mdx_invalid("<S>\\n  intro"), mdx_invalid("  <Box>"), paragraph("text"), ' +
+      'mdx_invalid("  </Other>"), mdx_invalid("  outro\\n</S>"))'
+    const written = await roundTrip(broken)
+
+    expect(await docOf(broken)).toBe(doc)
+    expect(written).toBe(broken.replace('\n  text\n', '\ntext\n'))
+    expect(await docOf(written)).toBe(doc)
+  })
+
+  // Not decided yet: the indentation is lost.
+  it.fails('keeps the indentation of a valid block in a broken component', async () => {
+    expect(await roundTrip(broken)).toBe(broken)
+  })
+
   it('recovers for a parser that is called directly', async () => {
     // A paste and a stream call the parser of the editor.
     await withEditor('', (editor) => {
