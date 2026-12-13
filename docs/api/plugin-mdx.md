@@ -107,7 +107,9 @@ The values in `props` come from the document. Do not put them in `innerHTML`.
 
 `@milkdown/react` and `@milkdown/vue` have `useMdxComponentRender`. It gives a function that makes the `render` of a component from a React or a Vue component. The components are shown in the tree of `MilkdownProvider`, so they read the same contexts as the rest of the app.
 
-The component gets `name`, `props`, `spreads` and `inline`, and `contentRef`. Give `contentRef` as the `ref` of the element that holds the children.
+The component gets `name`, `props`, `spreads` and `inline`, and `contentRef`. Give `contentRef` as the `ref` of the element that holds the children. When no element has the ref, the children are before the elements of the component.
+
+A React component that throws shows nothing, and the error is logged. The editor and the other components stay, and the component is tried again when its attributes change.
 
 ```tsx
 import type { MdxComponentProps } from '@milkdown/react'

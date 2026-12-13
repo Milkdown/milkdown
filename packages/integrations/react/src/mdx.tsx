@@ -1,6 +1,12 @@
-import type { ComponentType, FC } from 'react'
+import type { ComponentType, FC, ReactNode } from 'react'
 
-import React, { useCallback, useContext, useSyncExternalStore } from 'react'
+import React, {
+  Component,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 
 import { editorInfoContext } from './use-get-editor'
@@ -93,8 +99,13 @@ export class MdxPortalStore {
     dom.append(contentDOM)
 
     const contentRef = (element: HTMLElement | null) => {
-      if (element && contentDOM.parentNode !== element)
-        element.append(contentDOM)
+      // A component that lets go of the ref gives the content back: it
+      // is before the elements of the component again, and not in an
+      // element that is gone.
+      const parent = element ?? dom
+      if (contentDOM.parentNode === parent) return
+      if (element) element.append(contentDOM)
+      else dom.prepend(contentDOM)
     }
     const portal: MdxPortal = {
       key,
@@ -123,14 +134,67 @@ export class MdxPortalStore {
   }
 }
 
+interface MdxBoundaryProps {
+  /// The props of the component. A component that failed is tried again
+  /// when they change.
+  props: MdxComponentProps
+  children: ReactNode
+}
+
+interface MdxBoundaryState {
+  failed: boolean
+  props: MdxComponentProps
+}
+
+/// A component that fails shows nothing. The error does not reach the
+/// editor and the other components.
+class MdxBoundary extends Component<MdxBoundaryProps, MdxBoundaryState> {
+  static getDerivedStateFromError(): Partial<MdxBoundaryState> {
+    return { failed: true }
+  }
+
+  static getDerivedStateFromProps(
+    { props }: MdxBoundaryProps,
+    state: MdxBoundaryState
+  ): Partial<MdxBoundaryState> | null {
+    return props === state.props ? null : { failed: false, props }
+  }
+
+  override state: MdxBoundaryState = { failed: false, props: this.props.props }
+
+  override componentDidCatch(error: unknown) {
+    console.error(
+      `[Milkdown]: The component of the MDX element \`${this.props.props.name}\` failed.`,
+      error
+    )
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
 /// @internal
 export const MdxPortals: FC<{ store: MdxPortalStore }> = ({ store }) => {
-  const portals = useSyncExternalStore(store.subscribe, store.get, store.get)
+  // Not `useSyncExternalStore`: React 17 does not have it.
+  const [portals, setPortals] = useState(store.get)
+  useEffect(() => {
+    const read = () => setPortals(store.get())
+    // A view can be made before this runs.
+    read()
+    return store.subscribe(read)
+  }, [store])
 
   return (
     <>
       {portals.map(({ key, dom, component: Component, props }) =>
-        createPortal(<Component {...props} />, dom, String(key))
+        createPortal(
+          <MdxBoundary props={props}>
+            <Component {...props} />
+          </MdxBoundary>,
+          dom,
+          String(key)
+        )
       )}
     </>
   )

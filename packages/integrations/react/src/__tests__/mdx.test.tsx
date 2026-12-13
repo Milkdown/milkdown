@@ -10,7 +10,7 @@ import { mdx, mdxComponentsConfig } from '@milkdown/kit/plugin/mdx'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import React, { createContext, useContext, type FC } from 'react'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import type { MdxComponentProps } from '../mdx'
 
@@ -26,9 +26,18 @@ const Callout: FC<MdxComponentProps> = ({ props, contentRef }) => {
   return (
     <div data-testid="callout" data-theme={theme}>
       <div data-testid="callout-title">{String(props.title ?? '')}</div>
-      <div data-testid="callout-content" ref={contentRef} />
+      {props.plain ? (
+        <section data-testid="callout-plain" />
+      ) : (
+        <div data-testid="callout-content" ref={contentRef} />
+      )}
     </div>
   )
+}
+
+const Broken: FC<MdxComponentProps> = ({ props }) => {
+  if (!props.fixed) throw new Error('component failed')
+  return <div data-testid="fixed" />
 }
 
 const Kbd: FC<MdxComponentProps> = ({ contentRef }) => (
@@ -57,6 +66,7 @@ const TestEditor: FC<{ markdown: string }> = ({ markdown }) => {
             ...prev.components,
             Callout: spec('block', Callout),
             Kbd: spec('inline', Kbd),
+            Broken: spec('block', Broken),
           },
         }))
       })
@@ -137,6 +147,57 @@ test('gives the component the new attributes', async () => {
   expect(
     screen.getByTestId('callout-content').querySelector('p strong')
   ).toHaveTextContent('content')
+})
+
+const setAttributes = (index: number, attributes: unknown[]) => {
+  act(() => {
+    getEditor()!.action((ctx) => {
+      const view = ctx.get(editorViewCtx)
+      let pos = 0
+      for (let i = 0; i < index; i++) pos += view.state.doc.child(i).nodeSize
+      view.dispatch(
+        view.state.tr.setNodeAttribute(pos, 'attributes', attributes)
+      )
+    })
+  })
+}
+
+test('keeps the children on the screen when the component lets go of the ref', async () => {
+  render(<TestApp markdown={markdown} />)
+  await screen.findByTestId('callout')
+  await waitFor(() => expect(getEditor()).toBeDefined())
+
+  setAttributes(0, [{ type: 'mdxJsxAttribute', name: 'plain', value: null }])
+
+  const callout = screen.getByTestId('callout')
+  expect(screen.queryByTestId('callout-content')).toBeNull()
+  // The children are before the component, as with no ref at all.
+  const view = callout.parentElement!
+  expect(view.querySelector('p strong')).toHaveTextContent('content')
+  expect(view.firstElementChild).not.toBe(callout)
+
+  setAttributes(0, [])
+  expect(
+    screen.getByTestId('callout-content').querySelector('p strong')
+  ).toHaveTextContent('content')
+})
+
+test('keeps the editor and the other components when a component fails', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    render(<TestApp markdown={`${markdown}\n<Broken />\n`} />)
+
+    expect(await screen.findByTestId('callout')).toBeInTheDocument()
+    expect(screen.getByTestId('kbd')).toHaveTextContent('Ctrl')
+    await waitFor(() => expect(getEditor()).toBeDefined())
+
+    // The component is tried again with new attributes.
+    setAttributes(2, [{ type: 'mdxJsxAttribute', name: 'fixed', value: null }])
+    expect(screen.getByTestId('fixed')).toBeInTheDocument()
+    expect(screen.getByTestId('callout')).toBeInTheDocument()
+  } finally {
+    error.mockRestore()
+  }
 })
 
 test('takes the component away with its element', async () => {

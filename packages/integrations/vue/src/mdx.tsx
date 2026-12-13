@@ -76,8 +76,13 @@ export class MdxPortalStore {
     dom.append(contentDOM)
 
     const contentRef: MdxComponentProps['contentRef'] = (element) => {
-      if (element instanceof HTMLElement && contentDOM.parentNode !== element)
-        element.append(contentDOM)
+      // A component that lets go of the ref gives the content back: it
+      // is before the elements of the component again, and not in an
+      // element that is gone.
+      const host = element instanceof HTMLElement ? element : null
+      if (contentDOM.parentNode === (host ?? dom)) return
+      if (host) host.append(contentDOM)
+      else dom.prepend(contentDOM)
     }
     const portal: MdxPortal = {
       key,

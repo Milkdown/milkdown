@@ -47,7 +47,12 @@ const Callout = defineComponent({
           { 'data-testid': 'callout-title' },
           String(props.props.title ?? '')
         ),
-        h('div', { 'data-testid': 'callout-content', ref: props.contentRef }),
+        props.props.plain
+          ? h('section', { 'data-testid': 'callout-plain' })
+          : h('div', {
+              'data-testid': 'callout-content',
+              ref: props.contentRef,
+            }),
       ])
   },
 })
@@ -160,6 +165,34 @@ test('gives the component the new attributes', async () => {
 
   expect(screen.getByTestId('callout-title')).toHaveTextContent('Changed')
   // The same component, with its children.
+  expect(
+    screen.getByTestId('callout-content').querySelector('p strong')
+  ).toHaveTextContent('content')
+})
+
+test('keeps the children on the screen when the component lets go of the ref', async () => {
+  render(TestApp, { props: { markdown } })
+  await screen.findByTestId('callout')
+  await waitFor(() => expect(getEditor()).toBeDefined())
+
+  const setAttributes = async (attributes: unknown[]) => {
+    getEditor()!.action((ctx) => {
+      const view = ctx.get(editorViewCtx)
+      view.dispatch(view.state.tr.setNodeAttribute(0, 'attributes', attributes))
+    })
+    await nextTick()
+  }
+
+  await setAttributes([{ type: 'mdxJsxAttribute', name: 'plain', value: null }])
+
+  const callout = screen.getByTestId('callout')
+  expect(screen.queryByTestId('callout-content')).toBeNull()
+  // The children are before the component, as with no ref at all.
+  const view = callout.parentElement!
+  expect(view.querySelector('p strong')).toHaveTextContent('content')
+  expect(view.firstElementChild).not.toBe(callout)
+
+  await setAttributes([])
   expect(
     screen.getByTestId('callout-content').querySelector('p strong')
   ).toHaveTextContent('content')
