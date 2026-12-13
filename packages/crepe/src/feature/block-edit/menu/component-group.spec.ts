@@ -16,6 +16,7 @@ import { Crepe } from '../../../core'
 import { componentIcon } from '../../../icons'
 import { CrepeFeature } from '../../index'
 import { getGroups } from './config'
+import { menuAPI } from './index'
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -33,35 +34,41 @@ const Chart: MdxComponentSpec = {
 }
 const Kbd: MdxComponentSpec = { content: 'inline' }
 
-const editors: Crepe[] = []
-
-afterEach(async () => {
-  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
-  document.body.replaceChildren()
-})
-
-async function create({
-  mdx = true,
-  components = { Callout, Chart, Kbd } as Record<string, MdxComponentSpec>,
-  blockEdit,
-  defaultValue,
-}: {
+interface CreateOptions {
   mdx?: boolean
   components?: Record<string, MdxComponentSpec>
   blockEdit?: BlockEditFeatureConfig
   defaultValue?: string
-} = {}) {
-  const crepe = new Crepe({
-    defaultValue,
-    features: { [CrepeFeature.Mdx]: mdx },
-    featureConfigs: {
-      [CrepeFeature.Mdx]: { components },
-      [CrepeFeature.BlockEdit]: blockEdit,
-    },
+}
+
+/// The editors of one suite. Each one is destroyed after its test. It
+/// gives the function that makes an editor.
+function useEditors() {
+  const editors: Crepe[] = []
+
+  afterEach(async () => {
+    await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+    document.body.replaceChildren()
   })
-  editors.push(crepe)
-  await crepe.create()
-  return crepe
+
+  return async ({
+    mdx = true,
+    components = { Callout, Chart, Kbd },
+    blockEdit,
+    defaultValue,
+  }: CreateOptions = {}) => {
+    const crepe = new Crepe({
+      defaultValue,
+      features: { [CrepeFeature.Mdx]: mdx },
+      featureConfigs: {
+        [CrepeFeature.Mdx]: { components },
+        [CrepeFeature.BlockEdit]: blockEdit,
+      },
+    })
+    editors.push(crepe)
+    await crepe.create()
+    return crepe
+  }
 }
 
 function componentGroup(
@@ -74,6 +81,8 @@ function componentGroup(
 }
 
 describe('component group of the slash menu', () => {
+  const create = useEditors()
+
   test('is not there when the MDX feature is off', async () => {
     const crepe = await create({ mdx: false })
     expect(componentGroup(crepe)).toBeUndefined()
@@ -139,6 +148,8 @@ describe('component group of the slash menu', () => {
 })
 
 describe('running a component item', () => {
+  const create = useEditors()
+
   // Put the caret at the end of the block that starts with a slash, as
   // when the slash is typed, and run the item.
   async function run(defaultValue: string, label: string) {
@@ -223,6 +234,8 @@ describe('running a component item', () => {
 })
 
 describe('component item in the slash menu', () => {
+  const create = useEditors()
+
   test('is run from a typed slash', async () => {
     const states: SlashMenuState[] = []
     let context: SlashMenuRenderContext | undefined
@@ -248,5 +261,34 @@ describe('component item in the slash menu', () => {
     context!.run(item)
     expect(view.state.doc.firstChild?.type.name).toBe('mdx_jsx_flow')
     expect(view.state.doc.textContent).toBe('')
+  })
+
+  test('is there for a component that is added while the menu is closed', async () => {
+    const crepe = await create({ components: { Callout } })
+    const { ctx } = crepe.editor
+    const view = ctx.get(editorViewCtx)
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+    const labels = () =>
+      Array.from(
+        document.body.querySelectorAll('.milkdown-slash-menu .menu-group li'),
+        (item) => item.textContent?.trim()
+      )
+
+    const api = ctx.get(menuAPI.key)
+    api.show(view.state.selection.from)
+    await wait(50)
+    expect(labels()).toContain('Callout box')
+    expect(labels()).not.toContain('Chart')
+
+    api.hide()
+    await wait(50)
+    ctx.update(mdxComponentsConfig.key, (prev) => ({
+      ...prev,
+      components: { ...prev.components, Chart },
+    }))
+
+    api.show(view.state.selection.from)
+    await wait(50)
+    expect(labels()).toContain('Chart')
   })
 })

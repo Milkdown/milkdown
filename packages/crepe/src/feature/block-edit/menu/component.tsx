@@ -52,7 +52,12 @@ export const Menu = defineComponent<MenuProps>({
   },
   setup({ ctx, show, filter, hide, config }) {
     const host = ref<HTMLElement>()
-    const groupInfo = computed(() => getGroups(filter.value, config, ctx))
+    // The items come from the context too, such as the components of
+    // MDX, and that is not reactive. The groups take `show` so that they
+    // are made again each time the menu opens.
+    const groupsOf = (text: string, _show: boolean) =>
+      getGroups(text, config, ctx)
+    const groupInfo = computed(() => groupsOf(filter.value, show.value))
     const hoverIndex = ref(0)
     const prevMousePosition = ref({ x: -999, y: -999 })
 

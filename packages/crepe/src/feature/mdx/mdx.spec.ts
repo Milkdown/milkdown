@@ -39,20 +39,26 @@ function typesOf(doc: Node) {
   return types
 }
 
-const editors: CrepeBuilder[] = []
+/// The editors of one suite. Each one is destroyed after its test. It
+/// gives the function that creates an editor.
+function useEditors() {
+  const editors: CrepeBuilder[] = []
 
-async function create(builder: CrepeBuilder) {
-  editors.push(builder)
-  await builder.create()
-  return builder
+  afterEach(async () => {
+    await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+    document.body.replaceChildren()
+  })
+
+  return async <T extends CrepeBuilder>(builder: T) => {
+    editors.push(builder)
+    await builder.create()
+    return builder
+  }
 }
 
-afterEach(async () => {
-  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
-  document.body.replaceChildren()
-})
-
 describe('mdx feature', () => {
+  const create = useEditors()
+
   test('is off by default', async () => {
     expect(defaultFeatures[CrepeFeature.Mdx]).toBe(false)
 
@@ -153,6 +159,8 @@ describe('mdx feature', () => {
 // MDX reads markdown in another way. A document that uses every default
 // feature shows where MDX and another feature do not agree.
 describe('mdx with every default feature', () => {
+  const create = useEditors()
+
   test('loads and writes back a document unchanged', async () => {
     const markdown = [
       '# Heading',
