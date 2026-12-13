@@ -545,6 +545,38 @@ describe('writing the props', () => {
     }
   })
 
+  test('an element in a heading or in a table refuses a source with lines', async () => {
+    const Icon: MdxComponentSpec = {
+      content: 'inline',
+      props: { on: { type: 'expression' } },
+    }
+    for (const markdown of [
+      '# a <Icon on={go} /> b\n',
+      '| a <Icon on={go} /> b |\n| --- |\n| c |\n',
+    ]) {
+      const { view, builder } = await create(markdown, { Icon })
+      view.focus()
+      view.dispatch(
+        view.state.tr.setSelection(
+          NodeSelection.create(view.state.doc, jsxPos(view, 'Icon'))
+        )
+      )
+      await nextTick()
+      await openForm()
+      const written = builder.getMarkdown()
+
+      await type('on', '() =>\n  go()', 'enter')
+      expect(field('on')!.classList.contains('invalid')).toBe(true)
+      expect(builder.getMarkdown()).toBe(written)
+
+      await type('on', 'stop', 'enter')
+      expect(field('on')!.classList.contains('invalid')).toBe(false)
+      expect(builder.getMarkdown()).toContain('<Icon on={stop} />')
+      await builder.destroy()
+      document.body.replaceChildren()
+    }
+  })
+
   test('a string keeps its lines', async () => {
     const { view } = await create(card(' title="a&#10;b"'))
     await cursorAt(view, 'Body')
@@ -818,6 +850,79 @@ describe('changes to the document', () => {
     input.dispatchEvent(new FocusEvent('blur'))
     await nextTick()
     expect(builder.getMarkdown()).toBe(card(' title="a"', 'Second'))
+  })
+
+  test('what was typed does not go to an element that is put in before', async () => {
+    const { view, builder } = await create(card(' title="a"', 'First'))
+    await cursorAt(view, 'First')
+    await openForm()
+    const input = control('title')
+    input.focus()
+    input.value = 'typed'
+    input.dispatchEvent(new Event('input'))
+
+    // Something else puts an element of the same component right before
+    // this one, with the same title, and selects it.
+    const pos = jsxPos(view, 'Card')
+    const twin = view.state.doc.nodeAt(pos)!
+    const tr = view.state.tr.insert(pos, twin)
+    view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+    await nextTick()
+    expect(panel().querySelector('form')).toBeNull()
+
+    input.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(
+      `${card(' title="a"', 'First')}\n${card(' title="a"', 'First')}`
+    )
+  })
+
+  test('what was typed does not undo a newer value of the same prop', async () => {
+    const { view, builder } = await create(card(' title="a"'))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const input = control('title')
+    input.focus()
+    input.value = 'typed'
+    input.dispatchEvent(new Event('input'))
+
+    // Something else changes the title, and the focus leaves the field
+    // before the field shows the new value.
+    const pos = jsxPos(view, 'Card')
+    const node = view.state.doc.nodeAt(pos)!
+    view.dispatch(
+      view.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        attributes: [{ type: 'mdxJsxAttribute', name: 'title', value: 'z' }],
+      })
+    )
+    input.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+
+    expect(builder.getMarkdown()).toBe(card(' title="z"'))
+    expect(control('title').value).toBe('z')
+  })
+
+  test('the form stays for an element with no content when its props change', async () => {
+    const Chart: MdxComponentSpec = {
+      content: 'none',
+      props: { kind: { type: 'string' }, size: { type: 'string' } },
+      render: () => ({ dom: document.createElement('div') }),
+    }
+    const { view, builder } = await create('<Chart kind="bar" />\n', { Chart })
+    view.focus()
+    view.dispatch(
+      view.state.tr.setSelection(
+        NodeSelection.create(view.state.doc, jsxPos(view, 'Chart'))
+      )
+    )
+    await nextTick()
+    await openForm()
+
+    await type('kind', 'line', 'enter')
+    expect(panel().querySelector('form')).not.toBeNull()
+    await type('size', 'big', 'enter')
+    expect(builder.getMarkdown()).toBe('<Chart kind="line" size="big" />\n')
   })
 
   test('the panel closes when the element is gone', async () => {

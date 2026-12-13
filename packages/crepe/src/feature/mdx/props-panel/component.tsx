@@ -33,13 +33,16 @@ export interface MdxPropsPanelConfig {
   mismatchText: string
 }
 
-type Commit = (name: string, input: FieldInput) => FieldCommit
+/// A commit of a field. `base` is the value in the document that the
+/// field shows, as `PropField.current` has it.
+type Commit = (name: string, base: string, input: FieldInput) => FieldCommit
 
 /// A commit for the element that the form was drawn for. The number
 /// tells which element that is.
 type CommitFor = (
   serial: number,
   name: string,
+  base: string,
   input: FieldInput
 ) => FieldCommit
 
@@ -66,7 +69,8 @@ const FieldView = defineComponent({
     )
 
     const commit = (input: FieldInput) => {
-      const result = props.onCommit(props.field.name, input)
+      const { name, current } = props.field
+      const result = props.onCommit(name, current, input)
       invalid.value = result.kind === 'invalid' ? result.reason : null
     }
 
@@ -305,8 +309,8 @@ export const PropsPanel = defineComponent({
                   field={field}
                   id={`${prefix}-${state.serial}-${index}`}
                   config={config}
-                  onCommit={(name: string, input: FieldInput) =>
-                    props.onCommit(state.serial, name, input)
+                  onCommit={(name: string, base: string, input: FieldInput) =>
+                    props.onCommit(state.serial, name, base, input)
                   }
                   onClose={props.onClose}
                 />

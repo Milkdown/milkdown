@@ -19,7 +19,7 @@ import type { TargetState, PropsTarget } from './target'
 import { isValidMdxExpression } from '../expression'
 import { PropsPanel, type MdxPropsPanelConfig } from './component'
 import { commitField, readFields } from './fields'
-import { targetAt } from './target'
+import { isSingleLine, targetAt } from './target'
 
 /// What the component shows.
 export interface PanelState {
@@ -196,7 +196,12 @@ export class MdxPropsPanelView implements PluginView {
     this.#view.focus()
   }
 
-  #commit = (serial: number, name: string, input: FieldInput): FieldCommit => {
+  #commit = (
+    serial: number,
+    name: string,
+    base: string,
+    input: FieldInput
+  ): FieldCommit => {
     const view = this.#view
     // A field of a form that is gone, for an element that is not the
     // one of the panel now, writes nothing.
@@ -211,13 +216,25 @@ export class MdxPropsPanelView implements PluginView {
     const field = readFields(target.spec, props).find(
       (field) => field.name === name
     )!
-    const result = commitField(field, input, current, (source) =>
-      isValidMdxExpression(
+    // The value changed after the field was drawn, and the field has not
+    // shown the new one yet. What was typed was for the old value.
+    if (field.current !== base) return { kind: 'skip' }
+
+    const inline = target.node.isInline
+    const result = commitField(field, input, current, (source) => {
+      // A heading and a line in a table have one line in the markdown.
+      if (
+        inline &&
+        source.includes('\n') &&
+        isSingleLine(view.state, target.pos)
+      )
+        return false
+      return isValidMdxExpression(
         this.#ctx,
         source,
-        target.node.isInline ? 'inline-attribute' : 'attribute'
+        inline ? 'inline-attribute' : 'attribute'
       )
-    )
+    })
     if (result.kind !== 'write') return result
 
     const command = this.#ctx

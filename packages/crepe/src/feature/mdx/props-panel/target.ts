@@ -56,6 +56,18 @@ export function findPropsTarget(
 }
 
 /// The target of the element at `pos`, if it is one.
+/// Whether the line of text at `pos` can have one line only in the
+/// markdown: a heading, or a line in a table. A paragraph can go on
+/// in the next line.
+export function isSingleLine(state: EditorState, pos: number): boolean {
+  const $pos = state.doc.resolve(pos)
+  if ($pos.parent.type.name !== 'paragraph') return true
+  for (let depth = $pos.depth - 1; depth > 0; depth--)
+    if ($pos.node(depth).type.name === 'table') return true
+  return false
+}
+
+/// The target of the element at `pos`, if it is one.
 export function targetAt(
   pos: number,
   node: Node | null | undefined,
@@ -88,18 +100,21 @@ export const initialTargetState = (state: EditorState): TargetState => {
   }
 }
 
-// Whether the element that was at `pos` is still in the document after
-// the transaction. A step that keeps the content of the element and
-// changes what is around it, as a change of its attributes does, keeps
-// the element. Any other step that takes its start away puts another
-// node there, even one of the same component.
-function survives(tr: Transaction, pos: number): boolean {
+// Where the element that was at `pos` is after the transaction, or
+// `null` when it is not in the document any more. A step that keeps the
+// content of the element and changes what is around it, as a change of
+// its attributes does, keeps the element. Any other step that takes its
+// start away puts another node there, even one of the same component.
+// A node that is put in right before the element moves the element, and
+// is not the element.
+function follow(tr: Transaction, pos: number): number | null {
   let at = pos
-  return tr.steps.every((step, index) => {
+  const kept = tr.steps.every((step, index) => {
     const result = tr.mapping.maps[index]!.mapResult(at, 1)
     at = result.pos
     return !result.deletedAfter || step instanceof ReplaceAroundStep
   })
+  return kept ? at : null
 }
 
 export function applyTargetState(
@@ -117,8 +132,6 @@ export function applyTargetState(
     pos != null &&
     prev.pos != null &&
     name === prev.name &&
-    (tr.mapping.map(prev.pos, -1) === pos ||
-      tr.mapping.map(prev.pos, 1) === pos) &&
-    survives(tr, prev.pos)
+    follow(tr, prev.pos) === pos
   return { pos, name, serial: same ? prev.serial : prev.serial + 1 }
 }
