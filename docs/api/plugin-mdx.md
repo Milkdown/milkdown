@@ -78,7 +78,7 @@ editor.config((ctx) => {
 
 | Field                          | What it does                                                           |
 | ------------------------------ | ---------------------------------------------------------------------- |
-| `content`                      | Says how `insertMdxJsxCommand` inserts the component.                  |
+| `content`                      | Says how a new element of the component is made.                       |
 | `props`                        | The default values for a new element. A UI can build a form from them. |
 | `render`                       | The view of the component in the editor.                               |
 | `label`, `icon`, `description` | For a UI that lists the components, such as a slash menu.              |
@@ -200,6 +200,26 @@ editor.action(
 @InsertMdxJsxPayload
 @updateMdxJsxAttributesCommand
 @UpdateMdxJsxAttributesPayload
+
+## Typing A Tag
+
+`insertMdxJsxInputRule` is part of `mdx`. When the self-closing tag of a component in the config is typed, such as `<Chart />` or `<Chart/>`, the tag becomes an element. A tag of a name that is not in the config stays text, and so does a tag with attributes or an opening tag such as `<Chart>`.
+
+Where the element goes depends on the line:
+
+| What is typed                                                      | What it makes                                                               |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| The tag is all the text of a paragraph, and `content` is `'block'` | An element between blocks, with an empty paragraph that the cursor goes in. |
+| The tag is all the text of a paragraph, and `content` is `'none'`  | An element between blocks, and an empty paragraph after it for the cursor.  |
+| There is other text in the line, or `content` is `'inline'`        | An element in the line. The cursor goes after it.                           |
+
+The element gets the default values of `props`, as with `insertMdxJsxCommand`. Nothing happens in a code block or in inline code.
+
+An inline element that is alone on its line is read back as an element between blocks, since that is how MDX reads it. The markdown stays the same.
+
+A component with the name `br` and no default props is not made from a `<br />` that is alone in its line. The editor writes an empty paragraph as `<br />`, and reads that element back as an empty paragraph, so the tag stays text.
+
+@insertMdxJsxInputRule
 
 ## Text That Is Not Valid MDX
 

@@ -1,4 +1,8 @@
-import type { MdxJsxAttributeNode, MdxPropValue } from './types'
+import type {
+  MdxComponentSpec,
+  MdxJsxAttributeNode,
+  MdxPropValue,
+} from './types'
 
 interface RawAttribute {
   type?: unknown
@@ -93,6 +97,20 @@ export function propToAttribute(
       value: value.expression,
     },
   }
+}
+
+/// @internal
+/// The attributes of a new element of a component: one for each prop
+/// that has a default value, in the order of `props`. No attributes for
+/// a component that is not known.
+export function defaultAttributesOf(
+  spec: MdxComponentSpec | undefined
+): MdxJsxAttributeNode[] {
+  return Object.entries(spec?.props ?? {}).flatMap(([name, propSpec]) =>
+    propSpec.default === undefined
+      ? []
+      : [propToAttribute(name, propSpec.default)]
+  )
 }
 
 /// Make the attributes of a JSX node from the values of props.

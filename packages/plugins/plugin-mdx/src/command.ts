@@ -7,7 +7,7 @@ import { $command } from '@milkdown/utils'
 import type { MdxJsxAttributeNode, MdxPropValue } from './types'
 
 import { withMeta } from './__internal__/with-meta'
-import { mergeProps, propToAttribute } from './attributes'
+import { defaultAttributesOf, mergeProps } from './attributes'
 import { componentSpecOf, mdxComponentsConfig } from './config'
 import { mdxJsxFlowSchema, mdxJsxTextSchema } from './schema'
 
@@ -44,13 +44,7 @@ export const insertMdxJsxCommand = $command(
     const content = spec?.content ?? 'block'
     const inline = payload.inline ?? content === 'inline'
 
-    const attributes =
-      payload.attributes ??
-      Object.entries(spec?.props ?? {}).flatMap(([prop, propSpec]) =>
-        propSpec.default === undefined
-          ? []
-          : [propToAttribute(prop, propSpec.default)]
-      )
+    const attributes = payload.attributes ?? defaultAttributesOf(spec)
 
     let node: Node
     if (inline) {
