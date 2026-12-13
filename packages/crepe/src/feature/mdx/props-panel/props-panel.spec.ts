@@ -34,25 +34,29 @@ const Badge: MdxComponentSpec = {
   props: { kind: { type: 'enum', options: ['a', 'b'], required: true } },
 }
 
-const editors: CrepeBuilder[] = []
+/// The editors of one suite. Each one is destroyed after its test. It
+/// gives the function that creates an editor.
+function useEditors() {
+  const editors: CrepeBuilder[] = []
 
-afterEach(async () => {
-  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
-  document.body.replaceChildren()
-})
+  afterEach(async () => {
+    await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+    document.body.replaceChildren()
+  })
 
-async function create(
-  markdown: string,
-  components: Record<string, MdxComponentSpec> = { Card, Plain, Badge }
-) {
-  const root = document.createElement('div')
-  document.body.append(root)
-  const builder = new CrepeBuilder({ root, defaultValue: markdown })
-  builder.addFeature(mdx, { components })
-  editors.push(builder)
-  await builder.create()
-  const view = builder.editor.ctx.get(editorViewCtx)
-  return { builder, view }
+  return async (
+    markdown: string,
+    components: Record<string, MdxComponentSpec> = { Card, Plain, Badge }
+  ) => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const builder = new CrepeBuilder({ root, defaultValue: markdown })
+    builder.addFeature(mdx, { components })
+    editors.push(builder)
+    await builder.create()
+    const view = builder.editor.ctx.get(editorViewCtx)
+    return { builder, view }
+  }
 }
 
 function posOf(view: EditorView, text: string) {
@@ -132,6 +136,8 @@ const card = (attributes: string, content = 'Body') =>
   `<Card${attributes}>\n  ${content}\n</Card>\n`
 
 describe('target picking', () => {
+  const create = useEditors()
+
   test('the element that is node selected', async () => {
     const { view, builder } = await create(card(' title="a"'))
     const pos = jsxPos(view, 'Card')
@@ -227,6 +233,8 @@ describe('target picking', () => {
 })
 
 describe('the form', () => {
+  const create = useEditors()
+
   test('is closed for each new element, and the button toggles it', async () => {
     const { view } = await create(`${card('')}\n${card('', 'Second')}`)
     await cursorAt(view, 'Body')
@@ -339,6 +347,8 @@ describe('the form', () => {
 })
 
 describe('writing the props', () => {
+  const create = useEditors()
+
   test('each field type', async () => {
     const { view, builder } = await create(card(''))
     await cursorAt(view, 'Body')
@@ -552,6 +562,8 @@ describe('writing the props', () => {
 })
 
 describe('changes to the document', () => {
+  const create = useEditors()
+
   test('the panel survives a view that is made again', async () => {
     const render = vi.fn<MdxComponentRender>(() => {
       const dom = document.createElement('div')
@@ -625,6 +637,8 @@ describe('changes to the document', () => {
 })
 
 describe('the expression check', () => {
+  const create = useEditors()
+
   test('accepts and rejects an attribute value', async () => {
     const { builder } = await create('')
     const { ctx } = builder.editor
