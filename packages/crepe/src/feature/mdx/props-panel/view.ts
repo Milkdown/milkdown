@@ -1,0 +1,236 @@
+import type { Ctx } from '@milkdown/kit/ctx'
+import type { PluginKey, PluginView } from '@milkdown/kit/prose/state'
+import type { EditorView } from '@milkdown/kit/prose/view'
+
+import { commandsCtx } from '@milkdown/kit/core'
+import {
+  attributesToProps,
+  mdxComponentsConfig,
+  updateMdxJsxAttributesCommand,
+  type MdxJsxAttributeNode,
+} from '@milkdown/kit/plugin/mdx'
+import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
+import { closeHistory } from '@milkdown/kit/prose/history'
+import { createApp, shallowRef, type App, type ShallowRef } from 'vue'
+
+import type { FieldCommit, FieldInput, PropField } from './fields'
+import type { TargetState, PropsTarget } from './target'
+
+import { isValidMdxExpression } from '../expression'
+import { PropsPanel, type MdxPropsPanelConfig } from './component'
+import { commitField, readFields } from './fields'
+import { targetAt } from './target'
+
+/// What the component shows.
+export interface PanelState {
+  /// Changes when the panel is for another element.
+  serial: number
+  label: string
+  open: boolean
+  fields: PropField[]
+}
+
+const propsOf = (target: PropsTarget) =>
+  attributesToProps(target.node.attrs.attributes as MdxJsxAttributeNode[]).props
+
+/// The panel for the props of the JSX element that the selection is on.
+export class MdxPropsPanelView implements PluginView {
+  readonly #ctx: Ctx
+  readonly #view: EditorView
+  readonly #key: PluginKey<TargetState>
+  readonly #content: HTMLElement
+  readonly #provider: TooltipProvider
+  readonly #app: App
+  readonly #state: ShallowRef<PanelState | null> = shallowRef(null)
+  #serial = -1
+  #open = false
+  #frame = 0
+
+  constructor(
+    ctx: Ctx,
+    view: EditorView,
+    key: PluginKey<TargetState>,
+    config: MdxPropsPanelConfig
+  ) {
+    this.#ctx = ctx
+    this.#view = view
+    this.#key = key
+
+    const content = document.createElement('div')
+    content.className = 'milkdown-mdx-props-panel'
+    this.#content = content
+    this.#app = createApp(PropsPanel, {
+      config,
+      state: this.#state,
+      hasFocus: this.#hasFocus,
+      onToggle: this.#toggle,
+      onCommit: this.#commit,
+      onClose: this.#closeAndFocus,
+    })
+    this.#app.mount(content)
+
+    // The panel is placed by hand, next to the element and not at the
+    // selection, so the provider never decides to show it.
+    this.#provider = new TooltipProvider({
+      content,
+      debounce: 0,
+      offset: 4,
+      shouldShow: () => false,
+      floatingUIOptions: { placement: 'top-end' },
+    })
+    this.#provider.update(view)
+
+    view.dom.addEventListener('focus', this.#onFocusChange)
+    view.dom.addEventListener('blur', this.#onFocusChange)
+    content.addEventListener('focusout', this.#onFocusChange)
+
+    this.#render()
+  }
+
+  /// Whether the focus is in the panel.
+  #hasFocus = () => this.#content.contains(document.activeElement)
+
+  #target(): PropsTarget | null {
+    const view = this.#view
+    if (!view.editable) return null
+    const { pos } = this.#key.getState(view.state) ?? {}
+    if (pos == null) return null
+    const config = this.#ctx.get(mdxComponentsConfig.key)
+    return targetAt(pos, view.state.doc.nodeAt(pos), config)
+  }
+
+  #render = () => {
+    const view = this.#view
+    const target = this.#target()
+    // A panel that shows is hidden by `#onFocusChange` when the focus
+    // leaves. While the focus moves from one field to the next, no
+    // element has it, and a change written on blur must not hide the
+    // panel then.
+    const focused =
+      this.#state.value != null || view.hasFocus() || this.#hasFocus()
+    if (!target || !focused) {
+      this.#hide()
+      return
+    }
+
+    const { serial } = this.#key.getState(view.state)!
+    // Every element starts with the form closed.
+    if (serial !== this.#serial) this.#open = false
+    this.#serial = serial
+
+    this.#state.value = {
+      serial,
+      label: target.spec.label ?? target.name,
+      open: this.#open,
+      fields: readFields(target.spec, propsOf(target)),
+    }
+
+    const { pos } = target
+    // The view of the element may be made again, so the element is found
+    // by its position each time.
+    this.#provider.show(
+      {
+        getBoundingClientRect: () => {
+          const dom = view.nodeDOM(pos)
+          return dom instanceof HTMLElement
+            ? dom.getBoundingClientRect()
+            : new DOMRect()
+        },
+      },
+      view
+    )
+  }
+
+  #hide() {
+    const hadFocus = this.#hasFocus()
+    this.#open = false
+    this.#serial = -1
+    this.#state.value = null
+    this.#provider.hide()
+    // The element is gone while the focus was in the form.
+    if (hadFocus) this.#view.focus()
+  }
+
+  // The panel shows while the editor or the panel has the focus. The
+  // focus moves from one to the other in two events, so it is read once
+  // both are done.
+  #onFocusChange = () => {
+    cancelAnimationFrame(this.#frame)
+    this.#frame = requestAnimationFrame(() => {
+      const shown = this.#state.value != null
+      const focused = this.#view.hasFocus() || this.#hasFocus()
+      if (shown && !focused) this.#hide()
+      else if (!shown && focused) this.#render()
+    })
+  }
+
+  #toggle = () => {
+    if (!this.#state.value) return
+    this.#open = !this.#open
+    this.#render()
+  }
+
+  /// Whether the form is open.
+  get open() {
+    return this.#state.value?.open ?? false
+  }
+
+  /// Close the form, and give the focus back to the editor when it was in
+  /// the panel.
+  close = () => {
+    if (!this.#open) return
+    const hadFocus = this.#hasFocus()
+    this.#open = false
+    this.#render()
+    if (hadFocus) this.#view.focus()
+  }
+
+  #closeAndFocus = () => {
+    this.#open = false
+    this.#render()
+    this.#view.focus()
+  }
+
+  #commit = (name: string, input: FieldInput): FieldCommit => {
+    const view = this.#view
+    // The document may have changed since the form was drawn, so the
+    // element and its value are read again.
+    const target = this.#target()
+    if (!target || !Object.hasOwn(target.props, name)) return { kind: 'skip' }
+    const props = propsOf(target)
+    const current = Object.hasOwn(props, name) ? props[name] : undefined
+    const field = readFields(target.spec, props).find(
+      (field) => field.name === name
+    )!
+    const result = commitField(field, input, current, (source) =>
+      isValidMdxExpression(this.#ctx, source, 'attribute')
+    )
+    if (result.kind !== 'write') return result
+
+    const command = this.#ctx
+      .get(commandsCtx)
+      .get(updateMdxJsxAttributesCommand.key)
+    // Each change is a step of its own in the history, apart from what
+    // was typed before it and what is typed after it.
+    command({ pos: target.pos, props: { [name]: result.value } })(
+      view.state,
+      (tr) => view.dispatch(closeHistory(tr))
+    )
+    view.dispatch(closeHistory(view.state.tr))
+    return result
+  }
+
+  update = () => {
+    this.#render()
+  }
+
+  destroy = () => {
+    cancelAnimationFrame(this.#frame)
+    this.#view.dom.removeEventListener('focus', this.#onFocusChange)
+    this.#view.dom.removeEventListener('blur', this.#onFocusChange)
+    this.#content.removeEventListener('focusout', this.#onFocusChange)
+    this.#app.unmount()
+    this.#provider.destroy()
+    this.#content.remove()
+  }
+}

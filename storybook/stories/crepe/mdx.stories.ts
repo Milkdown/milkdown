@@ -69,6 +69,40 @@ const mdxConfig: MdxFeatureConfig = {
         return { dom, update }
       },
     },
+    // A component with a prop of each type. Its view has no `update`, so
+    // the editor makes it again when a prop changes.
+    Profile: {
+      content: 'none',
+      label: 'Profile',
+      description: 'A card with a prop of each type.',
+      props: {
+        name: { type: 'string', label: 'Name', default: 'Anonymous' },
+        age: { type: 'number', label: 'Age' },
+        verified: { type: 'boolean', label: 'Verified' },
+        size: {
+          type: 'enum',
+          label: 'Size',
+          options: ['small', 'medium', 'large'],
+          default: 'medium',
+        },
+        onFollow: { type: 'expression', label: 'On follow' },
+      },
+      render: ({ props }) => {
+        const dom = document.createElement('div')
+        dom.style.margin = '8px 0'
+        dom.style.padding = '12px 16px'
+        dom.style.borderRadius = '4px'
+        dom.style.background = 'var(--crepe-color-surface)'
+        dom.style.color = 'var(--crepe-color-on-surface)'
+        const name = typeof props.name === 'string' ? props.name : 'Anonymous'
+        const age =
+          typeof props.age === 'object' ? `, ${props.age.expression}` : ''
+        const verified = props.verified === true ? ' ✓' : ''
+        const size = typeof props.size === 'string' ? props.size : 'medium'
+        dom.textContent = `${name}${age}${verified} (${size})`
+        return { dom }
+      },
+    },
     Kbd: {
       content: 'inline',
       label: 'Keyboard key',
@@ -98,6 +132,11 @@ Type \`/\` in an empty line to insert one of the components.
 </Callout>
 
 <Chart kind="line" />
+
+Click a component to see its props. The button next to its name opens a
+form for them.
+
+<Profile name="Ada" age={36} verified size="large" onFollow={() => follow('ada')} />
 
 Press <Kbd>Ctrl</Kbd> and <Kbd>K</Kbd>. One plus one is {1 + 1}.
 

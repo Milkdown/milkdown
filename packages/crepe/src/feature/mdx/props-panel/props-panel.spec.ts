@@ -1,0 +1,677 @@
+import type { EditorView } from '@milkdown/kit/prose/view'
+
+import { editorViewCtx, parserCtx } from '@milkdown/kit/core'
+import {
+  mdxComponentsConfig,
+  type MdxComponentRender,
+} from '@milkdown/kit/plugin/mdx'
+import { undo, undoDepth } from '@milkdown/kit/prose/history'
+import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { nextTick } from 'vue'
+
+import type { MdxComponentSpec } from '../index'
+
+import { CrepeBuilder } from '../../../core'
+import { isValidMdxExpression } from '../expression'
+import { mdx } from '../index'
+import { closestJsx, findPropsTarget } from './target'
+
+const Card: MdxComponentSpec = {
+  content: 'block',
+  label: 'Card box',
+  props: {
+    title: { type: 'string', default: 'Hello', label: 'Title' },
+    count: { type: 'number' },
+    open: { type: 'boolean' },
+    tone: { type: 'enum', options: ['info', 'warning'], default: 'info' },
+    onPick: { type: 'expression' },
+  },
+}
+const Plain: MdxComponentSpec = { content: 'block' }
+const Badge: MdxComponentSpec = {
+  content: 'inline',
+  props: { kind: { type: 'enum', options: ['a', 'b'], required: true } },
+}
+
+const editors: CrepeBuilder[] = []
+
+afterEach(async () => {
+  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+  document.body.replaceChildren()
+})
+
+async function create(
+  markdown: string,
+  components: Record<string, MdxComponentSpec> = { Card, Plain, Badge }
+) {
+  const root = document.createElement('div')
+  document.body.append(root)
+  const builder = new CrepeBuilder({ root, defaultValue: markdown })
+  builder.addFeature(mdx, { components })
+  editors.push(builder)
+  await builder.create()
+  const view = builder.editor.ctx.get(editorViewCtx)
+  return { builder, view }
+}
+
+function posOf(view: EditorView, text: string) {
+  let pos = -1
+  view.state.doc.descendants((node, at) => {
+    if (pos >= 0) return false
+    if (node.isText && node.text!.includes(text))
+      pos = at + node.text!.indexOf(text)
+    return pos < 0
+  })
+  if (pos < 0) throw new Error(`No text ${text}`)
+  return pos
+}
+
+function jsxPos(view: EditorView, name: string, nth = 0) {
+  let pos = -1
+  let seen = 0
+  view.state.doc.descendants((node, at) => {
+    if (pos >= 0) return false
+    if (node.attrs.name === name && seen++ === nth) pos = at
+    return pos < 0
+  })
+  return pos
+}
+
+async function cursorAt(view: EditorView, text: string) {
+  view.focus()
+  const pos = posOf(view, text)
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+  )
+  await nextTick()
+}
+
+const panel = () =>
+  document.querySelector<HTMLElement>('.milkdown-mdx-props-panel')!
+const label = () => panel().querySelector('.mdx-props-label')?.textContent
+const shown = () => panel().dataset.show === 'true'
+const editButton = () =>
+  panel().querySelector<HTMLButtonElement>('.mdx-props-edit')!
+const field = (name: string) =>
+  panel().querySelector<HTMLElement>(`.mdx-prop-field[data-name="${name}"]`)
+const control = <T extends HTMLElement = HTMLInputElement>(name: string) =>
+  field(name)!.querySelector<T>('input, select')!
+
+async function openForm() {
+  editButton().click()
+  await nextTick()
+}
+
+async function type(name: string, text: string, how: 'blur' | 'enter') {
+  const input = control(name)
+  input.focus()
+  input.value = text
+  input.dispatchEvent(new Event('input'))
+  if (how === 'enter')
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+  else input.dispatchEvent(new FocusEvent('blur'))
+  await nextTick()
+}
+
+async function choose(name: string, value: string) {
+  const select = control<HTMLSelectElement>(name)
+  select.value = value
+  select.dispatchEvent(new Event('change'))
+  await nextTick()
+}
+
+async function toggle(name: string) {
+  control(name).click()
+  await nextTick()
+}
+
+const card = (attributes: string, content = 'Body') =>
+  `<Card${attributes}>\n  ${content}\n</Card>\n`
+
+describe('target picking', () => {
+  test('the element that is node selected', async () => {
+    const { view, builder } = await create(card(' title="a"'))
+    const pos = jsxPos(view, 'Card')
+    view.dispatch(
+      view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos))
+    )
+    const config = builder.editor.ctx.get(mdxComponentsConfig.key)
+    expect(findPropsTarget(view.state, config, true)).toMatchObject({
+      pos,
+      name: 'Card',
+    })
+  })
+
+  test('the element around the cursor', async () => {
+    const { view, builder } = await create(card(''))
+    await cursorAt(view, 'Body')
+    const config = builder.editor.ctx.get(mdxComponentsConfig.key)
+    expect(findPropsTarget(view.state, config, true)?.name).toBe('Card')
+    expect(shown()).toBe(true)
+    expect(label()).toBe('Card box')
+  })
+
+  test('the closest element wins', async () => {
+    const markdown =
+      '<Plain>\n  <Card>\n    Inner\n  </Card>\n\n  Outer\n</Plain>\n'
+    const { view, builder } = await create(markdown)
+    const config = builder.editor.ctx.get(mdxComponentsConfig.key)
+
+    await cursorAt(view, 'Inner')
+    expect(findPropsTarget(view.state, config, true)?.name).toBe('Card')
+    expect(shown()).toBe(true)
+
+    // The closest element has no props, so there is no panel. The one
+    // around it does not count.
+    await cursorAt(view, 'Outer')
+    expect(closestJsx(view.state)?.node.attrs.name).toBe('Plain')
+    expect(findPropsTarget(view.state, config, true)).toBeNull()
+    expect(shown()).toBe(false)
+  })
+
+  test('the closest element of an inline component', async () => {
+    const { view } = await create('Press <Badge kind="a">key</Badge> now\n')
+    await cursorAt(view, 'key')
+    expect(shown()).toBe(true)
+    expect(label()).toBe('Badge')
+  })
+
+  test('nothing for a component that is not known', async () => {
+    const { view, builder } = await create('<Other>\n  Body\n</Other>\n')
+    await cursorAt(view, 'Body')
+    const config = builder.editor.ctx.get(mdxComponentsConfig.key)
+    expect(closestJsx(view.state)).not.toBeNull()
+    expect(findPropsTarget(view.state, config, true)).toBeNull()
+    expect(shown()).toBe(false)
+  })
+
+  test('nothing for a component without props', async () => {
+    const { view } = await create('<Plain>\n  Body\n</Plain>\n')
+    await cursorAt(view, 'Body')
+    expect(shown()).toBe(false)
+  })
+
+  test('nothing outside an element', async () => {
+    const { view } = await create(`Before\n\n${card('')}`)
+    await cursorAt(view, 'Before')
+    expect(shown()).toBe(false)
+  })
+
+  test('nothing in a read-only editor', async () => {
+    const { view, builder } = await create(card(''))
+    const config = builder.editor.ctx.get(mdxComponentsConfig.key)
+    builder.setReadonly(true)
+    await cursorAt(view, 'Body')
+    expect(findPropsTarget(view.state, config, false)).toBeNull()
+    expect(shown()).toBe(false)
+  })
+
+  test('nothing while the editor does not have the focus', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    expect(shown()).toBe(true)
+    view.dom.blur()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(shown()).toBe(false)
+  })
+
+  test('the panel does not take the focus when it shows', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    expect(shown()).toBe(true)
+    expect(view.hasFocus()).toBe(true)
+  })
+})
+
+describe('the form', () => {
+  test('is closed for each new element, and the button toggles it', async () => {
+    const { view } = await create(`${card('')}\n${card('', 'Second')}`)
+    await cursorAt(view, 'Body')
+    expect(panel().querySelector('form')).toBeNull()
+    expect(editButton().getAttribute('aria-expanded')).toBe('false')
+
+    await openForm()
+    expect(panel().querySelector('form')).not.toBeNull()
+    expect(editButton().getAttribute('aria-expanded')).toBe('true')
+
+    // Typing in the element keeps the form open.
+    view.dispatch(view.state.tr.insertText('x'))
+    await nextTick()
+    expect(panel().querySelector('form')).not.toBeNull()
+
+    await cursorAt(view, 'Second')
+    expect(panel().querySelector('form')).toBeNull()
+
+    await openForm()
+    await openForm()
+    expect(panel().querySelector('form')).toBeNull()
+  })
+
+  test('has a field with a label for each prop, in order', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const fields = [...panel().querySelectorAll('.mdx-prop-field')]
+    expect(fields.map((field) => field.getAttribute('data-name'))).toEqual([
+      'title',
+      'count',
+      'open',
+      'tone',
+      'onPick',
+    ])
+    for (const field of fields) {
+      const control = field.querySelector('input, select')!
+      const label = field.querySelector('label')!
+      expect(label.htmlFor).toBe(control.id)
+    }
+    expect(fields[0]!.querySelector('label')!.textContent).toBe('Title')
+    expect(control('title').placeholder).toBe('Hello')
+    expect(control('title').value).toBe('')
+  })
+
+  test('closes with Escape and gives the focus back to the editor', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    const selection = view.state.selection
+    await openForm()
+    control('title').focus()
+    expect(view.hasFocus()).toBe(false)
+
+    control('title').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    )
+    await nextTick()
+    expect(panel().querySelector('form')).toBeNull()
+    expect(view.hasFocus()).toBe(true)
+    expect(view.state.selection.eq(selection)).toBe(true)
+  })
+
+  test('stays open while the focus is in it', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+    control('title').focus()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(view.hasFocus()).toBe(false)
+    expect(shown()).toBe(true)
+    expect(panel().querySelector('form')).not.toBeNull()
+  })
+
+  test('the button closes the form from a field and writes the field', async () => {
+    const { view, builder } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const title = control('title')
+    title.focus()
+    title.value = 'Hi'
+    title.dispatchEvent(new Event('input'))
+
+    await openForm()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(builder.getMarkdown()).toBe(card(' title="Hi"'))
+    expect(panel().querySelector('form')).toBeNull()
+    expect(shown()).toBe(true)
+    expect(document.activeElement).toBe(editButton())
+  })
+
+  test('the button used from the keyboard moves the focus to the form', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    editButton().focus()
+    await openForm()
+    await nextTick()
+    expect(document.activeElement).toBe(control('title'))
+  })
+
+  test('closes with Escape in the editor', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+    view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    )
+    await nextTick()
+    expect(panel().querySelector('form')).toBeNull()
+  })
+})
+
+describe('writing the props', () => {
+  test('each field type', async () => {
+    const { view, builder } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+
+    await type('title', 'Hi', 'blur')
+    expect(builder.getMarkdown()).toBe(card(' title="Hi"'))
+
+    await type('count', '3', 'enter')
+    expect(builder.getMarkdown()).toBe(card(' title="Hi" count={3}'))
+
+    await toggle('open')
+    expect(builder.getMarkdown()).toBe(card(' title="Hi" count={3} open'))
+
+    await choose('tone', 'warning')
+    expect(builder.getMarkdown()).toBe(
+      card(' title="Hi" count={3} open tone="warning"')
+    )
+
+    await type('onPick', '() => pick(1)', 'enter')
+    expect(builder.getMarkdown()).toBe(
+      card(' title="Hi" count={3} open tone="warning" onPick={() => pick(1)}')
+    )
+
+    // Removing.
+    await toggle('open')
+    await type('title', '', 'blur')
+    await choose('tone', '')
+    await type('count', '', 'enter')
+    await type('onPick', '', 'enter')
+    expect(builder.getMarkdown()).toBe(card(''))
+  })
+
+  test('the form shows the new values and keeps the focus', async () => {
+    const { view } = await create(card(' count={2}'))
+    await cursorAt(view, 'Body')
+    await openForm()
+    expect(control('count').value).toBe('2')
+    await type('count', '5', 'enter')
+    expect(control('count').value).toBe('5')
+    expect(document.activeElement).toBe(control('count'))
+  })
+
+  test('moving the focus to the next field writes and keeps the form', async () => {
+    const { view, builder } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const title = control('title')
+    title.focus()
+    title.value = 'Hi'
+    title.dispatchEvent(new Event('input'))
+    control('count').focus()
+    await nextTick()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    expect(builder.getMarkdown()).toBe(card(' title="Hi"'))
+    expect(shown()).toBe(true)
+    expect(document.activeElement).toBe(control('count'))
+  })
+
+  test('nothing is dispatched when nothing changed', async () => {
+    const { view } = await create(card(' title="a"'))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const dispatch = vi.spyOn(view, 'dispatch')
+    await type('title', 'a', 'blur')
+    await type('count', '', 'enter')
+    const input = control('title')
+    input.focus()
+    input.dispatchEvent(new FocusEvent('blur'))
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  test('an expression that is not valid is not written', async () => {
+    const { view, builder } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const before = view.state.doc
+    await type('onPick', 'a +', 'enter')
+    expect(view.state.doc).toBe(before)
+    expect(control('onPick').value).toBe('a +')
+    expect(control('onPick').getAttribute('aria-invalid')).toBe('true')
+    expect(field('onPick')!.classList.contains('invalid')).toBe(true)
+    expect(field('onPick')!.textContent).toContain('not valid')
+
+    // An expression that would close the braces early is not valid.
+    await type('onPick', 'a} b={c', 'enter')
+    expect(builder.getMarkdown()).toBe(card(''))
+
+    await type('onPick', 'a + 1', 'enter')
+    expect(builder.getMarkdown()).toBe(card(' onPick={a + 1}'))
+    expect(control('onPick').getAttribute('aria-invalid')).toBeNull()
+  })
+
+  test('each change is one step of the history', async () => {
+    const { view, builder } = await create(card(''))
+    await cursorAt(view, 'Body')
+    view.dispatch(view.state.tr.insertText('x'))
+    await openForm()
+    const depth = undoDepth(view.state)
+
+    await type('title', 'Hi', 'blur')
+    await toggle('open')
+    await choose('tone', 'warning')
+    expect(undoDepth(view.state)).toBe(depth + 3)
+
+    undo(view.state, view.dispatch)
+    expect(builder.getMarkdown()).toBe(card(' title="Hi" open', 'xBody'))
+    undo(view.state, view.dispatch)
+    expect(builder.getMarkdown()).toBe(card(' title="Hi"', 'xBody'))
+    undo(view.state, view.dispatch)
+    expect(builder.getMarkdown()).toBe(card('', 'xBody'))
+  })
+
+  test('other attributes and spreads stay where they are', async () => {
+    const { view, builder } = await create(
+      card(' data-x="1" title="a" {...rest} other={b}')
+    )
+    await cursorAt(view, 'Body')
+    await openForm()
+    expect(field('data-x')).toBeNull()
+
+    await type('title', 'b', 'blur')
+    await toggle('open')
+    expect(builder.getMarkdown()).toBe(
+      card(' data-x="1" title="b" {...rest} other={b} open')
+    )
+    await type('title', '', 'blur')
+    expect(builder.getMarkdown()).toBe(
+      card(' data-x="1" {...rest} other={b} open')
+    )
+  })
+
+  test('a required enum has no empty choice', async () => {
+    const { view, builder } = await create(
+      'Press <Badge kind="a">key</Badge>\n'
+    )
+    await cursorAt(view, 'key')
+    await openForm()
+    const select = control<HTMLSelectElement>('kind')
+    expect([...select.options].map((option) => option.value)).toEqual([
+      'a',
+      'b',
+    ])
+    await choose('kind', 'b')
+    expect(builder.getMarkdown()).toBe('Press <Badge kind="b">key</Badge>\n')
+  })
+
+  test('a required enum that is absent shows no value', async () => {
+    const { view } = await create('Press <Badge>key</Badge>\n')
+    await cursorAt(view, 'key')
+    await openForm()
+    const select = control<HTMLSelectElement>('kind')
+    expect(select.value).toBe('')
+    expect(select.options[0]!.disabled).toBe(true)
+  })
+
+  test('a required number refuses to be empty', async () => {
+    const { view, builder } = await create(card(' count={2}'), {
+      Card: {
+        content: 'block',
+        props: { count: { type: 'number', required: true } },
+      },
+    })
+    await cursorAt(view, 'Body')
+    await openForm()
+    await type('count', '', 'enter')
+    expect(builder.getMarkdown()).toBe(card(' count={2}'))
+    expect(field('count')!.classList.contains('invalid')).toBe(true)
+    expect(field('count')!.textContent).toContain('required')
+  })
+
+  test('a mismatch is kept until it is edited', async () => {
+    const markdown = card(' title={t("a")} count="x" open="yes" tone="other"')
+    const { view, builder } = await create(markdown)
+    await cursorAt(view, 'Body')
+    await openForm()
+
+    for (const name of ['title', 'count', 'open', 'tone']) {
+      expect(field(name)!.classList.contains('mismatch')).toBe(true)
+      expect(field(name)!.textContent).toContain('kept as written')
+      expect(control(name).tagName).toBe('INPUT')
+      expect(control(name).type).toBe('text')
+    }
+    expect(control('title').value).toBe('t("a")')
+    expect(control('count').value).toBe('"x"')
+
+    // A blur without a change writes nothing.
+    await type('tone', '"other"', 'blur')
+    expect(builder.getMarkdown()).toBe(markdown)
+
+    // Another field does not touch it.
+    await type('onPick', 'go', 'enter')
+    expect(builder.getMarkdown()).toBe(
+      card(' title={t("a")} count="x" open="yes" tone="other" onPick={go}')
+    )
+
+    // A literal of the type makes it a usual field again.
+    await type('open', 'true', 'enter')
+    expect(builder.getMarkdown()).toBe(
+      card(' title={t("a")} count="x" open tone="other" onPick={go}')
+    )
+    expect(control('open').type).toBe('checkbox')
+
+    await type('tone', '"info"', 'enter')
+    expect(builder.getMarkdown()).toBe(
+      card(' title={t("a")} count="x" open tone="info" onPick={go}')
+    )
+    expect(control('tone').tagName).toBe('SELECT')
+  })
+})
+
+describe('changes to the document', () => {
+  test('the panel survives a view that is made again', async () => {
+    const render = vi.fn<MdxComponentRender>(() => {
+      const dom = document.createElement('div')
+      const contentDOM = document.createElement('div')
+      dom.append(contentDOM)
+      return { dom, contentDOM }
+    })
+    const { view, builder } = await create(card(''), {
+      Card: { ...Card, render },
+    })
+    await cursorAt(view, 'Body')
+    await openForm()
+    const calls = render.mock.calls.length
+    const domBefore = view.nodeDOM(jsxPos(view, 'Card'))
+
+    await type('title', 'Hi', 'enter')
+    expect(render.mock.calls.length).toBe(calls + 1)
+    expect(view.nodeDOM(jsxPos(view, 'Card'))).not.toBe(domBefore)
+    expect(shown()).toBe(true)
+    expect(panel().querySelector('form')).not.toBeNull()
+    expect(document.activeElement).toBe(control('title'))
+
+    await type('count', '7', 'enter')
+    expect(builder.getMarkdown()).toBe(card(' title="Hi" count={7}'))
+  })
+
+  test('a change from elsewhere is read again, and a stale position is not written', async () => {
+    const { view, builder } = await create(card(' title="a"'))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const input = control('title')
+    input.focus()
+
+    // Something else puts a block before the element and changes the title.
+    const paragraph = view.state.schema.nodes.paragraph!.create(
+      null,
+      view.state.schema.text('Before')
+    )
+    view.dispatch(view.state.tr.insert(0, paragraph))
+    const pos = jsxPos(view, 'Card')
+    const node = view.state.doc.nodeAt(pos)!
+    view.dispatch(
+      view.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        attributes: [{ type: 'mdxJsxAttribute', name: 'title', value: 'z' }],
+      })
+    )
+    await nextTick()
+    expect(panel().querySelector('form')).not.toBeNull()
+    expect(control('title').value).toBe('z')
+
+    await type('title', 'b', 'enter')
+    expect(builder.getMarkdown()).toBe(`Before\n\n${card(' title="b"')}`)
+  })
+
+  test('the panel closes when the element is gone', async () => {
+    const { view, builder } = await create(`Before\n\n${card('')}`)
+    await cursorAt(view, 'Body')
+    await openForm()
+    control('title').focus()
+
+    const pos = jsxPos(view, 'Card')
+    const node = view.state.doc.nodeAt(pos)!
+    view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize))
+    await nextTick()
+    expect(shown()).toBe(false)
+    expect(panel().querySelector('form')).toBeNull()
+    expect(view.hasFocus()).toBe(true)
+    expect(builder.getMarkdown()).toBe('Before\n')
+  })
+})
+
+describe('the expression check', () => {
+  test('accepts and rejects an attribute value', async () => {
+    const { builder } = await create('')
+    const { ctx } = builder.editor
+    expect(isValidMdxExpression(ctx, '1', 'attribute')).toBe(true)
+    expect(isValidMdxExpression(ctx, ' a + b ', 'attribute')).toBe(true)
+    expect(isValidMdxExpression(ctx, '{ a: "}" }', 'attribute')).toBe(true)
+    expect(isValidMdxExpression(ctx, '() => {\ngo()\n}', 'attribute')).toBe(
+      true
+    )
+    // The parser takes the indent of a line away, so the source would
+    // not come back the same.
+    expect(isValidMdxExpression(ctx, '() => {\n  go()\n}', 'attribute')).toBe(
+      false
+    )
+    expect(isValidMdxExpression(ctx, 'a +', 'attribute')).toBe(false)
+    expect(isValidMdxExpression(ctx, '', 'attribute')).toBe(false)
+    expect(isValidMdxExpression(ctx, 'a} b={c', 'attribute')).toBe(false)
+    expect(isValidMdxExpression(ctx, 'a}', 'attribute')).toBe(false)
+    expect(isValidMdxExpression(ctx, '"a', 'attribute')).toBe(false)
+  })
+
+  test('accepts and rejects a text expression', async () => {
+    const { builder } = await create('')
+    const { ctx } = builder.editor
+    expect(isValidMdxExpression(ctx, '1 + 1', 'text')).toBe(true)
+    expect(isValidMdxExpression(ctx, 'props.value', 'text')).toBe(true)
+    expect(isValidMdxExpression(ctx, '', 'text')).toBe(true)
+    expect(isValidMdxExpression(ctx, 'a +', 'text')).toBe(false)
+    expect(isValidMdxExpression(ctx, 'a} {b', 'text')).toBe(false)
+    expect(isValidMdxExpression(ctx, 'a}', 'text')).toBe(false)
+  })
+
+  test('does not touch the document or the parser', async () => {
+    const markdown = `Text {x}\n\n${card(' title="a"')}`
+    const { view, builder } = await create(markdown)
+    const { ctx } = builder.editor
+    const state = view.state
+    const dispatch = vi.spyOn(view, 'dispatch')
+
+    for (const source of ['1', 'a +', 'a}', '{', '"x"'])
+      for (const place of ['attribute', 'text'] as const)
+        isValidMdxExpression(ctx, source, place)
+
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(view.state).toBe(state)
+    expect(builder.getMarkdown()).toBe(markdown)
+    // The parser reads a document the same way after the checks.
+    expect(ctx.get(parserCtx)(markdown).eq(state.doc)).toBe(true)
+  })
+})

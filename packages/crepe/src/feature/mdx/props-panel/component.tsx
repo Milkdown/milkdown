@@ -1,0 +1,285 @@
+import { Icon } from '@milkdown/kit/component'
+import clsx from 'clsx'
+import {
+  defineComponent,
+  h,
+  nextTick,
+  ref,
+  watch,
+  type PropType,
+  type ShallowRef,
+} from 'vue'
+
+import type { FieldCommit, FieldInput, PropField } from './fields'
+import type { PanelState } from './view'
+
+import { keepAlive } from '../../../utils/keep-alive'
+
+keepAlive(h)
+
+/// The icon and the texts of the panel for the props of an element.
+export interface MdxPropsPanelConfig {
+  /// The icon of the button that opens the form.
+  editIcon: string
+  /// The name of the button that opens the form. A screen reader reads
+  /// it, and it is the title of the button.
+  editLabel: string
+  /// The message of a field whose expression is not valid.
+  invalidText: string
+  /// The message of a required field that is empty.
+  requiredText: string
+  /// The message of a field whose value does not fit the type of the
+  /// prop. The value is kept as it is written.
+  mismatchText: string
+}
+
+type Commit = (name: string, input: FieldInput) => FieldCommit
+
+const FieldView = defineComponent({
+  props: {
+    field: { type: Object as PropType<PropField>, required: true },
+    id: { type: String, required: true },
+    config: { type: Object as PropType<MdxPropsPanelConfig>, required: true },
+    onCommit: { type: Function as PropType<Commit>, required: true },
+    onClose: { type: Function as PropType<() => void>, required: true },
+  },
+  setup(props) {
+    const draft = ref(props.field.text)
+    const invalid = ref<'required' | 'expression' | null>(null)
+
+    // A change from elsewhere replaces what was typed in this field. A
+    // change of another field does not.
+    watch(
+      () => props.field.current,
+      () => {
+        draft.value = props.field.text
+        invalid.value = null
+      }
+    )
+
+    const commit = (input: FieldInput) => {
+      const result = props.onCommit(props.field.name, input)
+      invalid.value = result.kind === 'invalid' ? result.reason : null
+    }
+
+    const commitText = (event: Event) => {
+      const input = event.target as HTMLInputElement
+      const badInput = input.validity?.badInput ?? false
+      // A field that was not changed writes nothing.
+      if (draft.value === props.field.text && !badInput && !invalid.value)
+        return
+      commit({ text: draft.value, badInput })
+    }
+
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        // What was typed and not written is dropped.
+        draft.value = props.field.text
+        props.onClose()
+        return
+      }
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault()
+        commitText(event)
+      }
+    }
+
+    return () => {
+      const { field, id, config } = props
+      const messageId = `${id}-message`
+      const message =
+        invalid.value === 'required'
+          ? config.requiredText
+          : invalid.value === 'expression'
+            ? config.invalidText
+            : field.mismatch
+              ? config.mismatchText
+              : ''
+      const described = message ? messageId : undefined
+
+      let control
+      if (field.control === 'checkbox') {
+        control = (
+          <input
+            id={id}
+            type="checkbox"
+            class="mdx-prop-checkbox"
+            checked={field.checked}
+            onChange={(event: Event) =>
+              commit({ checked: (event.target as HTMLInputElement).checked })
+            }
+          />
+        )
+      } else if (field.control === 'select') {
+        const options = field.spec.options ?? []
+        const absent = field.current === ''
+        control = (
+          <select
+            id={id}
+            class={clsx('mdx-prop-input', draft.value === '' && 'placeholder')}
+            value={draft.value}
+            aria-required={field.spec.required ? 'true' : undefined}
+            onChange={(event: Event) => {
+              draft.value = (event.target as HTMLSelectElement).value
+              commit({ text: draft.value })
+            }}
+          >
+            {!field.spec.required || absent ? (
+              <option value="" disabled={!!field.spec.required}>
+                {field.placeholder}
+              </option>
+            ) : null}
+            {options.map((option) => (
+              <option value={option}>{option}</option>
+            ))}
+          </select>
+        )
+      } else {
+        control = (
+          <input
+            id={id}
+            type={field.control === 'number' ? 'number' : 'text'}
+            class={clsx(
+              'mdx-prop-input',
+              field.control === 'raw' && 'expression'
+            )}
+            value={draft.value}
+            placeholder={field.placeholder}
+            spellcheck={field.control === 'raw' ? false : undefined}
+            autocomplete="off"
+            aria-required={field.spec.required ? 'true' : undefined}
+            aria-invalid={invalid.value ? 'true' : undefined}
+            aria-describedby={described}
+            onInput={(event: Event) => {
+              draft.value = (event.target as HTMLInputElement).value
+            }}
+            onBlur={commitText}
+            onKeydown={onKeydown}
+          />
+        )
+      }
+
+      return (
+        <div
+          class={clsx(
+            'mdx-prop-field',
+            field.control === 'checkbox' && 'checkbox',
+            field.mismatch && 'mismatch',
+            invalid.value && 'invalid'
+          )}
+          data-name={field.name}
+        >
+          <label for={id}>{field.label}</label>
+          {control}
+          {message ? (
+            <span
+              id={messageId}
+              class="mdx-prop-message"
+              role={invalid.value ? 'alert' : undefined}
+            >
+              {message}
+            </span>
+          ) : null}
+        </div>
+      )
+    }
+  },
+})
+
+export const PropsPanel = defineComponent({
+  props: {
+    config: { type: Object as PropType<MdxPropsPanelConfig>, required: true },
+    state: {
+      type: Object as PropType<ShallowRef<PanelState | null>>,
+      required: true,
+    },
+    hasFocus: { type: Function as PropType<() => boolean>, required: true },
+    onToggle: { type: Function as PropType<() => void>, required: true },
+    onCommit: { type: Function as PropType<Commit>, required: true },
+    onClose: { type: Function as PropType<() => void>, required: true },
+  },
+  setup(props) {
+    // Ids for the labels, apart from any other panel on the page.
+    const prefix = `milkdown-mdx-props-${Math.random().toString(36).slice(2, 9)}`
+    const formRef = ref<HTMLElement | null>(null)
+
+    // A button that is pressed with the pointer does not take the focus
+    // from the editor, so the user can go on typing.
+    const onPointerdown = (event: PointerEvent) => {
+      if (!props.hasFocus()) event.preventDefault()
+    }
+
+    const onToggle = (event: MouseEvent) => {
+      // A field that has the focus goes away with the form. The button
+      // takes the focus first, so the field writes what was typed in it
+      // and the focus stays in the panel.
+      if (formRef.value?.contains(document.activeElement))
+        (event.currentTarget as HTMLElement).focus()
+      // The button has the focus when it is used with the keyboard. Then
+      // the focus goes on to the first field.
+      const fromKeyboard = props.hasFocus()
+      props.onToggle()
+      if (!fromKeyboard || !props.state.value?.open) return
+      void nextTick(() => {
+        formRef.value
+          ?.querySelector<HTMLElement>('input, select, textarea')
+          ?.focus()
+      })
+    }
+
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      props.onClose()
+    }
+
+    return () => {
+      const state = props.state.value
+      if (!state) return null
+      const { config } = props
+      const formId = `${prefix}-form`
+      return (
+        <div class="mdx-props" onKeydown={onKeydown}>
+          <div class="mdx-props-bar">
+            <span class="mdx-props-label">{state.label}</span>
+            <button
+              type="button"
+              class={clsx('mdx-props-edit', state.open && 'active')}
+              aria-label={config.editLabel}
+              title={config.editLabel}
+              aria-expanded={state.open ? 'true' : 'false'}
+              aria-controls={state.open ? formId : undefined}
+              onPointerdown={onPointerdown}
+              onClick={onToggle}
+            >
+              <Icon icon={config.editIcon} />
+            </button>
+          </div>
+          {state.open ? (
+            <form
+              id={formId}
+              ref={formRef}
+              class="mdx-props-form"
+              aria-label={state.label}
+              onSubmit={(event: Event) => event.preventDefault()}
+            >
+              {state.fields.map((field, index) => (
+                <FieldView
+                  key={`${state.serial}:${field.name}`}
+                  field={field}
+                  id={`${prefix}-${state.serial}-${index}`}
+                  config={config}
+                  onCommit={props.onCommit}
+                  onClose={props.onClose}
+                />
+              ))}
+            </form>
+          ) : null}
+        </div>
+      )
+    }
+  },
+})
