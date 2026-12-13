@@ -49,6 +49,7 @@ const defaultPropsPanel: MdxPropsPanelConfig = {
   editIcon,
   editLabel: 'Edit props',
   invalidText: 'This expression is not valid.',
+  placeText: 'This value does not fit where the element is.',
   requiredText: 'This prop is required.',
   mismatchText: 'This value does not fit the type. It is kept as written.',
 }

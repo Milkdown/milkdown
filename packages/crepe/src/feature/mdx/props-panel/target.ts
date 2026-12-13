@@ -110,9 +110,16 @@ export const initialTargetState = (state: EditorState): TargetState => {
 function follow(tr: Transaction, pos: number): number | null {
   let at = pos
   const kept = tr.steps.every((step, index) => {
-    const result = tr.mapping.maps[index]!.mapResult(at, 1)
-    at = result.pos
-    return !result.deletedAfter || step instanceof ReplaceAroundStep
+    const map = tr.mapping.maps[index]!
+    // Whether the step takes away the start of the element. The ranges
+    // of the map tell it. A range that only puts something in has no
+    // size in the old document, and takes nothing away.
+    let taken = false
+    map.forEach((oldStart, oldEnd) => {
+      if (oldStart <= at && at < oldEnd) taken = true
+    })
+    at = map.map(at, 1)
+    return !taken || step instanceof ReplaceAroundStep
   })
   return kept ? at : null
 }

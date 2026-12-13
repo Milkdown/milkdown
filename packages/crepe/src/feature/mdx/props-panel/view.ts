@@ -6,8 +6,10 @@ import { commandsCtx } from '@milkdown/kit/core'
 import {
   attributesToProps,
   mdxComponentsConfig,
+  mergeProps,
   updateMdxJsxAttributesCommand,
   type MdxJsxAttributeNode,
+  type MdxPropValue,
 } from '@milkdown/kit/plugin/mdx'
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
 import { closeHistory } from '@milkdown/kit/prose/history'
@@ -19,6 +21,7 @@ import type { TargetState, PropsTarget } from './target'
 import { isValidMdxExpression } from '../expression'
 import { PropsPanel, type MdxPropsPanelConfig } from './component'
 import { commitField, readFields } from './fields'
+import { fitsPlace } from './place'
 import { isSingleLine, targetAt } from './target'
 
 /// What the component shows.
@@ -220,22 +223,12 @@ export class MdxPropsPanelView implements PluginView {
     // shown the new one yet. What was typed was for the old value.
     if (field.current !== base) return { kind: 'skip' }
 
-    const inline = target.node.isInline
-    const result = commitField(field, input, current, (source) => {
-      // A heading and a line in a table have one line in the markdown.
-      if (
-        inline &&
-        source.includes('\n') &&
-        isSingleLine(view.state, target.pos)
-      )
-        return false
-      return isValidMdxExpression(
-        this.#ctx,
-        source,
-        inline ? 'inline-attribute' : 'attribute'
-      )
-    })
+    const result = commitField(field, input, current, (source) =>
+      isValidMdxExpression(this.#ctx, source, 'attribute')
+    )
     if (result.kind !== 'write') return result
+    if (!this.#fits(target, name, result.value))
+      return { kind: 'invalid', reason: 'place' }
 
     const command = this.#ctx
       .get(commandsCtx)
@@ -248,6 +241,28 @@ export class MdxPropsPanelView implements PluginView {
     )
     view.dispatch(closeHistory(view.state.tr))
     return result
+  }
+
+  // Whether the element can have the new value where it is in the
+  // document.
+  #fits(target: PropsTarget, name: string, value: MdxPropValue | null) {
+    const { state } = this.#view
+    const attributes = mergeProps(
+      target.node.attrs.attributes as MdxJsxAttributeNode[],
+      { [name]: value }
+    )
+    const fits = fitsPlace(this.#ctx, state, target.pos, attributes)
+    if (fits != null) return fits
+
+    // The block of the element does not tell. What is known of the
+    // places is used: a line of text takes less than a block does, and
+    // a heading and a line of a table have one line.
+    if (value == null || value === true || !target.node.isInline) return true
+    const text = typeof value === 'string' ? value : value.expression
+    if (text.includes('\n') && isSingleLine(state, target.pos)) return false
+    return typeof value === 'string'
+      ? !/\n[ \t]*\n/.test(text)
+      : isValidMdxExpression(this.#ctx, text, 'inline-attribute')
   }
 
   update = () => {

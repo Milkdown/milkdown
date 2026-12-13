@@ -26,6 +26,10 @@ export interface MdxPropsPanelConfig {
   editLabel: string
   /// The message of a field whose expression is not valid.
   invalidText: string
+  /// The message of a field whose value does not fit where the element
+  /// is in the document: a value with lines for an element in a heading,
+  /// for example.
+  placeText: string
   /// The message of a required field that is empty.
   requiredText: string
   /// The message of a field whose value does not fit the type of the
@@ -56,7 +60,7 @@ const FieldView = defineComponent({
   },
   setup(props) {
     const draft = ref(props.field.text)
-    const invalid = ref<'required' | 'expression' | null>(null)
+    const invalid = ref<'required' | 'expression' | 'place' | null>(null)
 
     // A change from elsewhere replaces what was typed in this field. A
     // change of another field does not.
@@ -110,9 +114,11 @@ const FieldView = defineComponent({
           ? config.requiredText
           : invalid.value === 'expression'
             ? config.invalidText
-            : field.mismatch
-              ? config.mismatchText
-              : ''
+            : invalid.value === 'place'
+              ? config.placeText
+              : field.mismatch
+                ? config.mismatchText
+                : ''
       const described = message ? messageId : undefined
 
       let control

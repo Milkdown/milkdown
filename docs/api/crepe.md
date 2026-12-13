@@ -805,6 +805,7 @@ interface MdxFeatureConfig {
     editIcon?: string // The icon of the button that opens the form
     editLabel?: string // Default: 'Edit props'
     invalidText?: string // Default: 'This expression is not valid.'
+    placeText?: string // Default: 'This value does not fit where the element is.'
     requiredText?: string // Default: 'This prop is required.'
     mismatchText?: string // Default: 'This value does not fit the type. It is kept as written.'
   }
@@ -851,7 +852,8 @@ The bar does not take the focus, so typing goes on in the element. The form has 
 - A text field is written when it loses the focus and on `Enter`. A checkbox and a select are written at once. Each change is one step of the history.
 - An empty field takes the attribute out. A `required` string keeps an empty string, and a `required` number or expression stays as it was, and the field shows that it is required. A `required` enum has no empty choice.
 - When the attribute is not there, the `default` of the prop is shown as a placeholder. It is not written.
-- An expression is checked with the parser of the editor before it is written. One that is not valid, such as `a +`, is not written, and the field shows that it is not valid. An element in a line of text also refuses a source with an empty line in it, or with a line that starts as a list or a heading, because that would end the paragraph of the element. `isValidMdxExpression` from `@milkdown/crepe/feature/mdx` does this check.
+- An expression is checked with the parser of the editor before it is written. One that is not valid, such as `a +`, is not written, and the field shows that it is not valid.
+- A value is also checked against the place of the element in the document, and one that does not fit is not written. An element in a line of text can not have a value with an empty line in it, one in a heading or in a table can not have a value with lines, and one in a table can not have a `|` in an expression. The markdown would not be read back as the same document. `isValidMdxExpression` from `@milkdown/crepe/feature/mdx` does this check.
 - A value that does not fit the type, such as `title={t('x')}` for a `string` prop, is kept as it is. Its field shows its source, as an expression, until it is changed. A literal that fits the type, such as `"x"` for a `string` prop, is then written the way of the type.
 - The attributes that are not in `props`, and the spreads, stay as they are.
 - `Escape` closes the form and gives the focus back to the editor.

@@ -577,6 +577,92 @@ describe('writing the props', () => {
     }
   })
 
+  test('a value is checked against the place of the element', async () => {
+    const Icon: MdxComponentSpec = {
+      content: 'inline',
+      props: { on: { type: 'expression' }, alt: { type: 'string' } },
+    }
+    const cases: [markdown: string, field: string, bad: string][] = [
+      // A string with lines, in a heading and in a table.
+      ['# a <Icon alt="x" /> b\n', 'alt', 'x\ny'],
+      ['| a <Icon alt="x" /> b |\n| --- |\n| c |\n', 'alt', 'x\ny'],
+      // A string with an empty line, in a paragraph.
+      ['a <Icon alt="x" /> b\n', 'alt', 'x\n\ny'],
+      // A `|` in an expression ends the cell of a table.
+      ['| a <Icon on={go} /> b |\n| --- |\n| c |\n', 'on', 'a | b'],
+    ]
+    for (const [markdown, name, bad] of cases) {
+      const { view, builder } = await create(markdown, { Icon })
+      view.focus()
+      view.dispatch(
+        view.state.tr.setSelection(
+          NodeSelection.create(view.state.doc, jsxPos(view, 'Icon'))
+        )
+      )
+      await nextTick()
+      await openForm()
+      const written = builder.getMarkdown()
+
+      await type(name, bad, 'enter')
+      expect(field(name)!.classList.contains('invalid'), markdown).toBe(true)
+      expect(field(name)!.textContent).toContain('does not fit where')
+      expect(builder.getMarkdown()).toBe(written)
+
+      await builder.destroy()
+      document.body.replaceChildren()
+    }
+  })
+
+  test('a string with lines is written where it fits', async () => {
+    const Icon: MdxComponentSpec = {
+      content: 'inline',
+      props: { alt: { type: 'string' } },
+    }
+    const { view, builder } = await create('a <Icon alt="x" /> b\n', { Icon })
+    view.focus()
+    view.dispatch(
+      view.state.tr.setSelection(
+        NodeSelection.create(view.state.doc, jsxPos(view, 'Icon'))
+      )
+    )
+    await nextTick()
+    await openForm()
+
+    await type('alt', 'x\ny', 'enter')
+    expect(field('alt')!.classList.contains('invalid')).toBe(false)
+    const again = await create(builder.getMarkdown(), { Icon })
+    expect(
+      again.view.state.doc.nodeAt(jsxPos(again.view, 'Icon'))!.attrs
+        .attributes[0].value
+    ).toBe('x\ny')
+  })
+
+  test('the last prop of a `br` stays, because the bare tag is an empty line', async () => {
+    const br: MdxComponentSpec = {
+      content: 'none',
+      props: { clear: { type: 'string' } },
+      render: () => ({ dom: document.createElement('div') }),
+    }
+    const { view, builder } = await create('a\n\n<br clear="all" />\n\nb\n', {
+      br,
+    })
+    view.focus()
+    view.dispatch(
+      view.state.tr.setSelection(
+        NodeSelection.create(view.state.doc, jsxPos(view, 'br'))
+      )
+    )
+    await nextTick()
+    await openForm()
+
+    await type('clear', '', 'enter')
+    expect(field('clear')!.classList.contains('invalid')).toBe(true)
+    expect(builder.getMarkdown()).toBe('a\n\n<br clear="all" />\n\nb\n')
+
+    await type('clear', 'left', 'enter')
+    expect(builder.getMarkdown()).toBe('a\n\n<br clear="left" />\n\nb\n')
+  })
+
   test('a string keeps its lines', async () => {
     const { view } = await create(card(' title="a&#10;b"'))
     await cursorAt(view, 'Body')
@@ -875,6 +961,31 @@ describe('changes to the document', () => {
     expect(builder.getMarkdown()).toBe(
       `${card(' title="a"', 'First')}\n${card(' title="a"', 'First')}`
     )
+  })
+
+  test('what was typed stays when a block is put in before the element', async () => {
+    const { view, builder } = await create(card(' title="a"'))
+    await cursorAt(view, 'Body')
+    await openForm()
+    const input = control('title')
+    input.focus()
+    input.value = 'typed'
+    input.dispatchEvent(new Event('input'))
+
+    // Right at the start of the element, and with another name.
+    const pos = jsxPos(view, 'Card')
+    const paragraph = view.state.schema.nodes.paragraph!.create(
+      null,
+      view.state.schema.text('Before')
+    )
+    view.dispatch(view.state.tr.insert(pos, paragraph))
+    await nextTick()
+    expect(panel().querySelector('form')).not.toBeNull()
+    expect(control('title').value).toBe('typed')
+
+    control('title').dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(`Before\n\n${card(' title="typed"')}`)
   })
 
   test('what was typed does not undo a newer value of the same prop', async () => {

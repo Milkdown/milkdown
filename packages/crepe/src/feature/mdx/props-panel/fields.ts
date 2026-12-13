@@ -40,7 +40,9 @@ export interface FieldInput {
 /// What to do with what the user put in a field.
 export type FieldCommit =
   | { kind: 'skip' }
-  | { kind: 'invalid'; reason: 'required' | 'expression' }
+  /// `place`: the value does not fit where the element is in the
+  /// document.
+  | { kind: 'invalid'; reason: 'required' | 'expression' | 'place' }
   /// `null` takes the attribute out.
   | { kind: 'write'; value: MdxPropValue | null }
 
