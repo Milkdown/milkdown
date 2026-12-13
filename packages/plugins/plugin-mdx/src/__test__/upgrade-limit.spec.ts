@@ -27,16 +27,22 @@ const spyOnParse = (editor: Editor) =>
 
 // The number of transactions that the editor applied.
 const countKey = new PluginKey<number>('TEST_TRANSACTION_COUNT')
-const counter = $prose(
-  () =>
-    new Plugin<number>({
-      key: countKey,
-      state: { init: () => 0, apply: (_tr, count) => count + 1 },
-    })
-)
 const countOf = (editor: Editor) => countKey.getState(viewOf(editor).state) ?? 0
 
-const withHistory = { plugins: [$prose(() => history()), counter] }
+// The plugins of one editor: the history, and the count of transactions.
+// Each editor gets plugins of its own.
+const withHistory = () => ({
+  plugins: [
+    $prose(() => history()),
+    $prose(
+      () =>
+        new Plugin<number>({
+          key: countKey,
+          state: { init: () => 0, apply: (_tr, count) => count + 1 },
+        })
+    ),
+  ],
+})
 
 // Put the cursor in the first block and replace `search` in its text.
 // With `composing`, the edit is text that an input method still
@@ -98,7 +104,7 @@ describe('mdx invalid upgrade with a long node', () => {
         expect(first(editor).textContent).toBe(lineOf(LIMIT + 1))
         expect(first(editor).attrs.message).toBe(message)
       },
-      withHistory
+      withHistory()
     )
   })
 
@@ -185,7 +191,7 @@ describe('mdx invalid upgrade with a long node', () => {
         expect(countOf(editor)).toBe(count + 1)
         expect(undoDepth(view.state)).toBe(depth)
       },
-      withHistory
+      withHistory()
     )
 
     await withEditor(
@@ -200,7 +206,7 @@ describe('mdx invalid upgrade with a long node', () => {
         expect(countOf(editor)).toBe(count)
         expect(undoDepth(view.state)).toBe(depth)
       },
-      withHistory
+      withHistory()
     )
   })
 
