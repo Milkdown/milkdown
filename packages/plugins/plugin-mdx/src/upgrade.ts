@@ -35,6 +35,14 @@ interface MarkdownTree {
   children?: MarkdownTree[]
 }
 
+// The plugin never reads a text that is longer than this. A text with
+// errors is read once more for each error, so reading a long one again
+// can block the editor for seconds. Such a text is read again when the
+// document is loaded again.
+const MAX_REPARSE_LENGTH = 10000
+
+const isTooLong = (text: string) => text.length > MAX_REPARSE_LENGTH
+
 // Whether a markdown tree has a link definition, at any depth. The
 // parser takes every one out of the tree, and it tells only about the
 // ones at the top level.
@@ -120,6 +128,9 @@ function reparse(tr: Transaction, range: Range, tools: Tools) {
   } catch {
     return null
   }
+  // The limit is on the text that is read, which takes in all the blocks
+  // of the range.
+  if (isTooLong(markdown)) return null
   const content = parse(markdown, tools)
   if (!content || hasInvalid(content, tools.type)) return null
   if (!tools.keepsAll(markdown)) return null
@@ -272,6 +283,7 @@ function upgradeAtCursor(
   const node = tr.doc.nodeAt(pos)
   if (!node || node.type !== tools.type) return
   const text = node.textContent
+  if (isTooLong(text)) return
   const content = parse(text, tools)
   if (!content || hasInvalid(content, tools.type)) return
   if (!tools.keepsAll(text)) return
@@ -325,6 +337,8 @@ function widen(tr: Transaction, range: Range, tools: Tools) {
 function upgrade(tr: Transaction, pos: number, tools: Tools) {
   const node = tr.doc.nodeAt(pos)
   if (!node || node.type !== tools.type) return
+  // A node that is too long stays as it is, with the message it has.
+  if (isTooLong(node.textContent)) return
   const content = parse(node.textContent, tools)
   if (!content) return
 
@@ -394,6 +408,8 @@ function refreshMessages(
 
   const tr = state.tr
   found.forEach((pos, node) => {
+    // A node that is too long keeps the message it has.
+    if (isTooLong(node.textContent)) return
     const content = parse(node.textContent, tools)
     if (!content) return
     const message = messageOf(content, tools.type)
@@ -406,9 +422,6 @@ function refreshMessages(
 // The state is where the node is that was edited since the selection
 // got in it, if any.
 const key = new PluginKey<number | null>('MILKDOWN_MDX_INVALID_UPGRADE')
-
-// A node that is longer than this is not read on every edit.
-const MAX_LIVE_LENGTH = 10000
 
 /// An `mdx_invalid` node holds text that is not valid MDX, and the text
 /// can be edited. This plugin reads the text again after every edit in
@@ -431,6 +444,12 @@ const MAX_LIVE_LENGTH = 10000
 /// An undo or a redo replaces no node. A node also stays when its text
 /// has a link definition, which has no node in the document. Such a node
 /// has no message once its text is valid.
+///
+/// The plugin does not read a text that is longer than 10000 characters.
+/// A node with a longer text stays an `mdx_invalid` node with the message
+/// it has, also when the text is valid. Nothing of the text is lost, and
+/// it is read again when the document is loaded again. When nodes are
+/// read together, the limit is on the markdown of all of them.
 export const mdxInvalidUpgradePlugin = $prose((ctx) => {
   const tools = (): Tools => ({
     type: mdxInvalidSchema.type(ctx),
@@ -484,7 +503,6 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     // text that an input method is still composing.
     const { selection } = newState
     if (!changed || !selection.empty) return null
-    if (node.content.size > MAX_LIVE_LENGTH) return null
     if (
       transactions.some(
         (tr) => isHistoryTransaction(tr) || tr.getMeta('composition') != null
