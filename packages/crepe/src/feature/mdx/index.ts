@@ -11,9 +11,12 @@ import {
 } from '@milkdown/kit/plugin/mdx'
 
 import type { DefineFeature } from '../shared'
+import type { MdxPropsPanelConfig } from './props-panel'
 
 import { crepeFeatureConfig } from '../../core/slice'
+import { editIcon } from '../../icons'
 import { CrepeFeature } from '../index'
+import { mdxPropsPanel } from './props-panel'
 
 export type {
   MdxComponentRender,
@@ -24,6 +27,8 @@ export type {
   MdxPropSpec,
   MdxPropValue,
 } from '@milkdown/kit/plugin/mdx'
+export type { MdxPropsPanelConfig } from './props-panel'
+export { isValidMdxExpression, type MdxExpressionPlace } from './expression'
 
 /// The options of the MDX feature.
 export interface MdxFeatureConfig {
@@ -35,6 +40,18 @@ export interface MdxFeatureConfig {
   /// The message of a piece of text that is not valid MDX. It gets what
   /// the parser said. See `mdxInvalidConfig`.
   formatMessage?: MdxInvalidConfig['formatMessage']
+  /// The icon and the texts of the panel that edits the props of an
+  /// element.
+  propsPanel?: Partial<MdxPropsPanelConfig>
+}
+
+const defaultPropsPanel: MdxPropsPanelConfig = {
+  editIcon,
+  editLabel: 'Edit props',
+  invalidText: 'This expression is not valid.',
+  placeText: 'This value does not fit where the element is.',
+  requiredText: 'This prop is required.',
+  mismatchText: 'This value does not fit the type. It is kept as written.',
 }
 
 /// Read and write MDX. It is off by default, because MDX is not
@@ -59,4 +76,5 @@ export const mdx: DefineFeature<MdxFeatureConfig> = (editor, config = {}) => {
       }
     })
     .use(mdxPlugin)
+    .use(mdxPropsPanel({ ...defaultPropsPanel, ...config.propsPanel }))
 }

@@ -15,6 +15,17 @@ const Chart: MdxComponentSpec = {
   content: 'none',
 }
 
+const Card: MdxComponentSpec = {
+  content: 'block',
+  props: {
+    title: { type: 'string', default: 'Untitled' },
+    count: { type: 'number' },
+    open: { type: 'boolean' },
+    tone: { type: 'enum', options: ['info', 'warning'] },
+    onPick: { type: 'expression' },
+  },
+}
+
 setup(async () => {
   const crepe = new Crepe({
     root: '#app',
@@ -23,7 +34,7 @@ setup(async () => {
     },
     featureConfigs: {
       [CrepeFeature.Mdx]: {
-        components: { Callout, Chart },
+        components: { Callout, Chart, Card },
       },
     },
   })

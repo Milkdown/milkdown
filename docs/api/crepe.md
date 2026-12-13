@@ -800,6 +800,15 @@ interface MdxFeatureConfig {
   fallback?: MdxComponentRender
   // The message of a piece that is not valid MDX.
   formatMessage?: (error: MdxInvalidError) => string
+  // The icon and the texts of the panel for the props of an element.
+  propsPanel?: {
+    editIcon?: string // The icon of the button that opens the form
+    editLabel?: string // Default: 'Edit props'
+    invalidText?: string // Default: 'This expression is not valid.'
+    placeText?: string // Default: 'This value does not fit where the element is.'
+    requiredText?: string // Default: 'This prop is required.'
+    mismatchText?: string // Default: 'This value does not fit the type. It is kept as written.'
+  }
 }
 
 const Callout: MdxComponentSpec = {
@@ -825,6 +834,46 @@ const crepe = new Crepe({
 ```
 
 The components are added to `mdxComponentsConfig`, and the slash menu lists them in the "Components" group. A component without `render` is shown with its tag and its content. The editor never runs the code of a document.
+
+##### The props panel
+
+When the selection is in an element of a component that has `props`, or the element is selected, a small bar shows at the top end corner of the element. It has the label of the component and a button that opens a form for the props. The closest element wins, so in an element that is in another one, the bar is for the inner one. A component that is not in `components`, or that has no `props`, has no bar, and neither has an editor that is read-only.
+
+The bar does not take the focus, so typing goes on in the element. The form has one field for each prop, in the order of `props`, with the `label` of the prop or its name:
+
+| Type         | Field        | Written as                                 |
+| ------------ | ------------ | ------------------------------------------ |
+| `string`     | text input   | `title="Hello"`                            |
+| `number`     | number input | `count={3}`                                |
+| `boolean`    | checkbox     | `open` when checked, nothing when not      |
+| `enum`       | select       | `tone="info"`                              |
+| `expression` | text input   | `onClick={() => go()}`, without the braces |
+
+- A text field is written when it loses the focus and on `Enter`. A checkbox and a select are written at once. Each change is one step of the history.
+- An empty field takes the attribute out. A `required` string keeps an empty string, and a `required` number or expression stays as it was, and the field shows that it is required. A `required` enum has no empty choice.
+- When the attribute is not there, the `default` of the prop is shown as a placeholder. It is not written.
+- An expression is checked with the parser of the editor before it is written. One that is not valid, such as `a +`, is not written, and the field shows that it is not valid.
+- A value is also checked against the place of the element in the document, and one that does not fit is not written. An element in a line of text can not have a value with an empty line in it, one in a heading or in a table can not have a value with lines, and one in a table can not have a `|` in an expression. The markdown would not be read back as the same document. `isValidMdxExpression` from `@milkdown/crepe/feature/mdx` does this check.
+- A value that does not fit the type, such as `title={t('x')}` for a `string` prop, is kept as it is. Its field shows its source, as an expression, until it is changed. A literal that fits the type, such as `"x"` for a `string` prop, is then written the way of the type.
+- The attributes that are not in `props`, and the spreads, stay as they are.
+- `Escape` closes the form and gives the focus back to the editor.
+
+With `propsPanel`, change the icon and the texts of the panel, for example to put them in the language of the app:
+
+```typescript
+const crepe = new Crepe({
+  features: { [Crepe.Feature.Mdx]: true },
+  featureConfigs: {
+    [Crepe.Feature.Mdx]: {
+      components: { Callout },
+      propsPanel: {
+        editLabel: 'Component settings',
+        invalidText: 'Check the code of this value.',
+      },
+    },
+  },
+})
+```
 
 With `CrepeBuilder`, add the feature with `mdx` from `@milkdown/crepe/feature/mdx`, and its styles with `@milkdown/crepe/theme/common/mdx.css`.
 
