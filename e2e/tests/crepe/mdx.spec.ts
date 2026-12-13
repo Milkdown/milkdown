@@ -93,7 +93,7 @@ test('edit the props of a component in its panel', async ({ page }) => {
     .poll(() => getMarkdown(page))
     .toBe(card(' tone="warning" title="Hello" open'))
 
-  const onPick = field('onPick').locator('input')
+  const onPick = field('onPick').locator('textarea')
   await onPick.fill('a +')
   await onPick.press('Enter')
   await expect(onPick).toHaveAttribute('aria-invalid', 'true')
