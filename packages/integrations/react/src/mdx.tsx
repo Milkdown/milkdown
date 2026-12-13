@@ -4,8 +4,7 @@ import React, {
   Component,
   useCallback,
   useContext,
-  useEffect,
-  useState,
+  useSyncExternalStore,
 } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -176,14 +175,7 @@ class MdxBoundary extends Component<MdxBoundaryProps, MdxBoundaryState> {
 
 /// @internal
 export const MdxPortals: FC<{ store: MdxPortalStore }> = ({ store }) => {
-  // Not `useSyncExternalStore`: React 17 does not have it.
-  const [portals, setPortals] = useState(store.get)
-  useEffect(() => {
-    const read = () => setPortals(store.get())
-    // A view can be made before this runs.
-    read()
-    return store.subscribe(read)
-  }, [store])
+  const portals = useSyncExternalStore(store.subscribe, store.get, store.get)
 
   return (
     <>
