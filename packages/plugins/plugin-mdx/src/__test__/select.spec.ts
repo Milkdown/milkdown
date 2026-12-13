@@ -31,9 +31,14 @@ function posOf(view: EditorView, name: string) {
 }
 
 // A click on the node at `nodePos`, as the editor tells its plugins.
-function clickOn(view: EditorView, nodePos: number, direct = true) {
+function clickOn(
+  view: EditorView,
+  nodePos: number,
+  direct = true,
+  init: MouseEventInit = {}
+) {
   const node = view.state.doc.nodeAt(nodePos)!
-  const event = new MouseEvent('click')
+  const event = new MouseEvent('click', init)
   return !!view.someProp('handleClickOn', (handle) =>
     handle(view, nodePos, node, nodePos, event, direct)
   )
@@ -89,6 +94,24 @@ describe('click on an mdx element', () => {
 
         expect(clickOn(view, posOf(view, 'Chart'), false)).toBe(false)
         expect(view.state.selection).not.toBeInstanceOf(NodeSelection)
+      },
+      { config }
+    )
+  })
+
+  it('leaves a click with the key that selects the node around', async () => {
+    await withEditor(
+      'a <Icon /> b\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const pos = posOf(view, 'Icon')
+        const before = view.state.selection
+
+        // The key is Meta on a Mac and Ctrl elsewhere. The editor has
+        // the click then.
+        const init = { metaKey: true, ctrlKey: true }
+        expect(clickOn(view, pos, true, init)).toBe(false)
+        expect(view.state.selection.eq(before)).toBe(true)
       },
       { config }
     )

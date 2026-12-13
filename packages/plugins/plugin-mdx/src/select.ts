@@ -1,3 +1,4 @@
+import { browser } from '@milkdown/prose'
 import { NodeSelection, Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -21,8 +22,11 @@ export const mdxSelectPlugin = $prose((ctx) => {
   return new Plugin({
     key,
     props: {
-      handleClickOn: (view, _pos, node, nodePos, _event, direct) => {
+      handleClickOn: (view, _pos, node, nodePos, event, direct) => {
         if (!direct || !types.includes(node.type)) return false
+        // With this key the editor selects the node that is clicked,
+        // and then the one around it with each click after that.
+        if (browser.mac ? event.metaKey : event.ctrlKey) return false
         if (showsContent(view, nodePos)) return false
         if (!NodeSelection.isSelectable(node)) return false
 
