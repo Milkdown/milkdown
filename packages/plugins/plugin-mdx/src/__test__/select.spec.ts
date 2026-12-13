@@ -117,6 +117,21 @@ describe('click on an mdx element', () => {
     )
   })
 
+  it('leaves a click with Shift', async () => {
+    await withEditor(
+      'a <Icon /> b\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const pos = posOf(view, 'Icon')
+        const before = view.state.selection
+
+        expect(clickOn(view, pos, true, { shiftKey: true })).toBe(false)
+        expect(view.state.selection.eq(before)).toBe(true)
+      },
+      { config }
+    )
+  })
+
   it('leaves a node of another type', async () => {
     await withEditor(
       'text\n\n<Chart />\n',
