@@ -98,6 +98,22 @@ test.describe('components', () => {
     )
   })
 
+  test('makes a component when its tag is typed', async ({ page }) => {
+    await focusEditor(page)
+    // The caret is after the inline element, so the text goes after it.
+    await page.keyboard.type('Press <Kbd/> now')
+    await expect(page.locator('.editor p kbd')).toHaveCount(1)
+
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('<Callout />')
+    await page.keyboard.type('inside')
+    await expect(page.locator('.editor .callout p')).toHaveText('inside')
+
+    expect(await getMarkdown(page)).toBe(
+      'Press <Kbd /> now\n\n<Callout type="info">\n  inside\n</Callout>\n'
+    )
+  })
+
   test('keeps expressions and statements as they are', async ({ page }) => {
     const markdown =
       "import { Chart } from './chart'\n\nThere are {props.count} items.\n\n{props.children}\n"

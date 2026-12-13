@@ -3,6 +3,7 @@ import type { MilkdownPlugin } from '@milkdown/ctx'
 import { mdxCaretPlugin } from './caret'
 import { insertMdxJsxCommand, updateMdxJsxAttributesCommand } from './command'
 import { mdxComponentsConfig, mdxInvalidConfig } from './config'
+import { insertMdxJsxInputRule } from './input-rule'
 import {
   mdxBlockContainer,
   remarkMdxEmptyLinePlugin,
@@ -29,6 +30,7 @@ export {
 export * from './caret'
 export * from './command'
 export { mdxComponentsConfig, mdxInvalidConfig } from './config'
+export * from './input-rule'
 export * from './remark'
 export * from './schema'
 export * from './types'
@@ -60,4 +62,5 @@ export const mdx: MilkdownPlugin[] = [
   mdxCaretPlugin,
   insertMdxJsxCommand,
   updateMdxJsxAttributesCommand,
+  insertMdxJsxInputRule,
 ].flat()
