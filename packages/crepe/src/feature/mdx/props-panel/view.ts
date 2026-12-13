@@ -87,8 +87,13 @@ export class MdxPropsPanelView implements PluginView {
     this.#render()
   }
 
-  /// Whether the focus is in the panel.
-  #hasFocus = () => this.#content.contains(document.activeElement)
+  /// Whether the focus is in the panel. In a shadow root the document
+  /// has the host as its active element, so the root of the panel is
+  /// asked.
+  #hasFocus = () => {
+    const root = this.#content.getRootNode() as Document | ShadowRoot
+    return this.#content.contains(root.activeElement)
+  }
 
   #target(): PropsTarget | null {
     const view = this.#view

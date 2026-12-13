@@ -7,7 +7,7 @@ import {
 } from '@milkdown/kit/plugin/mdx'
 import { undo, undoDepth } from '@milkdown/kit/prose/history'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import type { MdxComponentSpec } from '../index'
@@ -46,10 +46,11 @@ function useEditors() {
 
   return async (
     markdown: string,
-    components: Record<string, MdxComponentSpec> = { Card, Plain, Badge }
+    components: Record<string, MdxComponentSpec> = { Card, Plain, Badge },
+    parent: ParentNode = document.body
   ) => {
     const root = document.createElement('div')
-    document.body.append(root)
+    parent.append(root)
     const builder = new CrepeBuilder({ root, defaultValue: markdown })
     builder.addFeature(mdx, { components })
     editors.push(builder)
@@ -306,6 +307,53 @@ describe('the form', () => {
     expect(view.hasFocus()).toBe(false)
     expect(shown()).toBe(true)
     expect(panel().querySelector('form')).not.toBeNull()
+  })
+
+  test('stays open while the focus is in it in a shadow root', async () => {
+    // jsdom reads as Safari, where the editor asks for a command to find
+    // the selection in a shadow root. jsdom does not have the method.
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: () => false,
+    })
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, 'execCommand')
+    })
+
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const { view } = await create(card(''), undefined, shadow)
+    await cursorAt(view, 'Body')
+    const panel = shadow.querySelector<HTMLElement>(
+      '.milkdown-mdx-props-panel'
+    )!
+    panel.querySelector<HTMLButtonElement>('.mdx-props-edit')!.click()
+    await nextTick()
+
+    const title = panel.querySelector<HTMLInputElement>(
+      '.mdx-prop-field[data-name="title"] input'
+    )!
+    title.focus()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    // The document sees the host and not the field.
+    expect(document.activeElement).toBe(host)
+    expect(panel.dataset.show).toBe('true')
+    expect(panel.querySelector('form')).not.toBeNull()
+
+    // The button writes the field before the form goes away.
+    title.value = 'New'
+    title.dispatchEvent(new Event('input'))
+    const button = panel.querySelector<HTMLButtonElement>('.mdx-props-edit')!
+    button.addEventListener('focus', () =>
+      title.dispatchEvent(new FocusEvent('blur'))
+    )
+    button.click()
+    await nextTick()
+    expect(panel.querySelector('form')).toBeNull()
+    expect(view.state.doc.firstChild!.attrs.attributes).toEqual([
+      { type: 'mdxJsxAttribute', name: 'title', value: 'New' },
+    ])
   })
 
   test('the button closes the form from a field and writes the field', async () => {

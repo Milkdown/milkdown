@@ -215,7 +215,9 @@ export const PropsPanel = defineComponent({
       // A field that has the focus goes away with the form. The button
       // takes the focus first, so the field writes what was typed in it
       // and the focus stays in the panel.
-      if (formRef.value?.contains(document.activeElement))
+      const form = formRef.value
+      const root = form?.getRootNode() as Document | ShadowRoot | undefined
+      if (form?.contains(root?.activeElement ?? null))
         (event.currentTarget as HTMLElement).focus()
       // The button has the focus when it is used with the keyboard. Then
       // the focus goes on to the first field.
