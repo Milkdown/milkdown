@@ -26,6 +26,8 @@ MDX is a dialect. It is not a superset of markdown, so turn it on only for docum
 | `{` and `<` are syntax | The serializer escapes them in text.                                             |
 | The parser can fail    | See [Text That Is Not Valid MDX](#text-that-is-not-valid-mdx).                   |
 
+The alt of an image is plain text, as in markdown. MDX reads `![a {x}](a.png)` with the alt `a x`: an expression in the label gives its source without the braces, and an element gives the text in it. MDX compilers put that alt on the `<img>`, and the editor keeps the same alt. The serializer writes the alt and not the label, so the image is written as `![a x](a.png)`, which means the same. With `preserveSourceCtx` on, an image in a block that is not edited keeps its text.
+
 ## Nodes
 
 | MDX                              | Node                  |
