@@ -1,0 +1,134 @@
+import type { MdxFeatureConfig } from '@milkdown/crepe/feature/mdx'
+import type { Meta, StoryObj } from '@storybook/html'
+
+import crepeDark from '@milkdown/crepe/theme/classic-dark.css?inline'
+import crepe from '@milkdown/crepe/theme/classic.css?inline'
+import { basicDark, basicLight } from '@uiw/codemirror-theme-basic'
+
+import type { Args } from './setup'
+
+import { hideAIArgs, setup } from './setup'
+
+const meta: Meta = {
+  title: 'Crepe/MDX',
+  argTypes: {
+    ...hideAIArgs,
+    language: { table: { disable: true } },
+  },
+}
+
+export default meta
+
+type Story = StoryObj<Args>
+
+const mdxConfig: MdxFeatureConfig = {
+  components: {
+    Callout: {
+      content: 'block',
+      label: 'Callout',
+      description: 'A box that stands out from the text.',
+      props: {
+        type: { type: 'enum', options: ['info', 'warning'], default: 'info' },
+      },
+      render: ({ props }) => {
+        const dom = document.createElement('div')
+        dom.style.margin = '8px 0'
+        dom.style.padding = '4px 16px'
+        dom.style.borderRadius = '4px'
+        dom.style.background = 'var(--crepe-color-surface-low)'
+        const contentDOM = document.createElement('div')
+        dom.append(contentDOM)
+        const update = (next: typeof props) => {
+          const warning = next.type === 'warning'
+          dom.style.borderLeft = `4px solid ${
+            warning ? 'var(--crepe-color-error)' : 'var(--crepe-color-primary)'
+          }`
+        }
+        update(props)
+        return { dom, contentDOM, update }
+      },
+    },
+    Chart: {
+      content: 'none',
+      props: {
+        kind: { type: 'enum', options: ['bar', 'line'], default: 'bar' },
+      },
+      render: ({ props }) => {
+        const dom = document.createElement('div')
+        dom.style.margin = '8px 0'
+        dom.style.padding = '16px'
+        dom.style.borderRadius = '4px'
+        dom.style.background = 'var(--crepe-color-surface)'
+        dom.style.color = 'var(--crepe-color-on-surface-variant)'
+        dom.style.fontFamily = 'var(--crepe-font-code)'
+        const update = (next: typeof props) => {
+          const kind = typeof next.kind === 'string' ? next.kind : 'bar'
+          dom.textContent = `Chart: ${kind}`
+        }
+        update(props)
+        return { dom, update }
+      },
+    },
+    Kbd: {
+      content: 'inline',
+      label: 'Keyboard key',
+      render: () => {
+        const dom = document.createElement('kbd')
+        dom.style.padding = '0 4px'
+        dom.style.border = '1px solid var(--crepe-color-outline)'
+        dom.style.borderRadius = '4px'
+        dom.style.fontFamily = 'var(--crepe-font-code)'
+        dom.style.fontSize = '87.5%'
+        return { dom, contentDOM: dom }
+      },
+    },
+  },
+}
+
+const mdxContent = `import { Chart } from './chart'
+
+export const meta = { title: 'MDX in Crepe' }
+
+# MDX in Crepe
+
+Type \`/\` in an empty line to insert one of the components.
+
+<Callout type="warning">
+  A callout has **markdown** in it.
+</Callout>
+
+<Chart kind="line" />
+
+Press <Kbd>Ctrl</Kbd> and <Kbd>K</Kbd>. One plus one is {1 + 1}.
+
+<Unknown title="Not in the config" />
+
+{props.footer}
+
+This line is not valid MDX: a { b
+`
+
+const defaultArgs: Args = {
+  readonly: false,
+  defaultValue: mdxContent,
+  enableCodemirror: true,
+  enableTopBar: false,
+  enableAI: false,
+  language: 'EN',
+  aiProvider: 'openai',
+  aiModel: '',
+}
+
+export const Light: Story = {
+  render: (args) => {
+    return setup({ args, style: crepe, theme: basicLight, mdxConfig })
+  },
+  args: defaultArgs,
+}
+
+export const Dark: Story = {
+  render: (args) => {
+    return setup({ args, style: crepeDark, theme: basicDark, mdxConfig })
+  },
+  args: defaultArgs,
+}

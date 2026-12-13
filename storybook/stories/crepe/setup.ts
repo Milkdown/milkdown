@@ -1,5 +1,6 @@
 import type { Extension } from '@codemirror/state'
 import type { AIFeatureConfig, AIProvider } from '@milkdown/crepe/feature/ai'
+import type { MdxFeatureConfig } from '@milkdown/crepe/feature/mdx'
 
 import { Crepe } from '@milkdown/crepe'
 import { createAnthropicProvider } from '@milkdown/crepe/llm-providers/anthropic'
@@ -34,6 +35,8 @@ interface setupConfig {
   style: string
   theme: Extension
   aiConfig?: AIFeatureConfig
+  /// Turns the MDX feature on with this config.
+  mdxConfig?: MdxFeatureConfig
 }
 
 /// Builds a Crepe instance with the common i18n / feature config used
@@ -46,7 +49,8 @@ async function createCrepeInstance(
   args: Args,
   markdownContainer: HTMLElement,
   theme: Extension,
-  aiConfig: AIFeatureConfig | undefined
+  aiConfig: AIFeatureConfig | undefined,
+  mdxConfig?: MdxFeatureConfig
 ): Promise<Crepe> {
   const { language } = args
   const crepe = new Crepe({
@@ -56,6 +60,7 @@ async function createCrepeInstance(
       [Crepe.Feature.CodeMirror]: args.enableCodemirror,
       [Crepe.Feature.TopBar]: args.enableTopBar,
       [Crepe.Feature.AI]: args.enableAI,
+      [Crepe.Feature.Mdx]: !!mdxConfig,
     },
     featureConfigs: {
       [Crepe.Feature.LinkTooltip]: {
@@ -128,6 +133,7 @@ async function createCrepeInstance(
               : 'Hide',
       },
       ...(aiConfig ? { [Crepe.Feature.AI]: aiConfig } : {}),
+      ...(mdxConfig ? { [Crepe.Feature.Mdx]: mdxConfig } : {}),
     },
   })
 
@@ -145,7 +151,13 @@ async function createCrepeInstance(
   return crepe
 }
 
-export function setup({ args, style, theme, aiConfig }: setupConfig) {
+export function setup({
+  args,
+  style,
+  theme,
+  aiConfig,
+  mdxConfig,
+}: setupConfig) {
   const {
     wrapper: crepeRoot,
     root,
@@ -160,7 +172,8 @@ export function setup({ args, style, theme, aiConfig }: setupConfig) {
     args,
     markdownContainer,
     theme,
-    aiConfig
+    aiConfig,
+    mdxConfig
   ).catch(console.error)
   return root
 }

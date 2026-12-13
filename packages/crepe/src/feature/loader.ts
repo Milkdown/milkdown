@@ -9,6 +9,7 @@ import { CrepeFeature } from './index'
 import { latex } from './latex'
 import { linkTooltip } from './link-tooltip'
 import { listItem } from './list-item'
+import { mdx } from './mdx'
 import { placeholder } from './placeholder'
 import { table } from './table'
 import { toolbar } from './toolbar'
@@ -55,6 +56,9 @@ export function loadFeature(
     }
     case CrepeFeature.AI: {
       return ai(editor, config)
+    }
+    case CrepeFeature.Mdx: {
+      return mdx(editor, config)
     }
   }
 }

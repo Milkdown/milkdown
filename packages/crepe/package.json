@@ -51,6 +51,9 @@
     "./feature/list-item": {
       "import": "./src/feature/list-item/index.ts"
     },
+    "./feature/mdx": {
+      "import": "./src/feature/mdx/index.ts"
+    },
     "./feature/placeholder": {
       "import": "./src/feature/placeholder/index.ts"
     },
@@ -130,6 +133,11 @@
         "types": "./lib/types/feature/list-item/index.d.ts",
         "import": "./lib/esm/feature/list-item/index.js",
         "require": "./lib/cjs/feature/list-item/index.js"
+      },
+      "./feature/mdx": {
+        "types": "./lib/types/feature/mdx/index.d.ts",
+        "import": "./lib/esm/feature/mdx/index.js",
+        "require": "./lib/cjs/feature/mdx/index.js"
       },
       "./feature/placeholder": {
         "types": "./lib/types/feature/placeholder/index.d.ts",

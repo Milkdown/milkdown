@@ -6,13 +6,15 @@ import type { ImageBlockFeatureConfig } from './image-block'
 import type { LatexFeatureConfig } from './latex'
 import type { LinkTooltipFeatureConfig } from './link-tooltip'
 import type { ListItemFeatureConfig } from './list-item'
+import type { MdxFeatureConfig } from './mdx'
 import type { PlaceholderFeatureConfig } from './placeholder'
 import type { TableFeatureConfig } from './table'
 import type { ToolbarFeatureConfig } from './toolbar'
 import type { TopBarFeatureConfig } from './top-bar'
 
 /// The crepe editor feature flags.
-/// Most features are enabled by default; `TopBar` and `AI` are opt-in.
+/// Most features are enabled by default; `TopBar`, `AI` and `Mdx` are
+/// opt-in.
 /// See `defaultFeatures` for the per-flag default.
 export enum CrepeFeature {
   /// Syntax highlighting and editing for a code block, with language
@@ -59,6 +61,11 @@ export enum CrepeFeature {
   /// AI-assisted editing: streaming input, diff review and provider
   /// integration.
   AI = 'ai',
+
+  /// MDX documents: JSX components, `import` and `export` statements and
+  /// expressions, with a slash menu group for the components. It is
+  /// opt-in, because MDX reads markdown in another way.
+  Mdx = 'mdx',
 }
 
 export interface CrepeFeatureConfig {
@@ -74,6 +81,7 @@ export interface CrepeFeatureConfig {
   [CrepeFeature.Latex]?: LatexFeatureConfig
   [CrepeFeature.TopBar]?: TopBarFeatureConfig
   [CrepeFeature.AI]?: AIFeatureConfig
+  [CrepeFeature.Mdx]?: MdxFeatureConfig
 }
 
 export const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -89,4 +97,5 @@ export const defaultFeatures: Record<CrepeFeature, boolean> = {
   [CrepeFeature.Latex]: true,
   [CrepeFeature.TopBar]: false,
   [CrepeFeature.AI]: false,
+  [CrepeFeature.Mdx]: false,
 }

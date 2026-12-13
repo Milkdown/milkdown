@@ -1,0 +1,107 @@
+.milkdown {
+  .ProseMirror {
+    .milkdown-mdx-jsx {
+      border: 1px dashed
+        color-mix(in srgb, var(--crepe-color-outline), transparent 50%);
+      border-radius: 4px;
+    }
+
+    .milkdown-mdx-jsx-label {
+      font-family: var(--crepe-font-code);
+      color: var(--crepe-color-on-surface-variant);
+      background: var(--crepe-color-surface);
+      user-select: none;
+      cursor: default;
+    }
+
+    div.milkdown-mdx-jsx {
+      margin: 4px 0;
+
+      &.ProseMirror-selectednode {
+        outline: 1px solid var(--crepe-color-primary);
+      }
+
+      &:has(> .milkdown-mdx-jsx-content:empty) > .milkdown-mdx-jsx-label {
+        border-bottom: none;
+        border-radius: 4px;
+      }
+    }
+
+    div.milkdown-mdx-jsx-label {
+      padding: 2px 12px;
+      font-size: calc(var(--crepe-base-font-size, 16px) * 0.75);
+      line-height: 1.5;
+      border-bottom: 1px dashed
+        color-mix(in srgb, var(--crepe-color-outline), transparent 50%);
+      border-radius: 4px 4px 0 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    div.milkdown-mdx-jsx-content {
+      padding: 0 12px;
+
+      &:empty {
+        display: none;
+      }
+    }
+
+    span.milkdown-mdx-jsx-label {
+      padding: 0 4px;
+      font-size: 75%;
+      border-radius: 3px 0 0 3px;
+    }
+
+    span.milkdown-mdx-jsx-content {
+      padding: 0 4px;
+    }
+
+    pre[data-type='mdx-esm'],
+    pre[data-type='mdx-flow-expression'],
+    pre[data-type='mdx-invalid'] {
+      margin: 4px 0;
+      padding: 8px 20px;
+      border-radius: 0;
+      background: var(--crepe-color-surface);
+      font-family: var(--crepe-font-code);
+      font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-all;
+
+      code {
+        display: inline;
+        font-size: inherit;
+        line-height: inherit;
+        color: var(--crepe-color-on-surface);
+      }
+    }
+
+    code[data-type='mdx-text-expression'] {
+      color: var(--crepe-color-primary);
+    }
+
+    pre[data-type='mdx-invalid'] {
+      background: color-mix(
+        in srgb,
+        var(--crepe-color-error),
+        var(--crepe-color-surface) 92%
+      );
+      border-left: 2px solid var(--crepe-color-error);
+
+      &::before {
+        content: attr(data-message);
+        display: block;
+        margin-bottom: 4px;
+        font-family: var(--crepe-font-default);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.75);
+        color: var(--crepe-color-error);
+        user-select: none;
+      }
+
+      &[data-message='']::before {
+        display: none;
+      }
+    }
+  }
+}

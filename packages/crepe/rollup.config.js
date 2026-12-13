@@ -22,6 +22,7 @@ const featureEntry = [
   'latex',
   'link-tooltip',
   'list-item',
+  'mdx',
   'placeholder',
   'table',
   'toolbar',
