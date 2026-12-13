@@ -34,6 +34,7 @@ import type { CrepeFeatureConfig } from '../feature'
 import type { DefineFeature } from '../feature/shared'
 
 import { CrepeFeature } from '../feature'
+import { withMeta } from '../utils'
 import { CrepeCtx, FeaturesCtx, useCrepeFeatures } from './slice'
 
 /// The crepe builder configuration.
@@ -192,6 +193,10 @@ export class CrepeBuilder {
     this.#rootElement =
       (typeof root === 'string' ? document.querySelector(root) : root) ??
       document.body
+    withMeta(this.#trackCreation, {
+      displayName: 'TrackCreation',
+      group: 'Crepe',
+    })
     this.#editor = Editor.make()
       .config((ctx) => {
         ctx.inject(CrepeCtx, this)

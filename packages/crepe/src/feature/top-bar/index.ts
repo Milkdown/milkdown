@@ -12,6 +12,7 @@ import type { HeadingOption, TopBarItem } from './config'
 
 import { crepeFeatureConfig } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
+import { withMeta } from '../../utils'
 import { TopBar } from './component'
 
 interface TopBarConfig {
@@ -92,12 +93,22 @@ const topBarSlice = $ctx(
   'topBarConfig'
 )
 
+withMeta(topBarSlice, {
+  displayName: 'Ctx<topBarConfig>',
+  group: 'TopBar',
+})
+
 const topBarPlugin = $prose((ctx) => {
   const config = ctx.get(topBarSlice.key)
   return new Plugin({
     key: topBarPluginKey,
     view: config.view,
   })
+})
+
+withMeta(topBarPlugin, {
+  displayName: 'Prose<topBar>',
+  group: 'TopBar',
 })
 
 export const topBar: DefineFeature<TopBarFeatureConfig> = (editor, config) => {

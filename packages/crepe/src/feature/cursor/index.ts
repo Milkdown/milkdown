@@ -8,6 +8,7 @@ import { createVirtualCursor } from 'prosemirror-virtual-cursor'
 import type { DefineFeature } from '../shared'
 
 import { crepeFeatureConfig } from '../../core/slice'
+import { withMeta } from '../../utils'
 import { CrepeFeature } from '../index'
 
 interface CursorConfig {
@@ -41,5 +42,10 @@ export const cursor: DefineFeature<CursorFeatureConfig> = (editor, config) => {
   const virtualCursor = createVirtualCursor({
     skipWarning: ['inlineCode', 'link'],
   })
-  editor.use($prose(() => virtualCursor))
+  const virtualCursorPlugin = $prose(() => virtualCursor)
+  withMeta(virtualCursorPlugin, {
+    displayName: 'Prose<virtualCursor>',
+    group: 'Cursor',
+  })
+  editor.use(virtualCursorPlugin)
 }

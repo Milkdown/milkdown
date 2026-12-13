@@ -4,6 +4,7 @@ import { findNodeInSelection } from '@milkdown/kit/prose'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { $command } from '@milkdown/kit/utils'
 
+import { withMeta } from '../../utils'
 import { mathInlineSchema } from './inline-latex'
 
 export const toggleLatexCommand = $command('ToggleLatex', (ctx) => {
@@ -45,4 +46,9 @@ export const toggleLatexCommand = $command('ToggleLatex', (ctx) => {
     }
     return true
   }
+})
+
+withMeta(toggleLatexCommand, {
+  displayName: 'Command<toggleLatexCommand>',
+  group: 'Latex',
 })

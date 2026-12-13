@@ -1,5 +1,7 @@
 import { codeBlockSchema } from '@milkdown/kit/preset/commonmark'
 
+import { withMeta } from '../../utils'
+
 export const blockLatexSchema = codeBlockSchema.extendSchema((prev) => {
   return (ctx) => {
     const baseSchema = prev(ctx)
@@ -22,4 +24,14 @@ export const blockLatexSchema = codeBlockSchema.extendSchema((prev) => {
       },
     }
   }
+})
+
+withMeta(blockLatexSchema.node, {
+  displayName: 'NodeSchema<blockLatex>',
+  group: 'Latex',
+})
+
+withMeta(blockLatexSchema.ctx, {
+  displayName: 'NodeSchemaCtx<blockLatex>',
+  group: 'Latex',
 })

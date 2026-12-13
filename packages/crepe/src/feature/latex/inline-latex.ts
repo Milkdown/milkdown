@@ -1,6 +1,7 @@
 import { $nodeSchema } from '@milkdown/kit/utils'
 import katex from 'katex'
 
+import { withMeta } from '../../utils'
 import { mathInlineId } from './constants'
 
 export { mathInlineId }
@@ -73,3 +74,13 @@ export const mathInlineSchema = $nodeSchema(mathInlineId, () => ({
     },
   },
 }))
+
+withMeta(mathInlineSchema.node, {
+  displayName: 'NodeSchema<mathInline>',
+  group: 'Latex',
+})
+
+withMeta(mathInlineSchema.ctx, {
+  displayName: 'NodeSchemaCtx<mathInline>',
+  group: 'Latex',
+})

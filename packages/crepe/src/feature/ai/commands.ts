@@ -15,6 +15,7 @@ import { $command, $ctx } from '@milkdown/kit/utils'
 
 import type { AIProvider, AIPromptContext, RunAIOptions } from './types'
 
+import { withMeta } from '../../utils'
 import { defaultBuildContext } from './context'
 
 // ---------------------------------------------------------------------------
@@ -286,4 +287,24 @@ export const abortAICmd = $command('AbortAI', (ctx) => {
     }
     return true
   }
+})
+
+withMeta(aiProviderConfig, {
+  displayName: 'Ctx<aiProviderConfig>',
+  group: 'AI',
+})
+
+withMeta(aiSessionCtx, {
+  displayName: 'Ctx<aiSession>',
+  group: 'AI',
+})
+
+withMeta(runAICmd, {
+  displayName: 'Command<runAICmd>',
+  group: 'AI',
+})
+
+withMeta(abortAICmd, {
+  displayName: 'Command<abortAICmd>',
+  group: 'AI',
 })

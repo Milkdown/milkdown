@@ -9,7 +9,7 @@ import { $ctx, $prose } from '@milkdown/kit/utils'
 import type { DefineFeature } from '../shared'
 
 import { crepeFeatureConfig, useCrepe } from '../../core/slice'
-import { isInCodeBlock, isInList } from '../../utils'
+import { isInCodeBlock, isInList, withMeta } from '../../utils'
 import { CrepeFeature } from '../index'
 
 function isDocEmpty(doc: Node) {
@@ -53,6 +53,11 @@ export const placeholderConfig = $ctx(
   'placeholderConfigCtx'
 )
 
+withMeta(placeholderConfig, {
+  displayName: 'Ctx<placeholderConfig>',
+  group: 'Placeholder',
+})
+
 export const placeholderPlugin = $prose((ctx) => {
   return new Plugin({
     key: new PluginKey('CREPE_PLACEHOLDER'),
@@ -75,6 +80,11 @@ export const placeholderPlugin = $prose((ctx) => {
       },
     },
   })
+})
+
+withMeta(placeholderPlugin, {
+  displayName: 'Prose<placeholder>',
+  group: 'Placeholder',
 })
 
 export const placeholder: DefineFeature<PlaceholderFeatureConfig> = (

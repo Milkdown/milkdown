@@ -12,6 +12,7 @@ import { $prose } from '@milkdown/kit/utils'
 
 import type { AIStreamingIndicatorConfig } from './types'
 
+import { withMeta } from '../../utils'
 import { abortAICmd, aiSessionCtx } from './commands'
 
 const CLASS_PREFIX = 'milkdown-ai-streaming'
@@ -105,7 +106,7 @@ export function streamingIndicatorPlugin(
     config?.fallbackLabel ?? DEFAULT_STREAMING_FALLBACK_LABEL
   const cancelHint = config?.cancelHint ?? DEFAULT_STREAMING_CANCEL_HINT
 
-  return $prose((ctx) => {
+  const plugin = $prose((ctx) => {
     let widget: IndicatorWidget | null = null
 
     function ensureWidget(): IndicatorWidget {
@@ -179,5 +180,10 @@ export function streamingIndicatorPlugin(
         },
       },
     })
+  })
+
+  return withMeta(plugin, {
+    displayName: 'Prose<aiStreamingIndicator>',
+    group: 'AI',
   })
 }

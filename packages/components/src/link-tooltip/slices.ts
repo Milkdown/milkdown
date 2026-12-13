@@ -33,7 +33,7 @@ const defaultAPI: LinkTooltipAPI = {
 
 export const linkTooltipAPI = $ctx({ ...defaultAPI }, 'linkTooltipAPICtx')
 
-withMeta(linkTooltipState, {
+withMeta(linkTooltipAPI, {
   displayName: 'API<link-tooltip>',
   group: 'LinkTooltip',
 })
@@ -63,7 +63,7 @@ export const linkTooltipConfig = $ctx(
   'linkTooltipConfigCtx'
 )
 
-withMeta(linkTooltipState, {
+withMeta(linkTooltipConfig, {
   displayName: 'Config<link-tooltip>',
   group: 'LinkTooltip',
 })
