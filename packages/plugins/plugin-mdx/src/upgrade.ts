@@ -38,7 +38,7 @@ interface MarkdownTree {
 // The plugin never reads a text that is longer than this. A text with
 // errors is read once more for each error, so reading a long one again
 // can block the editor for seconds. Such a text is read again when the
-// document is loaded again.
+// document is loaded again from its markdown.
 const MAX_REPARSE_LENGTH = 10000
 
 const isTooLong = (text: string) => text.length > MAX_REPARSE_LENGTH
@@ -448,8 +448,10 @@ const key = new PluginKey<number | null>('MILKDOWN_MDX_INVALID_UPGRADE')
 /// The plugin does not read a text that is longer than 10000 characters.
 /// A node with a longer text stays an `mdx_invalid` node with the message
 /// it has, also when the text is valid. Nothing of the text is lost, and
-/// it is read again when the document is loaded again. When nodes are
-/// read together, the limit is on the markdown of all of them.
+/// it is read again when the document is loaded again from its markdown.
+/// A document that is loaded from JSON or from HTML keeps the node as it
+/// is. When nodes are read together, the limit is on the markdown of all
+/// of them.
 export const mdxInvalidUpgradePlugin = $prose((ctx) => {
   const tools = (): Tools => ({
     type: mdxInvalidSchema.type(ctx),
