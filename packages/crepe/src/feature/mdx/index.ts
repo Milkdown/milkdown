@@ -11,11 +11,13 @@ import {
 } from '@milkdown/kit/plugin/mdx'
 
 import type { DefineFeature } from '../shared'
+import type { MdxCodeEditorConfig } from './code-editor'
 import type { MdxPropsPanelConfig } from './props-panel'
 
 import { crepeFeatureConfig } from '../../core/slice'
 import { editIcon } from '../../icons'
 import { CrepeFeature } from '../index'
+import { mdxCodeEditor } from './code-editor'
 import { mdxPropsPanel } from './props-panel'
 
 export type {
@@ -27,6 +29,7 @@ export type {
   MdxPropSpec,
   MdxPropValue,
 } from '@milkdown/kit/plugin/mdx'
+export type { MdxCodeEditorConfig } from './code-editor'
 export type { MdxPropsPanelConfig } from './props-panel'
 export { isValidMdxExpression, type MdxExpressionPlace } from './expression'
 
@@ -43,6 +46,10 @@ export interface MdxFeatureConfig {
   /// The icon and the texts of the panel that edits the props of an
   /// element.
   propsPanel?: Partial<MdxPropsPanelConfig>
+  /// The texts of the code editors of `import` and `export` statements,
+  /// expressions and invalid MDX. The editors are used only when the
+  /// CodeMirror feature is enabled too.
+  codeEditor?: Partial<MdxCodeEditorConfig>
 }
 
 const defaultPropsPanel: MdxPropsPanelConfig = {
@@ -52,6 +59,12 @@ const defaultPropsPanel: MdxPropsPanelConfig = {
   placeText: 'This value does not fit where the element is.',
   requiredText: 'This prop is required.',
   mismatchText: 'This value does not fit the type. It is kept as written.',
+}
+
+const defaultCodeEditor: MdxCodeEditorConfig = {
+  esmLabel: 'import / export',
+  expressionLabel: 'Expression',
+  invalidLabel: 'Invalid MDX',
 }
 
 /// Read and write MDX. It is off by default, because MDX is not
@@ -77,4 +90,5 @@ export const mdx: DefineFeature<MdxFeatureConfig> = (editor, config = {}) => {
     })
     .use(mdxPlugin)
     .use(mdxPropsPanel({ ...defaultPropsPanel, ...config.propsPanel }))
+    .use(mdxCodeEditor({ ...defaultCodeEditor, ...config.codeEditor }))
 }

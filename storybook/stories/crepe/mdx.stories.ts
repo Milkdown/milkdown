@@ -142,6 +142,10 @@ Press <Kbd>Ctrl</Kbd> and <Kbd>K</Kbd>. One plus one is {1 + 1}.
 
 <Unknown title="Not in the config" />
 
+The \`import\` and \`export\` statements at the top, the expression below and
+the line that is not valid MDX are edited in CodeMirror. Fix the line, then
+move the cursor out of it, and it becomes MDX again.
+
 {props.footer}
 
 This line is not valid MDX: a { b

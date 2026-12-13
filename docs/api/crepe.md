@@ -809,6 +809,12 @@ interface MdxFeatureConfig {
     requiredText?: string // Default: 'This prop is required.'
     mismatchText?: string // Default: 'This value does not fit the type. It is kept as written.'
   }
+  // The texts of the code editors. Used only with the CodeMirror feature.
+  codeEditor?: {
+    esmLabel?: string // Default: 'import / export'
+    expressionLabel?: string // Default: 'Expression', for assistive technology
+    invalidLabel?: string // Default: 'Invalid MDX', for assistive technology
+  }
 }
 
 const Callout: MdxComponentSpec = {
@@ -875,7 +881,39 @@ const crepe = new Crepe({
 })
 ```
 
-With `CrepeBuilder`, add the feature with `mdx` from `@milkdown/crepe/feature/mdx`, and its styles with `@milkdown/crepe/theme/common/mdx.css`.
+##### The code editors
+
+When the CodeMirror feature is on too, which it is by default, the code of MDX is edited in CodeMirror, like a code block:
+
+- `import` and `export` statements, with a label above them.
+- An expression in braces on its own between blocks, such as `{props.footer}`. The braces are shown around the editor, and are not part of the text you edit.
+- Text that is not valid MDX, with the message of the parser above it.
+
+The editors get the extensions and the theme of the CodeMirror feature, and follow `setCodeMirrorTheme`. Statements and expressions are highlighted as JSX, or as JavaScript, when that language is in the `languages` of the CodeMirror feature. The language is loaded when the first editor needs it. Without it, there is no highlighting. Text that is not valid MDX has no highlighting.
+
+The keys work as in a code block. The arrow keys leave an editor at its first and last line, `Mod-Enter` leaves it downward with a new paragraph, and undo and redo go to the history of the editor. `Backspace` in an empty editor removes it. A statement with no text is not written to the markdown. An editor is created when it comes close to the screen, so a document with many of them stays fast.
+
+Text that is not valid MDX becomes MDX again once it is valid and the cursor leaves it, or the focus leaves the editor. It does not change while you type in it, as it does without CodeMirror. See `upgradeWhileTyping` of `mdxInvalidConfig` in [@milkdown/plugin-mdx](./plugin-mdx.md).
+
+When the CodeMirror feature is off, these nodes are plain text blocks, and there is no error.
+
+With `codeEditor`, change the texts of the editors:
+
+```typescript
+const crepe = new Crepe({
+  features: { [Crepe.Feature.Mdx]: true },
+  featureConfigs: {
+    [Crepe.Feature.Mdx]: {
+      codeEditor: {
+        esmLabel: 'Imports',
+        expressionLabel: 'JavaScript expression',
+      },
+    },
+  },
+})
+```
+
+With `CrepeBuilder`, add the feature with `mdx` from `@milkdown/crepe/feature/mdx`, and its styles with `@milkdown/crepe/theme/common/mdx.css`. Add the CodeMirror feature too to get the code editors.
 
 #### AI Feature
 
