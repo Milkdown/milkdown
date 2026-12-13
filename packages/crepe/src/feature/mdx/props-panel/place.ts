@@ -5,6 +5,11 @@ import type { EditorState } from '@milkdown/kit/prose/state'
 
 import { parserCtx, schemaCtx, serializerCtx } from '@milkdown/kit/core'
 
+// The check writes and reads a block twice, and the time for that
+// grows with the block: about 80ms for this size. A larger block, such
+// as a table with hundreds of lines, is not checked this way.
+const MAX_BLOCK_SIZE = 10000
+
 // Whether a block comes back the same when it is written as markdown
 // and read again.
 function comesBack(ctx: Ctx, block: Node): boolean {
@@ -29,9 +34,9 @@ function comesBack(ctx: Ctx, block: Node): boolean {
 /// the same block comes back. It does not touch the document of the
 /// editor.
 ///
-/// `null` when it can not tell: the block does not come back the same
-/// as it is now, for a reason that has nothing to do with the
-/// attributes.
+/// `null` when it can not tell: the block is too large to check in the
+/// time of a key press, or it does not come back the same as it is now,
+/// for a reason that has nothing to do with the attributes.
 export function fitsPlace(
   ctx: Ctx,
   state: EditorState,
@@ -44,7 +49,8 @@ export function fitsPlace(
   const start = $pos.depth > 0 ? $pos.before(1) : pos
 
   const before = state.doc.nodeAt(start)
-  if (!before || !comesBack(ctx, before)) return null
+  if (!before || before.nodeSize > MAX_BLOCK_SIZE) return null
+  if (!comesBack(ctx, before)) return null
 
   const changed = state.tr.setNodeMarkup(pos, undefined, {
     ...node.attrs,

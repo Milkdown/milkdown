@@ -1,6 +1,6 @@
 import type { EditorView } from '@milkdown/kit/prose/view'
 
-import { editorViewCtx, parserCtx } from '@milkdown/kit/core'
+import { editorViewCtx, parserCtx, serializerCtx } from '@milkdown/kit/core'
 import {
   mdxComponentsConfig,
   type MdxComponentRender,
@@ -611,6 +611,38 @@ describe('writing the props', () => {
       await builder.destroy()
       document.body.replaceChildren()
     }
+  })
+
+  test('a large block is checked with the rules of the places only', async () => {
+    const Icon: MdxComponentSpec = {
+      content: 'inline',
+      props: { on: { type: 'expression' } },
+    }
+    const rows = '| some text here | and more there |\n'.repeat(400)
+    const markdown = `| a <Icon on={go} /> | b |\n| --- | --- |\n${rows}`
+    const { view, builder } = await create(markdown, { Icon })
+    view.focus()
+    view.dispatch(
+      view.state.tr.setSelection(
+        NodeSelection.create(view.state.doc, jsxPos(view, 'Icon'))
+      )
+    )
+    await nextTick()
+    await openForm()
+    const serializer = builder.editor.ctx.get(serializerCtx)
+    const parser = builder.editor.ctx.get(parserCtx)
+    const reads = vi.fn(parser)
+    builder.editor.ctx.set(parserCtx, reads)
+
+    // A source with lines is still refused in a table.
+    await type('on', '() =>\n  go()', 'enter')
+    expect(field('on')!.classList.contains('invalid')).toBe(true)
+    await type('on', 'stop', 'enter')
+    expect(field('on')!.classList.contains('invalid')).toBe(false)
+    expect(serializer(view.state.doc)).toContain('<Icon on={stop} />')
+
+    // The parser never got the table.
+    for (const [text] of reads.mock.calls) expect(text.length).toBeLessThan(200)
   })
 
   test('a string with lines is written where it fits', async () => {
