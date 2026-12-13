@@ -329,3 +329,144 @@ test.describe('code of MDX in CodeMirror', () => {
     await expect.poll(() => getMarkdown(page)).toBe('Before!\n\nAfter\n')
   })
 })
+
+test.describe('expression in a line of text', () => {
+  const tooltipOf = (page: Page) =>
+    page.locator('.milkdown-mdx-expression-edit')
+  const expressionOf = (page: Page, index = 0) =>
+    page.locator('.editor code[data-type="mdx-text-expression"]').nth(index)
+  // The expression that is selected as a node, by its value.
+  const selected = (page: Page) =>
+    page.evaluate(() => {
+      const { node } = window.__view__.state.selection as {
+        node?: { attrs: { value?: unknown } }
+      }
+      return node?.attrs.value ?? null
+    })
+
+  test('select an expression with a click', async ({ page }) => {
+    const tooltip = tooltipOf(page)
+    const cases: [string, string][] = [
+      ['{a} at the start', 'a'],
+      ['At the end {b}', 'b'],
+      ['Next to <Kbd>key</Kbd>{c}', 'c'],
+      ['{d}<Kbd>key</Kbd> before an element', 'd'],
+      ['In <Kbd>{e}</Kbd> an element', 'e'],
+      ['In <Kbd>key {f}</Kbd>', 'f'],
+    ]
+    for (const [markdown, value] of cases) {
+      await setMarkdown(page, `Before\n\n${markdown}\n`)
+      await expect(tooltip).toHaveAttribute('data-show', 'false')
+      await expressionOf(page).click()
+      await expect.poll(() => selected(page)).toBe(value)
+      await expect(tooltip).toHaveAttribute('data-show', 'true')
+      await expect(tooltip.locator('.ProseMirror')).toHaveText(value)
+      // Leave the expression, so the next markdown starts from a caret.
+      await page.locator('.editor p').first().click()
+      await expect(tooltip).toHaveAttribute('data-show', 'false')
+    }
+  })
+
+  test('edit an expression and confirm', async ({ page }) => {
+    const tooltip = tooltipOf(page)
+    const inner = tooltip.locator('.ProseMirror')
+    await setMarkdown(page, 'One plus one is {1 + 1}.\n')
+
+    await expressionOf(page).click()
+    await expect(tooltip).toHaveAttribute('data-show', 'true')
+    await expect(inner).toHaveText('1 + 1')
+
+    // Confirm with Enter.
+    await inner.click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' + 1')
+    await page.keyboard.press('Enter')
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('One plus one is {1 + 1 + 1}.\n')
+    await expect(page.locator('.editor')).toBeFocused()
+    await expect.poll(() => selected(page)).toBe('1 + 1 + 1')
+
+    // Confirm with the button.
+    await inner.click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.type('2')
+    await tooltip.getByRole('button', { name: 'Confirm' }).click()
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('One plus one is {1 + 1 + 2}.\n')
+
+    // Each write is one step of the history.
+    await expect(page.locator('.editor')).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('One plus one is {1 + 1 + 1}.\n')
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('One plus one is {1 + 1}.\n')
+  })
+
+  test('keep an invalid expression in the tooltip', async ({ page }) => {
+    const tooltip = tooltipOf(page)
+    const inner = tooltip.locator('.ProseMirror')
+    const message = tooltip.locator('.invalid-message')
+    await setMarkdown(page, 'One plus one is {1 + 1}.\n')
+
+    await expressionOf(page).click()
+    await inner.click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' +')
+    await page.keyboard.press('Enter')
+
+    await expect(message).toHaveText('This expression is not valid.')
+    await expect(message).toHaveAttribute('role', 'alert')
+    await expect(inner).toHaveAttribute('aria-invalid', 'true')
+    await expect(inner).toHaveText('1 + 1 +')
+    await expect(inner).toBeFocused()
+    expect(await getMarkdown(page)).toBe('One plus one is {1 + 1}.\n')
+
+    await tooltip.getByRole('button', { name: 'Confirm' }).click()
+    await expect(tooltip).toHaveAttribute('data-show', 'true')
+    expect(await getMarkdown(page)).toBe('One plus one is {1 + 1}.\n')
+
+    // Typing clears the mark, and a valid expression is written.
+    await page.keyboard.type(' 1')
+    await expect(message).toBeHidden()
+    await expect(inner).not.toHaveAttribute('aria-invalid')
+    await page.keyboard.press('Enter')
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('One plus one is {1 + 1 + 1}.\n')
+  })
+
+  test('close the tooltip with Escape', async ({ page }) => {
+    const tooltip = tooltipOf(page)
+    const inner = tooltip.locator('.ProseMirror')
+    await setMarkdown(page, 'One plus one is {1 + 1}.\n')
+
+    await expressionOf(page).click()
+    await inner.click()
+    await page.keyboard.type('x')
+    await page.keyboard.press('Escape')
+
+    await expect(tooltip).toHaveAttribute('data-show', 'false')
+    await expect(page.locator('.editor')).toBeFocused()
+    expect(await selected(page)).toBe('1 + 1')
+    expect(await getMarkdown(page)).toBe('One plus one is {1 + 1}.\n')
+
+    // A click on the selected expression opens the tooltip again. A
+    // click right after the last one would be a double click.
+    await page.waitForTimeout(600)
+    await expressionOf(page).click()
+    await expect(tooltip).toHaveAttribute('data-show', 'true')
+    await expect(inner).toHaveText('1 + 1')
+
+    // Escape in the editor closes it too.
+    await page.keyboard.press('Escape')
+    await expect(tooltip).toHaveAttribute('data-show', 'false')
+    expect(await selected(page)).toBe('1 + 1')
+  })
+})

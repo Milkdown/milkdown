@@ -815,6 +815,12 @@ interface MdxFeatureConfig {
     expressionLabel?: string // Default: 'Expression', for assistive technology
     invalidLabel?: string // Default: 'Invalid MDX', for assistive technology
   }
+  // The icon and the texts of the tooltip for an expression in a line.
+  expressionTooltip?: {
+    confirmIcon?: string // The icon of the button that writes the expression
+    confirmLabel?: string // Default: 'Confirm'
+    invalidText?: string // Default: 'This expression is not valid.'
+  }
 }
 
 const Callout: MdxComponentSpec = {
@@ -907,6 +913,34 @@ const crepe = new Crepe({
       codeEditor: {
         esmLabel: 'Imports',
         expressionLabel: 'JavaScript expression',
+      },
+    },
+  },
+})
+```
+
+##### The expression tooltip
+
+An expression in a line of text, such as `{1 + 1}`, is one piece of the text. A click on it selects it, and a tooltip opens below it with an editor that holds the expression without its braces. It works like the tooltip of inline math in the Latex feature:
+
+- `Enter` or the confirm button writes the expression and gives the focus back to the editor. The expression stays selected. Each write is one step of the history, and an expression that did not change writes nothing.
+- The expression is checked with the parser of the editor before it is written, as in the props panel. One that is not valid, such as `a +`, is not written. It stays in the tooltip, which shows `invalidText` and marks the editor as invalid for assistive technology. The mark goes away when you type.
+- An empty expression is valid, and is written as `{}`.
+- Type the expression without its braces. Braces that you type are part of the expression: `{a}` is written as `{{a}}`, which is an object in JavaScript.
+- `Escape` closes the tooltip without writing and gives the focus back to the editor, with the expression still selected. A click on the expression opens the tooltip again.
+
+The tooltip does not show in an editor that is read-only.
+
+With `expressionTooltip`, change the icon and the texts of the tooltip:
+
+```typescript
+const crepe = new Crepe({
+  features: { [Crepe.Feature.Mdx]: true },
+  featureConfigs: {
+    [Crepe.Feature.Mdx]: {
+      expressionTooltip: {
+        confirmLabel: 'Apply',
+        invalidText: 'Check the code of this expression.',
       },
     },
   },

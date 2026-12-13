@@ -140,6 +140,9 @@ form for them.
 
 Press <Kbd>Ctrl</Kbd> and <Kbd>K</Kbd>. One plus one is {1 + 1}.
 
+Click an expression in a line, such as {props.name} or <Kbd>{props.key}</Kbd>,
+to edit it in a tooltip. Enter writes it, and Escape closes the tooltip.
+
 <Unknown title="Not in the config" />
 
 The \`import\` and \`export\` statements at the top, the expression below and
