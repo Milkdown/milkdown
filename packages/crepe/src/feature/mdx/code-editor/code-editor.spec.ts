@@ -62,13 +62,6 @@ const markdown = [
   '',
 ].join('\n')
 
-const editors: CrepeBuilder[] = []
-
-afterEach(async () => {
-  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
-  document.body.replaceChildren()
-})
-
 interface Options {
   codeMirror?: boolean
   languages?: LanguageDescription[]
@@ -77,21 +70,32 @@ interface Options {
   mdx?: MdxFeatureConfig
 }
 
-async function create(defaultValue: string, options: Options = {}) {
-  const root = document.createElement('div')
-  document.body.append(root)
-  const builder = new CrepeBuilder({ root, defaultValue })
-  if (options.codeMirror !== false)
-    builder.addFeature(codeMirror, {
-      languages: options.languages ?? [],
-      theme: options.theme ?? [],
-    })
-  builder.addFeature(mdx, options.mdx)
-  if (options.readonly) builder.setReadonly(true)
-  editors.push(builder)
-  await builder.create()
-  const view = builder.editor.ctx.get(editorViewCtx)
-  return { builder, view }
+/// The editors of one suite. Each one is destroyed after its test. It
+/// gives the function that creates an editor.
+function useEditors() {
+  const editors: CrepeBuilder[] = []
+
+  afterEach(async () => {
+    await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+    document.body.replaceChildren()
+  })
+
+  return async (defaultValue: string, options: Options = {}) => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const builder = new CrepeBuilder({ root, defaultValue })
+    if (options.codeMirror !== false)
+      builder.addFeature(codeMirror, {
+        languages: options.languages ?? [],
+        theme: options.theme ?? [],
+      })
+    builder.addFeature(mdx, options.mdx)
+    if (options.readonly) builder.setReadonly(true)
+    editors.push(builder)
+    await builder.create()
+    const view = builder.editor.ctx.get(editorViewCtx)
+    return { builder, view }
+  }
 }
 
 const viewDOM = (root: Element, type: string) =>
@@ -132,6 +136,8 @@ function posOf(builder: CrepeBuilder, type: string) {
 }
 
 describe('mdx code editor', () => {
+  const create = useEditors()
+
   test('is used only when the CodeMirror feature is on', async () => {
     const { view } = await create(markdown, { codeMirror: false })
     expect(view.dom.querySelector('.milkdown-mdx-code')).toBeNull()
