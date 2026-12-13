@@ -13,33 +13,37 @@ import type { MdxExpressionTooltipConfig } from './index'
 import { CrepeBuilder } from '../../../core'
 import { mdx } from '../index'
 
-const editors: CrepeBuilder[] = []
+/// The editors of one suite. Each one is destroyed after its test. It
+/// gives the function that creates an editor.
+function useEditors() {
+  const editors: CrepeBuilder[] = []
 
-afterEach(async () => {
-  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
-  document.body.replaceChildren()
-})
-
-async function create(
-  markdown: string,
-  options: {
-    readonly?: boolean
-    expressionTooltip?: Partial<MdxExpressionTooltipConfig>
-  } = {}
-) {
-  const root = document.createElement('div')
-  document.body.append(root)
-  const builder = new CrepeBuilder({ root, defaultValue: markdown })
-  builder.addFeature(mdx, {
-    components: { Kbd: { content: 'inline' } },
-    expressionTooltip: options.expressionTooltip,
+  afterEach(async () => {
+    await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+    document.body.replaceChildren()
   })
-  if (options.readonly) builder.setReadonly(true)
-  editors.push(builder)
-  await builder.create()
-  const view = builder.editor.ctx.get(editorViewCtx)
-  const markdownOf = () => builder.getMarkdown()
-  return { builder, view, markdownOf }
+
+  return async (
+    markdown: string,
+    options: {
+      readonly?: boolean
+      expressionTooltip?: Partial<MdxExpressionTooltipConfig>
+    } = {}
+  ) => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const builder = new CrepeBuilder({ root, defaultValue: markdown })
+    builder.addFeature(mdx, {
+      components: { Kbd: { content: 'inline' } },
+      expressionTooltip: options.expressionTooltip,
+    })
+    if (options.readonly) builder.setReadonly(true)
+    editors.push(builder)
+    await builder.create()
+    const view = builder.editor.ctx.get(editorViewCtx)
+    const markdownOf = () => builder.getMarkdown()
+    return { builder, view, markdownOf }
+  }
 }
 
 function expressionPos(doc: Node, nth = 0) {
@@ -98,6 +102,8 @@ function pressKey(key: string) {
 }
 
 describe('mdx expression tooltip', () => {
+  const create = useEditors()
+
   test('shows for a node-selected expression with its source', async () => {
     const { view } = await create('One plus one is {1 + 1}.')
     expect(tooltip()).toHaveAttribute('data-show', 'false')
