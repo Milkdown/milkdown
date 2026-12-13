@@ -143,9 +143,15 @@ export const updateMdxJsxAttributesCommand = $command(
       : replaced
     if (!dispatch) return true
 
-    dispatch(
-      state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, attributes })
-    )
+    const tr = state.tr.setNodeMarkup(pos, undefined, {
+      ...node.attrs,
+      attributes,
+    })
+    // The step takes an element with no content as a new one, and the
+    // selection of the old one would go to the text next to it.
+    if (selection instanceof NodeSelection && selection.from === pos)
+      tr.setSelection(NodeSelection.create(tr.doc, pos))
+    dispatch(tr)
     return true
   }
 )

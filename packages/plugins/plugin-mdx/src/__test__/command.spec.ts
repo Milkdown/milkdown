@@ -182,6 +182,43 @@ describe('updateMdxJsxAttributesCommand', () => {
     })
   })
 
+  it('keeps an element with no content selected', async () => {
+    await withEditor('a\n\n<Chart />\n\nb <Icon /> c\n', (editor) => {
+      const view = viewOf(editor)
+      for (const pos of [3, 8]) {
+        view.dispatch(
+          view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos))
+        )
+        editor.action(
+          callCommand(updateMdxJsxAttributesCommand.key, {
+            props: { src: 'a' },
+          })
+        )
+        const { selection } = view.state
+        expect(selection).toBeInstanceOf(NodeSelection)
+        expect(selection.from).toBe(pos)
+      }
+      expect(markdownOf(editor)).toBe(
+        'a\n\n<Chart src="a" />\n\nb <Icon src="a" /> c\n'
+      )
+    })
+  })
+
+  it('leaves the selection that is not on the element', async () => {
+    await withEditor('a\n\n<Chart />\n', (editor) => {
+      const view = viewOf(editor)
+      select(editor, 1)
+      editor.action(
+        callCommand(updateMdxJsxAttributesCommand.key, {
+          pos: 3,
+          props: { src: 'a' },
+        })
+      )
+      expect(view.state.selection).toBeInstanceOf(TextSelection)
+      expect(view.state.selection.from).toBe(1)
+    })
+  })
+
   it('changes the element at a position', async () => {
     await withEditor('a\n\n<Chart />\n', (editor) => {
       expect(
