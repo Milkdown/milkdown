@@ -212,6 +212,7 @@ export class MdxPropsPanelView implements PluginView {
       return { kind: 'skip' }
     // The document may have changed since the form was drawn, so the
     // element and its value are read again.
+    const { state } = view
     const target = this.#target()
     if (!target || !Object.hasOwn(target.props, name)) return { kind: 'skip' }
     const props = propsOf(target)
@@ -226,12 +227,12 @@ export class MdxPropsPanelView implements PluginView {
     const result = commitField(field, input, current, (source) =>
       isValidMdxExpression(this.#ctx, source, 'attribute')
     )
-    if (result.kind !== 'write') return result
-    const { state } = view
-    const fits = this.#fits(target, name, result.value)
-    // The check runs the parser, and the parser calls `formatMessage`
+    // The checks run the parser, and the parser calls `formatMessage`
     // of the host. If that changed the document, the element may not be
-    // where it was.
+    // where it was when it was read.
+    if (view.state !== state) return { kind: 'skip' }
+    if (result.kind !== 'write') return result
+    const fits = this.#fits(target, name, result.value)
     if (view.state !== state) return { kind: 'skip' }
     if (!fits) return { kind: 'invalid', reason: 'place' }
 

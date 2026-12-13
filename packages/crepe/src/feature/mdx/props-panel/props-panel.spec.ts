@@ -677,26 +677,37 @@ describe('writing the props', () => {
     expect(serializer(view.state.doc)).toContain('<br clear="left" />')
   })
 
-  test('nothing is written when the check itself changes the document', async () => {
-    const { view, builder } = await create(card(' title="a"'))
-    await cursorAt(view, 'Body')
-    await openForm()
+  test('nothing is written when a check itself changes the document', async () => {
+    // A string goes to the check of the place only. The source of an
+    // expression goes to the check of the expression first.
+    for (const [name, text] of [
+      ['title', 'typed'],
+      ['onPick', 'typed'],
+    ] as const) {
+      const { view, builder } = await create(card(' title="a"'))
+      await cursorAt(view, 'Body')
+      await openForm()
 
-    // A host does this from `formatMessage`, which the parser calls.
-    const parser = builder.editor.ctx.get(parserCtx)
-    let done = false
-    builder.editor.ctx.set(parserCtx, (text) => {
-      if (!done) {
-        done = true
-        view.dispatch(view.state.tr.insertText('x', 1))
-      }
-      return parser(text)
-    })
+      // A host does this from `formatMessage`, which the parser calls.
+      const parser = builder.editor.ctx.get(parserCtx)
+      let done = false
+      builder.editor.ctx.set(parserCtx, (markdown) => {
+        if (!done) {
+          done = true
+          view.dispatch(view.state.tr.insertText('x', 1))
+        }
+        return parser(markdown)
+      })
 
-    const before = builder.getMarkdown()
-    await type('title', 'typed', 'enter')
-    expect(builder.getMarkdown()).not.toContain('typed')
-    expect(builder.getMarkdown()).not.toBe(before)
+      const before = builder.getMarkdown()
+      await type(name, text, 'enter')
+      expect(done, name).toBe(true)
+      expect(builder.getMarkdown()).not.toContain('typed')
+      expect(builder.getMarkdown()).not.toBe(before)
+
+      await builder.destroy()
+      document.body.replaceChildren()
+    }
   })
 
   test('a string with lines is written where it fits', async () => {
