@@ -90,6 +90,11 @@ export class MdxPropsPanelView implements PluginView {
     content.addEventListener('focusout', this.#onFocusChange)
     content.addEventListener('click', this.#onClick)
     content.ownerDocument.addEventListener('pointerdown', this.#onPress, true)
+    content.ownerDocument.addEventListener(
+      'pointercancel',
+      this.#onPressCancel,
+      true
+    )
 
     this.#render()
   }
@@ -183,6 +188,13 @@ export class MdxPropsPanelView implements PluginView {
     const pressed = event.composedPath().includes(this.#content)
     if (this.#pressed && !pressed) this.#onFocusChange()
     this.#pressed = pressed
+  }
+
+  // A press that becomes a scroll ends with no click.
+  #onPressCancel = () => {
+    if (!this.#pressed) return
+    this.#pressed = false
+    this.#onFocusChange()
   }
 
   // After a click on the panel that left the focus nowhere, the button
@@ -313,6 +325,11 @@ export class MdxPropsPanelView implements PluginView {
     this.#content.ownerDocument.removeEventListener(
       'pointerdown',
       this.#onPress,
+      true
+    )
+    this.#content.ownerDocument.removeEventListener(
+      'pointercancel',
+      this.#onPressCancel,
       true
     )
     this.#app.unmount()

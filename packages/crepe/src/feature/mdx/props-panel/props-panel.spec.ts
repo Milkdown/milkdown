@@ -103,6 +103,10 @@ const field = (name: string) =>
 const control = <T extends HTMLElement = HTMLInputElement>(name: string) =>
   field(name)!.querySelector<T>('input, select, textarea')!
 
+const press = (type: 'pointerdown' | 'pointercancel') =>
+  new Event(type, { bubbles: true, composed: true })
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+
 async function openForm() {
   editButton().click()
   await nextTick()
@@ -371,6 +375,44 @@ describe('the form', () => {
     expect(panel().querySelector('form')).toBeNull()
     expect(shown()).toBe(true)
     expect(document.activeElement).toBe(editButton())
+  })
+
+  // On iOS Safari a touch on the button takes the focus from the editor,
+  // and the button does not get it.
+  test('opens after a press that took the focus from the editor', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    editButton().dispatchEvent(press('pointerdown'))
+    view.dom.blur()
+    await frame()
+    expect(shown()).toBe(true)
+    await openForm()
+    await frame()
+    expect(shown()).toBe(true)
+    expect(panel().querySelector('form')).not.toBeNull()
+    expect(document.activeElement).toBe(editButton())
+  })
+
+  test('hides after a press that was canceled', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    editButton().dispatchEvent(press('pointerdown'))
+    editButton().dispatchEvent(press('pointercancel'))
+    view.dom.blur()
+    await frame()
+    expect(shown()).toBe(false)
+  })
+
+  test('hides after a press on it and then a press out of it', async () => {
+    const { view } = await create(card(''))
+    await cursorAt(view, 'Body')
+    editButton().dispatchEvent(press('pointerdown'))
+    view.dom.blur()
+    await frame()
+    expect(shown()).toBe(true)
+    document.body.dispatchEvent(press('pointerdown'))
+    await frame()
+    expect(shown()).toBe(false)
   })
 
   test('the button used from the keyboard moves the focus to the form', async () => {
