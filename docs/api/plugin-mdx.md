@@ -247,6 +247,8 @@ When the selection leaves a node that was edited, or the editor loses focus, the
 
 When a node is valid again, the plugin also reads it together with the `mdx_invalid` nodes around it. In the example above, fixing `a { b` makes the three nodes one `Callout` again.
 
+The plugin does not read a text that is longer than 10000 characters. Text with errors is read once more for each error, so reading a long piece again on every edit or every time the selection leaves it could block the editor for seconds. A node with a longer text stays an `mdx_invalid` node with the message it has, even when the text is valid. Nothing of the text is lost: it is read again when the document is loaded again from its markdown, for example with `replaceAll` or with a `defaultValue` that is markdown. A document that is loaded from JSON or from HTML keeps its nodes as they are, so the node stays an `mdx_invalid` node there. To read it again, write the document as markdown and load that. When the plugin reads nodes together with the `mdx_invalid` nodes around them, the limit is on the markdown of all of them, so a `Callout` with more than 10000 characters inside does not join again until the document is loaded again from its markdown.
+
 Each error costs one more pass over the text around it. After `maxAttempts` errors, 32 by default, the text that still fails is kept as one node.
 
 ```typescript
