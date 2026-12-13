@@ -5,14 +5,14 @@ import katex from 'katex'
 
 import type { DefineFeature } from '../shared'
 
+import { InlineEditTooltip } from '../../components/inline-edit-tooltip/view'
 import { crepeFeatureConfig, useCrepeFeatures } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
 import { confirmIcon } from '../../icons'
 import { blockLatexSchema } from './block-latex'
 import { toggleLatexCommand } from './command'
-import { mathInlineSchema } from './inline-latex'
+import { mathInlineId, mathInlineSchema } from './inline-latex'
 import { inlineLatexTooltip } from './inline-tooltip/tooltip'
-import { LatexInlineTooltip } from './inline-tooltip/view'
 import { mathBlockInputRule, mathInlineInputRule } from './input-rule'
 import {
   inlineMathStringifyConfig,
@@ -52,9 +52,10 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
 
       ctx.set(inlineLatexTooltip.key, {
         view: (view) => {
-          return new LatexInlineTooltip(ctx, view, {
-            inlineEditConfirm: config?.inlineEditConfirm ?? confirmIcon,
-            ...config,
+          return new InlineEditTooltip(view, {
+            nodeType: mathInlineId,
+            className: 'milkdown-latex-inline-edit',
+            confirmIcon: config?.inlineEditConfirm ?? confirmIcon,
           })
         },
       })

@@ -1,4 +1,3 @@
-import type { Ctx } from '@milkdown/kit/ctx'
 import type { PluginView } from '@milkdown/kit/prose/state'
 
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
@@ -9,29 +8,39 @@ import { EditorState, NodeSelection } from '@milkdown/kit/prose/state'
 import { EditorView } from '@milkdown/kit/prose/view'
 import { createApp, shallowRef, type App, type ShallowRef } from 'vue'
 
-import type { LatexConfig } from '..'
+import { InlineEditTooltipComponent } from './component'
 
-import { mathInlineId } from '../inline-latex'
-import { LatexTooltip } from './component'
+/// The options of a tooltip that edits the `value` attribute of an inline
+/// node.
+export interface InlineEditTooltipOptions {
+  /// The name of the node type that the tooltip edits.
+  nodeType: string
+  /// The class of the content of the tooltip.
+  className: string
+  /// The icon of the confirm button.
+  confirmIcon: string
+}
 
-export class LatexInlineTooltip implements PluginView {
+/// A tooltip that shows when an inline node is selected as a node. It has
+/// a one-line editor that holds the `value` attribute of the node and a
+/// confirm button. Enter or the button writes the value to the node and
+/// gives the focus back to the editor.
+export class InlineEditTooltip implements PluginView {
   #content: HTMLElement
   #provider: TooltipProvider
   #dom: HTMLElement
   #innerView: ShallowRef<EditorView | null> = shallowRef(null)
   #updateValue: ShallowRef<() => void> = shallowRef(() => {})
   #app: App
+  #options: InlineEditTooltipOptions
 
-  constructor(
-    readonly ctx: Ctx,
-    view: EditorView,
-    config: Partial<LatexConfig>
-  ) {
+  constructor(view: EditorView, options: InlineEditTooltipOptions) {
+    this.#options = options
     const content = document.createElement('div')
-    content.className = 'milkdown-latex-inline-edit'
+    content.className = options.className
     this.#content = content
-    this.#app = createApp(LatexTooltip, {
-      config,
+    this.#app = createApp(InlineEditTooltipComponent, {
+      confirmIcon: options.confirmIcon,
       innerView: this.#innerView,
       updateValue: this.#updateValue,
     })
@@ -64,7 +73,7 @@ export class LatexInlineTooltip implements PluginView {
       if (selection.empty) return false
       if (!(selection instanceof NodeSelection)) return false
       const node = selection.node
-      if (node.type.name !== mathInlineId) return false
+      if (node.type.name !== this.#options.nodeType) return false
 
       const textFrom = selection.from
 
