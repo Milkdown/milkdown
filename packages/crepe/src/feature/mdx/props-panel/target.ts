@@ -7,6 +7,7 @@ import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorState, Transaction } from '@milkdown/kit/prose/state'
 
 import { NodeSelection } from '@milkdown/kit/prose/state'
+import { ReplaceAroundStep } from '@milkdown/kit/prose/transform'
 
 const JSX_TYPES: ReadonlySet<string> = new Set(['mdx_jsx_flow', 'mdx_jsx_text'])
 
@@ -87,6 +88,20 @@ export const initialTargetState = (state: EditorState): TargetState => {
   }
 }
 
+// Whether the element that was at `pos` is still in the document after
+// the transaction. A step that keeps the content of the element and
+// changes what is around it, as a change of its attributes does, keeps
+// the element. Any other step that takes its start away puts another
+// node there, even one of the same component.
+function survives(tr: Transaction, pos: number): boolean {
+  let at = pos
+  return tr.steps.every((step, index) => {
+    const result = tr.mapping.maps[index]!.mapResult(at, 1)
+    at = result.pos
+    return !result.deletedAfter || step instanceof ReplaceAroundStep
+  })
+}
+
 export function applyTargetState(
   tr: Transaction,
   prev: TargetState,
@@ -103,6 +118,7 @@ export function applyTargetState(
     prev.pos != null &&
     name === prev.name &&
     (tr.mapping.map(prev.pos, -1) === pos ||
-      tr.mapping.map(prev.pos, 1) === pos)
+      tr.mapping.map(prev.pos, 1) === pos) &&
+    survives(tr, prev.pos)
   return { pos, name, serial: same ? prev.serial : prev.serial + 1 }
 }

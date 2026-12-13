@@ -204,7 +204,10 @@ function decide(
     return { kind: 'invalid', reason: 'expression' }
 
   const text = input.text ?? ''
-  if (text.trim() === '') return empty(spec)
+  // A string of spaces is a value of a string. For a number or the
+  // source of an expression it is nothing.
+  const literal = field.control === 'text' || field.control === 'select'
+  if ((literal ? text : text.trim()) === '') return empty(spec)
 
   switch (field.control) {
     case 'text':

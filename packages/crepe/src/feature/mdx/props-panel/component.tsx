@@ -35,6 +35,14 @@ export interface MdxPropsPanelConfig {
 
 type Commit = (name: string, input: FieldInput) => FieldCommit
 
+/// A commit for the element that the form was drawn for. The number
+/// tells which element that is.
+type CommitFor = (
+  serial: number,
+  name: string,
+  input: FieldInput
+) => FieldCommit
+
 const FieldView = defineComponent({
   props: {
     field: { type: Object as PropType<PropField>, required: true },
@@ -75,12 +83,15 @@ const FieldView = defineComponent({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        // What was typed and not written is dropped.
+        // What was typed and not written is dropped, with the message
+        // about it. The blur that comes next then writes nothing.
         draft.value = props.field.text
+        invalid.value = null
         props.onClose()
         return
       }
-      if (event.key === 'Enter' && !event.isComposing) {
+      // In the source of an expression, Enter with Shift makes a line.
+      if (event.key === 'Enter' && !event.isComposing && !event.shiftKey) {
         event.preventDefault()
         commitText(event)
       }
@@ -136,18 +147,36 @@ const FieldView = defineComponent({
             ))}
           </select>
         )
+      } else if (field.control === 'raw') {
+        // A text input drops the line breaks of its value, and the
+        // source of an expression may have them.
+        control = (
+          <textarea
+            id={id}
+            class="mdx-prop-input expression"
+            value={draft.value}
+            rows={draft.value.split('\n').length}
+            placeholder={field.placeholder}
+            spellcheck={false}
+            autocomplete="off"
+            aria-required={field.spec.required ? 'true' : undefined}
+            aria-invalid={invalid.value ? 'true' : undefined}
+            aria-describedby={described}
+            onInput={(event: Event) => {
+              draft.value = (event.target as HTMLTextAreaElement).value
+            }}
+            onBlur={commitText}
+            onKeydown={onKeydown}
+          />
+        )
       } else {
         control = (
           <input
             id={id}
             type={field.control === 'number' ? 'number' : 'text'}
-            class={clsx(
-              'mdx-prop-input',
-              field.control === 'raw' && 'expression'
-            )}
+            class="mdx-prop-input"
             value={draft.value}
             placeholder={field.placeholder}
-            spellcheck={field.control === 'raw' ? false : undefined}
             autocomplete="off"
             aria-required={field.spec.required ? 'true' : undefined}
             aria-invalid={invalid.value ? 'true' : undefined}
@@ -197,7 +226,7 @@ export const PropsPanel = defineComponent({
     },
     hasFocus: { type: Function as PropType<() => boolean>, required: true },
     onToggle: { type: Function as PropType<() => void>, required: true },
-    onCommit: { type: Function as PropType<Commit>, required: true },
+    onCommit: { type: Function as PropType<CommitFor>, required: true },
     onClose: { type: Function as PropType<() => void>, required: true },
   },
   setup(props) {
@@ -274,7 +303,9 @@ export const PropsPanel = defineComponent({
                   field={field}
                   id={`${prefix}-${state.serial}-${index}`}
                   config={config}
-                  onCommit={props.onCommit}
+                  onCommit={(name: string, input: FieldInput) =>
+                    props.onCommit(state.serial, name, input)
+                  }
                   onClose={props.onClose}
                 />
               ))}

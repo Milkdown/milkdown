@@ -101,7 +101,7 @@ const editButton = () =>
 const field = (name: string) =>
   panel().querySelector<HTMLElement>(`.mdx-prop-field[data-name="${name}"]`)
 const control = <T extends HTMLElement = HTMLInputElement>(name: string) =>
-  field(name)!.querySelector<T>('input, select')!
+  field(name)!.querySelector<T>('input, select, textarea')!
 
 async function openForm() {
   editButton().click()
@@ -272,7 +272,7 @@ describe('the form', () => {
       'onPick',
     ])
     for (const field of fields) {
-      const control = field.querySelector('input, select')!
+      const control = field.querySelector('input, select, textarea')!
       const label = field.querySelector('label')!
       expect(label.htmlFor).toBe(control.id)
     }
@@ -457,6 +457,68 @@ describe('writing the props', () => {
     expect(document.activeElement).toBe(control('count'))
   })
 
+  test('the source of an expression keeps its lines', async () => {
+    const source = '() => {\ngo()\n}'
+    const { view } = await create(card(` onPick={${source}}`))
+    await cursorAt(view, 'Body')
+    await openForm()
+
+    const area = control<HTMLTextAreaElement>('onPick')
+    expect(area.tagName).toBe('TEXTAREA')
+    expect(area.value).toBe(source)
+    expect(area.rows).toBe(3)
+
+    // Enter with Shift is for a line, and it writes nothing.
+    const dispatch = vi.spyOn(view, 'dispatch')
+    area.focus()
+    area.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    expect(dispatch).not.toHaveBeenCalled()
+    dispatch.mockRestore()
+
+    await type('onPick', '() => {\nstop()\n}', 'enter')
+    const { attributes } = view.state.doc.nodeAt(jsxPos(view, 'Card'))!.attrs
+    expect(attributes).toEqual([
+      {
+        type: 'mdxJsxAttribute',
+        name: 'onPick',
+        value: {
+          type: 'mdxJsxAttributeValueExpression',
+          value: '() => {\nstop()\n}',
+        },
+      },
+    ])
+  })
+
+  test('Escape after a value that is not valid writes nothing', async () => {
+    const { view, builder } = await create(card(' title={"a"}'))
+    await cursorAt(view, 'Body')
+    await openForm()
+
+    // The title is kept as the source of an expression.
+    const area = control<HTMLTextAreaElement>('title')
+    expect(area.value).toBe('"a"')
+    await type('title', 'a ||', 'enter')
+    expect(field('title')!.classList.contains('invalid')).toBe(true)
+
+    const dispatch = vi.spyOn(view, 'dispatch')
+    area.addEventListener('blur', () => undefined)
+    area.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    )
+    area.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+
+    expect(dispatch.mock.calls.every(([tr]) => !tr.docChanged)).toBe(true)
+    expect(builder.getMarkdown()).toBe(card(' title={"a"}'))
+  })
+
   test('nothing is dispatched when nothing changed', async () => {
     const { view } = await create(card(' title="a"'))
     await cursorAt(view, 'Body')
@@ -578,8 +640,7 @@ describe('writing the props', () => {
     for (const name of ['title', 'count', 'open', 'tone']) {
       expect(field(name)!.classList.contains('mismatch')).toBe(true)
       expect(field(name)!.textContent).toContain('kept as written')
-      expect(control(name).tagName).toBe('INPUT')
-      expect(control(name).type).toBe('text')
+      expect(control(name).tagName).toBe('TEXTAREA')
     }
     expect(control('title').value).toBe('t("a")')
     expect(control('count').value).toBe('"x"')
@@ -665,6 +726,32 @@ describe('changes to the document', () => {
 
     await type('title', 'b', 'enter')
     expect(builder.getMarkdown()).toBe(`Before\n\n${card(' title="b"')}`)
+  })
+
+  test('what was typed for an element does not go to the one that takes its place', async () => {
+    const { view, builder } = await create(
+      `${card(' title="a"', 'First')}\n${card(' title="a"', 'Second')}`
+    )
+    await cursorAt(view, 'First')
+    await openForm()
+    const input = control('title')
+    input.focus()
+    input.value = 'typed'
+    input.dispatchEvent(new Event('input'))
+
+    // Something else takes the first element out. The second one is
+    // where the first one was, with the same name and the same title.
+    const pos = jsxPos(view, 'Card')
+    const node = view.state.doc.nodeAt(pos)!
+    view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize))
+    await nextTick()
+    expect(label()).toBe('Card box')
+    expect(panel().querySelector('form')).toBeNull()
+
+    // A field of the form that is gone writes nothing.
+    input.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(card(' title="a"', 'Second'))
   })
 
   test('the panel closes when the element is gone', async () => {

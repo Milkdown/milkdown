@@ -153,6 +153,27 @@ describe('commit a field', () => {
     })
   })
 
+  test('a string of spaces is a value of a string', () => {
+    expect(commit({ type: 'string' }, 'a', { text: ' ' })).toEqual({
+      kind: 'write',
+      value: ' ',
+    })
+    expect(
+      commit({ type: 'string', required: true }, 'a', { text: '  ' })
+    ).toEqual({ kind: 'write', value: '  ' })
+  })
+
+  test('spaces are nothing for a number or an expression', () => {
+    expect(commit({ type: 'number' }, expr('1'), { text: ' ' })).toEqual({
+      kind: 'write',
+      value: null,
+    })
+    expect(commit({ type: 'expression' }, expr('a'), { text: ' ' })).toEqual({
+      kind: 'write',
+      value: null,
+    })
+  })
+
   test('an empty required string stays as an empty string', () => {
     expect(
       commit({ type: 'string', required: true }, 'a', { text: '' })

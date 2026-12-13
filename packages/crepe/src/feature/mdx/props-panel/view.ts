@@ -196,8 +196,12 @@ export class MdxPropsPanelView implements PluginView {
     this.#view.focus()
   }
 
-  #commit = (name: string, input: FieldInput): FieldCommit => {
+  #commit = (serial: number, name: string, input: FieldInput): FieldCommit => {
     const view = this.#view
+    // A field of a form that is gone, for an element that is not the
+    // one of the panel now, writes nothing.
+    if (serial !== this.#key.getState(view.state)?.serial)
+      return { kind: 'skip' }
     // The document may have changed since the form was drawn, so the
     // element and its value are read again.
     const target = this.#target()

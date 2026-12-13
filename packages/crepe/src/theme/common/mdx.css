@@ -230,8 +230,24 @@
       }
     }
 
+    textarea.mdx-prop-input {
+      display: block;
+      height: auto;
+      min-height: 26px;
+      padding: 3px 6px;
+      line-height: 18px;
+      resize: none;
+      white-space: pre;
+      overflow-x: auto;
+    }
+
     .mdx-prop-checkbox {
       accent-color: var(--crepe-color-primary);
+
+      &:focus-visible {
+        outline: 2px solid var(--crepe-color-primary);
+        outline-offset: 2px;
+      }
     }
 
     .mdx-prop-message {
