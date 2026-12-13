@@ -50,7 +50,7 @@
     "react-dom": "^19.0.0"
   },
   "peerDependencies": {
-    "react": "*",
-    "react-dom": "*"
+    "react": ">=18",
+    "react-dom": ">=18"
   }
 }

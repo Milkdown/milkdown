@@ -5,6 +5,7 @@ import React, { useMemo, useRef, useState } from 'react'
 
 import type { EditorInfoCtx, GetEditor } from './types'
 
+import { MdxPortalStore, MdxPortals } from './mdx'
 import { editorInfoContext, useGetEditor } from './use-get-editor'
 
 export const Milkdown: FC = () => {
@@ -20,6 +21,7 @@ export const MilkdownProvider: FC<{ children: ReactNode }> = ({ children }) => {
   )
   const editor = useRef<Editor | undefined>(undefined)
   const [loading, setLoading] = useState(true)
+  const [mdxPortals] = useState(() => new MdxPortalStore())
 
   const editorInfoCtx = useMemo<EditorInfoCtx>(
     () => ({
@@ -29,13 +31,15 @@ export const MilkdownProvider: FC<{ children: ReactNode }> = ({ children }) => {
       setLoading,
       editorFactory,
       setEditorFactory,
+      mdxPortals,
     }),
-    [loading, editorFactory]
+    [loading, editorFactory, mdxPortals]
   )
 
   return (
     <editorInfoContext.Provider value={editorInfoCtx}>
       {children}
+      <MdxPortals store={mdxPortals} />
     </editorInfoContext.Provider>
   )
 }

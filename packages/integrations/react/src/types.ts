@@ -1,6 +1,8 @@
 import type { Editor } from '@milkdown/core'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 
+import type { MdxPortalStore } from './mdx'
+
 /// Anything that creates and destroys an editor.
 /// An `Editor` fits, and so do `Crepe` and `CrepeBuilder` from `@milkdown/crepe`.
 export interface EditorLike {
@@ -21,4 +23,5 @@ export interface EditorInfoCtx {
   editor: RefObject<Editor | undefined>
   editorFactory: GetEditor | undefined
   setEditorFactory: Dispatch<SetStateAction<GetEditor | undefined>>
+  mdxPortals: MdxPortalStore
 }

@@ -6,6 +6,7 @@ import { Fragment, defineComponent, h, provide, ref } from 'vue'
 import type { GetEditor } from './types'
 
 import { editorInfoCtxKey } from './consts'
+import { MdxPortalStore, MdxPortals } from './mdx'
 import { useGetEditor } from './use-get-editor'
 
 function keepAlive(..._args: unknown[]) {}
@@ -27,14 +28,21 @@ export const MilkdownProvider = defineComponent({
     const editorFactory = ref<GetEditor | undefined>(undefined)
     const editor = ref<Editor | undefined>(undefined) as Ref<Editor | undefined>
     const loading = ref(true)
+    const mdxPortals = new MdxPortalStore()
 
     provide(editorInfoCtxKey, {
       loading,
       dom,
       editor,
       editorFactory,
+      mdxPortals,
     })
 
-    return () => <>{slots.default?.()}</>
+    return () => (
+      <>
+        {slots.default?.()}
+        <MdxPortals store={mdxPortals} />
+      </>
+    )
   },
 })
