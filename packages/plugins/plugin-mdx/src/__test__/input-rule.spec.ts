@@ -55,6 +55,18 @@ const type = (editor: Editor, text: string) => {
   }
 }
 
+/// Give the view `text` in one event, as an input method or a keyboard
+/// with suggestions does.
+const typeAtOnce = (editor: Editor, text: string) => {
+  const view = viewOf(editor)
+  const { from, to } = view.state.selection
+  const insert = () => view.state.tr.insertText(text, from, to)
+  const handled = view.someProp('handleTextInput', (f) =>
+    f(view, from, to, text, insert)
+  )
+  if (!handled) view.dispatch(insert())
+}
+
 const docText = (editor: Editor) => viewOf(editor).state.doc.toString()
 
 /// What the editor writes reads back as the same document.
@@ -335,6 +347,102 @@ describe('insertMdxJsxInputRule', () => {
       }))
       type(editor, '<Later />')
       expect(markdownOf(editor)).toBe('<Later />\n')
+    })
+  })
+
+  it('makes an element from a tag that comes in one event', async () => {
+    await withEditor(
+      '',
+      (editor) => {
+        typeAtOnce(editor, '<Kbd/>')
+        expect(docText(editor)).toBe('doc(paragraph(mdx_jsx_text))')
+      },
+      options
+    )
+  })
+
+  it('keeps as text a tag that starts after the start of one event', async () => {
+    await withEditor(
+      '',
+      (editor) => {
+        typeAtOnce(editor, 'Press <Kbd/>')
+        expect(docText(editor)).toBe('doc(paragraph("Press <Kbd/>"))')
+      },
+      options
+    )
+  })
+
+  it('keeps as text a tag in one event that replaces a selection', async () => {
+    await withEditor(
+      'abcdefgh\n',
+      (editor) => {
+        const view = viewOf(editor)
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, 2, 9))
+        )
+        typeAtOnce(editor, 'x<Kbd/>')
+        expect(docText(editor)).toBe('doc(paragraph("ax<Kbd/>"))')
+      },
+      options
+    )
+  })
+
+  describe('a component with the name `br`', () => {
+    const withBr = (br: MdxComponentSpec) => ({
+      config: (ctx: Editor['ctx']) =>
+        ctx.set(mdxComponentsConfig.key, { components: { br } }),
+    })
+
+    it('keeps as text a tag that would be read as an empty paragraph', async () => {
+      await withEditor(
+        '',
+        (editor) => {
+          type(editor, '<br />')
+          expect(docText(editor)).toBe('doc(paragraph("<br />"))')
+        },
+        withBr({ content: 'none' })
+      )
+      await withEditor(
+        '',
+        (editor) => {
+          type(editor, '<br />')
+          expect(docText(editor)).toBe('doc(paragraph("<br />"))')
+        },
+        withBr({ content: 'inline' })
+      )
+    })
+
+    it('makes an element when there is other text in the line', async () => {
+      const options = withBr({ content: 'none' })
+      await withEditor(
+        'a\n',
+        async (editor) => {
+          select(editor, 2)
+          type(editor, '<br />')
+          expect(docText(editor)).toBe('doc(paragraph("a", mdx_jsx_text))')
+          const markdown = markdownOf(editor)
+          expect(await docOf(markdown, options)).toBe(docText(editor))
+        },
+        options
+      )
+    })
+
+    it('makes an element when the component has default props', async () => {
+      const options = withBr({
+        content: 'none',
+        props: { clear: { type: 'string', default: 'both' } },
+      })
+      await withEditor(
+        '',
+        async (editor) => {
+          type(editor, '<br />')
+          expect(docText(editor)).toBe('doc(mdx_jsx_flow, paragraph)')
+          const markdown = markdownOf(editor)
+          expect(markdown).toBe('<br clear="both" />\n')
+          expect(await docOf(markdown, options)).toBe('doc(mdx_jsx_flow)')
+        },
+        options
+      )
     })
   })
 })

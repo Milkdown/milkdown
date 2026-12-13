@@ -217,6 +217,8 @@ The element gets the default values of `props`, as with `insertMdxJsxCommand`. N
 
 An inline element that is alone on its line is read back as an element between blocks, since that is how MDX reads it. The markdown stays the same.
 
+A component with the name `br` and no default props is not made from a `<br />` that is alone in its line. The editor writes an empty paragraph as `<br />`, and reads that element back as an empty paragraph, so the tag stays text.
+
 @insertMdxJsxInputRule
 
 ## Text That Is Not Valid MDX

@@ -40,6 +40,11 @@ const SELF_CLOSING_TAG = new RegExp(
 ///   the line takes no such element, the tag stays text.
 /// - The rule does nothing in a code block or in inline code, and
 ///   nothing when the tag goes across another node.
+/// - A `<br />` with no attributes that is alone in its line stays text,
+///   because the document reads that element as an empty paragraph.
+/// - Text that comes in one event, as from an input method, makes an
+///   element only when the tag starts at or before the start of that
+///   text.
 ///
 /// The rule reads the config each time it runs, so a component that is
 /// added after the editor is created works too.
@@ -54,6 +59,10 @@ export const insertMdxJsxInputRule = $inputRule(
         if (!spec) return null
 
         const { doc, tr } = state
+        // Text that comes in one event, as from an input method, can
+        // have the start of the tag in it. That text is not in the
+        // document yet, so there is nothing to replace.
+        if (start > end || start > state.selection.from) return null
         const $start = doc.resolve(start)
         const $end = doc.resolve(end)
         const parent = $end.parent
@@ -70,10 +79,13 @@ export const insertMdxJsxInputRule = $inputRule(
         const attributes = defaultAttributesOf(spec)
         const paragraph = paragraphSchema.type(ctx)
 
-        const wholeParagraph =
-          parent.type === paragraph &&
-          $start.parentOffset === 0 &&
-          $end.parentOffset === parent.content.size
+        const alone =
+          $start.parentOffset === 0 && $end.parentOffset === parent.content.size
+        // `remarkMdxEmptyLinePlugin` reads such an element as an empty
+        // paragraph, so the document would not keep it.
+        if (alone && name === 'br' && attributes.length === 0) return null
+
+        const wholeParagraph = alone && parent.type === paragraph
         if (wholeParagraph && spec.content !== 'inline') {
           const block = spec.content === 'block'
           const element = mdxJsxFlowSchema
