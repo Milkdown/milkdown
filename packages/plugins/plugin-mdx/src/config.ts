@@ -59,8 +59,13 @@ withMeta(mdxComponentsConfig, {
 
 const defaultFormatMessage = ({ reason }: MdxInvalidError) => reason
 
+const defaultInvalidConfig = (): MdxInvalidConfig => ({
+  formatMessage: defaultFormatMessage,
+  upgradeWhileTyping: true,
+})
+
 const invalidSlice = createSlice<MdxInvalidConfig, 'mdxInvalidConfig'>(
-  { formatMessage: defaultFormatMessage },
+  defaultInvalidConfig(),
   'mdxInvalidConfig'
 )
 
@@ -91,10 +96,24 @@ const invalidSlice = createSlice<MdxInvalidConfig, 'mdxInvalidConfig'>(
 ///
 /// `formatMessage` runs while the document is parsed. It must not call
 /// the parser of the same editor.
+///
+/// `upgradeWhileTyping` tells `mdxInvalidUpgradePlugin` whether to
+/// replace a node while it is typed in. Turn it off when the replacement
+/// would get in the way of the editing, for example when a node view
+/// edits the text in an editor of its own:
+///
+/// ```typescript
+/// editor.config((ctx) => {
+///   ctx.update(mdxInvalidConfig.key, (prev) => ({
+///     ...prev,
+///     upgradeWhileTyping: false,
+///   }))
+/// })
+/// ```
 export const mdxInvalidConfig: $Ctx<MdxInvalidConfig, 'mdxInvalidConfig'> =
   Object.assign(
     (ctx: Ctx) => {
-      ctx.inject(invalidSlice, { formatMessage: defaultFormatMessage })
+      ctx.inject(invalidSlice, defaultInvalidConfig())
       return () => () => {
         ctx.remove(invalidSlice)
       }
@@ -106,6 +125,14 @@ withMeta(mdxInvalidConfig, {
   displayName: 'Ctx<mdxInvalidConfig>',
   group: 'Mdx',
 })
+
+/// @internal
+/// Whether `mdxInvalidUpgradePlugin` replaces a node while it is typed
+/// in. The plugin can be used without the config.
+export function upgradesWhileTyping(ctx: Ctx): boolean {
+  if (!ctx.isInjected(invalidSlice)) return true
+  return ctx.get(invalidSlice).upgradeWhileTyping !== false
+}
 
 /// @internal
 /// The message of an `mdx_invalid` node, from what the parser said.

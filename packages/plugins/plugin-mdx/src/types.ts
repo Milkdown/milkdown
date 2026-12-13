@@ -48,6 +48,13 @@ export interface MdxInvalidConfig {
   /// defaults to the `reason`. It runs while the document is parsed, so
   /// it must not call the parser of the same editor.
   formatMessage: (error: MdxInvalidError) => string
+  /// Whether a node is read again while it is typed in. Typing here is a
+  /// change to the text of the node while the selection is in the node.
+  /// It is `true` by default: the node is replaced as soon as its text is
+  /// valid. With `false` the node the selection is in is never replaced.
+  /// The plugin still keeps track of it, and reads it again when the
+  /// selection leaves the node or the focus leaves the editor.
+  upgradeWhileTyping: boolean
 }
 
 /// What a component view gets to render with.
