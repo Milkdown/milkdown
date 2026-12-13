@@ -6,6 +6,7 @@ import { Plugin, PluginKey, TextSelection } from '@milkdown/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
 
+import { showsContent } from './__internal__/shows-content'
 import { withMeta } from './__internal__/with-meta'
 import { mdxJsxTextSchema } from './schema'
 
@@ -44,13 +45,6 @@ const isOneCharacter = (text: string): boolean => {
   const segments = new Intl.Segmenter().segment(text)[Symbol.iterator]()
   return !segments.next().done && !!segments.next().done
 }
-
-/// Whether the view of the node at `pos` shows the content of the node.
-/// A view with no `contentDOM` does not: the place in it is not on the
-/// screen, and the editor takes the node as one thing.
-const showsContent = (view: EditorView, pos: number): boolean =>
-  // The editor answers with `atom` for a place in such a view.
-  !('atom' in view.domAtPos(pos + 1))
 
 /// Where a press of an arrow key puts the caret when the browser would
 /// put it on the wrong side of an edge of an inline element. `null` when

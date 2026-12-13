@@ -18,6 +18,7 @@ import {
   mdxJsxTextSchema,
   mdxTextExpressionSchema,
 } from './schema'
+import { mdxSelectPlugin } from './select'
 import { mdxInvalidUpgradePlugin } from './upgrade'
 import { mdxJsxFlowView, mdxJsxTextView } from './view'
 
@@ -33,6 +34,7 @@ export { mdxComponentsConfig, mdxInvalidConfig } from './config'
 export * from './input-rule'
 export * from './remark'
 export * from './schema'
+export * from './select'
 export * from './types'
 export * from './upgrade'
 export * from './view'
@@ -60,6 +62,7 @@ export const mdx: MilkdownPlugin[] = [
   mdxJsxFlowView,
   mdxJsxTextView,
   mdxCaretPlugin,
+  mdxSelectPlugin,
   insertMdxJsxCommand,
   updateMdxJsxAttributesCommand,
   insertMdxJsxInputRule,
