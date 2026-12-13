@@ -496,6 +496,55 @@ describe('writing the props', () => {
     ])
   })
 
+  test('the source of an expression with lines comes back from the markdown', async () => {
+    const source = '() => {\n  go()\n\n  stop()\n}'
+    const { view, builder } = await create(card(''))
+    await cursorAt(view, 'Body')
+    await openForm()
+    await type('onPick', source, 'enter')
+    expect(field('onPick')!.classList.contains('invalid')).toBe(false)
+
+    const again = await create(builder.getMarkdown())
+    const { attributes } = again.view.state.doc.nodeAt(
+      jsxPos(again.view, 'Card')
+    )!.attrs
+    expect(attributes[0].value.value).toBe(source)
+  })
+
+  test('an element in a line refuses a source that would end its paragraph', async () => {
+    const Icon: MdxComponentSpec = {
+      content: 'inline',
+      props: { on: { type: 'expression' } },
+    }
+    const { view, builder } = await create('a <Icon on={go} /> b\n', { Icon })
+    view.focus()
+    view.dispatch(
+      view.state.tr.setSelection(
+        NodeSelection.create(view.state.doc, jsxPos(view, 'Icon'))
+      )
+    )
+    await nextTick()
+    await openForm()
+
+    // One line more is fine.
+    await type('on', '() =>\n  go()', 'enter')
+    expect(field('on')!.classList.contains('invalid')).toBe(false)
+    const written = builder.getMarkdown()
+    const again = await create(written, { Icon })
+    expect(again.view.state.doc.toString()).toBe(view.state.doc.toString())
+    expect(
+      again.view.state.doc.nodeAt(jsxPos(again.view, 'Icon'))!.attrs
+        .attributes[0].value.value
+    ).toBe('() =>\n  go()')
+
+    // An empty line, or a line that starts as a list item, is not.
+    for (const source of ['[\n  1,\n\n  2\n]', 'a // c\n+ b']) {
+      await type('on', source, 'enter')
+      expect(field('on')!.classList.contains('invalid')).toBe(true)
+      expect(builder.getMarkdown()).toBe(written)
+    }
+  })
+
   test('a string keeps its lines', async () => {
     const { view } = await create(card(' title="a&#10;b"'))
     await cursorAt(view, 'Body')
@@ -800,16 +849,36 @@ describe('the expression check', () => {
     expect(isValidMdxExpression(ctx, '() => {\ngo()\n}', 'attribute')).toBe(
       true
     )
-    // The parser takes the indent of a line away, so the source would
-    // not come back the same.
-    expect(isValidMdxExpression(ctx, '() => {\n  go()\n}', 'attribute')).toBe(
-      false
-    )
+    // The lines of the source keep their indent, and an empty line
+    // stays in an element between blocks.
+    for (const source of [
+      '() => {\n  go()\n}',
+      '[\n  1,\n\n  2\n]',
+      'a // c\n+ b',
+      '`a\n  b`',
+    ])
+      expect(isValidMdxExpression(ctx, source, 'attribute'), source).toBe(true)
     expect(isValidMdxExpression(ctx, 'a +', 'attribute')).toBe(false)
     expect(isValidMdxExpression(ctx, '', 'attribute')).toBe(false)
     expect(isValidMdxExpression(ctx, 'a} b={c', 'attribute')).toBe(false)
     expect(isValidMdxExpression(ctx, 'a}', 'attribute')).toBe(false)
     expect(isValidMdxExpression(ctx, '"a', 'attribute')).toBe(false)
+  })
+
+  test('accepts and rejects an attribute value of an element in a line', async () => {
+    const { builder } = await create('')
+    const { ctx } = builder.editor
+    const check = (source: string) =>
+      isValidMdxExpression(ctx, source, 'inline-attribute')
+
+    expect(check('1')).toBe(true)
+    expect(check('() => {\n  go()\n}')).toBe(true)
+    expect(check('a +')).toBe(false)
+    expect(check('')).toBe(false)
+    // An empty line ends the paragraph of the element.
+    expect(check('[\n  1,\n\n  2\n]')).toBe(false)
+    // A line that starts as a list item does too.
+    expect(check('a // c\n+ b')).toBe(false)
   })
 
   test('accepts and rejects a text expression', async () => {
@@ -821,6 +890,9 @@ describe('the expression check', () => {
     expect(isValidMdxExpression(ctx, 'a +', 'text')).toBe(false)
     expect(isValidMdxExpression(ctx, 'a} {b', 'text')).toBe(false)
     expect(isValidMdxExpression(ctx, 'a}', 'text')).toBe(false)
+    expect(isValidMdxExpression(ctx, 'a +\nb', 'text')).toBe(true)
+    expect(isValidMdxExpression(ctx, 'a +\n\nb', 'text')).toBe(false)
+    expect(isValidMdxExpression(ctx, 'a // c\n+ b', 'text')).toBe(false)
   })
 
   test('does not touch the document or the parser', async () => {

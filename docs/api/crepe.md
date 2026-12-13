@@ -851,7 +851,7 @@ The bar does not take the focus, so typing goes on in the element. The form has 
 - A text field is written when it loses the focus and on `Enter`. A checkbox and a select are written at once. Each change is one step of the history.
 - An empty field takes the attribute out. A `required` string keeps an empty string, and a `required` number or expression stays as it was, and the field shows that it is required. A `required` enum has no empty choice.
 - When the attribute is not there, the `default` of the prop is shown as a placeholder. It is not written.
-- An expression is checked with the parser of the editor before it is written. One that is not valid, such as `a +`, is not written, and the field shows that it is not valid. `isValidMdxExpression` from `@milkdown/crepe/feature/mdx` does this check.
+- An expression is checked with the parser of the editor before it is written. One that is not valid, such as `a +`, is not written, and the field shows that it is not valid. An element in a line of text also refuses a source with an empty line in it, or with a line that starts as a list or a heading, because that would end the paragraph of the element. `isValidMdxExpression` from `@milkdown/crepe/feature/mdx` does this check.
 - A value that does not fit the type, such as `title={t('x')}` for a `string` prop, is kept as it is. Its field shows its source, as an expression, until it is changed. A literal that fits the type, such as `"x"` for a `string` prop, is then written the way of the type.
 - The attributes that are not in `props`, and the spreads, stay as they are.
 - `Escape` closes the form and gives the focus back to the editor.

@@ -212,7 +212,11 @@ export class MdxPropsPanelView implements PluginView {
       (field) => field.name === name
     )!
     const result = commitField(field, input, current, (source) =>
-      isValidMdxExpression(this.#ctx, source, 'attribute')
+      isValidMdxExpression(
+        this.#ctx,
+        source,
+        target.node.isInline ? 'inline-attribute' : 'attribute'
+      )
     )
     if (result.kind !== 'write') return result
 
