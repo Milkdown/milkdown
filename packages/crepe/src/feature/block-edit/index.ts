@@ -120,6 +120,14 @@ interface BlockEditConfig {
       icon: string
     } | null
   } | null
+
+  /// The group of the MDX components. It is there when the MDX feature is
+  /// on and it has components. It has an item for each component, with
+  /// the `label` and the `icon` of the component, or its name and a
+  /// default icon. Set it to `null` to hide the group.
+  componentGroup: {
+    label: string
+  } | null
 }
 
 export type BlockEditFeatureConfig = DeepPartial<BlockEditConfig>

@@ -4,7 +4,7 @@ The crepe editor, built on top of milkdown.
 
 ## Features
 
-Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled except for `TopBar` and `AI`:
+Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled except for `TopBar`, `AI` and `Mdx`:
 
 ```typescript
 const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -20,6 +20,7 @@ const defaultFeatures: Record<CrepeFeature, boolean> = {
   [Crepe.Feature.Latex]: true,
   [Crepe.Feature.TopBar]: false,
   [Crepe.Feature.AI]: false,
+  [Crepe.Feature.Mdx]: false,
 }
 ```
 
@@ -326,6 +327,12 @@ interface BlockEditFeatureConfig {
       icon?: string
     } | null
   } | null
+
+  // The group of the MDX components. It is there when the Mdx feature is
+  // on and has components.
+  componentGroup?: {
+    label?: string // Default: 'Components'
+  } | null
 }
 
 // Example:
@@ -384,6 +391,8 @@ const config: CrepeConfig = {
 ```
 
 > **Note**: Setting any group or item to `null` will prevent it from being displayed in the menu. This is useful for customizing which options are available to users. For example, setting `h2: null` will hide the H2 heading option, and setting `textGroup: null` will hide the entire text group.
+
+When the [Mdx feature](#mdx-feature) is on, the menu has a group with the key `component` and an item for each component, in the order of the config. An item shows the `label` and the `icon` of the component, or its name and a default icon. It inserts the component with `insertMdxJsxCommand`, so `content` says where it goes. Set `componentGroup` to `null` to hide the group, or change it in `buildMenu`.
 
 ##### Rendering the slash menu yourself
 
@@ -767,6 +776,57 @@ const config: CrepeConfig = {
   },
 }
 ```
+
+#### Mdx Feature
+
+Read and write [MDX](https://mdxjs.com/): JSX components, `import` and `export` statements, and expressions in braces. It uses the plugin of `@milkdown/kit/plugin/mdx`. See [@milkdown/plugin-mdx](./plugin-mdx.md) for the nodes, the views and the commands.
+
+This feature is **disabled by default**. MDX is not markdown, and with this feature on, Crepe reads every document as MDX:
+
+- HTML is read as JSX. A tag that is not closed, such as `<br>`, is an error.
+- `{` and `<` are syntax. The editor escapes them in the text it writes.
+- Autolinks such as `<https://example.com>` and indented code are not read.
+- Text that is not valid MDX is kept as it is, in a block that shows the error.
+
+Turn it on only for documents that are MDX.
+
+```typescript
+import type { MdxComponentSpec } from '@milkdown/crepe/feature/mdx'
+
+interface MdxFeatureConfig {
+  // The components that the editor knows, by name.
+  components?: Record<string, MdxComponentSpec>
+  // The view of a component that is not in `components`.
+  fallback?: MdxComponentRender
+  // The message of a piece that is not valid MDX.
+  formatMessage?: (error: MdxInvalidError) => string
+}
+
+const Callout: MdxComponentSpec = {
+  content: 'block',
+  label: 'Callout',
+  props: {
+    type: { type: 'enum', options: ['info', 'warning'], default: 'info' },
+  },
+}
+
+const Chart: MdxComponentSpec = { content: 'none' }
+
+const crepe = new Crepe({
+  features: {
+    [Crepe.Feature.Mdx]: true,
+  },
+  featureConfigs: {
+    [Crepe.Feature.Mdx]: {
+      components: { Callout, Chart },
+    },
+  },
+})
+```
+
+The components are added to `mdxComponentsConfig`, and the slash menu lists them in the "Components" group. A component without `render` is shown with its tag and its content. The editor never runs the code of a document.
+
+With `CrepeBuilder`, add the feature with `mdx` from `@milkdown/crepe/feature/mdx`, and its styles with `@milkdown/crepe/theme/common/mdx.css`.
 
 #### AI Feature
 

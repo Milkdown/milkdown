@@ -1,4 +1,8 @@
 import type { Ctx } from '@milkdown/kit/ctx'
+import type {
+  InsertMdxJsxPayload,
+  MdxComponentsConfig,
+} from '@milkdown/kit/plugin/mdx'
 
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
@@ -18,6 +22,7 @@ import {
   wrapInBlockTypeCommand,
 } from '@milkdown/kit/preset/commonmark'
 import { createTable } from '@milkdown/kit/preset/gfm'
+import { TextSelection } from '@milkdown/kit/prose/state'
 
 import type { BlockEditFeatureConfig } from '../index'
 import type { SlashMenuItem } from './utils'
@@ -27,6 +32,7 @@ import { CrepeFeature } from '../../../feature'
 import {
   bulletListIcon,
   codeIcon,
+  componentIcon,
   dividerIcon,
   functionsIcon,
   h1Icon,
@@ -44,6 +50,29 @@ import {
 } from '../../../icons'
 import { GroupBuilder, type MenuItemGroup } from '../../../utils/group-builder'
 
+/// An element with no content has no place for the cursor. The cursor goes
+/// to the paragraph after it, as it does when the tag of the element is
+/// typed. A paragraph is added when there is none.
+function moveCursorAfter(ctx: Ctx, start: number) {
+  const view = ctx.get(editorViewCtx)
+  const { state } = view
+  const element = state.doc.nodeAt(start)
+  if (element?.type.name !== 'mdx_jsx_flow' || element.childCount > 0) return
+
+  const after = start + element.nodeSize
+  const $after = state.doc.resolve(after)
+  const tr = state.tr
+  if (!$after.nodeAfter?.isTextblock) {
+    const paragraph = paragraphSchema.type(ctx)
+    const index = $after.index()
+    if (!$after.parent.canReplaceWith(index, index, paragraph)) return
+    tr.insert(after, paragraph.create())
+  }
+  view.dispatch(
+    tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView()
+  )
+}
+
 export function getGroups(
   filter?: string,
   config?: BlockEditFeatureConfig,
@@ -53,6 +82,7 @@ export function getGroups(
   const isLatexEnabled = flags?.includes(CrepeFeature.Latex)
   const isImageBlockEnabled = flags?.includes(CrepeFeature.ImageBlock)
   const isTableEnabled = flags?.includes(CrepeFeature.Table)
+  const isMdxEnabled = flags?.includes(CrepeFeature.Mdx)
 
   const groupBuilder = new GroupBuilder<SlashMenuItem>()
   if (config?.textGroup !== null) {
@@ -353,6 +383,43 @@ export function getGroups(
             attrs: { language: 'LaTeX' },
           })
         },
+      })
+    }
+  }
+
+  // The slice and the command are read by their string keys, so the slash
+  // menu does not bundle the MDX plugin. They are there when the MDX
+  // feature is on.
+  if (
+    config?.componentGroup !== null &&
+    isMdxEnabled &&
+    ctx?.isInjected('mdxComponentsConfig')
+  ) {
+    const { components } = ctx.get<MdxComponentsConfig, 'mdxComponentsConfig'>(
+      'mdxComponentsConfig'
+    )
+    const names = Object.keys(components)
+    if (names.length > 0) {
+      const componentGroup = groupBuilder.addGroup(
+        'component',
+        config?.componentGroup?.label ?? 'Components'
+      )
+      names.forEach((name) => {
+        const spec = components[name]!
+        componentGroup.addItem(`component-${name}`, {
+          label: spec.label ?? name,
+          icon: spec.icon ?? componentIcon,
+          onRun: (ctx) => {
+            const commands = ctx.get(commandsCtx)
+            const view = ctx.get(editorViewCtx)
+
+            commands.call(clearTextInCurrentBlockCommand.key)
+            const start = view.state.selection.$from.before()
+            const payload: InsertMdxJsxPayload = { name }
+            if (!commands.call('InsertMdxJsx', payload)) return
+            if (spec.content === 'none') moveCursorAfter(ctx, start)
+          },
+        })
       })
     }
   }
