@@ -108,6 +108,12 @@ const TEXT_EXPRESSION = 'mdxTextExpression'
 // The blocks that hold a line of text with an expression in it.
 const TEXT_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'heading'])
 
+// What the parser gives a handler of a token as `this`. The first node
+// of the stack is the tree of the run.
+interface CompileContext {
+  stack: Node[]
+}
+
 interface PrefixToken {
   start: { column: number }
   end: { column: number; offset: number }
@@ -149,11 +155,14 @@ export const remarkMdxExpressionIndentPlugin = $remark(
     function (this: unknown) {
       const data = (this as ParserHost).data()
       // The width of the white space before a block, by the offset of
-      // the block. The parser gives the tokens of a document before it
-      // makes the tree, so this is filled for one document at a time.
-      const prefixes = new Map<number, number>()
+      // the block. Each run of the parser has a tree of its own, and the
+      // widths are kept by that tree. So the widths of a run that failed
+      // are never read: its tree is not given to the transform.
+      const prefixes = new WeakMap<Node, Map<number, number>>()
 
       const transform = (tree: Node) => {
+        const widths = prefixes.get(tree)
+        if (!widths) return
         visitParents(tree, isExpression, (node: Node, parents: Node[]) => {
           const block =
             node.type === FLOW_EXPRESSION
@@ -163,7 +172,7 @@ export const remarkMdxExpressionIndentPlugin = $remark(
                   .find((parent) => TEXT_BLOCKS.has(parent.type))
           const offset = (block as ExpressionNode | undefined)?.position?.start
             .offset
-          const indent = offset == null ? undefined : prefixes.get(offset)
+          const indent = offset == null ? undefined : widths.get(offset)
           const expression = node as ExpressionNode
           if (indent && expression.value)
             expression.value = dedent(expression.value, indent)
@@ -173,22 +182,15 @@ export const remarkMdxExpressionIndentPlugin = $remark(
       data.fromMarkdownExtensions ??= []
       data.fromMarkdownExtensions.push({
         enter: {
-          linePrefix: (token: PrefixToken) => {
-            prefixes.set(
-              token.end.offset,
-              token.end.column - token.start.column
-            )
+          linePrefix(this: CompileContext, token: PrefixToken) {
+            const tree = this.stack[0]
+            if (!tree) return
+            let widths = prefixes.get(tree)
+            if (!widths) prefixes.set(tree, (widths = new Map()))
+            widths.set(token.end.offset, token.end.column - token.start.column)
           },
         },
-        transforms: [
-          (tree: Node) => {
-            try {
-              transform(tree)
-            } finally {
-              prefixes.clear()
-            }
-          },
-        ],
+        transforms: [transform],
       })
     } as RemarkPluginRaw<Record<string, never>>
 )

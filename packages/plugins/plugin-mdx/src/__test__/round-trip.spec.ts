@@ -1,3 +1,4 @@
+import { parserCtx } from '@milkdown/core'
 import { Node } from '@milkdown/prose/model'
 import { describe, expect, it } from 'vitest'
 
@@ -154,6 +155,19 @@ describe('mdx round trip', () => {
       expect(await roundTrip(written)).toBe(written)
     }
   )
+
+  it('reads an expression the same after text that is not valid', async () => {
+    const markdown = '\n\n{\n    1\n}\n'
+    const fresh = await docOf(markdown)
+    expect(fresh).toBe('doc(mdx_flow_expression("\\n  1\\n"))')
+
+    // The tag has white space before it at the offset that the
+    // expression of the next text starts at.
+    await withEditor('  <A></B>\n', (editor) => {
+      const parser = editor.ctx.get(parserCtx)
+      expect(parser(markdown).toString()).toBe(fresh)
+    })
+  })
 
   it('survives a trip through JSON', async () => {
     const markdown =
