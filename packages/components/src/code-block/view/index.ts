@@ -9,6 +9,10 @@ import { LanguageLoader } from './loader'
 import { CodeMirrorBlock } from './node-view'
 
 export { CodeMirrorBlock }
+export {
+  CodeMirrorNodeView,
+  type CodeMirrorExtensionsWatcher,
+} from './code-mirror-node-view'
 
 export const codeBlockView = $view(
   codeBlockSchema.node,
