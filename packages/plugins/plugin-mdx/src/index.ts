@@ -7,6 +7,7 @@ import { insertMdxJsxInputRule } from './input-rule'
 import {
   mdxBlockContainer,
   remarkMdxEmptyLinePlugin,
+  remarkMdxExpressionIndentPlugin,
   remarkMdxPlugin,
   remarkMdxRecoverPlugin,
 } from './remark'
@@ -51,6 +52,7 @@ export const mdx: MilkdownPlugin[] = [
   remarkMdxPlugin,
   remarkMdxRecoverPlugin,
   remarkMdxEmptyLinePlugin,
+  remarkMdxExpressionIndentPlugin,
   mdxBlockContainer,
   mdxEsmSchema,
   mdxFlowExpressionSchema,
