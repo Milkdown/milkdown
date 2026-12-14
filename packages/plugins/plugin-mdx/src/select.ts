@@ -27,6 +27,9 @@ export const mdxSelectPlugin = $prose((ctx) => {
         // With this key the editor selects the node that is clicked,
         // and then the one around it with each click after that.
         if (browser.mac ? event.metaKey : event.ctrlKey) return false
+        // With Shift the click makes the selection go as far as the
+        // place that is clicked.
+        if (event.shiftKey) return false
         if (showsContent(view, nodePos)) return false
         if (!NodeSelection.isSelectable(node)) return false
 
