@@ -85,6 +85,8 @@ export abstract class CodeMirrorNodeView implements NodeView {
   private readonly extensionsConf = new Compartment()
   private extensions: Extension[]
   private disposeExtensionsWatcher?: () => void
+  /// The placeholder, while it stands in for CodeMirror.
+  private placeholder: HTMLElement | null = null
 
   /// The class of the placeholder that stands in for CodeMirror.
   protected abstract readonly placeholderClass: string
@@ -102,13 +104,15 @@ export abstract class CodeMirrorNodeView implements NodeView {
   }
 
   /// Mount the UI of the node. `cm.dom` is ready and the placeholder is
-  /// gone. It can throw: the node then stays a placeholder.
+  /// gone. It can throw: the node then stays a placeholder, and `unmount`
+  /// is not called. So before it throws, it must undo what it did.
   protected abstract mount(): void
 
   /// Unmount what `mount` mounted.
   protected abstract unmount(): void
 
-  /// Called after CodeMirror is created.
+  /// Called after CodeMirror is created. An error that it throws is
+  /// reported, and the node stays initialized.
   protected afterInit(): void {}
 
   /// Called when the node is selected as a node, or not anymore.
@@ -150,6 +154,7 @@ export abstract class CodeMirrorNodeView implements NodeView {
     code.textContent = this.node.textContent
     pre.appendChild(code)
     host.appendChild(pre)
+    this.placeholder = pre
   }
 
   /// Create the CodeMirror instance and mount the UI.
@@ -181,12 +186,8 @@ export abstract class CodeMirrorNodeView implements NodeView {
       })
       this.cm = cm
 
-      const placeholder = this.placeholderHost().querySelector(
-        `.${this.placeholderClass}`
-      )
-      if (placeholder) {
-        placeholder.remove()
-      }
+      this.placeholder?.remove()
+      this.placeholder = null
 
       this.mount()
       this.releaseHeight()
@@ -205,7 +206,12 @@ export abstract class CodeMirrorNodeView implements NodeView {
     // `teardownCodeMirror` can trust `cm` and the UI.
     this.initialized = true
     this.failedExtensions = null
-    this.afterInit()
+    try {
+      this.afterInit()
+    } catch (error) {
+      // The UI is mounted and it works. The caller is the same as above.
+      reportCodeMirrorError(error)
+    }
     return true
   }
 
@@ -350,9 +356,7 @@ export abstract class CodeMirrorNodeView implements NodeView {
 
     if (!this.initialized) {
       // Update the placeholder text
-      const code = this.placeholderHost().querySelector(
-        `.${this.placeholderClass} code`
-      )
+      const code = this.placeholder?.firstElementChild
       if (code && code.textContent !== node.textContent) {
         code.textContent = node.textContent
         // The kept height belongs to the old content.

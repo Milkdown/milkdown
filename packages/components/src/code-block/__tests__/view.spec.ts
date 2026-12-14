@@ -3,7 +3,15 @@ import type { Extension } from '@codemirror/state'
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { nextTick } from 'vue'
 
 import {
@@ -11,6 +19,7 @@ import {
   codeBlockComponent,
   codeBlockConfig,
   CodeMirrorBlock,
+  CodeMirrorNodeView,
 } from '..'
 
 // A manual intersection observer. CodeMirror creates observers of its own,
@@ -319,5 +328,69 @@ describe('CodeMirrorBlock teardown', () => {
 
     expect(placeholderOf(dom)?.textContent).toBe('// const a = 1')
     expect(dom.style.minHeight).toBe('')
+  })
+})
+
+describe('CodeMirrorNodeView subclass', () => {
+  const afterInitError = new Error('afterInit failed')
+
+  class TestView extends CodeMirrorNodeView {
+    protected readonly placeholderClass = 'code:block'
+    failAfterInit = false
+
+    constructor(...args: ConstructorParameters<typeof CodeMirrorNodeView>) {
+      super(...args)
+      this.start()
+    }
+
+    protected mount() {
+      this.dom.appendChild(this.cm.dom)
+    }
+
+    protected unmount() {
+      this.cm.dom.remove()
+    }
+
+    protected override afterInit() {
+      if (this.failAfterInit) throw afterInitError
+    }
+  }
+
+  async function createView() {
+    const { view } = await createEditor({})
+    const nodeView = new TestView(view.state.doc.child(0), view, () => 0, [])
+    document.body.appendChild(nodeView.dom)
+    onTestFinished(() => {
+      nodeView.destroy()
+      nodeView.dom.remove()
+    })
+    return { view, nodeView }
+  }
+
+  it('finds a placeholder whose class is not a plain selector', async () => {
+    const { view, nodeView } = await createView()
+    const node = view.state.schema.nodes.code_block!.create(
+      null,
+      view.state.schema.text('const b = 2')
+    )
+
+    expect(nodeView.update(node)).toBe(true)
+    expect(nodeView.dom.textContent).toBe('const b = 2')
+
+    setVisible(nodeView.dom, true)
+    expect(reportError).not.toHaveBeenCalled()
+    expect(nodeView.dom.querySelector('pre')).toBeNull()
+    expect(nodeView.cm.state.doc.toString()).toBe('const b = 2')
+  })
+
+  it('reports an error of afterInit and stays initialized', async () => {
+    const { nodeView } = await createView()
+    nodeView.failAfterInit = true
+
+    expect(() => setVisible(nodeView.dom, true)).not.toThrow()
+
+    expect(reportError).toHaveBeenCalledWith(afterInitError)
+    expect(nodeView.dom.querySelector('.cm-editor')).not.toBeNull()
+    expect(nodeView.dom.querySelector('pre')).toBeNull()
   })
 })
