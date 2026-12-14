@@ -44,6 +44,30 @@ describe('mdx round trip', () => {
     ['an element that starts a list item', '* <Chart />\n'],
     ['an element in a blockquote', '> <Callout>\n>   text\n> </Callout>\n'],
     ['escaped syntax characters', 'a \\{ b \\< c\n'],
+    [
+      'a flow expression of many lines in an element',
+      '<A>\n  {\n    1 +\n\n    2\n  }\n</A>\n',
+    ],
+    [
+      'a flow expression of many lines in nested elements',
+      '<A>\n  <B>\n    {\n      a(\n        b\n      )\n    }\n  </B>\n</A>\n',
+    ],
+    [
+      'a text expression of many lines in an element',
+      '<A>\n  a {1 +\n    2} b\n</A>\n',
+    ],
+    [
+      'a flow expression of many lines in an element in a blockquote',
+      '> <A>\n>   {\n>     1 +\n>     2\n>   }\n> </A>\n',
+    ],
+    [
+      'a flow expression of many lines in a list in an element',
+      '<A>\n  * a\n\n    {\n      1 +\n      2\n    }\n</A>\n',
+    ],
+    [
+      'an attribute of many lines in nested elements',
+      '<A>\n  <B\n    c={[\n      1\n    ]}\n    d="e"\n  />\n</A>\n',
+    ],
   ])('keeps %s', async (_name, markdown) => {
     expect(await roundTrip(markdown)).toBe(markdown)
   })
@@ -101,6 +125,35 @@ describe('mdx round trip', () => {
       }
     )
   })
+
+  it.each([
+    [
+      'a flow expression',
+      '<A>\n{\n1 +\n  2\n}\n</A>\n',
+      'doc(mdx_jsx_flow(mdx_flow_expression("\\n1 +\\n2\\n")))',
+      '<A>\n  {\n    1 +\n    2\n  }\n</A>\n',
+    ],
+    [
+      'a flow expression that is indented more than its element',
+      '<A>\n    {\n        1 +\n      2\n    }\n</A>\n',
+      'doc(mdx_jsx_flow(mdx_flow_expression("\\n  1 +\\n2\\n")))',
+      '<A>\n  {\n      1 +\n    2\n  }\n</A>\n',
+    ],
+    [
+      'a text expression',
+      '<A>\n  a {1 +\n  2} b\n</A>\n',
+      'doc(mdx_jsx_flow(paragraph("a ", mdx_text_expression, " b")))',
+      '<A>\n  a {1 +\n    2} b\n</A>\n',
+    ],
+  ])(
+    'keeps the indent of %s in an element the same from the first write on',
+    async (_name, markdown, doc, expected) => {
+      expect(await docOf(markdown)).toBe(doc)
+      const written = await roundTrip(markdown)
+      expect(written).toBe(expected)
+      expect(await roundTrip(written)).toBe(written)
+    }
+  )
 
   it('survives a trip through JSON', async () => {
     const markdown =

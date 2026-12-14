@@ -44,7 +44,10 @@ export interface MdxRecoverOptions {
 
 interface ParserHost {
   parser?: (document: string, file: unknown) => unknown
-  data: () => { toMarkdownExtensions?: unknown[] }
+  data: () => {
+    toMarkdownExtensions?: unknown[]
+    fromMarkdownExtensions?: unknown[]
+  }
 }
 
 /// The parser of MDX throws on text that is not valid MDX, and the parser
@@ -99,6 +102,106 @@ withMeta(remarkMdxRecoverPlugin.options, {
 
 const FLOW_ELEMENT = 'mdxJsxFlowElement'
 const TEXT_ELEMENT = 'mdxJsxTextElement'
+const FLOW_EXPRESSION = 'mdxFlowExpression'
+const TEXT_EXPRESSION = 'mdxTextExpression'
+
+// The blocks that hold a line of text with an expression in it.
+const TEXT_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'heading'])
+
+interface PrefixToken {
+  start: { column: number }
+  end: { column: number; offset: number }
+}
+
+type ExpressionNode = Node & {
+  value?: string
+  position?: { start: { offset?: number } }
+}
+
+const isExpression = (node: Node) =>
+  node.type === FLOW_EXPRESSION || node.type === TEXT_EXPRESSION
+
+// Take up to `indent` characters of white space from the start of each
+// line of `value` after the first.
+const dedent = (value: string, indent: number) =>
+  value.replace(
+    /(\r\n|\r|\n)([ \t]+)/g,
+    (_match, eol: string, space: string) =>
+      eol + space.slice(Math.min(indent, space.length))
+  )
+
+/// An expression of many lines in a component got more white space each
+/// time the document was read and written. The serializer writes a line
+/// of an expression after the first with two spaces, and then it writes
+/// each line of the content of a component with two spaces for each
+/// component around it. The parser takes two spaces from a line of an
+/// expression, and no more.
+///
+/// This plugin takes the rest. A line of an expression after the first
+/// loses as much white space as there is before the block that the
+/// expression is in: the expression itself between blocks, or the
+/// paragraph or the heading of an expression in a line of text. An
+/// expression that is not indented stays as it is, and so does the value
+/// of an attribute.
+export const remarkMdxExpressionIndentPlugin = $remark(
+  'remarkMdxExpressionIndent',
+  () =>
+    function (this: unknown) {
+      const data = (this as ParserHost).data()
+      // The width of the white space before a block, by the offset of
+      // the block. The parser gives the tokens of a document before it
+      // makes the tree, so this is filled for one document at a time.
+      const prefixes = new Map<number, number>()
+
+      const transform = (tree: Node) => {
+        visitParents(tree, isExpression, (node: Node, parents: Node[]) => {
+          const block =
+            node.type === FLOW_EXPRESSION
+              ? node
+              : [...parents]
+                  .reverse()
+                  .find((parent) => TEXT_BLOCKS.has(parent.type))
+          const offset = (block as ExpressionNode | undefined)?.position?.start
+            .offset
+          const indent = offset == null ? undefined : prefixes.get(offset)
+          const expression = node as ExpressionNode
+          if (indent && expression.value)
+            expression.value = dedent(expression.value, indent)
+        })
+      }
+
+      data.fromMarkdownExtensions ??= []
+      data.fromMarkdownExtensions.push({
+        enter: {
+          linePrefix: (token: PrefixToken) => {
+            prefixes.set(
+              token.end.offset,
+              token.end.column - token.start.column
+            )
+          },
+        },
+        transforms: [
+          (tree: Node) => {
+            try {
+              transform(tree)
+            } finally {
+              prefixes.clear()
+            }
+          },
+        ],
+      })
+    } as RemarkPluginRaw<Record<string, never>>
+)
+
+withMeta(remarkMdxExpressionIndentPlugin.plugin, {
+  displayName: 'Remark<remarkMdxExpressionIndent>',
+  group: 'Mdx',
+})
+
+withMeta(remarkMdxExpressionIndentPlugin.options, {
+  displayName: 'RemarkConfig<remarkMdxExpressionIndent>',
+  group: 'Mdx',
+})
 
 // The containers of the commonmark preset, for an editor that does not
 // have the slice.

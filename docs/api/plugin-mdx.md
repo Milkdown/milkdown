@@ -331,4 +331,5 @@ An element whose view has no `contentDOM` shows no content, so there is no place
 
 @remarkMdxPlugin
 @remarkMdxEmptyLinePlugin
+@remarkMdxExpressionIndentPlugin
 @mdxBlockContainer
