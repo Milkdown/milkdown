@@ -395,26 +395,52 @@ describe('mdx code editor', () => {
     expect(view.state.selection.from).toBe(7)
   })
 
-  test.each([
-    ['a component', '<A>\n  {a}\n</A>\n', 'mdx_jsx_flow'],
-    ['a blockquote, with a paragraph', '> {a}\n', 'blockquote(paragraph)'],
-  ])('removes an empty block in %s', async (_, markdown, result) => {
-    const { builder, view } = await create(markdown, {
+  const backspace = () =>
+    new KeyboardEvent('keydown', {
+      key: 'Backspace',
+      keyCode: 8,
+      bubbles: true,
+      cancelable: true,
+    })
+
+  test('removes an empty block in a component', async () => {
+    const { builder, view } = await create('Before\n\n<A>\n  {a}\n</A>\n', {
       mdx: { components: { A: { content: 'block' } } },
     })
     const cm = mount(view.dom, 'mdx-flow-expression')
     const pos = posOf(builder, 'mdx_flow_expression')
     view.dispatch(view.state.tr.delete(pos + 1, pos + 2))
 
-    cm.contentDOM.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'Backspace',
-        keyCode: 8,
-        bubbles: true,
-        cancelable: true,
-      })
-    )
-    expect(view.state.doc.child(0).toString()).toBe(result)
+    cm.contentDOM.dispatchEvent(backspace())
+    expect(view.state.doc.child(1).toString()).toBe('mdx_jsx_flow')
+    // The caret is at the end of the text before.
+    expect(view.state.selection.from).toBe(7)
+  })
+
+  test('puts the caret in the paragraph that takes the place of an empty block', async () => {
+    const { builder, view } = await create('Before\n\n> {a}\n')
+    const cm = mount(view.dom, 'mdx-flow-expression')
+    const pos = posOf(builder, 'mdx_flow_expression')
+    view.dispatch(view.state.tr.delete(pos + 1, pos + 2))
+
+    cm.contentDOM.dispatchEvent(backspace())
+    expect(view.state.doc.child(1).toString()).toBe('blockquote(paragraph)')
+    const { $head } = view.state.selection
+    expect($head.node(1).type.name).toBe('blockquote')
+    expect($head.parent.type.name).toBe('paragraph')
+  })
+
+  test('puts the caret in the code before an empty block that is removed', async () => {
+    const { builder, view } = await create('import a from "a"\n\n{a}\n')
+    const cm = mount(view.dom, 'mdx-flow-expression')
+    const pos = posOf(builder, 'mdx_flow_expression')
+    view.dispatch(view.state.tr.delete(pos + 1, pos + 2))
+
+    cm.contentDOM.dispatchEvent(backspace())
+    expect(view.state.doc.childCount).toBe(2)
+    const { $head } = view.state.selection
+    expect($head.parent.type.name).toBe('mdx_esm')
+    expect($head.parentOffset).toBe($head.parent.content.size)
   })
 
   test('leaves downward with Mod-Enter', async () => {

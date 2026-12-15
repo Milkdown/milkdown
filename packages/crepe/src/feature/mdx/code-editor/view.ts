@@ -167,8 +167,10 @@ export class MdxCodeView extends CodeMirrorNodeView {
     ]
   }
 
-  /// Remove the node when its text is empty. A parent that can not be
-  /// without it gets an empty paragraph in its place.
+  /// Remove the node when its text is empty. The caret goes to the end of
+  /// the text before it, as Backspace does at the start of a block. A
+  /// parent that can not be without the node gets an empty paragraph in
+  /// its place, and the caret goes into that paragraph.
   private removeWhenEmpty = () => {
     if (!this.view.editable) return false
     const { state: cmState } = this.cm
@@ -184,13 +186,14 @@ export class MdxCodeView extends CodeMirrorNodeView {
     const tr = state.tr
     if (parent.canReplace(index, index + 1)) {
       tr.delete(pos, pos + this.node.nodeSize)
+      tr.setSelection(TextSelection.near(tr.doc.resolve(pos), -1))
     } else {
       const paragraph = state.schema.nodes.paragraph
       if (!paragraph || !parent.canReplaceWith(index, index + 1, paragraph))
         return false
       tr.replaceWith(pos, pos + this.node.nodeSize, paragraph.create())
+      tr.setSelection(TextSelection.create(tr.doc, pos + 1))
     }
-    tr.setSelection(TextSelection.near(tr.doc.resolve(pos), -1))
     this.view.dispatch(tr.scrollIntoView())
     this.view.focus()
     return true

@@ -51,7 +51,9 @@ export function mdxCodeEditor(config: MdxCodeEditorConfig): MilkdownPlugin {
     const configSlice = ctx.use(codeBlockConfig.key)
 
     // The language is loaded once for the editor, when the first view
-    // needs it.
+    // needs it. The languages of the config are not read again after a
+    // change, as with the code blocks, and a load that fails is not tried
+    // again.
     let language: Promise<LanguageSupport | null> | null = null
     const loadLanguage = () => {
       language ??= (async () => {
