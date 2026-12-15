@@ -1,3 +1,4 @@
+import type { Node } from '@milkdown/kit/prose/model'
 import type { PluginView } from '@milkdown/kit/prose/state'
 
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
@@ -37,30 +38,36 @@ export interface InlineEditTooltipOptions {
   closeOnEscape?: boolean
 }
 
-const innerSchema = () =>
-  new Schema({
-    nodes: {
-      doc: {
-        content: 'block+',
-      },
-      paragraph: {
-        content: 'inline*',
-        group: 'block',
-        parseDOM: [{ tag: 'p' }],
-        toDOM() {
-          return ['p', 0]
-        },
-      },
-      text: {
-        group: 'inline',
+// The schema of the inner editor: text only. What is pasted into it has
+// no node of the document, so all of it is in the text that is written.
+const innerSchema = new Schema({
+  nodes: {
+    doc: {
+      content: 'block+',
+    },
+    paragraph: {
+      content: 'inline*',
+      group: 'block',
+      parseDOM: [{ tag: 'p' }],
+      toDOM() {
+        return ['p', 0]
       },
     },
-  })
+    text: {
+      group: 'inline',
+    },
+  },
+})
 
 /// A tooltip that shows when an inline node is selected as a node. It has
 /// a one-line editor that holds the `value` attribute of the node and a
 /// confirm button. Enter or the button writes the value to the node and
 /// gives the focus back to the editor.
+///
+/// What is typed in the tooltip stays while the document changes around
+/// the node. A change of the value of the node from elsewhere replaces
+/// it. The tooltip closes when the editor is not editable anymore, and
+/// it writes nothing then.
 export class InlineEditTooltip implements PluginView {
   #content: HTMLElement
   #provider: TooltipProvider
@@ -70,9 +77,16 @@ export class InlineEditTooltip implements PluginView {
   #invalid: ShallowRef<boolean> = shallowRef(false)
   #app: App
   #options: InlineEditTooltipOptions
+  // The node that the inner editor is for.
+  #node: Node | null = null
+  // The node whose tooltip was closed with `close`. The tooltip does
+  // not open for it by itself.
+  #dismissed: Node | null = null
+  #editable: boolean
 
   constructor(view: EditorView, options: InlineEditTooltipOptions) {
     this.#options = options
+    this.#editable = view.editable
     const content = document.createElement('div')
     content.className = options.className
     this.#content = content
@@ -105,6 +119,7 @@ export class InlineEditTooltip implements PluginView {
 
   #onHide = () => {
     this.#setInvalid(false)
+    this.#node = null
     if (this.#innerView.value) {
       this.#innerView.value.destroy()
       this.#innerView.value = null
@@ -122,25 +137,53 @@ export class InlineEditTooltip implements PluginView {
       innerView.updateState(innerView.state)
   }
 
+  // The selected node, when it is one that the tooltip edits.
+  #target = (view: EditorView) => {
+    const { selection } = view.state
+    if (!(selection instanceof NodeSelection)) return null
+    const { node, from: pos } = selection
+    return node.type.name === this.#options.nodeType ? { node, pos } : null
+  }
+
+  // Whether `node` is `known` after a change. A change in the text
+  // around a node keeps the node as it is. A change that makes the node
+  // again, such as one from another user, keeps its value.
+  #isSame = (node: Node, known: Node | null, docChanged: boolean) =>
+    known != null &&
+    (node === known || (docChanged && node.attrs.value === known.attrs.value))
+
   // Makes the inner editor for the selected node. It is false when the
-  // selection is not on a node that the tooltip edits.
-  #open = (view: EditorView) => {
+  // selection is not on a node that the tooltip edits, or when the
+  // tooltip of the node was closed and `force` is not set.
+  #open = (view: EditorView, prevState?: EditorState, force = false) => {
     if (!view.editable) return false
 
-    const { selection, schema } = view.state
-    if (selection.empty) return false
-    if (!(selection instanceof NodeSelection)) return false
-    const node = selection.node
-    if (node.type.name !== this.#options.nodeType) return false
+    const target = this.#target(view)
+    if (!target) {
+      this.#dismissed = null
+      return false
+    }
+    const { node } = target
+    const docChanged = !!prevState && !prevState.doc.eq(view.state.doc)
+    if (!force && this.#isSame(node, this.#dismissed, docChanged)) {
+      this.#dismissed = node
+      return false
+    }
+    this.#dismissed = null
+    // The inner editor keeps what is typed in it.
+    if (this.#innerView.value && this.#isSame(node, this.#node, docChanged)) {
+      this.#node = node
+      return true
+    }
 
-    const textFrom = selection.from
     const { validate, skipUnchanged, closeOnEscape } = this.#options
 
     const value = node.attrs.value as string
     // A text node can not be empty.
-    const paragraph = schema.nodes.paragraph!.create(
+    const paragraph = innerSchema.node(
+      'paragraph',
       null,
-      value ? schema.text(value) : null
+      value ? innerSchema.text(value) : []
     )
 
     // A changed text is not the one that was found invalid anymore.
@@ -157,7 +200,6 @@ export class InlineEditTooltip implements PluginView {
     const innerView = new EditorView(this.#dom, {
       state: EditorState.create({
         doc: paragraph,
-        schema: innerSchema(),
         plugins: [
           keymap({
             'Mod-z': undo,
@@ -188,16 +230,22 @@ export class InlineEditTooltip implements PluginView {
     })
 
     this.#innerView.value = innerView
+    this.#node = node
     this.#updateValue.value = () => {
+      if (!view.editable) return
+      // The document may have changed since the tooltip was opened, so
+      // the node is found again. A value for a node that is not selected
+      // anymore is not written.
+      const current = this.#target(view)
+      if (!current || !this.#isSame(current.node, this.#node, true)) return
       const value = innerView.state.doc.textContent
       if (validate && !validate(value)) {
         this.#setInvalid(true)
         return
       }
-      const current = view.state.doc.nodeAt(textFrom)
-      if (!(skipUnchanged && current?.attrs.value === value)) {
+      if (!(skipUnchanged && current.node.attrs.value === value)) {
         const { tr } = view.state
-        tr.setNodeAttribute(textFrom, 'value', value)
+        tr.setNodeAttribute(current.pos, 'value', value)
         view.dispatch(tr)
       }
       requestAnimationFrame(() => {
@@ -207,8 +255,8 @@ export class InlineEditTooltip implements PluginView {
     return true
   }
 
-  #shouldShow = (view: EditorView) => {
-    const show = this.#open(view)
+  #shouldShow = (view: EditorView, prevState?: EditorState) => {
+    const show = this.#open(view, prevState)
     if (!show) this.#onHide()
     return show
   }
@@ -217,7 +265,7 @@ export class InlineEditTooltip implements PluginView {
   /// with `close`. It is false when the selection is not on a node that
   /// the tooltip edits.
   reopen = (view: EditorView) => {
-    if (!this.#open(view)) return false
+    if (!this.#open(view, undefined, true)) return false
     const { from, to } = view.state.selection
     this.#provider.show(
       { getBoundingClientRect: () => posToDOMRect(view, from, to) },
@@ -227,14 +275,35 @@ export class InlineEditTooltip implements PluginView {
   }
 
   /// Closes the tooltip without writing, and gives the focus back to the
-  /// editor. The selection does not change.
+  /// editor. The selection does not change. The tooltip does not open
+  /// again by itself while the node stays selected.
   close = (view: EditorView) => {
+    this.#dismissed = this.#target(view)?.node ?? null
     this.#provider.hide()
     this.#onHide()
     view.focus()
   }
 
   update = (view: EditorView, prevState?: EditorState) => {
+    // The document and the selection are the same when the editor is
+    // made read-only, so the provider does not see it.
+    const { editable } = view
+    if (editable !== this.#editable) {
+      this.#editable = editable
+      if (!editable) {
+        this.#provider.hide()
+        this.#onHide()
+        return
+      }
+      if (!this.isOpen && this.#open(view)) {
+        const { from, to } = view.state.selection
+        this.#provider.show(
+          { getBoundingClientRect: () => posToDOMRect(view, from, to) },
+          view
+        )
+        return
+      }
+    }
     this.#provider.update(view, prevState)
   }
 

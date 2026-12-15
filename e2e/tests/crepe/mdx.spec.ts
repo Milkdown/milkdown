@@ -457,9 +457,8 @@ test.describe('expression in a line of text', () => {
     expect(await selected(page)).toBe('1 + 1')
     expect(await getMarkdown(page)).toBe('One plus one is {1 + 1}.\n')
 
-    // A click on the selected expression opens the tooltip again. A
-    // click right after the last one would be a double click.
-    await page.waitForTimeout(600)
+    // A click on the selected expression opens the tooltip again, also
+    // when it comes right after the last one and is a double click.
     await expressionOf(page).click()
     await expect(tooltip).toHaveAttribute('data-show', 'true')
     await expect(inner).toHaveText('1 + 1')

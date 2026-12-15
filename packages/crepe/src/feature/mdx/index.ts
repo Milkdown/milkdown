@@ -101,12 +101,14 @@ export const mdx: DefineFeature<MdxFeatureConfig> = (editor, config = {}) => {
       }
     })
     .use(mdxPlugin)
-    .use(mdxPropsPanel({ ...defaultPropsPanel, ...config.propsPanel }))
-    .use(mdxCodeEditor({ ...defaultCodeEditor, ...config.codeEditor }))
+    // The tooltip comes before the panel: Escape closes the tooltip
+    // first when both are open.
     .use(
       mdxExpressionTooltip({
         ...defaultExpressionTooltip,
         ...config.expressionTooltip,
       })
     )
+    .use(mdxPropsPanel({ ...defaultPropsPanel, ...config.propsPanel }))
+    .use(mdxCodeEditor({ ...defaultCodeEditor, ...config.codeEditor }))
 }

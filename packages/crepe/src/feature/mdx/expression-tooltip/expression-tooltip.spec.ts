@@ -34,7 +34,9 @@ function useEditors() {
     document.body.append(root)
     const builder = new CrepeBuilder({ root, defaultValue: markdown })
     builder.addFeature(mdx, {
-      components: { Kbd: { content: 'inline' } },
+      components: {
+        Kbd: { content: 'inline', props: { title: { type: 'string' } } },
+      },
       expressionTooltip: options.expressionTooltip,
     })
     if (options.readonly) builder.setReadonly(true)
@@ -339,5 +341,159 @@ describe('mdx expression tooltip', () => {
     await selectExpression(view, 1)
     expect(tooltip()).toHaveAttribute('data-show', 'true')
     expect(innerView()!.state.doc.textContent).toBe('b')
+  })
+
+  test('keeps what is typed while the document changes around the node', async () => {
+    const { view, markdownOf } = await create('One plus one is {1 + 1}.')
+    await selectExpression(view)
+    setInnerText('a + b')
+    const inner = innerView()
+
+    // A change from elsewhere, before the expression.
+    view.dispatch(view.state.tr.insertText('X', 1))
+    await waitForAsync()
+
+    expect(tooltip()).toHaveAttribute('data-show', 'true')
+    expect(innerView()).toBe(inner)
+    expect(innerView()!.state.doc.textContent).toBe('a + b')
+
+    // The value is written to the node where it is now.
+    pressKey('Enter')
+    expect(markdownOf()).toBe('XOne plus one is {a + b}.\n')
+  })
+
+  test('shows the new value when the node is changed from elsewhere', async () => {
+    const { view } = await create('One plus one is {1 + 1}.')
+    const pos = await selectExpression(view)
+    setInnerText('a + b')
+
+    view.dispatch(view.state.tr.setNodeAttribute(pos, 'value', 'c'))
+    await waitForAsync()
+
+    expect(tooltip()).toHaveAttribute('data-show', 'true')
+    expect(innerView()!.state.doc.textContent).toBe('c')
+  })
+
+  test('closes and writes nothing when the editor is made read-only', async () => {
+    const { builder, view, markdownOf } = await create(
+      'One plus one is {1 + 1}.'
+    )
+    await selectExpression(view)
+    setInnerText('a + b')
+    const inner = innerView()!
+    const dispatch = vi.spyOn(view, 'dispatch')
+
+    builder.setReadonly(true)
+    expect(tooltip()).toHaveAttribute('data-show', 'false')
+    expect(innerView()).toBeNull()
+    inner.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    )
+    tooltip()
+      .querySelector('button')
+      ?.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, cancelable: true })
+      )
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(markdownOf()).toBe('One plus one is {1 + 1}.\n')
+
+    // It shows again for the selected node in an editable editor.
+    builder.setReadonly(false)
+    expect(tooltip()).toHaveAttribute('data-show', 'true')
+    expect(innerView()!.state.doc.textContent).toBe('1 + 1')
+  })
+
+  test('stays closed after Escape while the document changes', async () => {
+    const { view } = await create('One plus one is {1 + 1}.')
+    await selectExpression(view)
+    pressKey('Escape')
+
+    view.dispatch(view.state.tr.insertText('X', 1))
+    await waitForAsync()
+    expect(view.state.selection).toBeInstanceOf(NodeSelection)
+    expect(tooltip()).toHaveAttribute('data-show', 'false')
+  })
+
+  test('opens again after Escape with a click on the selected node', async () => {
+    const { view } = await create('One plus one is {1 + 1}.')
+    const pos = await selectExpression(view)
+    pressKey('Escape')
+    expect(tooltip()).toHaveAttribute('data-show', 'false')
+
+    const node = view.state.doc.nodeAt(pos)!
+    const event = new MouseEvent('mouseup')
+    view.someProp('handleClickOn', (f) => f(view, pos, node, pos, event, true))
+    expect(tooltip()).toHaveAttribute('data-show', 'true')
+  })
+
+  // The editor puts the cursor next to the node on the second press of
+  // a double click, before the handler runs.
+  test.each(['handleDoubleClickOn', 'handleTripleClickOn'] as const)(
+    'selects the node and opens with %s',
+    async (prop) => {
+      const { view } = await create('One plus one is {1 + 1}.')
+      const pos = await selectExpression(view)
+      pressKey('Escape')
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+      )
+      await waitForAsync()
+      expect(tooltip()).toHaveAttribute('data-show', 'false')
+
+      const node = view.state.doc.nodeAt(pos)!
+      const event = new MouseEvent('mouseup')
+      const handled = view.someProp(prop, (f) =>
+        f(view, pos, node, pos, event, true)
+      )
+      await waitForAsync()
+      expect(handled).toBe(true)
+      expect(view.state.selection).toBeInstanceOf(NodeSelection)
+      expect(view.state.selection.from).toBe(pos)
+      expect(tooltip()).toHaveAttribute('data-show', 'true')
+    }
+  )
+
+  test('keeps only the text of what is pasted', async () => {
+    const { view } = await create('One plus one is {1 + 1}.')
+    await selectExpression(view)
+    const inner = innerView()!
+    expect(Object.keys(inner.state.schema.nodes)).toEqual([
+      'doc',
+      'paragraph',
+      'text',
+    ])
+    expect(Object.keys(inner.state.schema.marks)).toEqual([])
+  })
+
+  test('Escape closes the tooltip before the form of the props panel', async () => {
+    const { view } = await create('Press <Kbd>{key}</Kbd> now.')
+    // The panel shows only while the editor has the focus.
+    view.focus()
+    await selectExpression(view)
+    const panel = document.body.querySelector<HTMLElement>(
+      '.milkdown-mdx-props-panel'
+    )!
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    panel.querySelector<HTMLButtonElement>('.mdx-props-edit')!.click()
+    await nextTick()
+    expect(panel.querySelector('form')).not.toBeNull()
+    expect(tooltip()).toHaveAttribute('data-show', 'true')
+
+    const escape = () =>
+      view.dom.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    escape()
+    await nextTick()
+    expect(tooltip()).toHaveAttribute('data-show', 'false')
+    expect(panel.querySelector('form')).not.toBeNull()
+
+    escape()
+    await nextTick()
+    expect(panel.querySelector('form')).toBeNull()
   })
 })
