@@ -1,5 +1,6 @@
 import type { Fragment, Node, NodeType } from '@milkdown/prose/model'
 import type { EditorState, Selection, Transaction } from '@milkdown/prose/state'
+import type { Mappable } from '@milkdown/prose/transform'
 import type { EditorView } from '@milkdown/prose/view'
 import type { Parser, Serializer } from '@milkdown/transformer'
 
@@ -68,6 +69,19 @@ function targetOf(state: EditorState, edited: number | null, type: NodeType) {
   if (edited == null) return invalidAround(state, type)
   const node = state.doc.nodeAt(edited)
   return node?.type === type ? { pos: edited, node } : null
+}
+
+// Where a node is after the changes, or null when a change removed
+// it. The node that comes after a removed node is then at the position
+// the removed node had, and it is not the node that was edited.
+function mapNode(pos: number, mappings: readonly Mappable[]) {
+  let mapped = pos
+  for (const mapping of mappings) {
+    const result = mapping.mapResult(mapped, 1)
+    if (result.deletedAfter) return null
+    mapped = result.pos
+  }
+  return mapped
 }
 
 function isInside(selection: Selection, pos: number, node: Node) {
@@ -509,10 +523,11 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     const edited = key.getState(oldState) ?? null
     const before = targetOf(oldState, edited, type)
     if (!before) return null
-    const pos = transactions.reduce(
-      (mapped, tr) => tr.mapping.map(mapped, 1),
-      before.pos
+    const pos = mapNode(
+      before.pos,
+      transactions.map((tr) => tr.mapping)
     )
+    if (pos == null) return null
     const node = newState.doc.nodeAt(pos)
     if (node?.type !== type) return null
     // A change in another part of the document is not an edit of the node.
@@ -559,7 +574,8 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
         const type = mdxInvalidSchema.type(ctx)
         const before = targetOf(oldState, edited, type)
         if (!before) return null
-        const pos = tr.mapping.map(before.pos, 1)
+        const pos = mapNode(before.pos, [tr.mapping])
+        if (pos == null) return null
         const node = newState.doc.nodeAt(pos)
         if (node?.type !== type || !isInside(newState.selection, pos, node))
           return null

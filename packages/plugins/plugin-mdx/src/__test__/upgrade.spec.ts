@@ -1,5 +1,6 @@
 import type { Editor } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
+import type { Node as ProseNode } from '@milkdown/prose/model'
 
 import { history, redo, undo } from '@milkdown/prose/history'
 import { Selection, TextSelection } from '@milkdown/prose/state'
@@ -611,6 +612,40 @@ describe('mdx invalid upgrade while typing', () => {
           expect(docOf(editor)).toBe(
             'doc(paragraph("a ", mdx_jsx_text, " b!"), paragraph("c"))'
           )
+        },
+        notWhileTyping
+      )
+    }
+  )
+
+  it.each([
+    ['in the next node', (doc: ProseNode) => TextSelection.create(doc, 1)],
+    ['at the end', (doc: ProseNode) => Selection.atEnd(doc)],
+  ])(
+    'does not read the next node when the edited node is removed, with the selection %s',
+    async (_name, select) => {
+      await withEditor(
+        'a <br> b\n\nc\n',
+        (editor) => {
+          const view = viewOf(editor)
+          // A node with valid text that was not edited comes next, as a
+          // document from HTML can have it.
+          const { mdx_invalid: invalid } = view.state.schema.nodes
+          leave(editor)
+          view.dispatch(
+            view.state.tr.insert(
+              view.state.doc.child(0).nodeSize,
+              invalid!.create(null, view.state.schema.text('x'))
+            )
+          )
+          const result = 'doc(mdx_invalid("x"), paragraph("c"))'
+
+          edit(editor, 0, 'a <br> b', '')
+          const tr = view.state.tr.delete(0, view.state.doc.child(0).nodeSize)
+          view.dispatch(tr.setSelection(select(tr.doc)))
+          expect(docOf(editor)).toBe(result)
+          leave(editor)
+          expect(docOf(editor)).toBe(result)
         },
         notWhileTyping
       )
