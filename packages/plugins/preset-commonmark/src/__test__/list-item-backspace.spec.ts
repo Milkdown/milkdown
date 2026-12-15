@@ -42,10 +42,31 @@ describe('backspace at the start of a list item', () => {
     })
   })
 
-  it('joins a later item to the item before it', async () => {
+  it('takes a later item out of an ordered list', async () => {
     expect(await backspace('1. a\n2. b\n', 'b')).toEqual({
       handled: true,
-      markdown: '1. a\n\n   b\n',
+      markdown: '1. a\n\nb\n',
+    })
+  })
+
+  it('keeps the items on both sides of a lifted bullet', async () => {
+    expect(await backspace('- a\n- b\n- c\n', 'b')).toEqual({
+      handled: true,
+      markdown: '- a\n\nb\n\n- c\n',
+    })
+  })
+
+  it('lifts a later nested item by one level', async () => {
+    expect(await backspace('- a\n  - b\n  - c\n- d\n', 'c')).toEqual({
+      handled: true,
+      markdown: '- a\n  - b\n- c\n- d\n',
+    })
+  })
+
+  it('joins a later paragraph within the same item', async () => {
+    expect(await backspace('1. a\n\n   b\n', 'b')).toEqual({
+      handled: true,
+      markdown: '1. ab\n',
     })
   })
 

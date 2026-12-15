@@ -215,22 +215,20 @@ function liftFirstListItem(ctx: Ctx): Command {
     const parentItem = $from.node(-1)
     if (parentItem.type !== listItemType) return false
 
-    if (joinBackward(state, dispatch, view)) return true
+    // Joining a non-empty first paragraph leaves it indented under the
+    // previous item. Keep the join for empty items so they can start a sublist.
+    const shouldJoin = $from.index(-1) > 0 || $from.parent.content.size === 0
+    if (shouldJoin && joinBackward(state, dispatch, view)) return true
 
-    // `joinBackward` cannot take the first block out of an item that also
-    // holds a nested list, since the item would then start with a list. Lift
-    // the whole item instead. Without it no command handles the key, and the
-    // browser deletes on its own.
     return liftListItem(listItemType)(state, dispatch)
   }
 }
 
 /// The command for a backspace at the start of a block in a list item.
 ///
-/// It joins the block with what is before it. That takes the block out of the
-/// list when it is the first block of the first item, and joins it to the
-/// item before otherwise. When the block cannot be joined, it lifts the list
-/// item.
+/// It lifts the item one level at the start of its non-empty first paragraph.
+/// For an empty first paragraph or a later block, it tries to join the block
+/// to the preceding content and lifts the item if the join fails.
 ///
 /// It runs only when the selection is empty and at the start of a block that
 /// is a direct child of a list item.
