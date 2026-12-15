@@ -51,6 +51,13 @@ const surfaceTheme = EditorView.baseTheme({
     backgroundColor: 'var(--crepe-color-surface)',
     color: 'var(--crepe-color-on-surface)',
   },
+  // `basicSetup` highlights the line of the cursor even when the editor
+  // isn't focused. Every code block starts with its cursor on the first
+  // line, so each of them would show a highlighted first line.
+  '&:not(.cm-focused) .cm-activeLine, &:not(.cm-focused) .cm-activeLineGutter':
+    {
+      backgroundColor: 'transparent',
+    },
 })
 
 /// Switch the CodeMirror theme of every code block after the editor is
