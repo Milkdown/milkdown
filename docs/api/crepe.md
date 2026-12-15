@@ -759,6 +759,7 @@ The CodeMirror theme colors the code editor, including its background, gutters a
 interface LatexFeatureConfig {
   katexOptions?: KatexOptions // KaTeX rendering options
   inlineEditConfirm?: string // Custom confirm icon for inline math
+  inlineEditConfirmLabel?: string // Name of the confirm button for inline math
 }
 
 // Example:

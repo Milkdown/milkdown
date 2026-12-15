@@ -265,6 +265,25 @@ describe('inline math in crepe', () => {
     await reopened.destroy()
   })
 
+  test.each([
+    ['the default', undefined, 'Confirm'],
+    ['the one of the config', 'Apply', 'Apply'],
+  ])('names the confirm button with %s', async (_, label, name) => {
+    const crepe = new Crepe({
+      defaultValue: '$x$',
+      featureConfigs: {
+        [Crepe.Feature.Latex]: { inlineEditConfirmLabel: label },
+      },
+    })
+    await crepe.create()
+    const button = document.body.querySelector(
+      '.milkdown-latex-inline-edit button'
+    )
+    expect(button?.getAttribute('aria-label')).toBe(name)
+    expect(button?.getAttribute('title')).toBe(name)
+    await crepe.destroy()
+  })
+
   // Typing `$` after `$` and inline math must not replace the math (#2603).
   test('keeps math when a dollar sign is typed after it', async () => {
     const crepe = new Crepe({ defaultValue: '' })

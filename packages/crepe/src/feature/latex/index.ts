@@ -24,6 +24,9 @@ import {
 export interface LatexConfig {
   katexOptions: KatexOptions
   inlineEditConfirm: string
+  /// The name of the confirm button of inline math. A screen reader reads
+  /// it, and it is the title of the button.
+  inlineEditConfirmLabel: string
 }
 
 export type LatexFeatureConfig = Partial<LatexConfig>
@@ -56,6 +59,7 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
             nodeType: mathInlineId,
             className: 'milkdown-latex-inline-edit',
             confirmIcon: config?.inlineEditConfirm ?? confirmIcon,
+            confirmLabel: config?.inlineEditConfirmLabel ?? 'Confirm',
           })
         },
       })
