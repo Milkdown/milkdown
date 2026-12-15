@@ -3,10 +3,17 @@ import { $nodeSchema } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__/meta'
 import { parseImageBlockAlt, serializeImageBlockAlt } from './alt'
+import { imageBlockConfig } from './config'
 
 export const IMAGE_DATA_TYPE = 'image-block'
 
-export const imageBlockSchema = $nodeSchema('image-block', () => {
+export const imageBlockSchema = $nodeSchema('image-block', (ctx) => {
+  // The schema can be used without the config, as in a server that only
+  // reads and writes markdown. The image is then resizable, as by default.
+  const resizable = () =>
+    !ctx.isInjected(imageBlockConfig.key) ||
+    ctx.get(imageBlockConfig.key).resizable !== false
+
   return {
     inline: false,
     group: 'block',
@@ -45,9 +52,12 @@ export const imageBlockSchema = $nodeSchema('image-block', () => {
         // mdast gives null for a title that the markdown omits, and caption is
         // a validated string attribute.
         const caption = (node.title as string | null) ?? ''
-        const { alt, ratio } = parseImageBlockAlt(
-          (node.alt as string | null) ?? ''
-        )
+        const value = (node.alt as string | null) ?? ''
+        // Without resizing, the alt is plain alt text: `![a|0.75](src)` keeps
+        // `a|0.75` as its alt, and writes it back as it was.
+        const { alt, ratio } = resizable()
+          ? parseImageBlockAlt(value)
+          : { alt: value, ratio: 1 }
 
         state.addNode(type, {
           src,
@@ -64,10 +74,12 @@ export const imageBlockSchema = $nodeSchema('image-block', () => {
         state.addNode('image', undefined, undefined, {
           title: node.attrs.caption,
           url: node.attrs.src,
-          alt: serializeImageBlockAlt({
-            alt: node.attrs.alt,
-            ratio: Number.parseFloat(node.attrs.ratio),
-          }),
+          alt: resizable()
+            ? serializeImageBlockAlt({
+                alt: node.attrs.alt,
+                ratio: Number.parseFloat(node.attrs.ratio),
+              })
+            : (node.attrs.alt ?? ''),
         })
         state.closeNode()
       },

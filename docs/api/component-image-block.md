@@ -41,6 +41,8 @@ An image that stands alone in its paragraph becomes an image block. Its title is
 
 An alt that is a decimal number, such as `0.75` or `0.5`, is a ratio with no alt text. After alt text, a ratio is read only with two decimals, as in `|0.75`. Any other alt, including a whole number like `2024`, stays alt text.
 
+With [`resizable`](#resizable) set to `false`, the alt is plain alt text: `![A red barn|0.75](a.png)` has the alt text `A red barn|0.75`, and it is written back as it was.
+
 ---
 
 # Configuration
@@ -62,6 +64,7 @@ You can configure the component by updating the `imageBlockConfig` ctx in `edito
 | `onImageLoadError`       | `(event: Event) => void \| Promise<void>`    | `undefined`                                            | Optional callback when an image fails to load (e.g. invalid URL or network error)   |
 | `maxWidth`               | `number \| undefined`                        | `undefined`                                            | Optional maximum display width in pixels for the image                              |
 | `maxHeight`              | `number \| undefined`                        | `undefined`                                            | Optional maximum display height in pixels for the image                             |
+| `resizable`              | `boolean`                                    | `true`                                                 | Whether the image can be resized; `false` keeps the ratio out of the alt            |
 
 ---
 
@@ -163,5 +166,20 @@ ctx.update(imageBlockConfig.key, (defaultConfig) => ({
   ...defaultConfig,
   maxWidth: 800,
   maxHeight: 600,
+}))
+```
+
+## `resizable`
+
+Whether the image can be resized with the handle. The resize ratio is saved in the alt of the image, as in `![A red barn|0.75](a.png)`, because markdown has no other place for it. Other tools show that alt as it is.
+
+Set it to `false` when the markdown is read by other tools too. The resize handle is then hidden, and the alt is read and written as plain alt text, so the editor never adds a ratio to it. An alt that already has one, such as `A red barn|0.75`, stays as it is.
+
+```typescript
+import { imageBlockConfig } from '@milkdown/components/image-block'
+
+ctx.update(imageBlockConfig.key, (defaultConfig) => ({
+  ...defaultConfig,
+  resizable: false,
 }))
 ```

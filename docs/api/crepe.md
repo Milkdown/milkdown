@@ -184,6 +184,9 @@ interface ImageBlockFeatureConfig {
   blockCaptionPlaceholderText?: string
   blockUploadPlaceholderText?: string
   blockOnUpload?: (file: File) => Promise<string>
+  // `false` hides the resize handle and keeps the alt as plain text,
+  // with no ratio in it. Defaults to `true`.
+  resizable?: boolean
 
   // Common configuration
   onUpload?: (file: File) => Promise<string>
