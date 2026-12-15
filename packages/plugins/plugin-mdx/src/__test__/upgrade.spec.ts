@@ -1,4 +1,6 @@
 import type { Editor } from '@milkdown/core'
+import type { Ctx } from '@milkdown/ctx'
+import type { Node as ProseNode } from '@milkdown/prose/model'
 
 import { history, redo, undo } from '@milkdown/prose/history'
 import { Selection, TextSelection } from '@milkdown/prose/state'
@@ -512,6 +514,211 @@ describe('mdx invalid upgrade', () => {
       viewOf(editor).dom.dispatchEvent(new FocusEvent('blur'))
 
       expect(docOf(editor)).toBe('doc(paragraph("a ", mdx_jsx_text, " b"))')
+    })
+  })
+})
+
+describe('mdx invalid upgrade while typing', () => {
+  const notWhileTyping = {
+    config: (ctx: Ctx) => {
+      ctx.update(mdxInvalidConfig.key, (prev) => ({
+        ...prev,
+        upgradeWhileTyping: false,
+      }))
+    },
+  }
+
+  it('reads a node while it is typed in by default', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      typeAfter(editor, 0, '<br', ' /')
+      expect(docOf(editor)).toBe(
+        'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+      )
+    })
+  })
+
+  it('does not replace the node the selection is in', async () => {
+    await withEditor(
+      'a <br> b\n\nc\n',
+      (editor) => {
+        typeAfter(editor, 0, '<br', ' /')
+        expect(docOf(editor)).toBe(
+          'doc(mdx_invalid("a <br /> b"), paragraph("c"))'
+        )
+        // More typing in the node does not replace it either.
+        typeAfter(editor, 0, '> b', '!')
+        expect(docOf(editor)).toBe(
+          'doc(mdx_invalid("a <br /> b!"), paragraph("c"))'
+        )
+      },
+      notWhileTyping
+    )
+  })
+
+  it('reads the node when the selection leaves it', async () => {
+    await withEditor(
+      'a <br> b\n\nc\n',
+      (editor) => {
+        typeAfter(editor, 0, '<br', ' /')
+        leave(editor)
+        expect(docOf(editor)).toBe(
+          'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+        )
+      },
+      notWhileTyping
+    )
+  })
+
+  it('reads the node when the editor loses focus', async () => {
+    await withEditor(
+      'a <br> b\n\nc\n',
+      (editor) => {
+        typeAfter(editor, 0, '<br', ' /')
+        viewOf(editor).dom.dispatchEvent(new FocusEvent('blur'))
+        expect(docOf(editor)).toBe(
+          'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+        )
+      },
+      notWhileTyping
+    )
+  })
+
+  it.each([
+    ['the selection leaves it', (editor: Editor) => leave(editor)],
+    [
+      'the editor loses focus',
+      (editor: Editor) =>
+        viewOf(editor).dom.dispatchEvent(new FocusEvent('blur')),
+    ],
+  ])(
+    'does not replace the node in a read-only editor when %s',
+    async (_name, go) => {
+      await withEditor(
+        'a <br> b\n\nc\n',
+        (editor) => {
+          const view = viewOf(editor)
+          typeAfter(editor, 0, '<br', ' /')
+          // The host makes the editor read-only with the node not read
+          // again yet.
+          view.setProps({ editable: () => false })
+          const { doc } = view.state
+          go(editor)
+          expect(view.state.doc.eq(doc)).toBe(true)
+
+          // The next edit in an editable editor is read as before.
+          view.setProps({ editable: () => true })
+          typeAfter(editor, 0, '> b', '!')
+          leave(editor)
+          expect(docOf(editor)).toBe(
+            'doc(paragraph("a ", mdx_jsx_text, " b!"), paragraph("c"))'
+          )
+        },
+        notWhileTyping
+      )
+    }
+  )
+
+  it.each([
+    ['in the next node', (doc: ProseNode) => TextSelection.create(doc, 1)],
+    ['at the end', (doc: ProseNode) => Selection.atEnd(doc)],
+  ])(
+    'does not read the next node when the edited node is removed, with the selection %s',
+    async (_name, select) => {
+      await withEditor(
+        'a <br> b\n\nc\n',
+        (editor) => {
+          const view = viewOf(editor)
+          // A node with valid text that was not edited comes next, as a
+          // document from HTML can have it.
+          const { mdx_invalid: invalid } = view.state.schema.nodes
+          leave(editor)
+          view.dispatch(
+            view.state.tr.insert(
+              view.state.doc.child(0).nodeSize,
+              invalid!.create(null, view.state.schema.text('x'))
+            )
+          )
+          const result = 'doc(mdx_invalid("x"), paragraph("c"))'
+
+          edit(editor, 0, 'a <br> b', '')
+          const tr = view.state.tr.delete(0, view.state.doc.child(0).nodeSize)
+          view.dispatch(tr.setSelection(select(tr.doc)))
+          expect(docOf(editor)).toBe(result)
+          leave(editor)
+          expect(docOf(editor)).toBe(result)
+        },
+        notWhileTyping
+      )
+    }
+  )
+
+  it('gives the node the new message while the selection is in it', async () => {
+    await withEditor(
+      'a <br> b\n\nc\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const before = view.state.doc.child(0).attrs.message
+        edit(editor, 0, '<br>', '{')
+        expect(view.state.doc.child(0).attrs.message).toBe(before)
+        leave(editor)
+        expect(view.state.doc.child(0).attrs.message).not.toBe(before)
+      },
+      notWhileTyping
+    )
+  })
+})
+
+describe('mdx invalid upgrade when the focus leaves', () => {
+  // An element in the editor that the focus can leave from.
+  const innerOf = (editor: Editor) =>
+    viewOf(editor).dom.querySelector('p') as HTMLElement
+
+  const focusOut = (target: Element, relatedTarget: Element | null) =>
+    target.dispatchEvent(
+      new FocusEvent('focusout', { bubbles: true, relatedTarget })
+    )
+
+  it('reads a node when the focus leaves the editor from an element in it', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      typeAfter(editor, 0, '<br', ' /', 'composition')
+      focusOut(innerOf(editor), null)
+      expect(docOf(editor)).toBe(
+        'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+      )
+    })
+  })
+
+  it('reads a node when the focus goes to an element out of the editor', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      const outside = document.createElement('input')
+      document.body.append(outside)
+      try {
+        typeAfter(editor, 0, '<br', ' /', 'composition')
+        focusOut(innerOf(editor), outside)
+        expect(docOf(editor)).toBe(
+          'doc(paragraph("a ", mdx_jsx_text, " b"), paragraph("c"))'
+        )
+      } finally {
+        outside.remove()
+      }
+    })
+  })
+
+  it('does not read a node when the focus stays in the editor', async () => {
+    await withEditor('a <br> b\n\nc\n', (editor) => {
+      const view = viewOf(editor)
+      typeAfter(editor, 0, '<br', ' /', 'composition')
+      focusOut(innerOf(editor), view.dom)
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("a <br /> b"), paragraph("c"))'
+      )
+
+      view.dom.dispatchEvent(
+        new FocusEvent('blur', { relatedTarget: innerOf(editor) })
+      )
+      expect(docOf(editor)).toBe(
+        'doc(mdx_invalid("a <br /> b"), paragraph("c"))'
+      )
     })
   })
 })

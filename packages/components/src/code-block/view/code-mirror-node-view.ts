@@ -291,9 +291,12 @@ export abstract class CodeMirrorNodeView implements NodeView {
   }
 
   /// The keys of CodeMirror that reach out to ProseMirror. A subclass can
-  /// add its own after them.
+  /// add its own after them. The ones that change the document do nothing
+  /// while the editor is not editable.
   protected codeMirrorKeymap(): KeyBinding[] {
     const view = this.view
+    const edit = (command: typeof undo) => () =>
+      view.editable && command(view.state, view.dispatch)
     return [
       { key: 'ArrowUp', run: () => this.maybeEscape('line', -1) },
       { key: 'ArrowLeft', run: () => this.maybeEscape('char', -1) },
@@ -302,15 +305,16 @@ export abstract class CodeMirrorNodeView implements NodeView {
       {
         key: 'Mod-Enter',
         run: () => {
+          if (!view.editable) return false
           if (!exitCode(view.state, view.dispatch)) return false
 
           view.focus()
           return true
         },
       },
-      { key: 'Mod-z', run: () => undo(view.state, view.dispatch) },
-      { key: 'Shift-Mod-z', run: () => redo(view.state, view.dispatch) },
-      { key: 'Mod-y', run: () => redo(view.state, view.dispatch) },
+      { key: 'Mod-z', run: edit(undo) },
+      { key: 'Shift-Mod-z', run: edit(redo) },
+      { key: 'Mod-y', run: edit(redo) },
     ]
   }
 

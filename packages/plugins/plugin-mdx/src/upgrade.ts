@@ -1,5 +1,7 @@
 import type { Fragment, Node, NodeType } from '@milkdown/prose/model'
 import type { EditorState, Selection, Transaction } from '@milkdown/prose/state'
+import type { Mappable } from '@milkdown/prose/transform'
+import type { EditorView } from '@milkdown/prose/view'
 import type { Parser, Serializer } from '@milkdown/transformer'
 
 import { parserCtx, remarkCtx, schemaCtx, serializerCtx } from '@milkdown/core'
@@ -14,6 +16,7 @@ import { ParserState } from '@milkdown/transformer'
 import { $prose } from '@milkdown/utils'
 
 import { withMeta } from './__internal__/with-meta'
+import { upgradesWhileTyping } from './config'
 import { mdxInvalidSchema } from './schema'
 
 interface Tools {
@@ -66,6 +69,19 @@ function targetOf(state: EditorState, edited: number | null, type: NodeType) {
   if (edited == null) return invalidAround(state, type)
   const node = state.doc.nodeAt(edited)
   return node?.type === type ? { pos: edited, node } : null
+}
+
+// Where a node is after the changes, or null when a change removed
+// it. The node that comes after a removed node is then at the position
+// the removed node had, and it is not the node that was edited.
+function mapNode(pos: number, mappings: readonly Mappable[]) {
+  let mapped = pos
+  for (const mapping of mappings) {
+    const result = mapping.mapResult(mapped, 1)
+    if (result.deletedAfter) return null
+    mapped = result.pos
+  }
+  return mapped
 }
 
 function isInside(selection: Selection, pos: number, node: Node) {
@@ -435,7 +451,14 @@ const key = new PluginKey<number | null>('MILKDOWN_MDX_INVALID_UPGRADE')
 ///
 /// When the selection leaves a node that was edited, or the editor loses
 /// focus, the plugin also takes a part of the text that is valid, and
-/// gives the node the new message of the parser.
+/// gives the node the new message of the parser. The editor loses focus
+/// when the focus goes to an element that is not in it, from the editor
+/// or from an element in it. A view of a node that has such an element
+/// lets the `focusout` event through `stopEvent`.
+///
+/// With `upgradeWhileTyping` of `mdxInvalidConfig` turned off, a node is
+/// not replaced while the selection is in it. It is read again only when
+/// the selection leaves it or the editor loses focus.
 ///
 /// A tag of a component is not valid without its partner. When a node
 /// is valid again, the plugin also reads it together with the invalid
@@ -444,6 +467,11 @@ const key = new PluginKey<number | null>('MILKDOWN_MDX_INVALID_UPGRADE')
 /// An undo or a redo replaces no node. A node also stays when its text
 /// has a link definition, which has no node in the document. Such a node
 /// has no message once its text is valid.
+///
+/// The plugin replaces no node while the editor is not editable. A node
+/// that was edited before stays as it is then, also when the selection
+/// leaves it or the editor loses focus. It is read again after the next
+/// edit in it.
 ///
 /// The plugin does not read a text that is longer than 10000 characters.
 /// A node with a longer text stays an `mdx_invalid` node with the message
@@ -481,19 +509,25 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     return tr.steps.length > 0 ? tr : null
   }
 
+  // The view of the editor, to know whether the editor is editable.
+  let editor: EditorView | null = null
+  const isEditable = () => editor?.editable ?? true
+
   const live = (
     transactions: readonly Transaction[],
     oldState: EditorState,
     newState: EditorState
   ) => {
+    if (!isEditable()) return null
     const type = mdxInvalidSchema.type(ctx)
     const edited = key.getState(oldState) ?? null
     const before = targetOf(oldState, edited, type)
     if (!before) return null
-    const pos = transactions.reduce(
-      (mapped, tr) => tr.mapping.map(mapped, 1),
-      before.pos
+    const pos = mapNode(
+      before.pos,
+      transactions.map((tr) => tr.mapping)
     )
+    if (pos == null) return null
     const node = newState.doc.nodeAt(pos)
     if (node?.type !== type) return null
     // A change in another part of the document is not an edit of the node.
@@ -505,6 +539,7 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     // text that an input method is still composing.
     const { selection } = newState
     if (!changed || !selection.empty) return null
+    if (!upgradesWhileTyping(ctx)) return null
     if (
       transactions.some(
         (tr) => isHistoryTransaction(tr) || tr.getMeta('composition') != null
@@ -512,6 +547,19 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     )
       return null
     return runAtCursor(newState, pos)
+  }
+
+  // Read the node that was edited again when the focus leaves the
+  // editor. A move of the focus to another element in the editor is not
+  // a leave.
+  const leave = (view: EditorView, event: FocusEvent) => {
+    const to = event.relatedTarget
+    if (to instanceof globalThis.Node && view.dom.contains(to)) return
+    if (!view.editable) return
+    const { state } = view
+    const edited = key.getState(state)
+    const tr = edited == null ? null : run(state, edited)
+    if (tr) view.dispatch(tr)
   }
 
   return new Plugin<number | null>({
@@ -526,13 +574,22 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
         const type = mdxInvalidSchema.type(ctx)
         const before = targetOf(oldState, edited, type)
         if (!before) return null
-        const pos = tr.mapping.map(before.pos, 1)
+        const pos = mapNode(before.pos, [tr.mapping])
+        if (pos == null) return null
         const node = newState.doc.nodeAt(pos)
         if (node?.type !== type || !isInside(newState.selection, pos, node))
           return null
         const changed = !node.content.eq(before.node.content)
         return edited != null || changed ? pos : null
       },
+    },
+    view: (view) => {
+      editor = view
+      return {
+        destroy: () => {
+          editor = null
+        },
+      }
     },
     appendTransaction: (transactions, oldState, newState) => {
       // An undo or a redo only gets the messages of its nodes again. It
@@ -546,11 +603,14 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     },
     props: {
       handleDOMEvents: {
-        blur: (view) => {
-          const { state } = view
-          const edited = key.getState(state)
-          const tr = edited == null ? null : run(state, edited)
-          if (tr) view.dispatch(tr)
+        blur: (view, event) => {
+          leave(view, event)
+          return false
+        },
+        // The focus can also be in an element in the editor, such as an
+        // input in a node view. Such an element does not blur the editor.
+        focusout: (view, event) => {
+          if (event.target !== view.dom) leave(view, event)
           return false
         },
       },

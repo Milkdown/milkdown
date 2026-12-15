@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 import { focusEditor, getMarkdown, setMarkdown } from '../misc'
 
@@ -126,4 +126,206 @@ test('edit the props of a component in its panel', async ({ page }) => {
   await expect.poll(() => getMarkdown(page)).toBe(card(' tone="warning"'))
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(() => getMarkdown(page)).toBe(card(' tone="info"'))
+})
+
+test.describe('code of MDX in CodeMirror', () => {
+  const editorOf = (page: Page, type: string, index = 0) =>
+    page.locator(`.milkdown-mdx-code[data-type="${type}"]`).nth(index)
+
+  // Put the caret at the end of the last line of a code editor.
+  async function caretAtEnd(page: Page, type: string, index = 0) {
+    await editorOf(page, type, index).locator('.cm-line').last().click()
+    await page.keyboard.press('End')
+  }
+
+  const focusIsIn = (page: Page, type: string) =>
+    page.evaluate(
+      (type) =>
+        !!document.activeElement?.closest(
+          `.milkdown-mdx-code[data-type="${type}"] .cm-content`
+        ),
+      type
+    )
+
+  test('edit the import and export statements', async ({ page }) => {
+    await setMarkdown(page, "import a from 'a'\n\nText\n")
+    const esm = editorOf(page, 'mdx-esm')
+    await expect(esm.locator('.cm-content')).toBeVisible()
+    await expect(esm.locator('.mdx-code-label')).toHaveText('import / export')
+
+    await caretAtEnd(page, 'mdx-esm')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('export const b = 1')
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe("import a from 'a'\nexport const b = 1\n\nText\n")
+  })
+
+  test('edit an expression', async ({ page }) => {
+    await setMarkdown(page, '{a + b}\n\nText\n')
+    const expression = editorOf(page, 'mdx-flow-expression')
+    await expect(expression.locator('.mdx-code-brace')).toHaveText(['{', '}'])
+    await expect(expression.locator('.cm-content')).toHaveText('a + b')
+
+    await caretAtEnd(page, 'mdx-flow-expression')
+    await page.keyboard.type(' + c')
+    await expect.poll(() => getMarkdown(page)).toBe('{a + b + c}\n\nText\n')
+  })
+
+  test('keep an invalid block while it is typed in', async ({ page }) => {
+    await setMarkdown(page, 'Before\n\na { b\n\nAfter\n')
+    await caretAtEnd(page, 'mdx-invalid')
+    // The text is valid after ` }`, and invalid again after ` c {`.
+    for (const key of ' } c { d }') {
+      await page.keyboard.type(key)
+      await expect(editorOf(page, 'mdx-invalid')).toHaveCount(1)
+      expect(await focusIsIn(page, 'mdx-invalid')).toBe(true)
+    }
+    expect(await getMarkdown(page)).toBe('Before\n\na { b } c { d }\n\nAfter\n')
+  })
+
+  test('upgrade an invalid block when the caret leaves it with a key', async ({
+    page,
+  }) => {
+    await setMarkdown(page, 'Before\n\na { b\n\nAfter\n')
+    await caretAtEnd(page, 'mdx-invalid')
+    await page.keyboard.type(' }')
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(1)
+
+    await page.keyboard.press('ArrowDown')
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(0)
+    await expect(
+      page.locator('code[data-type="mdx-text-expression"]')
+    ).toHaveCount(1)
+    // The caret is at the start of the next paragraph.
+    await page.keyboard.type('X')
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('Before\n\na { b }\n\nXAfter\n')
+  })
+
+  test('upgrade an invalid block on a click elsewhere', async ({ page }) => {
+    await setMarkdown(page, 'Before\n\na { b\n\nAfter\n')
+    await caretAtEnd(page, 'mdx-invalid')
+    await page.keyboard.type(' }')
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(1)
+
+    await page.locator('.editor p', { hasText: 'Before' }).click()
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(0)
+    await expect(
+      page.locator('code[data-type="mdx-text-expression"]')
+    ).toHaveCount(1)
+  })
+
+  test('upgrade an invalid block when the editor loses focus', async ({
+    page,
+  }) => {
+    await setMarkdown(page, 'Before\n\na { b\n\nAfter\n')
+    await caretAtEnd(page, 'mdx-invalid')
+    await page.keyboard.type(' }')
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(1)
+
+    await page.evaluate(() => {
+      const outside = document.createElement('button')
+      outside.id = 'outside'
+      outside.textContent = 'Outside'
+      document.body.prepend(outside)
+    })
+    await page.locator('#outside').click()
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(0)
+    await expect(
+      page.locator('code[data-type="mdx-text-expression"]')
+    ).toHaveCount(1)
+  })
+
+  test('undo an upgrade', async ({ page }) => {
+    await setMarkdown(page, 'Before\n\na { b\n\nAfter\n')
+    // Keep the loading of the document and the typing apart in the
+    // history.
+    await page.waitForTimeout(600)
+    await caretAtEnd(page, 'mdx-invalid')
+    await page.keyboard.type(' }')
+    await page.keyboard.press('ArrowDown')
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(0)
+
+    // The upgrade is one step of the history with the typing before it.
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(1)
+    await expect(
+      editorOf(page, 'mdx-invalid').locator('.cm-content')
+    ).toHaveText('a { b')
+
+    // The editor of the block that came back works.
+    await caretAtEnd(page, 'mdx-invalid')
+    await page.keyboard.type(' }')
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('Before\n\na { b }\n\nAfter\n')
+    await expect(editorOf(page, 'mdx-invalid')).toHaveCount(1)
+    expect(await focusIsIn(page, 'mdx-invalid')).toBe(true)
+  })
+
+  test('move in and out with the arrow keys', async ({ page }) => {
+    await setMarkdown(
+      page,
+      'Before\n\n{a}\n\n<Callout>\n  {b}\n</Callout>\n\nAfter\n'
+    )
+    const inComponent = () =>
+      page.evaluate(
+        () =>
+          !!document.activeElement?.closest(
+            '.milkdown-mdx-jsx-content .cm-content'
+          )
+      )
+
+    await page.locator('.editor p', { hasText: 'Before' }).click()
+    await page.keyboard.press('End')
+
+    // Down into the expression. The caret is at its start.
+    await page.keyboard.press('ArrowDown')
+    expect(await focusIsIn(page, 'mdx-flow-expression')).toBe(true)
+    await page.keyboard.type('1')
+
+    // Down into the expression in the component, and out of it.
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(inComponent).toBe(true)
+    await page.keyboard.type('2')
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(inComponent).toBe(false)
+    await page.keyboard.type('3')
+
+    // Up into the expression in the component again.
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(inComponent).toBe(true)
+    await page.keyboard.press('End')
+    await page.keyboard.type('4')
+
+    // Up and out of the first expression, into the paragraph above.
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(inComponent).toBe(false)
+    expect(await focusIsIn(page, 'mdx-flow-expression')).toBe(true)
+    await page.keyboard.press('ArrowUp')
+    expect(await focusIsIn(page, 'mdx-flow-expression')).toBe(false)
+    await page.keyboard.press('End')
+    await page.keyboard.type('0')
+
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('Before0\n\n{1a}\n\n<Callout>\n  {2b4}\n</Callout>\n\n3After\n')
+  })
+
+  test('remove an empty block with Backspace', async ({ page }) => {
+    await setMarkdown(page, "Before\n\nimport a from 'a'\n\nAfter\n")
+    await caretAtEnd(page, 'mdx-esm')
+    await page.keyboard.press('Shift+Home')
+    await page.keyboard.press('Backspace')
+    await expect(editorOf(page, 'mdx-esm')).toHaveCount(1)
+    expect(await getMarkdown(page)).toBe('Before\n\nAfter\n')
+
+    await page.keyboard.press('Backspace')
+    await expect(editorOf(page, 'mdx-esm')).toHaveCount(0)
+    await page.keyboard.type('!')
+    await expect.poll(() => getMarkdown(page)).toBe('Before!\n\nAfter\n')
+  })
 })

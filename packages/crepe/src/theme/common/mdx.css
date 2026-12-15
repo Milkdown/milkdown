@@ -103,6 +103,99 @@
         display: none;
       }
     }
+
+    /* The code of MDX in CodeMirror, when the CodeMirror feature is on. */
+    .milkdown-mdx-code {
+      display: block;
+      position: relative;
+      margin: 4px 0;
+      padding: 4px 20px 8px;
+      background: var(--crepe-color-surface);
+
+      &.ProseMirror-selectednode {
+        outline: 1px solid var(--crepe-color-primary);
+      }
+
+      .mdx-code-label,
+      .mdx-code-message {
+        display: block;
+        padding: 2px 0 4px;
+        font-family: var(--crepe-font-default);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.75);
+        line-height: 1.5;
+        user-select: none;
+        cursor: default;
+      }
+
+      .mdx-code-label {
+        color: var(--crepe-color-on-surface-variant);
+      }
+
+      .mdx-code-message {
+        color: var(--crepe-color-error);
+        white-space: pre-wrap;
+
+        &[hidden] {
+          display: none;
+        }
+      }
+
+      .mdx-code-body {
+        display: flex;
+        gap: 4px;
+        padding-top: 4px;
+      }
+
+      .mdx-code-brace {
+        font-family: var(--crepe-font-code, monospace);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+        line-height: 1.5;
+        padding: 4px 0;
+        color: var(--crepe-color-primary);
+        user-select: none;
+        cursor: default;
+
+        &.close {
+          align-self: flex-end;
+        }
+      }
+
+      .mdx-code-editor {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .milkdown-mdx-code-placeholder {
+        margin: 0;
+        padding: 4px 0;
+        min-height: 1.5em;
+        font-family: var(--crepe-font-code, monospace);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-all;
+        color: var(--crepe-color-on-surface);
+
+        code {
+          font-family: inherit;
+          font-size: inherit;
+          line-height: inherit;
+        }
+      }
+
+      .cm-editor {
+        outline: none !important;
+      }
+
+      &[data-type='mdx-invalid'] {
+        background: color-mix(
+          in srgb,
+          var(--crepe-color-error),
+          var(--crepe-color-surface) 92%
+        );
+        border-left: 2px solid var(--crepe-color-error);
+      }
+    }
   }
 }
 

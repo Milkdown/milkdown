@@ -243,7 +243,20 @@ This document loads as three `mdx_invalid` nodes. The tags are errors too once t
 
 The text of the node can be edited. `mdxInvalidUpgradePlugin` reads it again after every edit. Once all of the text is valid, the node becomes the nodes it parses into, and the cursor stays where it is in the text. An undo takes back the edit together with the new nodes, so the node comes back with the text it had before.
 
-When the selection leaves a node that was edited, or the editor loses focus, the plugin also takes a part of the text that is valid and leaves the rest as an `mdx_invalid` node.
+When the selection leaves a node that was edited, or the editor loses focus, the plugin also takes a part of the text that is valid and leaves the rest as an `mdx_invalid` node. The editor loses focus when the focus goes to an element that is not in the editor, such as a field of a tooltip that is mounted out of it. A move of the focus within the editor is not a loss. A node view with an element of its own that takes the focus, such as an input, has to let the `focusout` event through its `stopEvent`, so the plugin sees the focus leave from it.
+
+With `upgradeWhileTyping: false` in `mdxInvalidConfig`, the plugin does not replace a node while it is typed in, which is a change to the text while the selection is in the node. It still keeps track of the node and reads it again when the selection leaves it or the editor loses focus. This is for a node view that edits the text in an editor of its own, which the replacement would take away under the cursor.
+
+```typescript
+import { mdxInvalidConfig } from '@milkdown/kit/plugin/mdx'
+
+editor.config((ctx) => {
+  ctx.update(mdxInvalidConfig.key, (prev) => ({
+    ...prev,
+    upgradeWhileTyping: false,
+  }))
+})
+```
 
 When a node is valid again, the plugin also reads it together with the `mdx_invalid` nodes around it. In the example above, fixing `a { b` makes the three nodes one `Callout` again.
 
