@@ -582,6 +582,41 @@ describe('mdx invalid upgrade while typing', () => {
     )
   })
 
+  it.each([
+    ['the selection leaves it', (editor: Editor) => leave(editor)],
+    [
+      'the editor loses focus',
+      (editor: Editor) =>
+        viewOf(editor).dom.dispatchEvent(new FocusEvent('blur')),
+    ],
+  ])(
+    'does not replace the node in a read-only editor when %s',
+    async (_name, go) => {
+      await withEditor(
+        'a <br> b\n\nc\n',
+        (editor) => {
+          const view = viewOf(editor)
+          typeAfter(editor, 0, '<br', ' /')
+          // The host makes the editor read-only with the node not read
+          // again yet.
+          view.setProps({ editable: () => false })
+          const { doc } = view.state
+          go(editor)
+          expect(view.state.doc.eq(doc)).toBe(true)
+
+          // The next edit in an editable editor is read as before.
+          view.setProps({ editable: () => true })
+          typeAfter(editor, 0, '> b', '!')
+          leave(editor)
+          expect(docOf(editor)).toBe(
+            'doc(paragraph("a ", mdx_jsx_text, " b!"), paragraph("c"))'
+          )
+        },
+        notWhileTyping
+      )
+    }
+  )
+
   it('gives the node the new message while the selection is in it', async () => {
     await withEditor(
       'a <br> b\n\nc\n',

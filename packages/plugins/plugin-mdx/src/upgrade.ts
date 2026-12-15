@@ -454,6 +454,11 @@ const key = new PluginKey<number | null>('MILKDOWN_MDX_INVALID_UPGRADE')
 /// has a link definition, which has no node in the document. Such a node
 /// has no message once its text is valid.
 ///
+/// The plugin replaces no node while the editor is not editable. A node
+/// that was edited before stays as it is then, also when the selection
+/// leaves it or the editor loses focus. It is read again after the next
+/// edit in it.
+///
 /// The plugin does not read a text that is longer than 10000 characters.
 /// A node with a longer text stays an `mdx_invalid` node with the message
 /// it has, also when the text is valid. Nothing of the text is lost, and
@@ -490,11 +495,16 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
     return tr.steps.length > 0 ? tr : null
   }
 
+  // The view of the editor, to know whether the editor is editable.
+  let editor: EditorView | null = null
+  const isEditable = () => editor?.editable ?? true
+
   const live = (
     transactions: readonly Transaction[],
     oldState: EditorState,
     newState: EditorState
   ) => {
+    if (!isEditable()) return null
     const type = mdxInvalidSchema.type(ctx)
     const edited = key.getState(oldState) ?? null
     const before = targetOf(oldState, edited, type)
@@ -530,6 +540,7 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
   const leave = (view: EditorView, event: FocusEvent) => {
     const to = event.relatedTarget
     if (to instanceof globalThis.Node && view.dom.contains(to)) return
+    if (!view.editable) return
     const { state } = view
     const edited = key.getState(state)
     const tr = edited == null ? null : run(state, edited)
@@ -555,6 +566,14 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
         const changed = !node.content.eq(before.node.content)
         return edited != null || changed ? pos : null
       },
+    },
+    view: (view) => {
+      editor = view
+      return {
+        destroy: () => {
+          editor = null
+        },
+      }
     },
     appendTransaction: (transactions, oldState, newState) => {
       // An undo or a redo only gets the messages of its nodes again. It
