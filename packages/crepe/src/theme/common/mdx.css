@@ -202,7 +202,7 @@
 .milkdown {
   .milkdown-mdx-props-panel {
     position: absolute;
-    z-index: 10;
+    z-index: var(--crepe-z-index-floating, 10);
 
     &[data-show='false'] {
       display: none;

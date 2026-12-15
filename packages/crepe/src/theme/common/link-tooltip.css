@@ -1,7 +1,7 @@
 .milkdown {
   .milkdown-link-preview {
     position: absolute;
-    z-index: 10;
+    z-index: var(--crepe-z-index-floating, 10);
     &[data-show='false'] {
       display: none;
     }
@@ -71,7 +71,7 @@
 
   .milkdown-link-edit {
     position: absolute;
-    z-index: 10;
+    z-index: var(--crepe-z-index-floating, 10);
     &[data-show='false'] {
       display: none;
     }

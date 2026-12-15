@@ -7,7 +7,7 @@
     &[data-show='false'] {
       display: none;
     }
-    z-index: 10;
+    z-index: var(--crepe-z-index-floating, 10);
     position: absolute;
     display: flex;
     background: var(--crepe-color-surface);
