@@ -12,12 +12,14 @@ import {
 
 import type { DefineFeature } from '../shared'
 import type { MdxCodeEditorConfig } from './code-editor'
+import type { MdxExpressionTooltipConfig } from './expression-tooltip'
 import type { MdxPropsPanelConfig } from './props-panel'
 
 import { crepeFeatureConfig } from '../../core/slice'
-import { editIcon } from '../../icons'
+import { confirmIcon, editIcon } from '../../icons'
 import { CrepeFeature } from '../index'
 import { mdxCodeEditor } from './code-editor'
+import { mdxExpressionTooltip } from './expression-tooltip'
 import { mdxPropsPanel } from './props-panel'
 
 export type {
@@ -30,6 +32,7 @@ export type {
   MdxPropValue,
 } from '@milkdown/kit/plugin/mdx'
 export type { MdxCodeEditorConfig } from './code-editor'
+export type { MdxExpressionTooltipConfig } from './expression-tooltip'
 export type { MdxPropsPanelConfig } from './props-panel'
 export { isValidMdxExpression, type MdxExpressionPlace } from './expression'
 
@@ -50,6 +53,9 @@ export interface MdxFeatureConfig {
   /// expressions and invalid MDX. The editors are used only when the
   /// CodeMirror feature is enabled too.
   codeEditor?: Partial<MdxCodeEditorConfig>
+  /// The icon and the texts of the tooltip that edits an expression in a
+  /// line of text, such as `{1 + 1}`.
+  expressionTooltip?: Partial<MdxExpressionTooltipConfig>
 }
 
 const defaultPropsPanel: MdxPropsPanelConfig = {
@@ -65,6 +71,12 @@ const defaultCodeEditor: MdxCodeEditorConfig = {
   esmLabel: 'import / export',
   expressionLabel: 'Expression',
   invalidLabel: 'Invalid MDX',
+}
+
+const defaultExpressionTooltip: MdxExpressionTooltipConfig = {
+  confirmIcon,
+  confirmLabel: 'Confirm',
+  invalidText: 'This expression is not valid.',
 }
 
 /// Read and write MDX. It is off by default, because MDX is not
@@ -89,6 +101,14 @@ export const mdx: DefineFeature<MdxFeatureConfig> = (editor, config = {}) => {
       }
     })
     .use(mdxPlugin)
+    // The tooltip comes before the panel: Escape closes the tooltip
+    // first when both are open.
+    .use(
+      mdxExpressionTooltip({
+        ...defaultExpressionTooltip,
+        ...config.expressionTooltip,
+      })
+    )
     .use(mdxPropsPanel({ ...defaultPropsPanel, ...config.propsPanel }))
     .use(mdxCodeEditor({ ...defaultCodeEditor, ...config.codeEditor }))
 }

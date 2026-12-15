@@ -1,0 +1,220 @@
+/* The views of the components of the MDX story. */
+
+.story-icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  fill: currentColor;
+}
+
+.story-callout {
+  --story-tone: var(--crepe-color-primary);
+  display: flex;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 4px 16px 4px 12px;
+  border-left: 4px solid var(--story-tone);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--story-tone) 10%, transparent);
+
+  &[data-tone='success'] {
+    --story-tone: #2e9e6b;
+  }
+
+  &[data-tone='warning'] {
+    --story-tone: var(--crepe-color-error);
+  }
+}
+
+.story-callout-icon {
+  display: flex;
+  padding-top: 8px;
+  color: var(--story-tone);
+  font-size: 20px;
+  user-select: none;
+}
+
+.story-callout-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.story-chart {
+  max-width: 560px;
+  margin: 8px 0;
+  padding: 16px;
+  border: 1px solid
+    color-mix(in srgb, var(--crepe-color-outline) 30%, transparent);
+  border-radius: 8px;
+  background: var(--crepe-color-surface);
+}
+
+.story-chart-plot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.story-chart-grid {
+  stroke: color-mix(in srgb, var(--crepe-color-outline) 30%, transparent);
+  stroke-width: 1;
+}
+
+.story-chart-tick {
+  fill: var(--crepe-color-on-surface-variant);
+  font-family: var(--crepe-font-code);
+  font-size: 10px;
+}
+
+.story-chart-bar {
+  fill: var(--crepe-color-primary);
+}
+
+.story-chart-line {
+  fill: none;
+  stroke: var(--crepe-color-primary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.story-chart-area {
+  fill: color-mix(in srgb, var(--crepe-color-primary) 18%, transparent);
+}
+
+.story-chart-dot {
+  fill: var(--crepe-color-surface);
+  stroke: var(--crepe-color-primary);
+  stroke-width: 2;
+}
+
+.story-chart-title {
+  margin-top: 8px;
+  color: var(--crepe-color-on-surface-variant);
+  font-family: var(--crepe-font-default);
+  font-size: 13px;
+  text-align: center;
+}
+
+.story-post {
+  display: flex;
+  gap: 12px;
+  max-width: 520px;
+  margin: 8px 0;
+  padding: 16px;
+  border: 1px solid
+    color-mix(in srgb, var(--crepe-color-outline) 30%, transparent);
+  border-radius: 16px;
+  background: var(--crepe-color-surface);
+  color: var(--crepe-color-on-surface);
+  font-family: var(--crepe-font-default);
+  font-size: 15px;
+  line-height: 1.4;
+
+  &[data-size='compact'] {
+    padding: 10px 12px;
+    font-size: 13px;
+
+    .story-post-avatar {
+      width: 32px;
+      height: 32px;
+      font-size: 14px;
+    }
+  }
+}
+
+.story-post-avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(
+    135deg,
+    hsl(var(--story-hue) 70% 55%),
+    hsl(calc(var(--story-hue) + 50) 70% 45%)
+  );
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.story-post-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.story-post-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.story-post-name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.story-post-verified {
+  color: var(--crepe-color-primary);
+  font-size: 18px;
+}
+
+.story-post-handle {
+  color: var(--crepe-color-on-surface-variant);
+  white-space: nowrap;
+}
+
+.story-post-text {
+  margin: 2px 0 0;
+  padding: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.story-post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 28px;
+  margin-top: 10px;
+  color: var(--crepe-color-on-surface-variant);
+  font-size: 13px;
+}
+
+.story-post-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  .story-icon {
+    font-size: 16px;
+  }
+
+  &.like {
+    color: #e0245e;
+  }
+}
+
+.story-post-handler {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--crepe-color-inline-area);
+  font-family: var(--crepe-font-code);
+  font-size: 12px;
+}
+
+.story-kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--crepe-color-outline);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--crepe-color-surface);
+  font-family: var(--crepe-font-code);
+  font-size: 87.5%;
+}

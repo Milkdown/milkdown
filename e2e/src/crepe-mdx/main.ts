@@ -15,6 +15,10 @@ const Chart: MdxComponentSpec = {
   content: 'none',
 }
 
+const Kbd: MdxComponentSpec = {
+  content: 'inline',
+}
+
 const Card: MdxComponentSpec = {
   content: 'block',
   props: {
@@ -34,7 +38,7 @@ setup(async () => {
     },
     featureConfigs: {
       [CrepeFeature.Mdx]: {
-        components: { Callout, Chart, Card },
+        components: { Callout, Chart, Card, Kbd },
       },
     },
   })
