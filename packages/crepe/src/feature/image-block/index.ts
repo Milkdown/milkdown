@@ -33,6 +33,9 @@ interface ImageBlockConfig {
   onImageLoadError: (event: Event) => void | Promise<void>
   maxWidth: number
   maxHeight: number
+  /// Whether a block image can be resized. When it is `false`, the alt of
+  /// the image is plain alt text, with no ratio in it.
+  resizable: boolean
 }
 
 export type ImageBlockFeatureConfig = Partial<ImageBlockConfig>
@@ -67,6 +70,7 @@ export const imageBlock: DefineFeature<ImageBlockFeatureConfig> = (
         onImageLoadError: config?.onImageLoadError ?? value.onImageLoadError,
         maxWidth: config?.maxWidth,
         maxHeight: config?.maxHeight,
+        resizable: config?.resizable ?? value.resizable,
       }))
     })
     .use(imageBlockComponent)

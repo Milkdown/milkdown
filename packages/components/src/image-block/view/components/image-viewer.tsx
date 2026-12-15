@@ -71,7 +71,8 @@ export const ImageViewer = defineComponent<MilkdownImageBlockProps>({
       if (config.maxHeight && transformedHeight > config.maxHeight)
         transformedHeight = config.maxHeight
 
-      const h = (transformedHeight * (ratio.value ?? 1)).toFixed(2)
+      const scale = config.resizable === false ? 1 : (ratio.value ?? 1)
+      const h = (transformedHeight * scale).toFixed(2)
       image.dataset.origin = transformedHeight.toFixed(2)
       image.dataset.height = h
       image.style.height = `${h}px`
@@ -139,7 +140,7 @@ export const ImageViewer = defineComponent<MilkdownImageBlockProps>({
     }
 
     const onResizeHandlePointerDown = (e: PointerEvent) => {
-      if (readonly.value) return
+      if (readonly.value || config.resizable === false) return
       e.preventDefault()
       e.stopPropagation()
       window.addEventListener('pointermove', onResizeHandlePointerMove)
@@ -165,11 +166,13 @@ export const ImageViewer = defineComponent<MilkdownImageBlockProps>({
                 Promise.resolve(config.onImageLoadError?.(e)).catch(() => {})
               }
             />
-            <div
-              ref={resizeHandle}
-              class="image-resize-handle"
-              onPointerdown={onResizeHandlePointerDown}
-            />
+            {config.resizable !== false && (
+              <div
+                ref={resizeHandle}
+                class="image-resize-handle"
+                onPointerdown={onResizeHandlePointerDown}
+              />
+            )}
           </div>
           {showCaption.value && (
             <input

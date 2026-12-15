@@ -14,6 +14,11 @@ export interface ImageBlockConfig {
   onImageLoadError?: (event: Event) => void | Promise<void>
   maxWidth?: number
   maxHeight?: number
+  /// Whether the image can be resized. A resize is saved in the alt of the
+  /// image, as in `![alt|0.75](src)`. When it is `false`, the resize handle
+  /// is hidden, and the alt is read and written as plain alt text, so the
+  /// markdown has no ratio that other tools would show.
+  resizable?: boolean
 }
 
 export const defaultImageBlockConfig: ImageBlockConfig = {
@@ -24,6 +29,7 @@ export const defaultImageBlockConfig: ImageBlockConfig = {
   uploadPlaceholderText: 'or paste the image link ...',
   captionPlaceholderText: 'Image caption',
   onUpload: (file) => Promise.resolve(URL.createObjectURL(file)),
+  resizable: true,
 }
 
 export const imageBlockConfig = $ctx(
