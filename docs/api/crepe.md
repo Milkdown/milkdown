@@ -1465,6 +1465,17 @@ font size (default `16px`) in a single line:
 Other variables follow the same pattern, e.g. `--crepe-font-default`,
 `--crepe-font-title`, `--crepe-font-code` and the `--crepe-color-*` palette.
 
+The menus and tooltips that float over the editor (the toolbar, the link
+tooltip, the slash menu and the other panels of the features) use
+`--crepe-z-index-floating`, which defaults to `10`. Raise it when the editor sits
+in a layer of your app, such as a dialog, that other elements of the app cover:
+
+```css
+.milkdown {
+  --crepe-z-index-floating: 1500;
+}
+```
+
 ## API Reference
 
 @CrepeFeature

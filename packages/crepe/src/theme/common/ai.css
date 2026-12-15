@@ -6,7 +6,7 @@
 /* AI Instruction Tooltip */
 .milkdown .milkdown-ai-instruction {
   position: absolute;
-  z-index: 10;
+  z-index: var(--crepe-z-index-floating, 10);
 }
 
 .milkdown .milkdown-ai-instruction[data-show='false'] {
@@ -300,7 +300,7 @@
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 11;
+  z-index: calc(var(--crepe-z-index-floating, 10) + 1);
   display: flex;
   align-items: center;
   gap: 4px;
