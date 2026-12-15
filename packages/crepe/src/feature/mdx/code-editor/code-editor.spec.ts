@@ -9,13 +9,14 @@ import { EditorView as CodeMirror } from '@codemirror/view'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { mdxInvalidConfig } from '@milkdown/kit/plugin/mdx'
 import { TextSelection } from '@milkdown/kit/prose/state'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import type { MdxFeatureConfig } from '../index'
 
 import { CrepeBuilder } from '../../../core'
 import { codeMirror, setCodeMirrorTheme } from '../../code-mirror'
 import { mdx } from '../index'
+import { MdxCodeView } from './view'
 
 // A manual intersection observer, so that a test decides when a view
 // mounts its editor. CodeMirror creates observers of its own, so each
@@ -41,15 +42,18 @@ class StubIntersectionObserver {
 
 vi.stubGlobal('IntersectionObserver', StubIntersectionObserver)
 
-function show(target: Element) {
+function setVisible(target: Element, isIntersecting: boolean) {
   for (const observer of observers) {
     if (!observer.targets.has(target)) continue
     observer.callback(
-      [{ target, isIntersecting: true } as IntersectionObserverEntry],
+      [{ target, isIntersecting } as IntersectionObserverEntry],
       observer as unknown as IntersectionObserver
     )
   }
 }
+
+const show = (target: Element) => setVisible(target, true)
+const hide = (target: Element) => setVisible(target, false)
 
 const markdown = [
   "import { Chart } from './chart'",
@@ -273,6 +277,27 @@ describe('mdx code editor', () => {
     )
   })
 
+  test('names the text box of CodeMirror, after it is made again too', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const { view } = await create(markdown, {
+      mdx: { codeEditor: { expressionLabel: 'Ausdruck' } },
+    })
+    const dom = viewDOM(view.dom, 'mdx-flow-expression')!
+    expect(dom.getAttribute('role')).toBe('group')
+
+    let cm = mount(view.dom, 'mdx-flow-expression')
+    expect(cm.contentDOM.getAttribute('aria-label')).toBe('Ausdruck')
+
+    hide(dom)
+    vi.advanceTimersByTime(MdxCodeView.TEARDOWN_DELAY)
+    expect(dom.querySelector('.cm-editor')).toBeNull()
+    cm = mount(view.dom, 'mdx-flow-expression')
+    expect(cm.contentDOM.getAttribute('aria-label')).toBe('Ausdruck')
+  })
+
   test('does not take edits in a read-only editor', async () => {
     const { builder, view } = await create(markdown, { readonly: true })
     const cm = mount(view.dom, 'mdx-esm')
@@ -414,6 +439,42 @@ describe('mdx code editor', () => {
       'doc(mdx_flow_expression("a"), paragraph, paragraph)'
     )
     expect(selection.from).toBe(doc.child(0).nodeSize + 1)
+  })
+
+  test('changes nothing with the keys in a read-only editor', async () => {
+    const { builder, view } = await create('{a}\n')
+    const cm = mount(view.dom, 'mdx-flow-expression')
+    typeIn(cm, 1, 'b')
+    expect(builder.getMarkdown()).toBe('{ab}\n')
+
+    // The editor of the code is open when the host makes it read-only.
+    builder.setReadonly(true)
+    const doc = view.state.doc
+    const press = (key: string, keyCode: number, shiftKey = false) =>
+      cm.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key,
+          keyCode,
+          shiftKey,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    press('z', 90)
+    expect(view.state.doc.eq(doc)).toBe(true)
+    press('Enter', 13)
+    expect(view.state.doc.eq(doc)).toBe(true)
+
+    builder.setReadonly(false)
+    press('z', 90)
+    expect(builder.getMarkdown()).toBe('{a}\n')
+
+    // There is a step to do again now.
+    builder.setReadonly(true)
+    press('z', 90, true)
+    press('y', 89)
+    expect(builder.getMarkdown()).toBe('{a}\n')
   })
 
   test('undoes in the history of the editor', async () => {

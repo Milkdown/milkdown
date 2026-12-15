@@ -4,6 +4,8 @@ import type { KeyBinding } from '@codemirror/view'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
+import { StateEffect } from '@codemirror/state'
+import { EditorView as CodeMirror } from '@codemirror/view'
 import {
   CodeMirrorNodeView,
   type CodeMirrorExtensionsWatcher,
@@ -64,6 +66,7 @@ export class MdxCodeView extends CodeMirrorNodeView {
   private readonly host: HTMLElement
   private readonly message: HTMLElement | null = null
   private readonly loadLanguage: () => Promise<LanguageSupport | null>
+  private readonly label: string
 
   constructor(
     node: Node,
@@ -78,13 +81,22 @@ export class MdxCodeView extends CodeMirrorNodeView {
     this.dom.className = 'milkdown-mdx-code'
     this.dom.dataset.type = typeOf[kind]
     this.host = element('div', 'mdx-code-editor')
+    this.label =
+      kind === 'esm'
+        ? config.esmLabel
+        : kind === 'expression'
+          ? config.expressionLabel
+          : config.invalidLabel
+    // A name needs a role. The group has it while the code is a
+    // placeholder too, and the text box of CodeMirror gets it in
+    // `afterInit`.
+    this.dom.setAttribute('role', 'group')
+    this.dom.setAttribute('aria-label', this.label)
 
     if (kind === 'esm') {
-      this.dom.setAttribute('aria-label', config.esmLabel)
       this.dom.append(decoration('mdx-code-label', config.esmLabel))
       this.dom.append(this.host)
     } else if (kind === 'expression') {
-      this.dom.setAttribute('aria-label', config.expressionLabel)
       const body = element('div', 'mdx-code-body')
       body.append(
         decoration('mdx-code-brace open', '{'),
@@ -93,7 +105,6 @@ export class MdxCodeView extends CodeMirrorNodeView {
       )
       this.dom.append(body)
     } else {
-      this.dom.setAttribute('aria-label', config.invalidLabel)
       this.message = element('div', 'mdx-code-message')
       this.message.setAttribute('role', 'note')
       this.updateMessage(node)
@@ -117,6 +128,11 @@ export class MdxCodeView extends CodeMirrorNodeView {
 
   protected override afterInit() {
     const cm = this.cm
+    cm.dispatch({
+      effects: StateEffect.appendConfig.of(
+        CodeMirror.contentAttributes.of({ 'aria-label': this.label })
+      ),
+    })
     this.loadLanguage()
       .then((language) => {
         // The editor can be gone, or made again, by then.
