@@ -176,3 +176,27 @@ test.describe('code block colors', () => {
     )
   })
 })
+
+test.describe('code block active line', () => {
+  test('should highlight the active line only when the code block is focused', async ({
+    page,
+  }) => {
+    await page.evaluate(() => {
+      const theme = window.__CodeMirrorEditorView__.theme({
+        '.cm-activeLine': { backgroundColor: 'rgb(10, 20, 30)' },
+        '.cm-activeLineGutter': { backgroundColor: 'rgb(40, 50, 60)' },
+      })
+      window.__crepe__.editor.action(window.__setCodeMirrorTheme__(theme))
+    })
+
+    const block = page.locator('.milkdown-code-block').nth(0)
+    const line = block.locator('.cm-activeLine')
+    const gutter = block.locator('.cm-activeLineGutter').first()
+    await expect(line).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(gutter).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+    await block.locator('.cm-content').click()
+    await expect(line).toHaveCSS('background-color', 'rgb(10, 20, 30)')
+    await expect(gutter).toHaveCSS('background-color', 'rgb(40, 50, 60)')
+  })
+})
