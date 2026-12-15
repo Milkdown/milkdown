@@ -2,19 +2,17 @@ import type { MilkdownPlugin } from '@milkdown/kit/ctx'
 import type { NodeViewConstructor } from '@milkdown/kit/prose/view'
 
 import { LanguageDescription, type LanguageSupport } from '@codemirror/language'
-import { codeBlockConfig } from '@milkdown/kit/component/code-block'
+import {
+  codeBlockConfig,
+  moveIntoCodeWithArrowKey,
+} from '@milkdown/kit/component/code-block'
 import {
   mdxEsmSchema,
   mdxFlowExpressionSchema,
   mdxInvalidConfig,
   mdxInvalidSchema,
 } from '@milkdown/kit/plugin/mdx'
-import {
-  Plugin,
-  PluginKey,
-  Selection,
-  TextSelection,
-} from '@milkdown/kit/prose/state'
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { $prose } from '@milkdown/kit/utils'
 
 import type { MdxCodeEditorConfig, MdxCodeKind } from './view'
@@ -28,17 +26,6 @@ export type { MdxCodeEditorConfig } from './view'
 export { MdxCodeView } from './view'
 
 const key = new PluginKey('CREPE_MDX_CODE_EDITOR')
-
-// The arrow keys, with the side of the text that each one leaves by.
-const arrows: Record<
-  string,
-  { dir: 'up' | 'down' | 'left' | 'right'; side: -1 | 1 }
-> = {
-  ArrowUp: { dir: 'up', side: -1 },
-  ArrowLeft: { dir: 'left', side: -1 },
-  ArrowDown: { dir: 'down', side: 1 },
-  ArrowRight: { dir: 'right', side: 1 },
-}
 
 // The names that the language of the code is looked for by, in order.
 const languageNames = ['jsx', 'javascript']
@@ -108,28 +95,8 @@ export function mdxCodeEditor(config: MdxCodeEditorConfig): MilkdownPlugin {
           [mdxFlowExpressionSchema.type(ctx).name]: viewOf('expression'),
           [mdxInvalidSchema.type(ctx).name]: viewOf('invalid'),
         },
-        // An arrow key at the edge of a line of text moves the caret
-        // into the code next to it. Without this the browser moves the
-        // caret, and not every browser moves it into the code.
-        handleKeyDown: (view, event) => {
-          const arrow = arrows[event.key]
-          if (!arrow) return false
-          if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey)
-            return false
-          const { selection, doc } = view.state
-          const { $head } = selection
-          if (!(selection instanceof TextSelection) || !selection.empty)
-            return false
-          if ($head.depth === 0 || types.has($head.parent.type)) return false
-          if (!view.endOfTextblock(arrow.dir)) return false
-
-          const edge = arrow.side > 0 ? $head.after() : $head.before()
-          const next = Selection.near(doc.resolve(edge), arrow.side)
-          if (!(next instanceof TextSelection)) return false
-          if (!types.has(next.$head.parent.type)) return false
-          view.dispatch(view.state.tr.setSelection(next).scrollIntoView())
-          return true
-        },
+        handleKeyDown: (view, event) =>
+          moveIntoCodeWithArrowKey(view, event, (type) => types.has(type)),
       },
     })
   })

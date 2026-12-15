@@ -1,7 +1,7 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import { codeBlockConfig } from './config'
-import { codeBlockView } from './view'
+import { codeBlockArrowKeys, codeBlockView } from './view'
 
 export * from './config'
 export * from './view'
@@ -9,4 +9,5 @@ export * from './view'
 export const codeBlockComponent: MilkdownPlugin[] = [
   codeBlockView,
   codeBlockConfig,
+  codeBlockArrowKeys,
 ]

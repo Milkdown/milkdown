@@ -9,6 +9,7 @@ import { LanguageLoader } from './loader'
 import { CodeMirrorBlock } from './node-view'
 
 export { CodeMirrorBlock }
+export { codeBlockArrowKeys, moveIntoCodeWithArrowKey } from './arrow-keys'
 export {
   CodeMirrorNodeView,
   type CodeMirrorExtensionsWatcher,
