@@ -290,6 +290,60 @@ describe('top bar and accessibility', () => {
     expect(dropdown()).not.toBeNull()
   })
 
+  test('an option checks the disabled state when it runs', async () => {
+    let disabled = false
+    let selected = 0
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-selector', {
+                icon: '',
+                active: () => false,
+                disabled: () => disabled,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [
+                    {
+                      label: 'One',
+                      onSelect: () => {
+                        selected += 1
+                      },
+                    },
+                  ],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const root = crepe.editor.ctx.get(editorViewCtx).dom.parentElement!
+    root
+      .querySelector('.top-bar-heading-button')!
+      .dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+    await nextTick()
+
+    // Disabled with no editor update, so the open dropdown is stale.
+    disabled = true
+    root
+      .querySelector('.top-bar-heading-option')!
+      .dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+    await nextTick()
+    expect(selected).toBe(0)
+    expect(root.querySelector('.top-bar-heading-dropdown')).toBeNull()
+  })
+
   test('the heading selector opens and selects from the keyboard', async () => {
     const crepe = createCrepe({
       features: { [CrepeFeature.TopBar]: true },

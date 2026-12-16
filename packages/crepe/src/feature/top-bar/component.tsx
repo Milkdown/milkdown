@@ -124,6 +124,15 @@ export const TopBar = defineComponent<TopBarProps>({
 
     const groupInfo = computed(() => getGroups(config, ctx))
 
+    /// The disabled check of an item against the state at this moment,
+    /// not at the last render.
+    function isDisabledNow(key: string) {
+      const item = groupInfo.value
+        .flatMap((group) => group.items)
+        .find((item) => item.key === key)
+      return !!item?.disabled?.(ctx)
+    }
+
     // A selector that becomes disabled while it is open closes. It stays
     // closed when it is enabled again, until it is activated. The watcher
     // runs before the render, which then sees it closed.
@@ -131,11 +140,8 @@ export const TopBar = defineComponent<TopBarProps>({
       () => props.version.value,
       () => {
         const key = openSelectorKey.value
-        if (key === null || !isReady()) return
-        const item = groupInfo.value
-          .flatMap((group) => group.items)
-          .find((item) => item.key === key)
-        if (item?.disabled?.(ctx)) openSelectorKey.value = null
+        if (key !== null && isReady() && isDisabledNow(key))
+          openSelectorKey.value = null
       }
     )
 
@@ -183,9 +189,18 @@ export const TopBar = defineComponent<TopBarProps>({
                   )}
                   {...pressHandlers((e) => {
                     e.stopPropagation()
-                    if (e.type === 'click') focusSelectorButton(e)
                     openSelectorKey.value = null
-                    option.onSelect(ctx)
+                    // The state is checked when the option runs: the
+                    // dropdown can outlive a readonly or disabled update.
+                    if (
+                      isReady() &&
+                      ctx.get(editorViewCtx).editable &&
+                      !isDisabledNow(itemKey)
+                    )
+                      option.onSelect(ctx)
+                    // After the command, so a focus listener of the host
+                    // cannot change what the command acts on.
+                    if (e.type === 'click') focusSelectorButton(e)
                   })}
                 >
                   {option.label}

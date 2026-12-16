@@ -316,3 +316,17 @@ test('paste google docs document with multiple tables (Case B)', async ({
   )
   expect(headerLines.length).toBe(0)
 })
+
+test('hidden handles keep their buttons out of the tab order', async ({
+  page,
+}) => {
+  const pom = new TablePageObjectModel(page)
+  await pom.addTable()
+
+  // The handles show on hover and hide when the pointer leaves.
+  await pom.cell(1, 1).hover()
+  await page.mouse.move(0, 0)
+  const addButtons = pom.tableBlock().locator('button.add-button')
+  await expect(addButtons.first()).toBeHidden()
+  await expect(addButtons.last()).toBeHidden()
+})
