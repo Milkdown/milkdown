@@ -442,6 +442,17 @@ describe('table block add buttons', () => {
     expect(newRow.textContent).toBe('')
   })
 
+  // A trial state would run the plugins on a state the view never takes.
+  it('applies no state before it dispatches', async () => {
+    const view = await createEditor(twoTables)
+    const apply = vi.spyOn(view.state, 'apply')
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([4, 3])
+    // Only the dispatch of the view applies the transaction.
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply.mock.calls[0]![0].docChanged).toBe(true)
+  })
+
   it('adds a column after the last one', async () => {
     const view = await createEditor(twoTables)
     operationsOf(view, [-1, 2]).onAddCol()

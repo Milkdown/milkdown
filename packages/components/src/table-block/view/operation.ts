@@ -2,10 +2,7 @@ import type { Ctx } from '@milkdown/ctx'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import {
-  addColAfterCommand,
-  addColBeforeCommand,
-  addRowAfterCommand,
-  addRowBeforeCommand,
+  addRowWithAlignment,
   deleteSelectedCellsCommand,
   selectCol as selectColIn,
   selectColCommand,
@@ -13,8 +10,12 @@ import {
   selectRowCommand,
   setAlignCommand,
 } from '@milkdown/preset-gfm'
-import { Selection, type Transaction } from '@milkdown/prose/state'
-import { CellSelection, TableMap } from '@milkdown/prose/tables'
+import {
+  addColumn,
+  CellSelection,
+  TableMap,
+  type TableRect,
+} from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
 
@@ -32,9 +33,10 @@ export function useOperation(
   } = refs
 
   /// Add a row or column at the line `index` of this table, and select
-  /// it. It is one transaction built from the state at this moment, so a
-  /// listener cannot move the target between the steps, and the cached
-  /// index is checked against the table as it is now.
+  /// it. It is one transaction on the document of the view, so a listener
+  /// cannot move the target between the steps, and the cached index is
+  /// checked against the table as it is now. No state is applied before
+  /// the dispatch, so no plugin sees a state the view never takes.
   const insertLine = (type: 'row' | 'col', index: number) => {
     if (!ctx) return false
     const view = ctx.get(editorViewCtx)
@@ -49,35 +51,23 @@ export function useOperation(
     const count = type === 'row' ? map.height : map.width
     if (index < 0 || index > count) return false
 
-    const pos = tablePos + 1
-    const after = index === count
-    const select = type === 'row' ? selectRowIn : selectColIn
-    const prepared = state.apply(
-      select(after ? index - 1 : index, pos)(state.tr)
-    )
-    if (!(prepared.selection instanceof CellSelection)) return false
-
-    const key =
-      type === 'row'
-        ? after
-          ? addRowAfterCommand.key
-          : addRowBeforeCommand.key
-        : after
-          ? addColAfterCommand.key
-          : addColBeforeCommand.key
-    let insert: Transaction | undefined
-    ctx.get(commandsCtx).get(key)()(prepared, (tr) => {
-      insert = tr
-    })
-    if (!insert) return false
-
-    const inserted = prepared.apply(insert)
-    const selection = select(index, pos)(inserted.tr).selection
-    // The selection only prepares the command, so the document of
-    // `prepared` is the one of `state` and its steps apply to it.
+    const tableStart = tablePos + 1
+    const rect: TableRect = {
+      map,
+      table,
+      tableStart,
+      left: 0,
+      top: 0,
+      right: map.width,
+      bottom: map.height,
+    }
     const tr = state.tr
-    for (const step of insert.steps) tr.step(step)
-    tr.setSelection(Selection.fromJSON(tr.doc, selection.toJSON()))
+    if (type === 'row') addRowWithAlignment(ctx, tr, rect, index)
+    else addColumn(tr, rect, index)
+
+    const select = type === 'row' ? selectRowIn : selectColIn
+    select(index, tableStart)(tr)
+    if (!(tr.selection instanceof CellSelection)) return false
     view.dispatch(tr)
     return true
   }
