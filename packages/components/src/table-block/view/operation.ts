@@ -11,6 +11,7 @@ import {
   selectRowCommand,
   setAlignCommand,
 } from '@milkdown/preset-gfm'
+import { TableMap } from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
 
@@ -21,12 +22,28 @@ export function useOperation(
 ) {
   const {
     xLineHandleRef,
-    contentWrapperRef,
     colHandleRef,
     rowHandleRef,
     hoverIndex,
     lineHoverIndex,
   } = refs
+
+  /// The size of this table in the state at this moment. The cached
+  /// hover index can be out of date.
+  const tableSize = () => {
+    const pos = getPos?.()
+    if (!ctx || pos == null) return null
+    const table = ctx.get(editorViewCtx).state.doc.nodeAt(pos)
+    if (!table) return null
+    const map = TableMap.get(table)
+    return { rows: map.height, cols: map.width }
+  }
+
+  /// Whether a write can follow the selection that prepares it. A
+  /// listener of that selection can make the editor readonly or move the
+  /// selection to another table.
+  const canWriteAfterSelect = () =>
+    !!ctx && ctx.get(editorViewCtx).editable && selectionIsInThisTable()
 
   const onAddRow = () => {
     if (!ctx) return
@@ -38,18 +55,17 @@ export function useOperation(
 
     if (!ctx.get(editorViewCtx).editable) return
 
-    const rows = Array.from(
-      contentWrapperRef.value?.querySelectorAll('tr') ?? []
-    )
+    const size = tableSize()
+    if (!size || rowIndex > size.rows) return
     const commands = ctx.get(commandsCtx)
     const pos = (getPos?.() ?? 0) + 1
-    if (rows.length === rowIndex) {
-      commands.call(selectRowCommand.key, { pos, index: rowIndex - 1 })
-      commands.call(addRowAfterCommand.key)
-    } else {
-      commands.call(selectRowCommand.key, { pos, index: rowIndex })
-      commands.call(addRowBeforeCommand.key)
-    }
+    const after = rowIndex === size.rows
+    commands.call(selectRowCommand.key, {
+      pos,
+      index: after ? rowIndex - 1 : rowIndex,
+    })
+    if (!canWriteAfterSelect()) return
+    commands.call(after ? addRowAfterCommand.key : addRowBeforeCommand.key)
 
     commands.call(selectRowCommand.key, { pos, index: rowIndex })
     xHandle.dataset.show = 'false'
@@ -65,19 +81,17 @@ export function useOperation(
 
     if (!ctx.get(editorViewCtx).editable) return
 
-    const cols = Array.from(
-      contentWrapperRef.value?.querySelector('tr')?.children ?? []
-    )
+    const size = tableSize()
+    if (!size || colIndex > size.cols) return
     const commands = ctx.get(commandsCtx)
-
     const pos = (getPos?.() ?? 0) + 1
-    if (cols.length === colIndex) {
-      commands.call(selectColCommand.key, { pos, index: colIndex - 1 })
-      commands.call(addColAfterCommand.key)
-    } else {
-      commands.call(selectColCommand.key, { pos, index: colIndex })
-      commands.call(addColBeforeCommand.key)
-    }
+    const after = colIndex === size.cols
+    commands.call(selectColCommand.key, {
+      pos,
+      index: after ? colIndex - 1 : colIndex,
+    })
+    if (!canWriteAfterSelect()) return
+    commands.call(after ? addColAfterCommand.key : addColBeforeCommand.key)
 
     commands.call(selectColCommand.key, { pos, index: colIndex })
   }
@@ -122,6 +136,16 @@ export function useOperation(
     return selection.from > pos && selection.to < pos + table.nodeSize
   }
 
+  /// Focus the editor view again on the next frame. The view is the one
+  /// of this press: the editor can be destroyed or recreated before then.
+  const refocus = () => {
+    const view = ctx?.get(editorViewCtx)
+    if (!view) return
+    requestAnimationFrame(() => {
+      if (!view.isDestroyed) view.focus()
+    })
+  }
+
   const deleteSelected = (e: Event) => {
     if (!ctx) return
 
@@ -132,9 +156,7 @@ export function useOperation(
     if (!selectionIsInThisTable()) return
     const commands = ctx.get(commandsCtx)
     commands.call(deleteSelectedCellsCommand.key)
-    requestAnimationFrame(() => {
-      ctx.get(editorViewCtx).focus()
-    })
+    refocus()
   }
 
   const onAlign = (direction: 'left' | 'center' | 'right') => (e: Event) => {
@@ -147,9 +169,7 @@ export function useOperation(
     if (!selectionIsInThisTable()) return
     const commands = ctx.get(commandsCtx)
     commands.call(setAlignCommand.key, direction)
-    requestAnimationFrame(() => {
-      ctx.get(editorViewCtx).focus()
-    })
+    refocus()
   }
 
   return {

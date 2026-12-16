@@ -133,6 +133,13 @@ export const TopBar = defineComponent<TopBarProps>({
       return !!item?.disabled?.(ctx)
     }
 
+    /// Whether an item can run against the state at this moment. A press
+    /// can arrive after a readonly or disabled update that the last
+    /// render has not seen yet.
+    function canRunNow(key: string) {
+      return isReady() && ctx.get(editorViewCtx).editable && !isDisabledNow(key)
+    }
+
     // A selector that becomes disabled while it is open closes. It stays
     // closed when it is enabled again, until it is activated. The watcher
     // runs before the render, which then sees it closed.
@@ -190,14 +197,9 @@ export const TopBar = defineComponent<TopBarProps>({
                   {...pressHandlers((e) => {
                     e.stopPropagation()
                     openSelectorKey.value = null
-                    // The state is checked when the option runs: the
-                    // dropdown can outlive a readonly or disabled update.
-                    if (
-                      isReady() &&
-                      ctx.get(editorViewCtx).editable &&
-                      !isDisabledNow(itemKey)
-                    )
-                      option.onSelect(ctx)
+                    // The dropdown can outlive a readonly or disabled
+                    // update.
+                    if (canRunNow(itemKey)) option.onSelect(ctx)
                     // After the command, so a focus listener of the host
                     // cannot change what the command acts on.
                     if (e.type === 'click') focusSelectorButton(e)
@@ -229,6 +231,7 @@ export const TopBar = defineComponent<TopBarProps>({
             // A disabled button gets no events in most browsers. The
             // check is for the ones that still send `pointerdown`.
             if (disabled) return
+            if (!canRunNow(item.key)) return
             item.onRun(ctx)
           })}
         >

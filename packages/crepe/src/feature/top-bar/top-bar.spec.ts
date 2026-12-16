@@ -344,6 +344,58 @@ describe('top bar and accessibility', () => {
     expect(root.querySelector('.top-bar-heading-dropdown')).toBeNull()
   })
 
+  test('a button checks the state when it runs', async () => {
+    let disabled = false
+    let runs = 0
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-button', {
+                icon: '',
+                label: 'Custom',
+                active: () => false,
+                disabled: () => disabled,
+                onRun: () => {
+                  runs += 1
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const button = view.dom.parentElement!.querySelector(
+      '[data-top-bar-item="custom-button"]'
+    )!
+    const press = () =>
+      button.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+
+    // Disabled with no editor update, so the rendered button is stale.
+    disabled = true
+    press()
+    expect(runs).toBe(0)
+
+    // Readonly before the top bar renders again.
+    disabled = false
+    view.setProps({ editable: () => false })
+    press()
+    expect(runs).toBe(0)
+
+    view.setProps({ editable: () => true })
+    press()
+    expect(runs).toBe(1)
+  })
+
   test('the heading selector opens and selects from the keyboard', async () => {
     const crepe = createCrepe({
       features: { [CrepeFeature.TopBar]: true },

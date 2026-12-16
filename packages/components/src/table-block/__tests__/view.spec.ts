@@ -6,10 +6,13 @@ import { gfm } from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { CellSelection } from '@milkdown/prose/tables'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 
+import type { CellIndex, Refs } from '../view/types'
 import type { TableNodeView } from '../view/view'
 
 import { tableBlock, tableBlockConfig, type TableBlockConfig } from '..'
+import { useOperation } from '../view/operation'
 
 // A manual frame clock. `runFrame` runs the queued callbacks.
 const frames = new Map<number, FrameRequestCallback>()
@@ -374,5 +377,103 @@ describe('table block buttons and accessibility', () => {
         expect(row.child(0).attrs.alignment).not.toBe('right')
       )
     })
+  })
+})
+
+describe('table block add buttons', () => {
+  const twoTables = `${markdown}\nbetween\n${markdown}`
+
+  function tablePositions(view: EditorView) {
+    const positions: number[] = []
+    view.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'table') positions.push(offset)
+    })
+    return positions
+  }
+
+  function rowCounts(view: EditorView) {
+    const counts: number[] = []
+    view.state.doc.forEach((node) => {
+      if (node.type.name === 'table') counts.push(node.childCount)
+    })
+    return counts
+  }
+
+  // The operations of the first table, as if the pointer were on the line
+  // at `lineIndex`.
+  function operationsOf(view: EditorView, lineIndex: CellIndex) {
+    const editor = editors[editors.length - 1]!
+    const refs = {
+      xLineHandleRef: ref(document.createElement('div')),
+      lineHoverIndex: ref(lineIndex),
+      contentWrapperRef: ref(
+        view.dom.querySelector<HTMLElement>('.milkdown-table-block')
+      ),
+    } as unknown as Refs
+    const pos = tablePositions(view)[0]!
+    return useOperation(refs, editor.ctx, () => pos)
+  }
+
+  // Runs `after` once after the next transaction, like a host listener.
+  function afterNextDispatch(view: EditorView, after: () => void) {
+    let done = false
+    view.setProps({
+      dispatchTransaction(tr) {
+        view.updateState(view.state.apply(tr))
+        if (done) return
+        done = true
+        after()
+      },
+    })
+  }
+
+  it('adds a row to its own table', async () => {
+    const view = await createEditor(twoTables)
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([4, 3])
+  })
+
+  it('stops when a listener moves the selection to another table', async () => {
+    const view = await createEditor(twoTables)
+    afterNextDispatch(view, () => {
+      const second = tablePositions(view)[1]!
+      const $cell = view.state.doc.resolve(second + 2)
+      view.dispatch(
+        view.state.tr.setSelection(CellSelection.rowSelection($cell))
+      )
+    })
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('stops when a listener makes the editor readonly', async () => {
+    const view = await createEditor(twoTables)
+    afterNextDispatch(view, () => view.setProps({ editable: () => false }))
+    operationsOf(view, [-1, 1]).onAddCol()
+    view.state.doc.forEach((table) => {
+      if (table.type.name === 'table') expect(table.child(0).childCount).toBe(2)
+    })
+  })
+
+  it('stops when the index is out of date', async () => {
+    const view = await createEditor(twoTables)
+    clickCell(view, 'Alice')
+    operationsOf(view, [9, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('drops the focus of a button when the editor is gone', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const focus = vi.spyOn(view, 'focus')
+    const alignRight = view.dom.querySelectorAll(
+      '.milkdown-table-block button'
+    )[2]!
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await editors.pop()!.destroy()
+    expect(() => runFrame()).not.toThrow()
+    expect(focus).not.toHaveBeenCalled()
   })
 })
