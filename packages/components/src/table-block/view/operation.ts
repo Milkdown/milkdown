@@ -1,4 +1,5 @@
 import type { Ctx } from '@milkdown/ctx'
+import type { EditorState } from '@milkdown/prose/state'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import {
@@ -13,7 +14,6 @@ import {
   selectRowCommand,
   setAlignCommand,
 } from '@milkdown/preset-gfm'
-import { EditorState, type Transaction } from '@milkdown/prose/state'
 import { CellSelection, TableMap } from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
@@ -31,39 +31,46 @@ export function useOperation(
     lineHoverIndex,
   } = refs
 
+  /// The table of this view in `state`, if it is still there.
+  const tableIn = (state: EditorState) => {
+    const pos = getPos?.()
+    if (pos == null) return null
+    const table = state.doc.nodeAt(pos)
+    if (!table || table.type.name !== 'table') return null
+    return { start: pos + 1, map: TableMap.get(table) }
+  }
+
   /// Add a row or column at the line `index` of this table, and select
-  /// it, in one transaction on the document of the view. A listener
-  /// cannot move the target between the steps, and the cached index is
-  /// checked against the table as it is now.
-  ///
-  /// The registered add command decides the insertion, so a host that
-  /// replaces it keeps that decision. It runs on a snapshot of the
-  /// document with the line selected and no plugins: no plugin hook runs
-  /// and no state is published before the dispatch.
+  /// it. The line next to it is selected first, and the registered add
+  /// command runs on the live state, so a host that replaces the command
+  /// keeps its decision, its view and its transaction. The command runs
+  /// only if the selection is exactly the one prepared and the document
+  /// is the same: a listener of the preparation can move the selection,
+  /// change the document or make the editor readonly.
   const insertLine = (type: 'row' | 'col', index: number) => {
     if (!ctx) return false
     const view = ctx.get(editorViewCtx)
     if (!view.editable) return false
-    const tablePos = getPos?.()
-    if (tablePos == null) return false
     const { state } = view
-    const table = state.doc.nodeAt(tablePos)
-    if (!table || table.type.name !== 'table') return false
-
-    const map = TableMap.get(table)
-    const count = type === 'row' ? map.height : map.width
+    const table = tableIn(state)
+    if (!table) return false
+    const count = type === 'row' ? table.map.height : table.map.width
     if (index < 0 || index > count) return false
 
-    const tableStart = tablePos + 1
     const after = index === count
     const select = type === 'row' ? selectRowIn : selectColIn
-    const line = select(after ? index - 1 : index, tableStart)(state.tr)
-    if (!(line.selection instanceof CellSelection)) return false
-    const snapshot = EditorState.create({
-      schema: state.schema,
-      doc: state.doc,
-      selection: line.selection,
-    })
+    const prepare = select(after ? index - 1 : index, table.start)(state.tr)
+    const prepared = prepare.selection
+    if (!(prepared instanceof CellSelection)) return false
+    view.dispatch(prepare)
+
+    const live = view.state
+    if (
+      !view.editable ||
+      live.doc !== state.doc ||
+      !live.selection.eq(prepared)
+    )
+      return false
 
     const key =
       type === 'row'
@@ -73,18 +80,13 @@ export function useOperation(
         : after
           ? addColAfterCommand.key
           : addColBeforeCommand.key
-    let insert: Transaction | undefined
-    const done = ctx.get(commandsCtx).get(key)()(snapshot, (tr) => {
-      insert = tr
-    })
-    if (!done || !insert) return false
+    if (!ctx.get(commandsCtx).call(key)) return false
 
-    // The snapshot has the document of `state`, so the steps apply to it.
-    const tr = state.tr
-    for (const step of insert.steps) if (tr.maybeStep(step).failed) return false
-    select(index, tableStart)(tr)
-    if (!(tr.selection instanceof CellSelection)) return false
-    view.dispatch(tr)
+    // Select the new line in the table as it is now.
+    const inserted = tableIn(view.state)
+    if (!inserted) return true
+    const reselect = select(index, inserted.start)(view.state.tr)
+    if (reselect.selection instanceof CellSelection) view.dispatch(reselect)
     return true
   }
 

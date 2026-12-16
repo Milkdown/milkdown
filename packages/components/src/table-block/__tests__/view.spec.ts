@@ -419,43 +419,72 @@ describe('table block add buttons', () => {
     return useOperation(refs, editor.ctx, () => pos)
   }
 
-  // Counts the transactions the view dispatches.
-  function countDispatches(view: EditorView) {
-    const count = { value: 0 }
+  // Runs `after` once after the next transaction, like a host listener.
+  function afterNextDispatch(view: EditorView, after: () => void) {
+    let done = false
     view.setProps({
       dispatchTransaction(tr) {
-        count.value += 1
         view.updateState(view.state.apply(tr))
+        if (done) return
+        done = true
+        after()
       },
     })
-    return count
   }
 
-  it('adds a row and selects it in one transaction', async () => {
+  it('adds a row and selects it', async () => {
     const view = await createEditor(twoTables)
-    const dispatches = countDispatches(view)
     operationsOf(view, [1, -1]).onAddRow()
     expect(rowCounts(view)).toEqual([4, 3])
-    expect(dispatches.value).toBe(1)
 
     // The new row is selected, in the first table.
     const { selection } = view.state
     expect(selection).toBeInstanceOf(CellSelection)
     expect((selection as CellSelection).isRowSelection()).toBe(true)
     expect(selection.from).toBeLessThan(tablePositions(view)[1]!)
-    const newRow = view.state.doc.child(0).child(1)
-    expect(newRow.textContent).toBe('')
+    expect(view.state.doc.child(0).child(1).textContent).toBe('')
   })
 
-  // A trial state would run the plugins on a state the view never takes.
-  it('applies no state before it dispatches', async () => {
+  it('stops when a listener moves the prepared selection', async () => {
     const view = await createEditor(twoTables)
-    const apply = vi.spyOn(view.state, 'apply')
+    // Another row of the same table.
+    afterNextDispatch(view, () => {
+      const first = tablePositions(view)[0]!
+      const $cell = view.state.doc.resolve(first + 2)
+      view.dispatch(
+        view.state.tr.setSelection(CellSelection.rowSelection($cell))
+      )
+    })
+    operationsOf(view, [2, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('stops when a listener makes the editor readonly', async () => {
+    const view = await createEditor(twoTables)
+    afterNextDispatch(view, () => view.setProps({ editable: () => false }))
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('dispatches the transaction of the add command as it is', async () => {
+    const view = await createEditor(twoTables)
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    const original = commands.get(addRowBeforeCommand.key)
+    commands.create(
+      addRowBeforeCommand.key,
+      () => (state, dispatch, v) =>
+        original()(state, (tr) => dispatch?.(tr.setMeta('origin', 'host')), v)
+    )
+    const metas: unknown[] = []
+    view.setProps({
+      dispatchTransaction(tr) {
+        if (tr.docChanged) metas.push(tr.getMeta('origin'))
+        view.updateState(view.state.apply(tr))
+      },
+    })
     operationsOf(view, [1, -1]).onAddRow()
     expect(rowCounts(view)).toEqual([4, 3])
-    // Only the dispatch of the view applies the transaction.
-    expect(apply).toHaveBeenCalledTimes(1)
-    expect(apply.mock.calls[0]![0].docChanged).toBe(true)
+    expect(metas).toEqual(['host'])
   })
 
   it('keeps the decision of a replaced add command', async () => {

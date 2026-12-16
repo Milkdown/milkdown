@@ -100,6 +100,19 @@ export const TopBar = defineComponent<TopBarProps>({
         ?.focus()
     }
 
+    /// Whether the focus is still on the target of `e`, or fell to the
+    /// page. The target is looked up in its own root, which is a shadow
+    /// root when the editor is mounted in one: the document only sees the
+    /// host there.
+    function focusStayed(e: Event) {
+      const target = e.currentTarget as HTMLElement | null
+      if (!target) return false
+      const root = target.getRootNode() as Document | ShadowRoot
+      if (root.activeElement === target) return true
+      const doc = target.ownerDocument
+      return !doc.activeElement || doc.activeElement === doc.body
+    }
+
     function onSelectorKeydown(e: KeyboardEvent) {
       if (e.key !== 'Escape' || openSelectorKey.value === null) return
       e.preventDefault()
@@ -135,9 +148,10 @@ export const TopBar = defineComponent<TopBarProps>({
 
     /// Whether an item can run against the state at this moment. A press
     /// can arrive after a readonly or disabled update that the last
-    /// render has not seen yet.
-    function canRunNow(key: string) {
-      return isReady() && ctx.get(editorViewCtx).editable && !isDisabledNow(key)
+    /// render has not seen yet. It takes the check of the pressed item
+    /// itself, as two groups can have items with the same key.
+    function canRunNow(checker: TopBarItem['disabled']) {
+      return isReady() && ctx.get(editorViewCtx).editable && !checker?.(ctx)
     }
 
     // A selector that becomes disabled while it is open closes. It stays
@@ -155,7 +169,8 @@ export const TopBar = defineComponent<TopBarProps>({
     function renderSelector(
       itemKey: string,
       selector: TopBarSelector,
-      disabled: boolean
+      disabled: boolean,
+      checker: TopBarItem['disabled']
     ): VNode {
       // A selector that becomes disabled while it is open shows no options.
       const isOpen = !disabled && openSelectorKey.value === itemKey
@@ -199,20 +214,13 @@ export const TopBar = defineComponent<TopBarProps>({
                     openSelectorKey.value = null
                     // The dropdown can outlive a readonly or disabled
                     // update.
-                    if (canRunNow(itemKey)) option.onSelect(ctx)
+                    if (canRunNow(checker)) option.onSelect(ctx)
                     // After the command, so a focus listener of the host
                     // cannot change what the command acts on. Only when the
                     // focus is still on the option, which the closed
                     // dropdown removes: the command can move it elsewhere.
-                    if (e.type === 'click') {
-                      const option = e.currentTarget as HTMLElement | null
-                      const active = option?.ownerDocument.activeElement
-                      if (
-                        !active ||
-                        active === option ||
-                        active === option?.ownerDocument.body
-                      )
-                        focusSelectorButton(e)
+                    if (e.type === 'click' && focusStayed(e)) {
+                      focusSelectorButton(e)
                     }
                   })}
                 >
@@ -242,7 +250,7 @@ export const TopBar = defineComponent<TopBarProps>({
             // A disabled button gets no events in most browsers. The
             // check is for the ones that still send `pointerdown`.
             if (disabled) return
-            if (!canRunNow(item.key)) return
+            if (!canRunNow(item.disabled)) return
             item.onRun(ctx)
           })}
         >
@@ -269,7 +277,8 @@ export const TopBar = defineComponent<TopBarProps>({
                   return renderSelector(
                     item.key,
                     item.selector,
-                    checkDisabled(item.disabled)
+                    checkDisabled(item.disabled),
+                    item.disabled
                   )
                 }
                 if (!item.onRun) return null

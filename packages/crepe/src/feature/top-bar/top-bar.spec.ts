@@ -476,6 +476,87 @@ describe('top bar and accessibility', () => {
     field.remove()
   })
 
+  test('a button checks its own state when another has its key', async () => {
+    let secondDisabled = false
+    const runs: string[] = []
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                onRun: () => runs.push('first'),
+              })
+            builder
+              .getGroup('formatting')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                disabled: () => secondDisabled,
+                onRun: () => runs.push('second'),
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const root = crepe.editor.ctx.get(editorViewCtx).dom.parentElement!
+    const buttons = root.querySelectorAll('[data-top-bar-item="same"]')
+    expect(buttons).toHaveLength(2)
+    // Disabled with no editor update, so the rendered button is stale.
+    secondDisabled = true
+    buttons[1]!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    buttons[0]!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    expect(runs).toEqual(['first'])
+  })
+
+  test('an option gives the focus back in a shadow root', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const mount = document.createElement('div')
+    shadow.append(mount)
+    const crepe = createCrepe({
+      root: mount,
+      features: { [CrepeFeature.TopBar]: true },
+      defaultValue: 'text',
+    })
+    await crepe.create()
+    await nextTick()
+
+    const toggle = shadow.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-button'
+    )!
+    toggle.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    const option = shadow.querySelectorAll<HTMLButtonElement>(
+      '.top-bar-heading-option'
+    )[2]!
+    option.focus()
+    expect(shadow.activeElement).toBe(option)
+    option.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(crepe.getMarkdown()).toBe('## text\n')
+    expect(shadow.activeElement).toBe(toggle)
+    host.remove()
+  })
+
   test('Escape closes the heading selector', async () => {
     const crepe = createWithTopBar()
     await crepe.create()
