@@ -121,6 +121,11 @@ export const editorState: MilkdownPlugin = (ctx) => {
       }),
       createInputRules({ rules }),
       createKeymap(km.build()),
+      // The editable area is a textbox of many lines: Enter inserts one.
+      // Last: prosemirror-view takes an attribute from the first prop that
+      // sets it, so any other plugin or `attributes` in the view options
+      // wins over this default, also after it is removed again.
+      new Plugin({ props: { attributes: { 'aria-multiline': 'true' } } }),
     ]
 
     ctx.set(prosePluginsCtx, plugins)

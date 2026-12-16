@@ -105,9 +105,9 @@ const crepe = new Crepe({
 })
 ```
 
-By default, Tab and Shift-Tab indent, so a keyboard user cannot leave the editor with Tab. Set `tabIndent: false` when the editor sits in a form. Tab then moves the focus out of the editor, as it does in a `<textarea>`. List items still nest with `Mod-]` and lift with `Mod-[`, and Tab still moves between the cells of a table.
+By default, Tab and Shift-Tab indent, so a keyboard user cannot leave the editor with Tab. Set `tabIndent: false` when the editor sits in a form. Tab then moves the focus out of the editor, as it does in a `<textarea>`. List items still nest with `Mod-]` and lift with `Mod-[`, and Tab still moves between the cells of a table. In a code block, Tab leaves the block instead of indenting.
 
-The buttons of the toolbar, the top bar and the tables have accessible names, which you can localize through the `*Label` options of each feature. They also work from the keyboard: focus a button and press Enter or Space. A button with the keyboard focus shows a ring in `--crepe-color-primary`.
+The buttons of the toolbar, the top bar and the tables have accessible names, which you can localize through the `*Label` options of each feature. A focused button runs on Enter or Space. The buttons of the top bar are in the tab order. The row and column buttons of a table show only after a row or column is selected with a pointer, so a keyboard user cannot reach them yet. A button with the keyboard focus shows a ring in `--crepe-color-primary`.
 
 The editable area shows no focus ring, since the caret shows the focus. To draw one, for example to match the other fields of a form, set `--crepe-editor-focus-outline`:
 

@@ -36,7 +36,7 @@ import type { DefineFeature } from '../feature/shared'
 import { CrepeFeature } from '../feature'
 import { withMeta } from '../utils'
 import { focusSelection } from './focus-selection'
-import { CrepeCtx, FeaturesCtx, useCrepeFeatures } from './slice'
+import { CrepeCtx, FeaturesCtx, TabIndentCtx, useCrepeFeatures } from './slice'
 
 /// The crepe builder configuration.
 export interface CrepeBuilderConfig {
@@ -72,7 +72,8 @@ export interface CrepeBuilderConfig {
   /// a form, so that Tab moves the focus out of the editor, as it does
   /// in a `<textarea>`. List items still nest with `Mod-]` and lift with
   /// `Mod-[`. Tab still moves between the cells of a table, and leaves
-  /// the table after the last cell.
+  /// the table after the last cell. In a code block, Tab leaves the
+  /// block instead of indenting.
   tabIndent?: boolean
 }
 
@@ -223,6 +224,7 @@ export class CrepeBuilder {
       .config((ctx) => {
         ctx.inject(CrepeCtx, this)
         ctx.inject(FeaturesCtx, [])
+        ctx.inject(TabIndentCtx, tabIndent)
       })
       .config((ctx) => {
         ctx.set(rootCtx, this.#rootElement)

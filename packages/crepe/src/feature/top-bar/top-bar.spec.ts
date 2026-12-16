@@ -133,12 +133,17 @@ describe('top bar and accessibility', () => {
   test('config overrides a label for localization', async () => {
     const crepe = createCrepe({
       features: { [CrepeFeature.TopBar]: true },
-      featureConfigs: { [CrepeFeature.TopBar]: { boldLabel: 'Gras' } },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: { boldLabel: 'Strong emphasis' },
+      },
     })
     await crepe.create()
     await nextTick()
 
-    expect(itemByKey(crepe, 'bold')).toHaveAttribute('aria-label', 'Gras')
+    expect(itemByKey(crepe, 'bold')).toHaveAttribute(
+      'aria-label',
+      'Strong emphasis'
+    )
   })
 
   test('a keyboard activation runs the item once', async () => {
@@ -218,6 +223,57 @@ describe('top bar and accessibility', () => {
       new Event('pointerdown', { bubbles: true, cancelable: true })
     )
     expect(runs).toBe(1)
+  })
+
+  test('a disabled selector cannot open and closes when it is open', async () => {
+    let disabled = false
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-selector', {
+                icon: '',
+                active: () => false,
+                disabled: () => disabled,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [{ label: 'One', onSelect: () => {} }],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const root = view.dom.parentElement!
+    const toggle = () =>
+      root.querySelector<HTMLButtonElement>('.top-bar-heading-button')!
+    const dropdown = () => root.querySelector('.top-bar-heading-dropdown')
+
+    toggle().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(dropdown()).not.toBeNull()
+
+    disabled = true
+    view.dispatch(view.state.tr)
+    await nextTick()
+    expect(toggle()).toBeDisabled()
+    expect(dropdown()).toBeNull()
+
+    toggle().dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    await nextTick()
+    expect(dropdown()).toBeNull()
   })
 
   test('the heading selector opens and selects from the keyboard', async () => {

@@ -123,8 +123,13 @@ export const TopBar = defineComponent<TopBarProps>({
 
     const groupInfo = computed(() => getGroups(config, ctx))
 
-    function renderSelector(itemKey: string, selector: TopBarSelector): VNode {
-      const isOpen = openSelectorKey.value === itemKey
+    function renderSelector(
+      itemKey: string,
+      selector: TopBarSelector,
+      disabled: boolean
+    ): VNode {
+      // A selector that becomes disabled while it is open shows no options.
+      const isOpen = !disabled && openSelectorKey.value === itemKey
       const activeLabel = getSelectorLabel(selector)
 
       return (
@@ -137,7 +142,11 @@ export const TopBar = defineComponent<TopBarProps>({
             type="button"
             class="top-bar-heading-button"
             aria-expanded={isOpen ? 'true' : 'false'}
-            {...pressHandlers((e) => onToggleSelector(itemKey, e))}
+            disabled={disabled}
+            {...pressHandlers((e) => {
+              if (disabled) return
+              onToggleSelector(itemKey, e)
+            })}
           >
             <span class="top-bar-heading-label">{activeLabel}</span>
             {selector.chevronIcon && (
@@ -212,7 +221,11 @@ export const TopBar = defineComponent<TopBarProps>({
             .map((group) => {
               return group.items.map((item) => {
                 if (item.selector) {
-                  return renderSelector(item.key, item.selector)
+                  return renderSelector(
+                    item.key,
+                    item.selector,
+                    checkDisabled(item.disabled)
+                  )
                 }
                 if (!item.onRun) return null
                 return renderButton(

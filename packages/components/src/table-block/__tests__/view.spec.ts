@@ -322,6 +322,19 @@ describe('table block buttons and accessibility', () => {
     )
   })
 
+  // prosemirror-view would handle Enter and cancel it, and the button
+  // would never get the click that activates it.
+  it('keeps the keys on its buttons from prosemirror', async () => {
+    const view = await createEditor()
+    const keydownOn = (target: Element) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter' })
+      Object.defineProperty(event, 'target', { value: target })
+      return getTableNodeView(view).stopEvent(event)
+    }
+    for (const button of buttonsOf(view)) expect(keydownOn(button)).toBe(true)
+    expect(keydownOn(view.dom.querySelector('td')!)).toBe(false)
+  })
+
   it('runs a column button from the keyboard', async () => {
     const view = await createEditor()
     clickCell(view, 'Alice')

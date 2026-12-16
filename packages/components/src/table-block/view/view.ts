@@ -126,10 +126,16 @@ export class TableNodeView implements NodeView {
   stopEvent(e: Event) {
     if (e.type === 'drop' || e.type.startsWith('drag')) return true
 
-    if (e.type !== 'mousedown' && e.type !== 'pointerdown') return false
-
     const target = e.target
     if (!(target instanceof Element)) return false
+
+    // A key on a button around the table is the button's. prosemirror-view
+    // would handle Enter itself and cancel it, so the button would never
+    // get the click that activates it.
+    if (e.type.startsWith('key'))
+      return !!target.closest('button') && !this.contentDOM.contains(target)
+
+    if (e.type !== 'mousedown' && e.type !== 'pointerdown') return false
 
     // The handles and buttons around the table are not content.
     // prosemirror-view cancels the default action of a mousedown it handles,

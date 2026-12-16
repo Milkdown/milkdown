@@ -70,8 +70,8 @@ export type TopBarItem = {
   label?: string
   /// Whether the item cannot run at the current selection. A disabled
   /// button is rendered with the `disabled` attribute, so it ignores
-  /// presses and leaves the tab order. It is checked again on every
-  /// editor update.
+  /// presses and leaves the tab order. A disabled selector also closes
+  /// its dropdown. It is checked again on every editor update.
   disabled?: (ctx: Ctx) => boolean
   selector?: TopBarSelector
 }

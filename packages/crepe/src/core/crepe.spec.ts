@@ -2,7 +2,9 @@ import type { Extension } from '@codemirror/state'
 
 import { LanguageDescription } from '@codemirror/language'
 import { languages as defaultLanguages } from '@codemirror/language-data'
+import { EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { keymap } from '@codemirror/view'
 import { codeBlockConfig } from '@milkdown/kit/component/code-block'
 import { listItemBlockConfig } from '@milkdown/kit/component/list-item-block'
 import { editorViewCtx } from '@milkdown/kit/core'
@@ -128,6 +130,15 @@ describe('accessibility of the editable area', () => {
     expect(dom.hasAttribute('aria-labelledby')).toBe(false)
   })
 
+  test('keeps aria-multiline as a default that an override replaces', async () => {
+    const crepe = await createCrepe()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.setProps({ attributes: { 'aria-multiline': 'false' } })
+    expect(view.dom.getAttribute('aria-multiline')).toBe('false')
+    view.setProps({ attributes: {} })
+    expect(view.dom.getAttribute('aria-multiline')).toBe('true')
+  })
+
   test('takes its name from ariaLabel and ariaLabelledBy', async () => {
     const crepe = await createCrepe({
       ariaLabel: 'Bio',
@@ -140,6 +151,26 @@ describe('accessibility of the editable area', () => {
 })
 
 describe('tabIndent', () => {
+  const codeMirrorBindsTab = (crepe: Crepe) => {
+    const state = EditorState.create({
+      extensions: crepe.editor.ctx.get(codeBlockConfig.key).extensions,
+    })
+    return state
+      .facet(keymap)
+      .flat()
+      .some((binding) => binding.key === 'Tab')
+  }
+
+  test('code blocks indent with Tab by default', async () => {
+    const crepe = await createCrepe()
+    expect(codeMirrorBindsTab(crepe)).toBe(true)
+  })
+
+  test('code blocks leave Tab to the browser when it is off', async () => {
+    const crepe = await createCrepe({ tabIndent: false })
+    expect(codeMirrorBindsTab(crepe)).toBe(false)
+  })
+
   function pressKey(crepe: Crepe, key: string, shiftKey = false) {
     const view = crepe.editor.ctx.get(editorViewCtx)
     const event = new KeyboardEvent('keydown', {

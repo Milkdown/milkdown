@@ -84,7 +84,15 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
     .config(crepeFeatureConfig(CrepeFeature.CodeMirror))
     .config((ctx) => {
       const { languages = [], theme = [] } = config
-      const keymapExtension = keymap.of(defaultKeymap.concat(indentWithTab))
+      // The string form keeps the slice out of more than one bundle entry.
+      const tabIndent =
+        !ctx.isInjected('CrepeTabIndentCtx') ||
+        ctx.get<boolean, 'CrepeTabIndentCtx'>('CrepeTabIndentCtx')
+      // Without the Tab binding, Tab leaves the code block, as
+      // `tabIndent: false` makes it do in the rest of the editor.
+      const keymapExtension = keymap.of(
+        tabIndent ? defaultKeymap.concat(indentWithTab) : defaultKeymap
+      )
       const buildExtensions = (theme: Extension) => [
         keymapExtension,
         basicSetup,
