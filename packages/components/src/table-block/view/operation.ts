@@ -41,12 +41,12 @@ export function useOperation(
   }
 
   /// Add a row or column at the line `index` of this table, and select
-  /// it. The line next to it is selected first, and the registered add
-  /// command runs on the live state, so a host that replaces the command
-  /// keeps its decision, its view and its transaction. The command runs
-  /// only if the selection is exactly the one prepared and the document
-  /// is the same: a listener of the preparation can move the selection,
-  /// change the document or make the editor readonly.
+  /// it. The registered select and add commands do the work on the live
+  /// state, so a host that replaces them keeps its decision, its view and
+  /// its transaction. The add command runs only if the selection is
+  /// exactly the line next to `index` and the document is the same: the
+  /// select command or a listener of it can select something else, change
+  /// the document or make the editor readonly.
   const insertLine = (type: 'row' | 'col', index: number) => {
     if (!ctx) return false
     const view = ctx.get(editorViewCtx)
@@ -58,11 +58,15 @@ export function useOperation(
     if (index < 0 || index > count) return false
 
     const after = index === count
+    const lineIndex = after ? index - 1 : index
     const select = type === 'row' ? selectRowIn : selectColIn
-    const prepare = select(after ? index - 1 : index, table.start)(state.tr)
-    const prepared = prepare.selection
+    const selectKey =
+      type === 'row' ? selectRowCommand.key : selectColCommand.key
+    // The selection the stock select command makes, to compare with.
+    const prepared = select(lineIndex, table.start)(state.tr).selection
     if (!(prepared instanceof CellSelection)) return false
-    view.dispatch(prepare)
+    const commands = ctx.get(commandsCtx)
+    commands.call(selectKey, { pos: table.start, index: lineIndex })
 
     const live = view.state
     if (
@@ -80,13 +84,11 @@ export function useOperation(
         : after
           ? addColAfterCommand.key
           : addColBeforeCommand.key
-    if (!ctx.get(commandsCtx).call(key)) return false
+    if (!commands.call(key)) return false
 
     // Select the new line in the table as it is now.
     const inserted = tableIn(view.state)
-    if (!inserted) return true
-    const reselect = select(index, inserted.start)(view.state.tr)
-    if (reselect.selection instanceof CellSelection) view.dispatch(reselect)
+    if (inserted) commands.call(selectKey, { pos: inserted.start, index })
     return true
   }
 

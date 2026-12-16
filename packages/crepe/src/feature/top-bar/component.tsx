@@ -10,7 +10,7 @@ import {
   h,
   Fragment,
   computed,
-  ref,
+  shallowRef,
   onMounted,
   onUnmounted,
   watch,
@@ -52,7 +52,13 @@ export const TopBar = defineComponent<TopBarProps>({
   },
   setup(props) {
     const { ctx, config } = props
-    const openSelectorKey = ref<string | null>(null)
+    /// The open selector. Its id holds the group key, as two groups can
+    /// have items with the same key, and it keeps the selector's own
+    /// disabled check.
+    const openSelector = shallowRef<{
+      id: string
+      checker: TopBarItem['disabled']
+    } | null>(null)
 
     function isReady() {
       const status = ctx.get(editorCtx).status
@@ -84,9 +90,14 @@ export const TopBar = defineComponent<TopBarProps>({
       return selector.activeLabel(ctx)
     }
 
-    function onToggleSelector(key: string, e: Event) {
+    function onToggleSelector(
+      id: string,
+      checker: TopBarItem['disabled'],
+      e: Event
+    ) {
       e.stopPropagation()
-      openSelectorKey.value = openSelectorKey.value === key ? null : key
+      openSelector.value =
+        openSelector.value?.id === id ? null : { id, checker }
     }
 
     /// Move the focus back to the button of a selector. A keyboard user
@@ -114,17 +125,17 @@ export const TopBar = defineComponent<TopBarProps>({
     }
 
     function onSelectorKeydown(e: KeyboardEvent) {
-      if (e.key !== 'Escape' || openSelectorKey.value === null) return
+      if (e.key !== 'Escape' || openSelector.value === null) return
       e.preventDefault()
       e.stopPropagation()
       focusSelectorButton(e)
-      openSelectorKey.value = null
+      openSelector.value = null
     }
 
     const clickOutsideHandler = (e: PointerEvent) => {
       const target = e.target as HTMLElement
       if (target.closest('.top-bar-heading-selector')) return
-      openSelectorKey.value = null
+      openSelector.value = null
     }
 
     onMounted(() => {
@@ -136,15 +147,6 @@ export const TopBar = defineComponent<TopBarProps>({
     })
 
     const groupInfo = computed(() => getGroups(config, ctx))
-
-    /// The disabled check of an item against the state at this moment,
-    /// not at the last render.
-    function isDisabledNow(key: string) {
-      const item = groupInfo.value
-        .flatMap((group) => group.items)
-        .find((item) => item.key === key)
-      return !!item?.disabled?.(ctx)
-    }
 
     /// Whether an item can run against the state at this moment. A press
     /// can arrive after a readonly or disabled update that the last
@@ -160,20 +162,20 @@ export const TopBar = defineComponent<TopBarProps>({
     watch(
       () => props.version.value,
       () => {
-        const key = openSelectorKey.value
-        if (key !== null && isReady() && isDisabledNow(key))
-          openSelectorKey.value = null
+        const open = openSelector.value
+        if (open && isReady() && open.checker?.(ctx)) openSelector.value = null
       }
     )
 
     function renderSelector(
+      id: string,
       itemKey: string,
       selector: TopBarSelector,
       disabled: boolean,
       checker: TopBarItem['disabled']
     ): VNode {
       // A selector that becomes disabled while it is open shows no options.
-      const isOpen = !disabled && openSelectorKey.value === itemKey
+      const isOpen = !disabled && openSelector.value?.id === id
       const activeLabel = getSelectorLabel(selector)
 
       return (
@@ -189,7 +191,7 @@ export const TopBar = defineComponent<TopBarProps>({
             disabled={disabled}
             {...pressHandlers((e) => {
               if (disabled) return
-              onToggleSelector(itemKey, e)
+              onToggleSelector(id, checker, e)
             })}
           >
             <span class="top-bar-heading-label">{activeLabel}</span>
@@ -211,7 +213,7 @@ export const TopBar = defineComponent<TopBarProps>({
                   )}
                   {...pressHandlers((e) => {
                     e.stopPropagation()
-                    openSelectorKey.value = null
+                    openSelector.value = null
                     // The dropdown can outlive a readonly or disabled
                     // update.
                     if (canRunNow(checker)) option.onSelect(ctx)
@@ -275,6 +277,7 @@ export const TopBar = defineComponent<TopBarProps>({
               return group.items.map((item) => {
                 if (item.selector) {
                   return renderSelector(
+                    `${group.key}:${item.key}`,
                     item.key,
                     item.selector,
                     checkDisabled(item.disabled),

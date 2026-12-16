@@ -522,6 +522,62 @@ describe('top bar and accessibility', () => {
     expect(runs).toEqual(['first'])
   })
 
+  test('a disabled selector closes when another item has its key', async () => {
+    let disabled = false
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                onRun: () => {},
+              })
+            builder
+              .getGroup('formatting')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                disabled: () => disabled,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [{ label: 'One', onSelect: () => {} }],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const root = view.dom.parentElement!
+    const toggle = root.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-button'
+    )!
+    toggle.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+    // Disabled, then enabled again: it stays closed.
+    const update = () => view.dispatch(view.state.tr)
+    disabled = true
+    update()
+    await nextTick()
+    disabled = false
+    update()
+    await nextTick()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
   test('an option gives the focus back in a shadow root', async () => {
     const host = document.createElement('div')
     document.body.append(host)

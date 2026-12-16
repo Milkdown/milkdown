@@ -7,7 +7,11 @@ import {
   editorViewCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { addRowBeforeCommand, gfm } from '@milkdown/preset-gfm'
+import {
+  addRowBeforeCommand,
+  gfm,
+  selectRowCommand,
+} from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { CellSelection } from '@milkdown/prose/tables'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -485,6 +489,15 @@ describe('table block add buttons', () => {
     operationsOf(view, [1, -1]).onAddRow()
     expect(rowCounts(view)).toEqual([4, 3])
     expect(metas).toEqual(['host'])
+  })
+
+  it('keeps the decision of a replaced select command', async () => {
+    const view = await createEditor(twoTables)
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    // A host that keeps the selection out of this table.
+    commands.create(selectRowCommand.key, () => () => false)
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
   })
 
   it('keeps the decision of a replaced add command', async () => {
