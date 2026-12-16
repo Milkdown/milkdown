@@ -316,3 +316,35 @@ test('paste google docs document with multiple tables (Case B)', async ({
   )
   expect(headerLines.length).toBe(0)
 })
+
+test('hidden handles keep their buttons out of the tab order', async ({
+  page,
+}) => {
+  const pom = new TablePageObjectModel(page)
+  await pom.addTable()
+
+  // The handles show on hover and hide when the pointer leaves.
+  await pom.cell(1, 1).hover()
+  await page.mouse.move(0, 0)
+  const addButtons = pom.tableBlock().locator('button.add-button')
+  await expect(addButtons.first()).toBeHidden()
+  await expect(addButtons.last()).toBeHidden()
+})
+
+test('a handle stays shown when the pointer comes back to it', async ({
+  page,
+}) => {
+  const pom = new TablePageObjectModel(page)
+  await pom.addTable()
+
+  await pom.cell(1, 1).hover()
+  const rowHandle = pom.tableBlock().locator('[data-role="row-drag-handle"]')
+  await expect(rowHandle).toHaveAttribute('data-show', 'true')
+
+  // Leave the table and come back to the handle before it hides.
+  await page.mouse.move(0, 0)
+  await rowHandle.hover()
+  await page.waitForTimeout(400)
+  await expect(rowHandle).toHaveAttribute('data-show', 'true')
+  await expect(rowHandle).toBeVisible()
+})

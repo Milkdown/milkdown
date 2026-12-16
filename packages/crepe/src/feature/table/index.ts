@@ -1,4 +1,5 @@
 import {
+  defaultTableBlockLabel,
   tableBlock,
   tableBlockConfig,
 } from '@milkdown/kit/component/table-block'
@@ -26,6 +27,15 @@ interface TableConfig {
   alignRightIcon: string
   colDragHandleIcon: string
   rowDragHandleIcon: string
+  /// Accessible names of the buttons, for localization. Each name
+  /// defaults to its English label.
+  addRowLabel: string
+  addColLabel: string
+  deleteRowLabel: string
+  deleteColLabel: string
+  alignLeftLabel: string
+  alignCenterLabel: string
+  alignRightLabel: string
   /// Whether the first click in a cell selects the cell instead of putting
   /// the caret in it. Defaults to `true`.
   selectCellOnClick: boolean
@@ -41,6 +51,27 @@ export const table: DefineFeature<TableFeatureConfig> = (editor, config) => {
         ...defaultConfig,
         selectCellOnClick:
           config?.selectCellOnClick ?? defaultConfig.selectCellOnClick,
+        renderLabel: (renderType) => {
+          const fallback = defaultConfig.renderLabel ?? defaultTableBlockLabel
+          switch (renderType) {
+            case 'add_row':
+              return config?.addRowLabel ?? fallback(renderType)
+            case 'add_col':
+              return config?.addColLabel ?? fallback(renderType)
+            case 'delete_row':
+              return config?.deleteRowLabel ?? fallback(renderType)
+            case 'delete_col':
+              return config?.deleteColLabel ?? fallback(renderType)
+            case 'align_col_left':
+              return config?.alignLeftLabel ?? fallback(renderType)
+            case 'align_col_center':
+              return config?.alignCenterLabel ?? fallback(renderType)
+            case 'align_col_right':
+              return config?.alignRightLabel ?? fallback(renderType)
+            default:
+              return fallback(renderType)
+          }
+        },
         renderButton: (renderType) => {
           switch (renderType) {
             case 'add_row':

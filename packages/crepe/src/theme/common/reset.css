@@ -21,6 +21,13 @@
     outline: none;
   }
 
+  /* A keyboard user must see which button has the focus. A press with a
+     pointer does not show the ring. */
+  button:focus-visible {
+    outline: 2px solid var(--crepe-color-primary);
+    outline-offset: -2px;
+  }
+
   font-family: var(--crepe-font-default);
   font-size: var(--crepe-base-font-size, 16px);
   color: var(--crepe-color-on-background);
@@ -32,8 +39,10 @@
     justify-content: center;
   }
 
+  /* The caret shows the focus. A host that replaces a form field can
+     draw the ring of its fields with this variable. */
   .ProseMirror-focused {
-    outline: none;
+    outline: var(--crepe-editor-focus-outline, none);
   }
 
   .ProseMirror {

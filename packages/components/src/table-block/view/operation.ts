@@ -1,4 +1,5 @@
 import type { Ctx } from '@milkdown/ctx'
+import type { EditorState } from '@milkdown/prose/state'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import {
@@ -7,10 +8,13 @@ import {
   addRowAfterCommand,
   addRowBeforeCommand,
   deleteSelectedCellsCommand,
+  selectCol as selectColIn,
   selectColCommand,
+  selectRow as selectRowIn,
   selectRowCommand,
   setAlignCommand,
 } from '@milkdown/preset-gfm'
+import { CellSelection, TableMap } from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
 
@@ -21,65 +25,85 @@ export function useOperation(
 ) {
   const {
     xLineHandleRef,
-    contentWrapperRef,
     colHandleRef,
     rowHandleRef,
     hoverIndex,
     lineHoverIndex,
   } = refs
 
+  /// The table of this view in `state`, if it is still there.
+  const tableIn = (state: EditorState) => {
+    const pos = getPos?.()
+    if (pos == null) return null
+    const table = state.doc.nodeAt(pos)
+    if (!table || table.type.name !== 'table') return null
+    return { start: pos + 1, map: TableMap.get(table) }
+  }
+
+  /// Add a row or column at the line `index` of this table, and select
+  /// it. The registered select and add commands do the work on the live
+  /// state, so a host that replaces them keeps its decision, its view and
+  /// its transaction. The add command runs only if the selection is
+  /// exactly the line next to `index` and the document is the same: the
+  /// select command or a listener of it can select something else, change
+  /// the document or make the editor readonly.
+  const insertLine = (type: 'row' | 'col', index: number) => {
+    if (!ctx) return false
+    const view = ctx.get(editorViewCtx)
+    if (!view.editable) return false
+    const { state } = view
+    const table = tableIn(state)
+    if (!table) return false
+    const count = type === 'row' ? table.map.height : table.map.width
+    if (index < 0 || index > count) return false
+
+    const after = index === count
+    const lineIndex = after ? index - 1 : index
+    const select = type === 'row' ? selectRowIn : selectColIn
+    const selectKey =
+      type === 'row' ? selectRowCommand.key : selectColCommand.key
+    // The selection the stock select command makes, to compare with.
+    const prepared = select(lineIndex, table.start)(state.tr).selection
+    if (!(prepared instanceof CellSelection)) return false
+    const commands = ctx.get(commandsCtx)
+    commands.call(selectKey, { pos: table.start, index: lineIndex })
+
+    const live = view.state
+    if (
+      !view.editable ||
+      live.doc !== state.doc ||
+      !live.selection.eq(prepared)
+    )
+      return false
+
+    const key =
+      type === 'row'
+        ? after
+          ? addRowAfterCommand.key
+          : addRowBeforeCommand.key
+        : after
+          ? addColAfterCommand.key
+          : addColBeforeCommand.key
+    if (!commands.call(key)) return false
+
+    // Select the new line in the table as it is now.
+    const inserted = tableIn(view.state)
+    if (inserted) commands.call(selectKey, { pos: inserted.start, index })
+    return true
+  }
+
   const onAddRow = () => {
-    if (!ctx) return
     const xHandle = xLineHandleRef.value
     if (!xHandle) return
 
     const [rowIndex] = lineHoverIndex.value!
-    if (rowIndex < 0) return
-
-    if (!ctx.get(editorViewCtx).editable) return
-
-    const rows = Array.from(
-      contentWrapperRef.value?.querySelectorAll('tr') ?? []
-    )
-    const commands = ctx.get(commandsCtx)
-    const pos = (getPos?.() ?? 0) + 1
-    if (rows.length === rowIndex) {
-      commands.call(selectRowCommand.key, { pos, index: rowIndex - 1 })
-      commands.call(addRowAfterCommand.key)
-    } else {
-      commands.call(selectRowCommand.key, { pos, index: rowIndex })
-      commands.call(addRowBeforeCommand.key)
-    }
-
-    commands.call(selectRowCommand.key, { pos, index: rowIndex })
+    if (!insertLine('row', rowIndex)) return
     xHandle.dataset.show = 'false'
   }
 
   const onAddCol = () => {
-    if (!ctx) return
-    const xHandle = xLineHandleRef.value
-    if (!xHandle) return
-
     const [_, colIndex] = lineHoverIndex.value!
-    if (colIndex < 0) return
-
-    if (!ctx.get(editorViewCtx).editable) return
-
-    const cols = Array.from(
-      contentWrapperRef.value?.querySelector('tr')?.children ?? []
-    )
-    const commands = ctx.get(commandsCtx)
-
-    const pos = (getPos?.() ?? 0) + 1
-    if (cols.length === colIndex) {
-      commands.call(selectColCommand.key, { pos, index: colIndex - 1 })
-      commands.call(addColAfterCommand.key)
-    } else {
-      commands.call(selectColCommand.key, { pos, index: colIndex })
-      commands.call(addColBeforeCommand.key)
-    }
-
-    commands.call(selectColCommand.key, { pos, index: colIndex })
+    insertLine('col', colIndex)
   }
 
   const selectCol = () => {
@@ -108,34 +132,66 @@ export function useOperation(
         buttonGroup.dataset.show === 'true' ? 'false' : 'true'
   }
 
-  const deleteSelected = (e: PointerEvent) => {
+  /// Whether the selection is in the table of this view. The column and
+  /// row buttons act on the selection, and the host can move it to
+  /// another table while a button of this one keeps the focus.
+  const selectionIsInThisTable = () => {
+    if (!ctx) return false
+    const pos = getPos?.()
+    if (pos == null) return false
+    const { state } = ctx.get(editorViewCtx)
+    const { selection } = state
+    const table = state.doc.nodeAt(pos)
+    if (!table) return false
+    return selection.from > pos && selection.to < pos + table.nodeSize
+  }
+
+  /// Focus the editor view again on the next frame. The view is the one
+  /// of this press: the editor can be destroyed or recreated before then.
+  /// It does not take the focus back from a control the host moved it to
+  /// meanwhile.
+  const refocus = () => {
+    const view = ctx?.get(editorViewCtx)
+    if (!view) return
+    const root = view.root as Document | ShadowRoot
+    const before = root.activeElement
+    requestAnimationFrame(() => {
+      if (view.isDestroyed) return
+      const now = root.activeElement
+      const moved =
+        now != null &&
+        now !== before &&
+        now !== view.dom.ownerDocument.body &&
+        !view.dom.contains(now)
+      if (!moved) view.focus()
+    })
+  }
+
+  const deleteSelected = (e: Event) => {
     if (!ctx) return
 
     if (!ctx.get(editorViewCtx).editable) return
 
     e.preventDefault()
     e.stopPropagation()
+    if (!selectionIsInThisTable()) return
     const commands = ctx.get(commandsCtx)
     commands.call(deleteSelectedCellsCommand.key)
-    requestAnimationFrame(() => {
-      ctx.get(editorViewCtx).focus()
-    })
+    refocus()
   }
 
-  const onAlign =
-    (direction: 'left' | 'center' | 'right') => (e: PointerEvent) => {
-      if (!ctx) return
+  const onAlign = (direction: 'left' | 'center' | 'right') => (e: Event) => {
+    if (!ctx) return
 
-      if (!ctx.get(editorViewCtx).editable) return
+    if (!ctx.get(editorViewCtx).editable) return
 
-      e.preventDefault()
-      e.stopPropagation()
-      const commands = ctx.get(commandsCtx)
-      commands.call(setAlignCommand.key, direction)
-      requestAnimationFrame(() => {
-        ctx.get(editorViewCtx).focus()
-      })
-    }
+    e.preventDefault()
+    e.stopPropagation()
+    if (!selectionIsInThisTable()) return
+    const commands = ctx.get(commandsCtx)
+    commands.call(setAlignCommand.key, direction)
+    refocus()
+  }
 
   return {
     onAddRow,

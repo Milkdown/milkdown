@@ -9,6 +9,11 @@ import type { CrepeBuilder } from './builder'
 export const FeaturesCtx = createSlice([] as CrepeFeature[], 'FeaturesCtx')
 
 /// @internal
+/// Whether Tab indents, from `CrepeBuilderConfig.tabIndent`. Features
+/// that bind Tab read it.
+export const TabIndentCtx = createSlice(true, 'CrepeTabIndentCtx')
+
+/// @internal
 /// The crepe editor context.
 /// ⚠️ In most cases, call `useCrepe` to get the crepe editor instance.
 export const CrepeCtx = createSlice({} as CrepeBuilder, 'CrepeCtx')

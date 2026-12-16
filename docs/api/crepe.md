@@ -52,6 +52,9 @@ interface CrepeConfig {
   root?: Node | string | null // Root element for the editor
   defaultValue?: DefaultValue // Initial content
   preserveSource?: boolean // Keep the markdown the editor was loaded from
+  ariaLabel?: string // Accessible name of the editable area
+  ariaLabelledBy?: string // Id of the element that labels the editable area
+  tabIndent?: boolean // Whether Tab and Shift-Tab indent (default: true)
 }
 ```
 
@@ -77,6 +80,40 @@ interface CrepeBuilderConfig {
   /// It is off by default: the serializer then writes the whole document
   /// in its normalized form.
   preserveSource?: boolean
+
+  /// The accessible name of the editable area, set as its `aria-label`.
+  ariaLabel?: string
+
+  /// The id of the element that labels the editable area, set as its
+  /// `aria-labelledby`.
+  ariaLabelledBy?: string
+
+  /// Whether Tab and Shift-Tab indent. On by default.
+  tabIndent?: boolean
+}
+```
+
+### Accessibility
+
+The editable area has the `textbox` role and `aria-multiline="true"`. Give it a name, so that a screen reader can announce it. When the editor replaces a form field with a visible label, point to that label:
+
+```typescript
+const crepe = new Crepe({
+  root: '#bio-editor',
+  ariaLabelledBy: 'bio-label', // <label id="bio-label">Bio</label>
+  tabIndent: false,
+})
+```
+
+By default, Tab and Shift-Tab indent, so a keyboard user cannot leave the editor with Tab. Set `tabIndent: false` when the editor sits in a form. Tab then moves the focus out of the editor, as it does in a `<textarea>`. List items still nest with `Mod-]` and lift with `Mod-[`, and Tab still moves between the cells of a table. In a code block, Tab leaves the block instead of indenting.
+
+The buttons of the toolbar, the top bar and the tables have accessible names, which you can localize through the `*Label` options of each feature. A focused button runs on Enter or Space. The buttons of the top bar are in the tab order. The row and column buttons of a table show only after a row or column is selected with a pointer, so a keyboard user cannot reach them yet. A button with the keyboard focus shows a ring in `--crepe-color-primary`.
+
+The editable area shows no focus ring, since the caret shows the focus. To draw one, for example to match the other fields of a form, set `--crepe-editor-focus-outline`:
+
+```css
+.milkdown {
+  --crepe-editor-focus-outline: 2px solid var(--crepe-color-primary);
 }
 ```
 
@@ -592,6 +629,23 @@ interface TopBarFeatureConfig {
   taskListIcon?: string
   chevronDownIcon?: string
 
+  // Accessible names (rendered as `title` and `aria-label`).
+  // Each defaults to its English label, e.g. 'Bold', 'Bullet list'.
+  boldLabel?: string
+  italicLabel?: string
+  strikethroughLabel?: string
+  codeLabel?: string
+  bulletListLabel?: string
+  orderedListLabel?: string
+  taskListLabel?: string
+  linkLabel?: string
+  imageLabel?: string
+  tableLabel?: string
+  codeBlockLabel?: string
+  mathLabel?: string
+  quoteLabel?: string
+  hrLabel?: string
+
   // Custom toolbar building
   buildTopBar?: (builder: GroupBuilder<TopBarItem>) => void
 }
@@ -657,6 +711,20 @@ const config: CrepeConfig = {
     },
   },
 }
+```
+
+An item added with `buildTopBar` takes a `label`, its accessible name, and an optional `disabled` check. A disabled item renders as a disabled button. Both checks run again on every editor update:
+
+```typescript
+builder.getGroup('insert').addItem('signature', {
+  icon: signatureIcon,
+  label: 'Insert signature',
+  active: () => false,
+  disabled: (ctx) => !ctx.get(editorViewCtx).state.selection.empty,
+  onRun: (ctx) => {
+    /* insert the signature */
+  },
+})
 ```
 
 The default toolbar groups are:

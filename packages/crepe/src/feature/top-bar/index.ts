@@ -2,6 +2,7 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { EditorState, PluginView } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
+import { EditorViewReady } from '@milkdown/kit/core'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { $ctx, $prose } from '@milkdown/kit/utils'
 import { createApp, ref, type App, type Ref } from 'vue'
@@ -32,6 +33,22 @@ interface TopBarConfig {
   orderedListIcon: string
   taskListIcon: string
   chevronDownIcon: string
+  /// Accessible names for the built-in items, for localization. Each
+  /// name defaults to its English label.
+  boldLabel: string
+  italicLabel: string
+  strikethroughLabel: string
+  codeLabel: string
+  bulletListLabel: string
+  orderedListLabel: string
+  taskListLabel: string
+  linkLabel: string
+  imageLabel: string
+  tableLabel: string
+  codeBlockLabel: string
+  mathLabel: string
+  quoteLabel: string
+  hrLabel: string
   buildTopBar: (builder: GroupBuilder<TopBarItem>) => void
 }
 
@@ -43,6 +60,8 @@ class TopBarView implements PluginView {
   #container: HTMLElement
   #app: App
   #version: Ref<number>
+  #viewReady = ref(false)
+  #destroyed = false
 
   constructor(ctx: Ctx, view: EditorView, config?: TopBarFeatureConfig) {
     this.#version = ref(0)
@@ -54,10 +73,23 @@ class TopBarView implements PluginView {
       ctx,
       config,
       version: this.#version,
+      viewReady: this.#viewReady,
     })
     app.mount(container)
     this.#container = container
     this.#app = app
+
+    // The view is made before the editor is created, and the items are
+    // checked only once the view can be read from the ctx. Render again
+    // then, so the first state of the items is right without waiting for
+    // the first update.
+    ctx
+      .wait(EditorViewReady)
+      .then(() => {
+        if (this.#destroyed) return
+        this.#viewReady.value = true
+      })
+      .catch(() => {})
 
     // Insert the top bar before the editor content
     const editorRoot = view.dom.parentElement
@@ -74,6 +106,7 @@ class TopBarView implements PluginView {
   }
 
   destroy = () => {
+    this.#destroyed = true
     this.#app.unmount()
     this.#container.remove()
   }

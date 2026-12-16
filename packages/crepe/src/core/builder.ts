@@ -22,7 +22,7 @@ import {
 } from '@milkdown/kit/plugin/listener'
 import { trailing } from '@milkdown/kit/plugin/trailing'
 import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
-import { commonmark } from '@milkdown/kit/preset/commonmark'
+import { commonmark, listItemKeymap } from '@milkdown/kit/preset/commonmark'
 import { gfm } from '@milkdown/kit/preset/gfm'
 import {
   getMarkdown,
@@ -35,7 +35,8 @@ import type { DefineFeature } from '../feature/shared'
 
 import { CrepeFeature } from '../feature'
 import { withMeta } from '../utils'
-import { CrepeCtx, FeaturesCtx, useCrepeFeatures } from './slice'
+import { focusSelection } from './focus-selection'
+import { CrepeCtx, FeaturesCtx, TabIndentCtx, useCrepeFeatures } from './slice'
 
 /// The crepe builder configuration.
 export interface CrepeBuilderConfig {
@@ -55,6 +56,25 @@ export interface CrepeBuilderConfig {
   /// It is off by default: the serializer then writes the whole document
   /// in its normalized form.
   preserveSource?: boolean
+
+  /// The accessible name of the editable area, set as its `aria-label`.
+  /// The area has the `textbox` role, which a screen reader announces
+  /// with its name. Prefer `ariaLabelledBy` when the page shows a label.
+  ariaLabel?: string
+
+  /// The id of the element that labels the editable area, set as its
+  /// `aria-labelledby`. Use it when the editor replaces a form field that
+  /// has a visible `<label>`: give the label an id and pass that id here.
+  ariaLabelledBy?: string
+
+  /// Whether Tab and Shift-Tab indent. On by default: Tab inserts spaces,
+  /// and in a list it nests the item. Turn it off when the editor sits in
+  /// a form, so that Tab moves the focus out of the editor, as it does
+  /// in a `<textarea>`. List items still nest with `Mod-]` and lift with
+  /// `Mod-[`. Tab still moves between the cells of a table, and leaves
+  /// the table after the last cell. In a code block, Tab leaves the
+  /// block instead of indenting.
+  tabIndent?: boolean
 }
 
 /// The crepe builder class.
@@ -189,6 +209,9 @@ export class CrepeBuilder {
     root,
     defaultValue = '',
     preserveSource = false,
+    ariaLabel,
+    ariaLabelledBy,
+    tabIndent = true,
   }: CrepeBuilderConfig = {}) {
     this.#rootElement =
       (typeof root === 'string' ? document.querySelector(root) : root) ??
@@ -201,18 +224,42 @@ export class CrepeBuilder {
       .config((ctx) => {
         ctx.inject(CrepeCtx, this)
         ctx.inject(FeaturesCtx, [])
+        ctx.inject(TabIndentCtx, tabIndent)
       })
       .config((ctx) => {
         ctx.set(rootCtx, this.#rootElement)
         ctx.set(defaultValueCtx, defaultValue)
         ctx.set(preserveSourceCtx, preserveSource)
+        const attributes: Record<string, string> = {}
+        if (ariaLabel) attributes['aria-label'] = ariaLabel
+        if (ariaLabelledBy) attributes['aria-labelledby'] = ariaLabelledBy
         ctx.set(editorViewOptionsCtx, {
           editable: () => this.#editable,
+          ...(Object.keys(attributes).length > 0 && { attributes }),
         })
         ctx.update(indentConfig.key, (value) => ({
           ...value,
           size: 4,
         }))
+        if (!tabIndent) {
+          // Keep the other keys of the list items, a host may have
+          // rebound them.
+          const withoutTab = (shortcuts: string | string[]) =>
+            [shortcuts]
+              .flat()
+              .filter((key) => key !== 'Tab' && key !== 'Shift-Tab')
+          ctx.update(listItemKeymap.key, (value) => ({
+            ...value,
+            SinkListItem: {
+              ...value.SinkListItem,
+              shortcuts: withoutTab(value.SinkListItem.shortcuts),
+            },
+            LiftListItem: {
+              ...value.LiftListItem,
+              shortcuts: withoutTab(value.LiftListItem.shortcuts),
+            },
+          }))
+        }
         ctx.update(uploadConfig.key, (prev) => ({
           ...prev,
           uploader: async (files, schema, ctx) => {
@@ -251,11 +298,14 @@ export class CrepeBuilder {
       .use(listener)
       .use(this.#trackCreation)
       .use(history)
-      .use(indent)
+      // The config slice stays, so a config that sets the indent size
+      // works whether Tab indents or not.
+      .use(tabIndent ? indent : indentConfig)
       .use(trailing)
       .use(clipboard)
       .use(upload)
       .use(gfm)
+      .use(focusSelection)
   }
 
   /// Add a feature to the editor.

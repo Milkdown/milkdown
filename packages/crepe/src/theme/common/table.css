@@ -56,11 +56,20 @@
     .handle {
       position: absolute;
       font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
-      transition: opacity ease-in-out 0.2s;
+      transition:
+        opacity ease-in-out 0.2s,
+        visibility 0s;
     }
 
+    /* A hidden handle leaves the tab order and the accessibility tree, so
+       its buttons cannot be reached when they are not shown. It becomes
+       hidden after it fades out. */
     .handle[data-show='false'] {
       opacity: 0;
+      visibility: hidden;
+      transition:
+        opacity ease-in-out 0.2s,
+        visibility 0s linear 0.2s;
     }
 
     svg {

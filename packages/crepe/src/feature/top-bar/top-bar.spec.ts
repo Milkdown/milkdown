@@ -105,3 +105,542 @@ describe('top bar and the format at the selection', () => {
     expect(activeItems(crepe)).toEqual([CODE])
   })
 })
+
+describe('top bar and accessibility', () => {
+  function itemByKey(crepe: Crepe, key: string) {
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const item = view.dom.parentElement!.querySelector<HTMLButtonElement>(
+      `.milkdown-top-bar [data-top-bar-item="${key}"]`
+    )
+    if (!item) throw new Error(`No top bar item with key ${key}`)
+    return item
+  }
+
+  test('every built-in button has an accessible name', async () => {
+    const crepe = createWithTopBar()
+    await crepe.create()
+    await nextTick()
+
+    const items = Array.from(topBarItems(crepe))
+    expect(items.length).toBeGreaterThan(0)
+    for (const item of items) {
+      expect(item.getAttribute('aria-label')).toBeTruthy()
+      expect(item.getAttribute('title')).toBe(item.getAttribute('aria-label'))
+    }
+    expect(itemByKey(crepe, 'bold')).toHaveAttribute('aria-label', 'Bold')
+  })
+
+  test('config overrides a label for localization', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: { boldLabel: 'Strong emphasis' },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    expect(itemByKey(crepe, 'bold')).toHaveAttribute(
+      'aria-label',
+      'Strong emphasis'
+    )
+  })
+
+  test('a keyboard activation runs the item once', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      defaultValue: 'text',
+    })
+    await crepe.create()
+    await nextTick()
+
+    // Enter or Space on a focused button fires a click with detail 0.
+    itemByKey(crepe, 'bullet-list').dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(crepe.getMarkdown()).toBe('* text\n')
+  })
+
+  test('a pointer click runs the item on pointerdown only', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      defaultValue: 'text',
+    })
+    await crepe.create()
+    await nextTick()
+
+    const item = itemByKey(crepe, 'bullet-list')
+    item.dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    item.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    )
+    await nextTick()
+    // A second run would toggle the list off again.
+    expect(crepe.getMarkdown()).toBe('* text\n')
+  })
+
+  test('a disabled item renders as a disabled button and does not run', async () => {
+    let runs = 0
+    let disabled = true
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder.getGroup('more').addItem('custom', {
+              icon: '',
+              label: 'Custom',
+              active: () => false,
+              disabled: () => disabled,
+              onRun: () => {
+                runs += 1
+              },
+            })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const item = () => itemByKey(crepe, 'custom')
+    expect(item()).toBeDisabled()
+    item().dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    expect(runs).toBe(0)
+
+    disabled = false
+    // Any editor update checks the item again.
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.dispatch(view.state.tr)
+    await nextTick()
+    expect(item()).not.toBeDisabled()
+    item().dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    expect(runs).toBe(1)
+  })
+
+  test('a disabled selector cannot open and closes when it is open', async () => {
+    let disabled = false
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-selector', {
+                icon: '',
+                active: () => false,
+                disabled: () => disabled,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [{ label: 'One', onSelect: () => {} }],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const root = view.dom.parentElement!
+    const toggle = () =>
+      root.querySelector<HTMLButtonElement>('.top-bar-heading-button')!
+    const dropdown = () => root.querySelector('.top-bar-heading-dropdown')
+
+    toggle().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(dropdown()).not.toBeNull()
+
+    disabled = true
+    view.dispatch(view.state.tr)
+    await nextTick()
+    expect(toggle()).toBeDisabled()
+    expect(dropdown()).toBeNull()
+
+    toggle().dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    await nextTick()
+    expect(dropdown()).toBeNull()
+
+    // Enabled again, it stays closed until it is activated.
+    disabled = false
+    view.dispatch(view.state.tr)
+    await nextTick()
+    expect(toggle()).not.toBeDisabled()
+    expect(dropdown()).toBeNull()
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+
+    toggle().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(dropdown()).not.toBeNull()
+  })
+
+  test('an option checks the disabled state when it runs', async () => {
+    let disabled = false
+    let selected = 0
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-selector', {
+                icon: '',
+                active: () => false,
+                disabled: () => disabled,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [
+                    {
+                      label: 'One',
+                      onSelect: () => {
+                        selected += 1
+                      },
+                    },
+                  ],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const root = crepe.editor.ctx.get(editorViewCtx).dom.parentElement!
+    root
+      .querySelector('.top-bar-heading-button')!
+      .dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+    await nextTick()
+
+    // Disabled with no editor update, so the open dropdown is stale.
+    disabled = true
+    root
+      .querySelector('.top-bar-heading-option')!
+      .dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+    await nextTick()
+    expect(selected).toBe(0)
+    expect(root.querySelector('.top-bar-heading-dropdown')).toBeNull()
+  })
+
+  test('a button checks the state when it runs', async () => {
+    let disabled = false
+    let runs = 0
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-button', {
+                icon: '',
+                label: 'Custom',
+                active: () => false,
+                disabled: () => disabled,
+                onRun: () => {
+                  runs += 1
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const button = view.dom.parentElement!.querySelector(
+      '[data-top-bar-item="custom-button"]'
+    )!
+    const press = () =>
+      button.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+
+    // Disabled with no editor update, so the rendered button is stale.
+    disabled = true
+    press()
+    expect(runs).toBe(0)
+
+    // Readonly before the top bar renders again.
+    disabled = false
+    view.setProps({ editable: () => false })
+    press()
+    expect(runs).toBe(0)
+
+    view.setProps({ editable: () => true })
+    press()
+    expect(runs).toBe(1)
+  })
+
+  test('the heading selector opens and selects from the keyboard', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      defaultValue: 'text',
+    })
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const root = view.dom.parentElement!
+    const toggle = root.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-button'
+    )!
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+    toggle.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+    const options = root.querySelectorAll<HTMLButtonElement>(
+      '.top-bar-heading-option'
+    )
+    options[2]!.focus()
+    options[2]!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(crepe.getMarkdown()).toBe('## text\n')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    // The focus does not fall to the page when the dropdown closes.
+    expect(document.activeElement).toBe(toggle)
+  })
+
+  test('an option keeps the focus where its command moved it', async () => {
+    const field = document.createElement('input')
+    document.body.append(field)
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-selector', {
+                icon: '',
+                active: () => false,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [{ label: 'One', onSelect: () => field.focus() }],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const root = crepe.editor.ctx.get(editorViewCtx).dom.parentElement!
+    root
+      .querySelector('.top-bar-heading-button')!
+      .dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+    await nextTick()
+    const option = root.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-option'
+    )!
+    option.focus()
+    option.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
+  test('a button checks its own state when another has its key', async () => {
+    let secondDisabled = false
+    const runs: string[] = []
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                onRun: () => runs.push('first'),
+              })
+            builder
+              .getGroup('formatting')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                disabled: () => secondDisabled,
+                onRun: () => runs.push('second'),
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const root = crepe.editor.ctx.get(editorViewCtx).dom.parentElement!
+    const buttons = root.querySelectorAll('[data-top-bar-item="same"]')
+    expect(buttons).toHaveLength(2)
+    // Disabled with no editor update, so the rendered button is stale.
+    secondDisabled = true
+    buttons[1]!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    buttons[0]!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    expect(runs).toEqual(['first'])
+  })
+
+  test('a disabled selector closes when another item has its key', async () => {
+    let disabled = false
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                onRun: () => {},
+              })
+            builder
+              .getGroup('formatting')
+              .clear()
+              .addItem('same', {
+                icon: '',
+                active: () => false,
+                disabled: () => disabled,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [{ label: 'One', onSelect: () => {} }],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const root = view.dom.parentElement!
+    const toggle = root.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-button'
+    )!
+    toggle.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+    // Disabled, then enabled again: it stays closed.
+    const update = () => view.dispatch(view.state.tr)
+    disabled = true
+    update()
+    await nextTick()
+    disabled = false
+    update()
+    await nextTick()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('an option gives the focus back in a shadow root', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const mount = document.createElement('div')
+    shadow.append(mount)
+    const crepe = createCrepe({
+      root: mount,
+      features: { [CrepeFeature.TopBar]: true },
+      defaultValue: 'text',
+    })
+    await crepe.create()
+    await nextTick()
+
+    const toggle = shadow.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-button'
+    )!
+    toggle.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    const option = shadow.querySelectorAll<HTMLButtonElement>(
+      '.top-bar-heading-option'
+    )[2]!
+    option.focus()
+    expect(shadow.activeElement).toBe(option)
+    option.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(crepe.getMarkdown()).toBe('## text\n')
+    expect(shadow.activeElement).toBe(toggle)
+    host.remove()
+  })
+
+  test('Escape closes the heading selector', async () => {
+    const crepe = createWithTopBar()
+    await crepe.create()
+    await nextTick()
+
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const root = view.dom.parentElement!
+    const toggle = root.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-button'
+    )!
+    toggle.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    const option = root.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-option'
+    )!
+    option.focus()
+    option.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    await nextTick()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(root.querySelector('.top-bar-heading-dropdown')).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+  })
+})

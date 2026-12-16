@@ -2,10 +2,15 @@ import type { Extension } from '@codemirror/state'
 
 import { LanguageDescription } from '@codemirror/language'
 import { languages as defaultLanguages } from '@codemirror/language-data'
+import { EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { keymap } from '@codemirror/view'
 import { codeBlockConfig } from '@milkdown/kit/component/code-block'
 import { listItemBlockConfig } from '@milkdown/kit/component/list-item-block'
-import { afterEach, expect, test } from 'vitest'
+import { editorViewCtx } from '@milkdown/kit/core'
+import { browser } from '@milkdown/kit/prose'
+import { TextSelection } from '@milkdown/kit/prose/state'
+import { afterEach, describe, expect, test } from 'vitest'
 
 import { Crepe } from './crepe'
 
@@ -113,4 +118,108 @@ test('reads the depth only for ordered items that need it', async () => {
     },
   })
   expect(readDepth(numbersOnly, 'ordered', null)).toBe(false)
+})
+
+describe('accessibility of the editable area', () => {
+  test('is a multi-line textbox without a name by default', async () => {
+    const crepe = await createCrepe()
+    const dom = crepe.editor.ctx.get(editorViewCtx).dom
+    expect(dom.getAttribute('role')).toBe('textbox')
+    expect(dom.getAttribute('aria-multiline')).toBe('true')
+    expect(dom.hasAttribute('aria-label')).toBe(false)
+    expect(dom.hasAttribute('aria-labelledby')).toBe(false)
+  })
+
+  test('keeps aria-multiline as a default that an override replaces', async () => {
+    const crepe = await createCrepe()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.setProps({ attributes: { 'aria-multiline': 'false' } })
+    expect(view.dom.getAttribute('aria-multiline')).toBe('false')
+    view.setProps({ attributes: {} })
+    expect(view.dom.getAttribute('aria-multiline')).toBe('true')
+  })
+
+  test('takes its name from ariaLabel and ariaLabelledBy', async () => {
+    const crepe = await createCrepe({
+      ariaLabel: 'Bio',
+      ariaLabelledBy: 'bio-label',
+    })
+    const dom = crepe.editor.ctx.get(editorViewCtx).dom
+    expect(dom.getAttribute('aria-label')).toBe('Bio')
+    expect(dom.getAttribute('aria-labelledby')).toBe('bio-label')
+  })
+})
+
+describe('tabIndent', () => {
+  const codeMirrorBindsTab = (crepe: Crepe) => {
+    const state = EditorState.create({
+      extensions: crepe.editor.ctx.get(codeBlockConfig.key).extensions,
+    })
+    return state
+      .facet(keymap)
+      .flat()
+      .some((binding) => binding.key === 'Tab')
+  }
+
+  test('code blocks indent with Tab by default', async () => {
+    const crepe = await createCrepe()
+    expect(codeMirrorBindsTab(crepe)).toBe(true)
+  })
+
+  test('code blocks leave Tab to the browser when it is off', async () => {
+    const crepe = await createCrepe({ tabIndent: false })
+    expect(codeMirrorBindsTab(crepe)).toBe(false)
+  })
+
+  function pressKey(crepe: Crepe, key: string, shiftKey = false) {
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const event = new KeyboardEvent('keydown', {
+      key,
+      shiftKey,
+      cancelable: true,
+    })
+    return view.someProp('handleKeyDown', (f) => f(view, event)) ?? false
+  }
+
+  function selectEndOf(crepe: Crepe, text: string) {
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    let pos = -1
+    view.state.doc.descendants((node, nodePos) => {
+      if (node.isText && node.text === text) pos = nodePos + node.nodeSize
+    })
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+    )
+  }
+
+  test('Tab indents and nests list items by default', async () => {
+    const crepe = await createCrepe({ defaultValue: '* one\n* two\n' })
+    selectEndOf(crepe, 'two')
+    expect(pressKey(crepe, 'Tab')).toBe(true)
+    expect(crepe.getMarkdown()).toBe('* one\n  * two\n')
+  })
+
+  test('Tab and Shift-Tab are left to the browser when it is off', async () => {
+    const crepe = await createCrepe({
+      defaultValue: 'text\n\n* one\n* two\n',
+      tabIndent: false,
+    })
+    selectEndOf(crepe, 'text')
+    expect(pressKey(crepe, 'Tab')).toBe(false)
+    selectEndOf(crepe, 'two')
+    expect(pressKey(crepe, 'Tab')).toBe(false)
+    expect(pressKey(crepe, 'Tab', true)).toBe(false)
+    expect(crepe.getMarkdown()).toBe('text\n\n* one\n* two\n')
+
+    // The list items still nest with Mod-].
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const modKey = { metaKey: browser.mac, ctrlKey: !browser.mac }
+    const event = new KeyboardEvent('keydown', {
+      key: ']',
+      ...modKey,
+      cancelable: true,
+    })
+    expect(view.someProp('handleKeyDown', (f) => f(view, event))).toBe(true)
+    expect(crepe.getMarkdown()).toBe('text\n\n* one\n  * two\n')
+  })
 })

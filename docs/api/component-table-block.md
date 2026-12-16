@@ -37,6 +37,7 @@ You can configure the component by updating the `tableBlockConfig` ctx in `edito
 | ------------------- | ------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------- |
 | `renderButton`      | `(renderType: RenderType) => string` | See below | Function to render the button for each table action. Must return a string.                                     |
 | `selectCellOnClick` | `boolean`                            | `true`    | Whether the first click in a cell selects the cell. When `false`, a click puts the caret in the cell directly. |
+| `renderLabel`       | `(renderType: RenderType) => string` | See below | The accessible name of each button, rendered as `title` and `aria-label`. Use it to localize the names.        |
 
 Where `RenderType` is one of:
 
@@ -76,6 +77,8 @@ Where `RenderType` is one of:
   }
 }
 ```
+
+The default `renderLabel` is the exported `defaultTableBlockLabel`. It returns English names such as `'Add row'`, `'Delete column'` and `'Align column left'`. The drag handles are not buttons, so their names are not rendered.
 
 **Example:**
 

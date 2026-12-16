@@ -1,15 +1,27 @@
 import type { EditorView } from '@milkdown/prose/view'
 
-import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
+import {
+  commandsCtx,
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+} from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { gfm } from '@milkdown/preset-gfm'
+import {
+  addRowBeforeCommand,
+  gfm,
+  selectRowCommand,
+} from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { CellSelection } from '@milkdown/prose/tables'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 
+import type { CellIndex, Refs } from '../view/types'
 import type { TableNodeView } from '../view/view'
 
 import { tableBlock, tableBlockConfig, type TableBlockConfig } from '..'
+import { useOperation } from '../view/operation'
 
 // A manual frame clock. `runFrame` runs the queued callbacks.
 const frames = new Map<number, FrameRequestCallback>()
@@ -284,5 +296,302 @@ describe('table block without cell selection on click', () => {
     runFrame()
 
     expectCellSelected(view, 'Alice')
+  })
+})
+
+describe('table block buttons and accessibility', () => {
+  const buttonsOf = (view: EditorView) =>
+    Array.from(
+      view.dom.querySelectorAll<HTMLButtonElement>(
+        '.milkdown-table-block button'
+      )
+    )
+
+  it('gives every button an English name by default', async () => {
+    const view = await createEditor()
+    const labels = buttonsOf(view).map((b) => b.getAttribute('aria-label'))
+    expect(labels).toEqual([
+      'Align column left',
+      'Align column center',
+      'Align column right',
+      'Delete column',
+      'Delete row',
+      'Add row',
+      'Add column',
+    ])
+    for (const button of buttonsOf(view))
+      expect(button.getAttribute('title')).toBe(
+        button.getAttribute('aria-label')
+      )
+  })
+
+  it('takes the names from renderLabel', async () => {
+    const view = await createEditor(markdown, {
+      renderLabel: (type) => `label:${type}`,
+    })
+    expect(buttonsOf(view)[0]!.getAttribute('aria-label')).toBe(
+      'label:align_col_left'
+    )
+  })
+
+  // prosemirror-view would handle Enter and cancel it, and the button
+  // would never get the click that activates it.
+  it('keeps the keys on its buttons from prosemirror', async () => {
+    const view = await createEditor()
+    const keydownOn = (target: Element) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter' })
+      Object.defineProperty(event, 'target', { value: target })
+      return getTableNodeView(view).stopEvent(event)
+    }
+    for (const button of buttonsOf(view)) expect(keydownOn(button)).toBe(true)
+    expect(keydownOn(view.dom.querySelector('td')!)).toBe(false)
+  })
+
+  it('runs a column button from the keyboard', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const alignRight = buttonsOf(view)[2]!
+
+    // Enter or Space on a focused button fires a click with detail 0.
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    const table = view.state.doc.child(0)
+    for (let row = 0; row < table.childCount; row++)
+      expect(table.child(row).child(0).attrs.alignment).toBe('right')
+    expect(table.child(1).child(1).attrs.alignment).not.toBe('right')
+  })
+
+  it('does nothing when the selection is in another table', async () => {
+    const view = await createEditor(`${markdown}\nbetween\n${markdown}`)
+    const tables = view.dom.querySelectorAll('.milkdown-table-block')
+    expect(tables).toHaveLength(2)
+    // Select the first column of the second table.
+    let second = -1
+    view.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'table') second = offset
+    })
+    // The table, then its header row, then the first cell.
+    const $cell = view.state.doc.resolve(second + 2)
+    view.dispatch(view.state.tr.setSelection(CellSelection.colSelection($cell)))
+
+    // A button of the first table still has the focus.
+    const alignRight = tables[0]!.querySelectorAll('button')[2]!
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    view.state.doc.forEach((table) => {
+      if (table.type.name !== 'table') return
+      table.forEach((row) =>
+        expect(row.child(0).attrs.alignment).not.toBe('right')
+      )
+    })
+  })
+})
+
+describe('table block add buttons', () => {
+  const twoTables = `${markdown}\nbetween\n${markdown}`
+
+  function tablePositions(view: EditorView) {
+    const positions: number[] = []
+    view.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'table') positions.push(offset)
+    })
+    return positions
+  }
+
+  function rowCounts(view: EditorView) {
+    const counts: number[] = []
+    view.state.doc.forEach((node) => {
+      if (node.type.name === 'table') counts.push(node.childCount)
+    })
+    return counts
+  }
+
+  // The operations of the first table, as if the pointer were on the line
+  // at `lineIndex`.
+  function operationsOf(view: EditorView, lineIndex: CellIndex) {
+    const editor = editors[editors.length - 1]!
+    const refs = {
+      xLineHandleRef: ref(document.createElement('div')),
+      lineHoverIndex: ref(lineIndex),
+      contentWrapperRef: ref(
+        view.dom.querySelector<HTMLElement>('.milkdown-table-block')
+      ),
+    } as unknown as Refs
+    const pos = tablePositions(view)[0]!
+    return useOperation(refs, editor.ctx, () => pos)
+  }
+
+  // Runs `after` once after the next transaction, like a host listener.
+  function afterNextDispatch(view: EditorView, after: () => void) {
+    let done = false
+    view.setProps({
+      dispatchTransaction(tr) {
+        view.updateState(view.state.apply(tr))
+        if (done) return
+        done = true
+        after()
+      },
+    })
+  }
+
+  it('adds a row and selects it', async () => {
+    const view = await createEditor(twoTables)
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([4, 3])
+
+    // The new row is selected, in the first table.
+    const { selection } = view.state
+    expect(selection).toBeInstanceOf(CellSelection)
+    expect((selection as CellSelection).isRowSelection()).toBe(true)
+    expect(selection.from).toBeLessThan(tablePositions(view)[1]!)
+    expect(view.state.doc.child(0).child(1).textContent).toBe('')
+  })
+
+  it('stops when a listener moves the prepared selection', async () => {
+    const view = await createEditor(twoTables)
+    // Another row of the same table.
+    afterNextDispatch(view, () => {
+      const first = tablePositions(view)[0]!
+      const $cell = view.state.doc.resolve(first + 2)
+      view.dispatch(
+        view.state.tr.setSelection(CellSelection.rowSelection($cell))
+      )
+    })
+    operationsOf(view, [2, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('stops when a listener makes the editor readonly', async () => {
+    const view = await createEditor(twoTables)
+    afterNextDispatch(view, () => view.setProps({ editable: () => false }))
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('dispatches the transaction of the add command as it is', async () => {
+    const view = await createEditor(twoTables)
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    const original = commands.get(addRowBeforeCommand.key)
+    commands.create(
+      addRowBeforeCommand.key,
+      () => (state, dispatch, v) =>
+        original()(state, (tr) => dispatch?.(tr.setMeta('origin', 'host')), v)
+    )
+    const metas: unknown[] = []
+    view.setProps({
+      dispatchTransaction(tr) {
+        if (tr.docChanged) metas.push(tr.getMeta('origin'))
+        view.updateState(view.state.apply(tr))
+      },
+    })
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([4, 3])
+    expect(metas).toEqual(['host'])
+  })
+
+  it('keeps the decision of a replaced select command', async () => {
+    const view = await createEditor(twoTables)
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    // A host that keeps the selection out of this table.
+    commands.create(selectRowCommand.key, () => () => false)
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('keeps the decision of a replaced add command', async () => {
+    const view = await createEditor(twoTables)
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    commands.create(addRowBeforeCommand.key, () => () => false)
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('adds a column after the last one', async () => {
+    const view = await createEditor(twoTables)
+    operationsOf(view, [-1, 2]).onAddCol()
+    const [first, second] = tablePositions(view).map(
+      (pos) => view.state.doc.nodeAt(pos)!.child(0).childCount
+    )
+    expect([first, second]).toEqual([3, 2])
+    expect((view.state.selection as CellSelection).isColSelection()).toBe(true)
+  })
+
+  it('adds to its own table when the selection is in another', async () => {
+    const view = await createEditor(twoTables)
+    const second = tablePositions(view)[1]!
+    view.dispatch(
+      view.state.tr.setSelection(
+        CellSelection.rowSelection(view.state.doc.resolve(second + 2))
+      )
+    )
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([4, 3])
+  })
+
+  it('does nothing when the editor is readonly', async () => {
+    const view = await createEditor(twoTables)
+    view.setProps({ editable: () => false })
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('stops when the index is out of date', async () => {
+    const view = await createEditor(twoTables)
+    clickCell(view, 'Alice')
+    operationsOf(view, [9, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('leaves the focus where the host moved it', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const focus = vi.spyOn(view, 'focus')
+    const alignRight = view.dom.querySelectorAll<HTMLButtonElement>(
+      '.milkdown-table-block button'
+    )[2]!
+    alignRight.focus()
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+
+    const field = document.createElement('input')
+    document.body.append(field)
+    field.focus()
+    runFrame()
+    expect(focus).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
+  it('focuses the editor after a button when the focus stays', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const focus = vi.spyOn(view, 'focus')
+    const alignRight = view.dom.querySelectorAll<HTMLButtonElement>(
+      '.milkdown-table-block button'
+    )[2]!
+    alignRight.focus()
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    runFrame()
+    expect(focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the focus of a button when the editor is gone', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const focus = vi.spyOn(view, 'focus')
+    const alignRight = view.dom.querySelectorAll(
+      '.milkdown-table-block button'
+    )[2]!
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await editors.pop()!.destroy()
+    expect(() => runFrame()).not.toThrow()
+    expect(focus).not.toHaveBeenCalled()
   })
 })

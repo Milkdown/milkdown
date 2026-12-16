@@ -133,10 +133,27 @@ function createPointerMoveHandler(
   }, 20)
 }
 
-function createPointerLeaveHandler(refs: Refs): () => void {
-  return () => {
+function createPointerLeaveHandlers(refs: Refs): {
+  pointerLeave: () => void
+  pointerEnter: () => void
+} {
+  let hideTimer: ReturnType<typeof setTimeout> | undefined
+  const cancelHide = () => {
+    if (hideTimer === undefined) return
+    clearTimeout(hideTimer)
+    hideTimer = undefined
+  }
+
+  // The pointer can come back to a handle before the handles hide. The
+  // handles' own pointermove does not reach the table, so the hide is
+  // cancelled when the pointer enters the table again.
+  const pointerEnter = cancelHide
+
+  const pointerLeave = () => {
     const { rowHandleRef, colHandleRef, yLineHandleRef, xLineHandleRef } = refs
-    setTimeout(() => {
+    cancelHide()
+    hideTimer = setTimeout(() => {
+      hideTimer = undefined
       const rowHandle = rowHandleRef.value
       if (!rowHandle) return
       const colHandle = colHandleRef.value
@@ -152,14 +169,17 @@ function createPointerLeaveHandler(refs: Refs): () => void {
       xHandle.dataset.show = 'false'
     }, 200)
   }
+
+  return { pointerLeave, pointerEnter }
 }
 
 export function usePointerHandlers(refs: Refs, view?: EditorView) {
   const pointerMove = createPointerMoveHandler(refs, view)
-  const pointerLeave = createPointerLeaveHandler(refs)
+  const { pointerLeave, pointerEnter } = createPointerLeaveHandlers(refs)
 
   return {
     pointerMove,
     pointerLeave,
+    pointerEnter,
   }
 }

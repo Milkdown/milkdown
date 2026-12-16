@@ -2,7 +2,7 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { Selection } from '@milkdown/kit/prose/state'
 
 import { Icon } from '@milkdown/kit/component'
-import { editorCtx, EditorStatus } from '@milkdown/kit/core'
+import { editorCtx, EditorStatus, editorViewCtx } from '@milkdown/kit/core'
 import clsx from 'clsx'
 import {
   defineComponent,
@@ -16,6 +16,7 @@ import {
 import type { ToolbarFeatureConfig } from '.'
 
 import { keepAlive } from '../../utils/keep-alive'
+import { pressHandlers } from '../../utils/press'
 import { getGroups, type ToolbarItem } from './config'
 
 keepAlive(h, Fragment)
@@ -54,12 +55,13 @@ export const Toolbar = defineComponent<ToolbarProps>({
   setup(props) {
     const { ctx, config } = props
 
-    const onClick = (fn?: (ctx: Ctx) => void) => (e: MouseEvent) => {
-      e.preventDefault()
-      if (ctx) {
+    // The toolbar can stay open, with a button focused, after the editor
+    // turns readonly. A press must not edit then.
+    const press = (fn?: (ctx: Ctx) => void) =>
+      pressHandlers(() => {
+        if (!ctx || !ctx.get(editorViewCtx).editable) return
         fn?.(ctx)
-      }
-    }
+      })
 
     function checkActive(checker: ToolbarItem['active']) {
       // make sure the function subscribed to vue reactive
@@ -97,7 +99,7 @@ export const Toolbar = defineComponent<ToolbarProps>({
                     title={tooltipFor(item)}
                     aria-label={item.label}
                     aria-keyshortcuts={item.ariaKeyshortcuts}
-                    onPointerdown={onClick(item.onRun)}
+                    {...press(item.onRun)}
                   >
                     <Icon icon={item.icon} />
                   </button>
