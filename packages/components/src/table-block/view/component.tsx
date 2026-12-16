@@ -11,11 +11,12 @@ import {
   type Ref,
 } from 'vue'
 
-import type { TableBlockConfig } from '../config'
+import type { RenderType, TableBlockConfig } from '../config'
 import type { CellIndex, DragInfo, Refs } from './types'
 
 import { Icon } from '../../__internal__/components/icon'
 import { keepAlive } from '../../__internal__/keep-alive'
+import { defaultTableBlockLabel } from '../config'
 import { useDragHandlers } from './drag'
 import { useOperation } from './operation'
 import { usePointerHandlers } from './pointer'
@@ -112,6 +113,22 @@ export const TableBlock = defineComponent<TableBlockProps>({
       })
     })
 
+    const labelOf = (renderType: RenderType) => {
+      const label = (config.renderLabel ?? defaultTableBlockLabel)(renderType)
+      return { title: label, 'aria-label': label }
+    }
+
+    /// The column and row buttons act on `pointerdown`, which keeps the
+    /// cell selection. A keyboard activation fires only a `click` with
+    /// `detail` 0, so it runs the action there too.
+    const press = (renderType: RenderType, run: (e: Event) => void) => ({
+      ...labelOf(renderType),
+      onPointerdown: run,
+      onClick: (e: MouseEvent) => {
+        if (e.detail === 0) run(e)
+      },
+    })
+
     return () => {
       return (
         <div
@@ -139,16 +156,25 @@ export const TableBlock = defineComponent<TableBlockProps>({
               class="button-group"
               onPointermove={(e: PointerEvent) => e.stopPropagation()}
             >
-              <button type="button" onPointerdown={onAlign('left')}>
+              <button
+                type="button"
+                {...press('align_col_left', onAlign('left'))}
+              >
                 <Icon icon={config.renderButton('align_col_left')} />
               </button>
-              <button type="button" onPointerdown={onAlign('center')}>
+              <button
+                type="button"
+                {...press('align_col_center', onAlign('center'))}
+              >
                 <Icon icon={config.renderButton('align_col_center')} />
               </button>
-              <button type="button" onPointerdown={onAlign('right')}>
+              <button
+                type="button"
+                {...press('align_col_right', onAlign('right'))}
+              >
                 <Icon icon={config.renderButton('align_col_right')} />
               </button>
-              <button type="button" onPointerdown={deleteSelected}>
+              <button type="button" {...press('delete_col', deleteSelected)}>
                 <Icon icon={config.renderButton('delete_col')} />
               </button>
             </div>
@@ -171,7 +197,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
               class="button-group"
               onPointermove={(e: PointerEvent) => e.stopPropagation()}
             >
-              <button type="button" onPointerdown={deleteSelected}>
+              <button type="button" {...press('delete_row', deleteSelected)}>
                 <Icon icon={config.renderButton('delete_row')} />
               </button>
             </div>
@@ -196,7 +222,12 @@ export const TableBlock = defineComponent<TableBlockProps>({
               onPointermove={(e: PointerEvent) => e.stopPropagation()}
               ref={xLineHandleRef}
             >
-              <button type="button" onClick={onAddRow} class="add-button">
+              <button
+                type="button"
+                onClick={onAddRow}
+                class="add-button"
+                {...labelOf('add_row')}
+              >
                 <Icon icon={config.renderButton('add_row')} />
               </button>
             </div>
@@ -209,7 +240,12 @@ export const TableBlock = defineComponent<TableBlockProps>({
               onPointermove={(e: PointerEvent) => e.stopPropagation()}
               ref={yLineHandleRef}
             >
-              <button type="button" onClick={onAddCol} class="add-button">
+              <button
+                type="button"
+                onClick={onAddCol}
+                class="add-button"
+                {...labelOf('add_col')}
+              >
                 <Icon icon={config.renderButton('add_col')} />
               </button>
             </div>

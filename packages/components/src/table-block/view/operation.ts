@@ -108,7 +108,7 @@ export function useOperation(
         buttonGroup.dataset.show === 'true' ? 'false' : 'true'
   }
 
-  const deleteSelected = (e: PointerEvent) => {
+  const deleteSelected = (e: Event) => {
     if (!ctx) return
 
     if (!ctx.get(editorViewCtx).editable) return
@@ -122,20 +122,19 @@ export function useOperation(
     })
   }
 
-  const onAlign =
-    (direction: 'left' | 'center' | 'right') => (e: PointerEvent) => {
-      if (!ctx) return
+  const onAlign = (direction: 'left' | 'center' | 'right') => (e: Event) => {
+    if (!ctx) return
 
-      if (!ctx.get(editorViewCtx).editable) return
+    if (!ctx.get(editorViewCtx).editable) return
 
-      e.preventDefault()
-      e.stopPropagation()
-      const commands = ctx.get(commandsCtx)
-      commands.call(setAlignCommand.key, direction)
-      requestAnimationFrame(() => {
-        ctx.get(editorViewCtx).focus()
-      })
-    }
+    e.preventDefault()
+    e.stopPropagation()
+    const commands = ctx.get(commandsCtx)
+    commands.call(setAlignCommand.key, direction)
+    requestAnimationFrame(() => {
+      ctx.get(editorViewCtx).focus()
+    })
+  }
 
   return {
     onAddRow,

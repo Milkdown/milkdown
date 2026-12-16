@@ -16,6 +16,7 @@ import {
 import type { ToolbarFeatureConfig } from '.'
 
 import { keepAlive } from '../../utils/keep-alive'
+import { pressHandlers } from '../../utils/press'
 import { getGroups, type ToolbarItem } from './config'
 
 keepAlive(h, Fragment)
@@ -54,12 +55,10 @@ export const Toolbar = defineComponent<ToolbarProps>({
   setup(props) {
     const { ctx, config } = props
 
-    const onClick = (fn?: (ctx: Ctx) => void) => (e: MouseEvent) => {
-      e.preventDefault()
-      if (ctx) {
-        fn?.(ctx)
-      }
-    }
+    const press = (fn?: (ctx: Ctx) => void) =>
+      pressHandlers(() => {
+        if (ctx) fn?.(ctx)
+      })
 
     function checkActive(checker: ToolbarItem['active']) {
       // make sure the function subscribed to vue reactive
@@ -97,7 +96,7 @@ export const Toolbar = defineComponent<ToolbarProps>({
                     title={tooltipFor(item)}
                     aria-label={item.label}
                     aria-keyshortcuts={item.ariaKeyshortcuts}
-                    onPointerdown={onClick(item.onRun)}
+                    {...press(item.onRun)}
                   >
                     <Icon icon={item.icon} />
                   </button>

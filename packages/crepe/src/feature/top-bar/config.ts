@@ -64,6 +64,15 @@ export interface TopBarSelector {
 export type TopBarItem = {
   active: (ctx: Ctx) => boolean
   icon: string
+  /// Accessible name for the button, rendered as `title` and
+  /// `aria-label`. Without it the button exposes no name, because its
+  /// only content is an SVG.
+  label?: string
+  /// Whether the item cannot run at the current selection. A disabled
+  /// button is rendered with the `disabled` attribute, so it ignores
+  /// presses and leaves the tab order. It is checked again on every
+  /// editor update.
+  disabled?: (ctx: Ctx) => boolean
   selector?: TopBarSelector
 }
 
@@ -151,6 +160,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     .addGroup('formatting', 'Formatting')
     .addItem('bold', {
       icon: config?.boldIcon ?? boldIcon,
+      label: config?.boldLabel ?? 'Bold',
       active: (ctx) => getGfmFormat(ctx).strong,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -159,6 +169,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('italic', {
       icon: config?.italicIcon ?? italicIcon,
+      label: config?.italicLabel ?? 'Italic',
       active: (ctx) => getGfmFormat(ctx).emphasis,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -167,6 +178,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('strikethrough', {
       icon: config?.strikethroughIcon ?? strikethroughIcon,
+      label: config?.strikethroughLabel ?? 'Strikethrough',
       active: (ctx) => getGfmFormat(ctx).strikethrough,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -175,6 +187,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('code', {
       icon: config?.codeIcon ?? codeIcon,
+      label: config?.codeLabel ?? 'Inline code',
       active: (ctx) => getGfmFormat(ctx).inlineCode,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -186,6 +199,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     .addGroup('list', 'List')
     .addItem('bullet-list', {
       icon: config?.bulletListIcon ?? bulletListIcon,
+      label: config?.bulletListLabel ?? 'Bullet list',
       active: (ctx) => getGfmFormat(ctx).list === 'bullet',
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -194,6 +208,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('ordered-list', {
       icon: config?.orderedListIcon ?? orderedListIcon,
+      label: config?.orderedListLabel ?? 'Ordered list',
       active: (ctx) => getGfmFormat(ctx).list === 'ordered',
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -202,6 +217,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('task-list', {
       icon: config?.taskListIcon ?? todoListIcon,
+      label: config?.taskListLabel ?? 'Task list',
       active: (ctx) => getGfmFormat(ctx).list === 'task',
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -212,6 +228,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
   const insertGroup = groupBuilder.addGroup('insert', 'Insert')
   insertGroup.addItem('link', {
     icon: config?.linkIcon ?? linkIcon,
+    label: config?.linkLabel ?? 'Link',
     active: (ctx) =>
       isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
     onRun: (ctx) => {
@@ -234,6 +251,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
   if (isImageBlockEnabled) {
     insertGroup.addItem('image', {
       icon: config?.imageIcon ?? imageIcon,
+      label: config?.imageLabel ?? 'Image',
       active: () => false,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -246,6 +264,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
   if (isTableEnabled) {
     insertGroup.addItem('table', {
       icon: config?.tableIcon ?? tableIcon,
+      label: config?.tableLabel ?? 'Table',
       active: () => false,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -262,6 +281,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
   const blockGroup = groupBuilder.addGroup('block', 'Block')
   blockGroup.addItem('code-block', {
     icon: config?.codeBlockIcon ?? codeBlockIcon,
+    label: config?.codeBlockLabel ?? 'Code block',
     active: (ctx) => getGfmFormat(ctx).block === codeBlockSchema.type(ctx).name,
     onRun: (ctx) => {
       const commands = ctx.get(commandsCtx)
@@ -273,6 +293,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
   if (isLatexEnabled) {
     blockGroup.addItem('math', {
       icon: config?.mathIcon ?? functionsIcon,
+      label: config?.mathLabel ?? 'Math block',
       active: () => false,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -289,6 +310,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     .addGroup('more', 'More')
     .addItem('quote', {
       icon: config?.quoteIcon ?? quoteIcon,
+      label: config?.quoteLabel ?? 'Quote',
       active: (ctx) => getGfmFormat(ctx).blockquote,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
@@ -297,6 +319,7 @@ export function getGroups(config?: TopBarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('hr', {
       icon: config?.hrIcon ?? dividerIcon,
+      label: config?.hrLabel ?? 'Divider',
       active: () => false,
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)

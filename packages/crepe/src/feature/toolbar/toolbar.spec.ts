@@ -278,6 +278,34 @@ describe('toolbar mount', () => {
     expect(getToolbar()).toBeNull()
   })
 
+  test('runs an item from the keyboard, and a pointer press once', async () => {
+    const crepe = createCrepe({ defaultValue: 'hello world' })
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 6))
+    )
+    await wait(50)
+    const bold = () =>
+      getToolbar()!.querySelector<HTMLElement>('[data-toolbar-item="bold"]')!
+
+    // Enter or Space on a focused button fires a click with detail 0.
+    bold().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    expect(crepe.getMarkdown()).toBe('**hello** world\n')
+
+    // A pointer press runs on pointerdown. Its click must not run again.
+    bold().dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    bold().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    )
+    expect(crepe.getMarkdown()).toBe('hello world\n')
+  })
+
   test('can be destroyed before it is ever shown', async () => {
     const crepe = new Crepe({ defaultValue: 'hello world' })
     await crepe.create()

@@ -18,6 +18,7 @@ import {
 import type { TopBarFeatureConfig } from '.'
 
 import { keepAlive } from '../../utils/keep-alive'
+import { pressHandlers } from '../../utils/press'
 import { getGroups, type TopBarItem, type TopBarSelector } from './config'
 
 keepAlive(h, Fragment)
@@ -25,6 +26,7 @@ keepAlive(h, Fragment)
 type TopBarProps = {
   ctx: Ctx
   version: Ref<number>
+  viewReady: Ref<boolean>
   config?: TopBarFeatureConfig
 }
 
@@ -38,6 +40,10 @@ export const TopBar = defineComponent<TopBarProps>({
       type: Object,
       required: true,
     },
+    viewReady: {
+      type: Object,
+      required: true,
+    },
     config: {
       type: Object,
       required: false,
@@ -47,16 +53,12 @@ export const TopBar = defineComponent<TopBarProps>({
     const { ctx, config } = props
     const openSelectorKey = ref<string | null>(null)
 
-    const onClick = (fn: (ctx: Ctx) => void) => (e: MouseEvent) => {
-      e.preventDefault()
-      if (ctx) {
-        fn(ctx)
-      }
-    }
-
     function isReady() {
       const status = ctx.get(editorCtx).status
-      return status === EditorStatus.Created
+      if (status === EditorStatus.Created) return true
+      // The view is in the ctx before the creation ends, and the items
+      // can be checked against it.
+      return status === EditorStatus.OnCreate && props.viewReady.value
     }
 
     function subscribeState() {
@@ -69,6 +71,12 @@ export const TopBar = defineComponent<TopBarProps>({
       return checker(ctx)
     }
 
+    function checkDisabled(checker: TopBarItem['disabled']) {
+      subscribeState()
+      if (!checker || !isReady()) return false
+      return checker(ctx)
+    }
+
     function getSelectorLabel(selector: TopBarSelector): string {
       subscribeState()
       if (!isReady()) return selector.options[0]?.label ?? ''
@@ -76,9 +84,27 @@ export const TopBar = defineComponent<TopBarProps>({
     }
 
     function onToggleSelector(key: string, e: Event) {
-      e.preventDefault()
       e.stopPropagation()
       openSelectorKey.value = openSelectorKey.value === key ? null : key
+    }
+
+    /// Move the focus back to the button of a selector. A keyboard user
+    /// would lose the focus to the page when the dropdown that holds it
+    /// closes.
+    function focusSelectorButton(e: Event) {
+      const target = e.currentTarget as HTMLElement | null
+      target
+        ?.closest('.top-bar-heading-selector')
+        ?.querySelector<HTMLElement>('.top-bar-heading-button')
+        ?.focus()
+    }
+
+    function onSelectorKeydown(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || openSelectorKey.value === null) return
+      e.preventDefault()
+      e.stopPropagation()
+      focusSelectorButton(e)
+      openSelectorKey.value = null
     }
 
     const clickOutsideHandler = (e: PointerEvent) => {
@@ -102,11 +128,16 @@ export const TopBar = defineComponent<TopBarProps>({
       const activeLabel = getSelectorLabel(selector)
 
       return (
-        <div key={itemKey} class="top-bar-heading-selector">
+        <div
+          key={itemKey}
+          class="top-bar-heading-selector"
+          onKeydown={onSelectorKeydown}
+        >
           <button
             type="button"
             class="top-bar-heading-button"
-            onPointerdown={(e: Event) => onToggleSelector(itemKey, e)}
+            aria-expanded={isOpen ? 'true' : 'false'}
+            {...pressHandlers((e) => onToggleSelector(itemKey, e))}
           >
             <span class="top-bar-heading-label">{activeLabel}</span>
             {selector.chevronIcon && (
@@ -125,12 +156,12 @@ export const TopBar = defineComponent<TopBarProps>({
                     'top-bar-heading-option',
                     activeLabel === option.label && 'active'
                   )}
-                  onPointerdown={(e: Event) => {
-                    e.preventDefault()
+                  {...pressHandlers((e) => {
                     e.stopPropagation()
+                    if (e.type === 'click') focusSelectorButton(e)
                     openSelectorKey.value = null
                     option.onSelect(ctx)
-                  }}
+                  })}
                 >
                   {option.label}
                 </button>
@@ -144,12 +175,22 @@ export const TopBar = defineComponent<TopBarProps>({
     function renderButton(
       item: TopBarItem & { key: string; onRun: (ctx: Ctx) => void }
     ): VNode {
+      const disabled = checkDisabled(item.disabled)
       return (
         <button
           key={item.key}
           type="button"
           class={clsx('top-bar-item', checkActive(item.active) && 'active')}
-          onPointerdown={onClick(item.onRun)}
+          data-top-bar-item={item.key}
+          title={item.label}
+          aria-label={item.label}
+          disabled={disabled}
+          {...pressHandlers(() => {
+            // A disabled button gets no events in most browsers. The
+            // check is for the ones that still send `pointerdown`.
+            if (disabled) return
+            item.onRun(ctx)
+          })}
         >
           <Icon icon={item.icon} />
         </button>

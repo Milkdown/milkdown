@@ -286,3 +286,54 @@ describe('table block without cell selection on click', () => {
     expectCellSelected(view, 'Alice')
   })
 })
+
+describe('table block buttons and accessibility', () => {
+  const buttonsOf = (view: EditorView) =>
+    Array.from(
+      view.dom.querySelectorAll<HTMLButtonElement>(
+        '.milkdown-table-block button'
+      )
+    )
+
+  it('gives every button an English name by default', async () => {
+    const view = await createEditor()
+    const labels = buttonsOf(view).map((b) => b.getAttribute('aria-label'))
+    expect(labels).toEqual([
+      'Align column left',
+      'Align column center',
+      'Align column right',
+      'Delete column',
+      'Delete row',
+      'Add row',
+      'Add column',
+    ])
+    for (const button of buttonsOf(view))
+      expect(button.getAttribute('title')).toBe(
+        button.getAttribute('aria-label')
+      )
+  })
+
+  it('takes the names from renderLabel', async () => {
+    const view = await createEditor(markdown, {
+      renderLabel: (type) => `label:${type}`,
+    })
+    expect(buttonsOf(view)[0]!.getAttribute('aria-label')).toBe(
+      'label:align_col_left'
+    )
+  })
+
+  it('runs a column button from the keyboard', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const alignRight = buttonsOf(view)[2]!
+
+    // Enter or Space on a focused button fires a click with detail 0.
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    const table = view.state.doc.child(0)
+    for (let row = 0; row < table.childCount; row++)
+      expect(table.child(row).child(0).attrs.alignment).toBe('right')
+    expect(table.child(1).child(1).attrs.alignment).not.toBe('right')
+  })
+})

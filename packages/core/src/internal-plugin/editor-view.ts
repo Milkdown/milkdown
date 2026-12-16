@@ -71,6 +71,11 @@ function createViewContainer(root: Node, ctx: Ctx) {
 function prepareViewDom(dom: Element) {
   dom.classList.add('editor')
   dom.setAttribute('role', 'textbox')
+  // A document has many lines, and Enter inserts one. `attributes` in
+  // `editorViewOptionsCtx` can still set it, and ProseMirror applies
+  // that before this runs.
+  if (!dom.hasAttribute('aria-multiline'))
+    dom.setAttribute('aria-multiline', 'true')
 }
 
 /// A plugin for the view itself that says when the plugin views are all
