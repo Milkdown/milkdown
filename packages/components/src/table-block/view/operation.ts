@@ -2,7 +2,10 @@ import type { Ctx } from '@milkdown/ctx'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import {
-  addRowWithAlignment,
+  addColAfterCommand,
+  addColBeforeCommand,
+  addRowAfterCommand,
+  addRowBeforeCommand,
   deleteSelectedCellsCommand,
   selectCol as selectColIn,
   selectColCommand,
@@ -10,12 +13,8 @@ import {
   selectRowCommand,
   setAlignCommand,
 } from '@milkdown/preset-gfm'
-import {
-  addColumn,
-  CellSelection,
-  TableMap,
-  type TableRect,
-} from '@milkdown/prose/tables'
+import { EditorState, type Transaction } from '@milkdown/prose/state'
+import { CellSelection, TableMap } from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
 
@@ -33,10 +32,14 @@ export function useOperation(
   } = refs
 
   /// Add a row or column at the line `index` of this table, and select
-  /// it. It is one transaction on the document of the view, so a listener
+  /// it, in one transaction on the document of the view. A listener
   /// cannot move the target between the steps, and the cached index is
-  /// checked against the table as it is now. No state is applied before
-  /// the dispatch, so no plugin sees a state the view never takes.
+  /// checked against the table as it is now.
+  ///
+  /// The registered add command decides the insertion, so a host that
+  /// replaces it keeps that decision. It runs on a snapshot of the
+  /// document with the line selected and no plugins: no plugin hook runs
+  /// and no state is published before the dispatch.
   const insertLine = (type: 'row' | 'col', index: number) => {
     if (!ctx) return false
     const view = ctx.get(editorViewCtx)
@@ -52,20 +55,33 @@ export function useOperation(
     if (index < 0 || index > count) return false
 
     const tableStart = tablePos + 1
-    const rect: TableRect = {
-      map,
-      table,
-      tableStart,
-      left: 0,
-      top: 0,
-      right: map.width,
-      bottom: map.height,
-    }
-    const tr = state.tr
-    if (type === 'row') addRowWithAlignment(ctx, tr, rect, index)
-    else addColumn(tr, rect, index)
-
+    const after = index === count
     const select = type === 'row' ? selectRowIn : selectColIn
+    const line = select(after ? index - 1 : index, tableStart)(state.tr)
+    if (!(line.selection instanceof CellSelection)) return false
+    const snapshot = EditorState.create({
+      schema: state.schema,
+      doc: state.doc,
+      selection: line.selection,
+    })
+
+    const key =
+      type === 'row'
+        ? after
+          ? addRowAfterCommand.key
+          : addRowBeforeCommand.key
+        : after
+          ? addColAfterCommand.key
+          : addColBeforeCommand.key
+    let insert: Transaction | undefined
+    const done = ctx.get(commandsCtx).get(key)()(snapshot, (tr) => {
+      insert = tr
+    })
+    if (!done || !insert) return false
+
+    // The snapshot has the document of `state`, so the steps apply to it.
+    const tr = state.tr
+    for (const step of insert.steps) if (tr.maybeStep(step).failed) return false
     select(index, tableStart)(tr)
     if (!(tr.selection instanceof CellSelection)) return false
     view.dispatch(tr)

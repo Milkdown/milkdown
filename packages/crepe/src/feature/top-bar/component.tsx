@@ -201,8 +201,19 @@ export const TopBar = defineComponent<TopBarProps>({
                     // update.
                     if (canRunNow(itemKey)) option.onSelect(ctx)
                     // After the command, so a focus listener of the host
-                    // cannot change what the command acts on.
-                    if (e.type === 'click') focusSelectorButton(e)
+                    // cannot change what the command acts on. Only when the
+                    // focus is still on the option, which the closed
+                    // dropdown removes: the command can move it elsewhere.
+                    if (e.type === 'click') {
+                      const option = e.currentTarget as HTMLElement | null
+                      const active = option?.ownerDocument.activeElement
+                      if (
+                        !active ||
+                        active === option ||
+                        active === option?.ownerDocument.body
+                      )
+                        focusSelectorButton(e)
+                    }
                   })}
                 >
                   {option.label}

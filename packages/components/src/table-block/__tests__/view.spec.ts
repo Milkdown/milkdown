@@ -1,8 +1,13 @@
 import type { EditorView } from '@milkdown/prose/view'
 
-import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
+import {
+  commandsCtx,
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+} from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { gfm } from '@milkdown/preset-gfm'
+import { addRowBeforeCommand, gfm } from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { CellSelection } from '@milkdown/prose/tables'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -451,6 +456,14 @@ describe('table block add buttons', () => {
     // Only the dispatch of the view applies the transaction.
     expect(apply).toHaveBeenCalledTimes(1)
     expect(apply.mock.calls[0]![0].docChanged).toBe(true)
+  })
+
+  it('keeps the decision of a replaced add command', async () => {
+    const view = await createEditor(twoTables)
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    commands.create(addRowBeforeCommand.key, () => () => false)
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([3, 3])
   })
 
   it('adds a column after the last one', async () => {

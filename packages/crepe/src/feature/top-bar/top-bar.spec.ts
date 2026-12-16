@@ -431,6 +431,51 @@ describe('top bar and accessibility', () => {
     expect(document.activeElement).toBe(toggle)
   })
 
+  test('an option keeps the focus where its command moved it', async () => {
+    const field = document.createElement('input')
+    document.body.append(field)
+    const crepe = createCrepe({
+      features: { [CrepeFeature.TopBar]: true },
+      featureConfigs: {
+        [CrepeFeature.TopBar]: {
+          buildTopBar: (builder) => {
+            builder
+              .getGroup('heading')
+              .clear()
+              .addItem('custom-selector', {
+                icon: '',
+                active: () => false,
+                selector: {
+                  activeLabel: () => 'One',
+                  options: [{ label: 'One', onSelect: () => field.focus() }],
+                },
+              })
+          },
+        },
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    const root = crepe.editor.ctx.get(editorViewCtx).dom.parentElement!
+    root
+      .querySelector('.top-bar-heading-button')!
+      .dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+    await nextTick()
+    const option = root.querySelector<HTMLButtonElement>(
+      '.top-bar-heading-option'
+    )!
+    option.focus()
+    option.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
   test('Escape closes the heading selector', async () => {
     const crepe = createWithTopBar()
     await crepe.create()
