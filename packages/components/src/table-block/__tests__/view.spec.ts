@@ -414,45 +414,61 @@ describe('table block add buttons', () => {
     return useOperation(refs, editor.ctx, () => pos)
   }
 
-  // Runs `after` once after the next transaction, like a host listener.
-  function afterNextDispatch(view: EditorView, after: () => void) {
-    let done = false
+  // Counts the transactions the view dispatches.
+  function countDispatches(view: EditorView) {
+    const count = { value: 0 }
     view.setProps({
       dispatchTransaction(tr) {
+        count.value += 1
         view.updateState(view.state.apply(tr))
-        if (done) return
-        done = true
-        after()
       },
     })
+    return count
   }
 
-  it('adds a row to its own table', async () => {
+  it('adds a row and selects it in one transaction', async () => {
     const view = await createEditor(twoTables)
+    const dispatches = countDispatches(view)
+    operationsOf(view, [1, -1]).onAddRow()
+    expect(rowCounts(view)).toEqual([4, 3])
+    expect(dispatches.value).toBe(1)
+
+    // The new row is selected, in the first table.
+    const { selection } = view.state
+    expect(selection).toBeInstanceOf(CellSelection)
+    expect((selection as CellSelection).isRowSelection()).toBe(true)
+    expect(selection.from).toBeLessThan(tablePositions(view)[1]!)
+    const newRow = view.state.doc.child(0).child(1)
+    expect(newRow.textContent).toBe('')
+  })
+
+  it('adds a column after the last one', async () => {
+    const view = await createEditor(twoTables)
+    operationsOf(view, [-1, 2]).onAddCol()
+    const [first, second] = tablePositions(view).map(
+      (pos) => view.state.doc.nodeAt(pos)!.child(0).childCount
+    )
+    expect([first, second]).toEqual([3, 2])
+    expect((view.state.selection as CellSelection).isColSelection()).toBe(true)
+  })
+
+  it('adds to its own table when the selection is in another', async () => {
+    const view = await createEditor(twoTables)
+    const second = tablePositions(view)[1]!
+    view.dispatch(
+      view.state.tr.setSelection(
+        CellSelection.rowSelection(view.state.doc.resolve(second + 2))
+      )
+    )
     operationsOf(view, [1, -1]).onAddRow()
     expect(rowCounts(view)).toEqual([4, 3])
   })
 
-  it('stops when a listener moves the selection to another table', async () => {
+  it('does nothing when the editor is readonly', async () => {
     const view = await createEditor(twoTables)
-    afterNextDispatch(view, () => {
-      const second = tablePositions(view)[1]!
-      const $cell = view.state.doc.resolve(second + 2)
-      view.dispatch(
-        view.state.tr.setSelection(CellSelection.rowSelection($cell))
-      )
-    })
+    view.setProps({ editable: () => false })
     operationsOf(view, [1, -1]).onAddRow()
     expect(rowCounts(view)).toEqual([3, 3])
-  })
-
-  it('stops when a listener makes the editor readonly', async () => {
-    const view = await createEditor(twoTables)
-    afterNextDispatch(view, () => view.setProps({ editable: () => false }))
-    operationsOf(view, [-1, 1]).onAddCol()
-    view.state.doc.forEach((table) => {
-      if (table.type.name === 'table') expect(table.child(0).childCount).toBe(2)
-    })
   })
 
   it('stops when the index is out of date', async () => {
@@ -460,6 +476,42 @@ describe('table block add buttons', () => {
     clickCell(view, 'Alice')
     operationsOf(view, [9, -1]).onAddRow()
     expect(rowCounts(view)).toEqual([3, 3])
+  })
+
+  it('leaves the focus where the host moved it', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const focus = vi.spyOn(view, 'focus')
+    const alignRight = view.dom.querySelectorAll<HTMLButtonElement>(
+      '.milkdown-table-block button'
+    )[2]!
+    alignRight.focus()
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+
+    const field = document.createElement('input')
+    document.body.append(field)
+    field.focus()
+    runFrame()
+    expect(focus).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
+  it('focuses the editor after a button when the focus stays', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+    const focus = vi.spyOn(view, 'focus')
+    const alignRight = view.dom.querySelectorAll<HTMLButtonElement>(
+      '.milkdown-table-block button'
+    )[2]!
+    alignRight.focus()
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    runFrame()
+    expect(focus).toHaveBeenCalledTimes(1)
   })
 
   it('drops the focus of a button when the editor is gone', async () => {
