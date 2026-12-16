@@ -94,7 +94,10 @@ export const TableBlock = defineComponent<TableBlockProps>({
       dragInfo,
     }
 
-    const { pointerLeave, pointerMove } = usePointerHandlers(refs, view)
+    const { pointerLeave, pointerMove, pointerEnter } = usePointerHandlers(
+      refs,
+      view
+    )
     const { dragRow, dragCol } = useDragHandlers(refs, ctx, getPos)
     const {
       onAddRow,
@@ -137,6 +140,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
           onDragleave={(e) => e.preventDefault()}
           onPointermove={pointerMove}
           onPointerleave={pointerLeave}
+          onPointerenter={pointerEnter}
         >
           <div
             data-show="false"
