@@ -274,6 +274,20 @@ describe('top bar and accessibility', () => {
     )
     await nextTick()
     expect(dropdown()).toBeNull()
+
+    // Enabled again, it stays closed until it is activated.
+    disabled = false
+    view.dispatch(view.state.tr)
+    await nextTick()
+    expect(toggle()).not.toBeDisabled()
+    expect(dropdown()).toBeNull()
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+
+    toggle().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    await nextTick()
+    expect(dropdown()).not.toBeNull()
   })
 
   test('the heading selector opens and selects from the keyboard', async () => {

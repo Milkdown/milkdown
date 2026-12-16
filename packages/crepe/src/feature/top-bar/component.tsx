@@ -13,6 +13,7 @@ import {
   ref,
   onMounted,
   onUnmounted,
+  watch,
 } from 'vue'
 
 import type { TopBarFeatureConfig } from '.'
@@ -122,6 +123,21 @@ export const TopBar = defineComponent<TopBarProps>({
     })
 
     const groupInfo = computed(() => getGroups(config, ctx))
+
+    // A selector that becomes disabled while it is open closes. It stays
+    // closed when it is enabled again, until it is activated. The watcher
+    // runs before the render, which then sees it closed.
+    watch(
+      () => props.version.value,
+      () => {
+        const key = openSelectorKey.value
+        if (key === null || !isReady()) return
+        const item = groupInfo.value
+          .flatMap((group) => group.items)
+          .find((item) => item.key === key)
+        if (item?.disabled?.(ctx)) openSelectorKey.value = null
+      }
+    )
 
     function renderSelector(
       itemKey: string,

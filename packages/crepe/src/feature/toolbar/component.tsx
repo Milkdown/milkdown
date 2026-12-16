@@ -2,7 +2,7 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { Selection } from '@milkdown/kit/prose/state'
 
 import { Icon } from '@milkdown/kit/component'
-import { editorCtx, EditorStatus } from '@milkdown/kit/core'
+import { editorCtx, EditorStatus, editorViewCtx } from '@milkdown/kit/core'
 import clsx from 'clsx'
 import {
   defineComponent,
@@ -55,9 +55,12 @@ export const Toolbar = defineComponent<ToolbarProps>({
   setup(props) {
     const { ctx, config } = props
 
+    // The toolbar can stay open, with a button focused, after the editor
+    // turns readonly. A press must not edit then.
     const press = (fn?: (ctx: Ctx) => void) =>
       pressHandlers(() => {
-        if (ctx) fn?.(ctx)
+        if (!ctx || !ctx.get(editorViewCtx).editable) return
+        fn?.(ctx)
       })
 
     function checkActive(checker: ToolbarItem['active']) {

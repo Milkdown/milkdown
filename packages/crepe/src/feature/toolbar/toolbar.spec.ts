@@ -306,6 +306,34 @@ describe('toolbar mount', () => {
     expect(crepe.getMarkdown()).toBe('hello world\n')
   })
 
+  test('does not edit from a focused button after the editor turns readonly', async () => {
+    const crepe = createCrepe({ defaultValue: 'hello world' })
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 6))
+    )
+    await wait(50)
+    const bold = () =>
+      getToolbar()!.querySelector<HTMLElement>('[data-toolbar-item="bold"]')!
+    expect(bold()).not.toBeNull()
+
+    // Readonly hides the toolbar only after its debounce, so the button
+    // is still there.
+    crepe.setReadonly(true)
+    expect(bold()).not.toBeNull()
+    // Each press on its own: a second run would undo the first.
+    bold().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    expect(crepe.getMarkdown()).toBe('hello world\n')
+    bold().dispatchEvent(
+      new Event('pointerdown', { bubbles: true, cancelable: true })
+    )
+    expect(crepe.getMarkdown()).toBe('hello world\n')
+  })
+
   test('can be destroyed before it is ever shown', async () => {
     const crepe = new Crepe({ defaultValue: 'hello world' })
     await crepe.create()

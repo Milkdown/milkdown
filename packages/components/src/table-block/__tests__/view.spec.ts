@@ -349,4 +349,30 @@ describe('table block buttons and accessibility', () => {
       expect(table.child(row).child(0).attrs.alignment).toBe('right')
     expect(table.child(1).child(1).attrs.alignment).not.toBe('right')
   })
+
+  it('does nothing when the selection is in another table', async () => {
+    const view = await createEditor(`${markdown}\nbetween\n${markdown}`)
+    const tables = view.dom.querySelectorAll('.milkdown-table-block')
+    expect(tables).toHaveLength(2)
+    // Select the first column of the second table.
+    let second = -1
+    view.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'table') second = offset
+    })
+    // The table, then its header row, then the first cell.
+    const $cell = view.state.doc.resolve(second + 2)
+    view.dispatch(view.state.tr.setSelection(CellSelection.colSelection($cell)))
+
+    // A button of the first table still has the focus.
+    const alignRight = tables[0]!.querySelectorAll('button')[2]!
+    alignRight.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+    view.state.doc.forEach((table) => {
+      if (table.type.name !== 'table') return
+      table.forEach((row) =>
+        expect(row.child(0).attrs.alignment).not.toBe('right')
+      )
+    })
+  })
 })

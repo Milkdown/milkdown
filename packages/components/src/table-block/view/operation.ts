@@ -108,6 +108,20 @@ export function useOperation(
         buttonGroup.dataset.show === 'true' ? 'false' : 'true'
   }
 
+  /// Whether the selection is in the table of this view. The column and
+  /// row buttons act on the selection, and the host can move it to
+  /// another table while a button of this one keeps the focus.
+  const selectionIsInThisTable = () => {
+    if (!ctx) return false
+    const pos = getPos?.()
+    if (pos == null) return false
+    const { state } = ctx.get(editorViewCtx)
+    const { selection } = state
+    const table = state.doc.nodeAt(pos)
+    if (!table) return false
+    return selection.from > pos && selection.to < pos + table.nodeSize
+  }
+
   const deleteSelected = (e: Event) => {
     if (!ctx) return
 
@@ -115,6 +129,7 @@ export function useOperation(
 
     e.preventDefault()
     e.stopPropagation()
+    if (!selectionIsInThisTable()) return
     const commands = ctx.get(commandsCtx)
     commands.call(deleteSelectedCellsCommand.key)
     requestAnimationFrame(() => {
@@ -129,6 +144,7 @@ export function useOperation(
 
     e.preventDefault()
     e.stopPropagation()
+    if (!selectionIsInThisTable()) return
     const commands = ctx.get(commandsCtx)
     commands.call(setAlignCommand.key, direction)
     requestAnimationFrame(() => {
