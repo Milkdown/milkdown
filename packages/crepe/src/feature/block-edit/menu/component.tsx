@@ -66,11 +66,17 @@ export const Menu = defineComponent<MenuProps>({
       prevMousePosition.value = { x, y }
     }
 
-    watch([groupInfo, show], () => {
-      const { size } = groupInfo.value
-      if (size === 0 && show.value) hide()
-      else if (hoverIndex.value >= size) hoverIndex.value = 0
-    })
+    // It runs at once too: the menu is mounted again when the locale
+    // changes, and the filter can match nothing in the new texts.
+    watch(
+      [groupInfo, show],
+      () => {
+        const { size } = groupInfo.value
+        if (size === 0 && show.value) hide()
+        else if (hoverIndex.value >= size) hoverIndex.value = 0
+      },
+      { immediate: true }
+    )
 
     const onHover = (
       index: number | ((prev: number) => number),

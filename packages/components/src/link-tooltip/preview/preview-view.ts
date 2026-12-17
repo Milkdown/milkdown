@@ -15,6 +15,9 @@ export class LinkPreviewTooltip implements PluginView {
   #content: HTMLElement
   #provider: TooltipProvider
   #slice: Slice<LinkToolTipState>
+  // Kept, because the context has no slice any more when an editor that
+  // is destroyed destroys its views.
+  #configSlice: Slice<LinkTooltipConfig>
   #config: Ref<LinkTooltipConfig>
   #src = ref('')
   #onEdit = ref(() => {})
@@ -48,6 +51,14 @@ export class LinkPreviewTooltip implements PluginView {
     this.#provider.update(view)
     this.#slice = ctx.use(linkTooltipState.key)
     this.#slice.on(this.#onStateChange)
+    this.#configSlice = ctx.use(linkTooltipConfig.key)
+    this.#configSlice.on(this.#onConfigChange)
+  }
+
+  // A preview that is open takes the new config, for example its labels
+  // when the language of the host changes.
+  #onConfigChange = (config: LinkTooltipConfig) => {
+    this.#config.value = config
   }
 
   #onStateChange = ({ mode }: LinkToolTipState) => {
@@ -107,6 +118,7 @@ export class LinkPreviewTooltip implements PluginView {
   destroy = () => {
     if (this.#mounted) this.#app.unmount()
     this.#slice.off(this.#onStateChange)
+    this.#configSlice.off(this.#onConfigChange)
     this.#provider.destroy()
     this.#content.remove()
   }

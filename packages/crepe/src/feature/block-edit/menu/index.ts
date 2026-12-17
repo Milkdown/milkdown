@@ -16,6 +16,7 @@ import { createApp, ref, watch, type App, type Ref } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
+import { onCrepeLocale } from '../../../core/slice'
 import { isInCodeBlock, isInList, withMeta } from '../../../utils'
 import { Menu } from './component'
 import { getGroups } from './config'
@@ -170,9 +171,12 @@ class MenuView implements PluginView {
       }
       const stop = watch([show, filter], emit, { flush: 'sync' })
       emit()
+      // An open menu gets its items again, worded by the new locale.
+      const offLocale = onCrepeLocale(ctx, emit)
       this.#mount = () => {}
       this.#dispose = () => {
         live = false
+        offLocale()
         stop()
         renderer.destroy()
       }
@@ -190,7 +194,17 @@ class MenuView implements PluginView {
         })
         app.mount(content)
       }
-      this.#dispose = () => app?.unmount()
+      // The items are worded when the menu is mounted.
+      const offLocale = onCrepeLocale(ctx, () => {
+        if (!app) return
+        app.unmount()
+        app = null
+        if (show.value) this.#mount()
+      })
+      this.#dispose = () => {
+        offLocale()
+        app?.unmount()
+      }
     }
 
     this.update(view)

@@ -6,7 +6,7 @@ import { $prose } from '@milkdown/kit/utils'
 import type { CrepeLocale } from '../../../core/locale'
 import type { AIDiffActionsConfig } from '../types'
 
-import { useCrepeLocale } from '../../../core/slice'
+import { onCrepeLocale, useCrepeLocale } from '../../../core/slice'
 import {
   clearIcon as defaultRejectIcon,
   confirmIcon as defaultAcceptIcon,
@@ -66,11 +66,24 @@ function resolveDiffActionsConfig(
 
 export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
   const plugin = $prose((ctx) => {
-    const resolved = resolveDiffActionsConfig(options, useCrepeLocale(ctx))
     return new Plugin({
       key: diffActionsPanelKey,
       view(view) {
-        return new DiffActionsPanelView(ctx, view, resolved)
+        const panel = new DiffActionsPanelView(
+          ctx,
+          view,
+          resolveDiffActionsConfig(options, useCrepeLocale(ctx))
+        )
+        const offLocale = onCrepeLocale(ctx, (locale) => {
+          panel.setLabels(resolveDiffActionsConfig(options, locale))
+        })
+        return {
+          update: (view) => panel.update(view),
+          destroy: () => {
+            offLocale()
+            panel.destroy()
+          },
+        }
       },
       props: {
         handleKeyDown(view, event) {

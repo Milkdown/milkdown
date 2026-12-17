@@ -5,7 +5,9 @@ import { imageBlockConfig } from '@milkdown/kit/component/image-block'
 import { inlineImageConfig } from '@milkdown/kit/component/image-inline'
 import { linkTooltipConfig } from '@milkdown/kit/component/link-tooltip'
 import { tableBlockConfig } from '@milkdown/kit/component/table-block'
-import { describe, expect, test } from 'vitest'
+import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
+import { startDiffReviewCmd } from '@milkdown/kit/plugin/diff'
+import { describe, expect, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { createCrepe } from '../__test__/create-crepe'
@@ -13,7 +15,7 @@ import { CrepeFeature } from '../feature'
 import { getGroups as getSlashGroups } from '../feature/block-edit/menu/config'
 import { placeholderConfig } from '../feature/placeholder'
 import { type CrepeLocale, defaultLocale, resolveLocale } from './locale'
-import { useCrepeLocale } from './slice'
+import { onCrepeLocale, useCrepeLocale } from './slice'
 
 /// A locale that words every key as the key in brackets, so a text
 /// tells which key it came from.
@@ -242,5 +244,227 @@ describe('locale', () => {
       ctx
     )
     expect(groups[0]?.items[1]?.label).toBe('Title')
+  })
+})
+
+describe('setLocale', () => {
+  const topBarNames = () =>
+    Array.from(document.querySelectorAll('.milkdown-top-bar [aria-label]')).map(
+      (button) => button.getAttribute('aria-label')
+    )
+
+  test('before the creation, sets the texts that the editor starts with', async () => {
+    const crepe = createCrepe({ locale: { 'format.bold': 'Strong' } })
+    crepe.setLocale(marked)
+    await crepe.create()
+
+    expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
+  })
+
+  test('takes the place of the locale before it', async () => {
+    const crepe = await create({
+      locale: { 'format.bold': 'Strong', 'format.italic': 'Slanted' },
+    })
+    crepe.setLocale({ 'format.bold': 'Heavy' })
+    const locale = useCrepeLocale(crepe.editor.ctx)
+
+    expect(locale['format.bold']).toBe('Heavy')
+    expect(locale['format.italic']).toBe('Italic')
+  })
+
+  test('words the configs of the components again', async () => {
+    const crepe = await create()
+    const { ctx } = crepe.editor
+    crepe.setLocale(marked)
+
+    expect(ctx.get(linkTooltipConfig.key).copyLabel).toBe('[link.copy]')
+    expect(ctx.get(inlineImageConfig.key).uploadButton).toBe('[image.upload]')
+    expect(ctx.get(imageBlockConfig.key).uploadButton).toBe(
+      '[image.uploadFile]'
+    )
+    expect(ctx.get(codeBlockConfig.key).copyText).toBe('[code.copy]')
+    expect(ctx.get(codeBlockConfig.key).previewToggleButton(true)).toContain(
+      '[code.edit]'
+    )
+    expect(ctx.get(tableBlockConfig.key).renderLabel?.('add_row')).toBe(
+      '[table.addRow]'
+    )
+    expect(ctx.get(placeholderConfig.key).text).toBe('[placeholder.text]')
+  })
+
+  test('keeps what is not a text in the configs', async () => {
+    const onCopyLink = () => {}
+    const crepe = await create()
+    const { ctx } = crepe.editor
+    // The host sets the config itself, after the feature.
+    ctx.update(linkTooltipConfig.key, (prev) => ({ ...prev, onCopyLink }))
+    const { extensions, languages } = ctx.get(codeBlockConfig.key)
+    crepe.setLocale(marked)
+
+    expect(ctx.get(linkTooltipConfig.key).onCopyLink).toBe(onCopyLink)
+    expect(ctx.get(codeBlockConfig.key).extensions).toBe(extensions)
+    expect(ctx.get(codeBlockConfig.key).languages).toBe(languages)
+  })
+
+  test('an option of a feature still wins', async () => {
+    const crepe = await create({
+      featureConfigs: {
+        [CrepeFeature.LinkTooltip]: { inputPlaceholder: 'URL' },
+        [CrepeFeature.TopBar]: { boldLabel: 'Strong' },
+      },
+    })
+    crepe.setLocale(marked)
+    await nextTick()
+
+    expect(crepe.editor.ctx.get(linkTooltipConfig.key).inputPlaceholder).toBe(
+      'URL'
+    )
+    expect(topBarNames()).toContain('Strong')
+    expect(topBarNames()).not.toContain('[format.bold]')
+  })
+
+  test('words the top bar again, each time', async () => {
+    const crepe = await create()
+    expect(topBarNames()).toContain('Bold')
+
+    crepe.setLocale(marked)
+    await nextTick()
+    expect(topBarNames()).toContain('[format.bold]')
+    expect(topBarNames()).not.toContain('Bold')
+    expect(document.querySelectorAll('.milkdown-top-bar')).toHaveLength(1)
+
+    crepe.setLocale({ 'format.bold': 'Strong' })
+    await nextTick()
+    expect(topBarNames()).toContain('Strong')
+    expect(topBarNames()).toContain('Italic')
+  })
+
+  test('draws the node views again, each time', async () => {
+    const crepe = await create({ defaultValue: '![]()' })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const image = () => view.dom.querySelector('.milkdown-image-block')
+    const before = image()
+    expect(before).toHaveTextContent('Upload file')
+
+    crepe.setLocale(marked)
+    await nextTick()
+    expect(image()).not.toBe(before)
+    expect(image()).toHaveTextContent('[image.uploadFile]')
+
+    const second = image()
+    crepe.setLocale({})
+    await nextTick()
+    expect(image()).not.toBe(second)
+    expect(image()).toHaveTextContent('Upload file')
+    // The document is the same.
+    expect(crepe.getMarkdown()).toBe('![]()\n')
+  })
+
+  test('keeps a node view that the host sets between two calls', async () => {
+    const crepe = await create({ defaultValue: '![]()' })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    crepe.setLocale(marked)
+    await nextTick()
+
+    const custom = () => {
+      const dom = document.createElement('div')
+      dom.className = 'custom-image'
+      return { dom }
+    }
+    view.setProps({
+      nodeViews: { ...view.props.nodeViews, 'image-block': custom },
+    })
+    expect(view.dom.querySelector('.custom-image')).not.toBeNull()
+
+    crepe.setLocale({})
+    await nextTick()
+    expect(view.dom.querySelector('.custom-image')).not.toBeNull()
+    expect(view.dom.querySelector('.milkdown-image-block')).toBeNull()
+  })
+
+  test('words the buttons of a diff that is shown', async () => {
+    const crepe = await create({
+      defaultValue: 'hello',
+      features: { [CrepeFeature.AI]: true },
+    })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    crepe.editor.action((ctx) => {
+      ctx.get(commandsCtx).call(startDiffReviewCmd.key, 'goodbye')
+    })
+    const texts = (name: string) =>
+      Array.from(
+        view.dom.querySelectorAll(`.milkdown-diff-controls > .${name}`)
+      ).map((button) => button.textContent)
+    expect(texts('milkdown-diff-accept')).toEqual(['Accept'])
+    expect(texts('milkdown-diff-reject')).toEqual(['Reject'])
+
+    crepe.setLocale(marked)
+
+    expect(texts('milkdown-diff-accept')).toEqual(['[ai.accept]'])
+    expect(texts('milkdown-diff-reject')).toEqual(['[ai.reject]'])
+  })
+
+  test('closes an open slash menu whose filter matches no new text', async () => {
+    const crepe = await create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    // jsdom cannot focus the contenteditable element.
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+    const menu = () => document.body.querySelector('.milkdown-slash-menu')
+    view.dispatch(view.state.tr.insertText('/quo'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(menu()).toHaveAttribute('data-show', 'true')
+
+    crepe.setLocale({ 'block.quote': 'Cite' })
+    await nextTick()
+
+    expect(menu()).toHaveAttribute('data-show', 'false')
+  })
+
+  test('a feature that fails leaves the others to take the locale', async () => {
+    const error = new Error('renderer of the host')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const crepe = createCrepe({
+      defaultValue: '![]()',
+      features: { [CrepeFeature.TopBar]: true },
+    })
+    // One more listener of the locale, as a feature has.
+    crepe.editor.config((ctx) => {
+      onCrepeLocale(ctx, () => {
+        throw error
+      })
+    })
+    await crepe.create()
+    await nextTick()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+
+    expect(() => crepe.setLocale(marked)).not.toThrow()
+    await nextTick()
+
+    expect(logged).toHaveBeenCalledWith(error)
+    expect(topBarNames()).toContain('[format.bold]')
+    expect(view.dom.querySelector('.milkdown-image-block')).toHaveTextContent(
+      '[image.uploadFile]'
+    )
+    logged.mockRestore()
+  })
+
+  test('is kept for the next creation', async () => {
+    const crepe = await create()
+    crepe.setLocale(marked)
+    await crepe.destroy()
+    await crepe.create()
+    await nextTick()
+
+    expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
+    expect(topBarNames()).toContain('[format.bold]')
+  })
+
+  test('after the editor is destroyed, sets the texts of the next creation', async () => {
+    const crepe = await create()
+    await crepe.destroy()
+
+    expect(() => crepe.setLocale(marked)).not.toThrow()
+    await crepe.create()
+    expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
   })
 })

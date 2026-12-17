@@ -141,11 +141,19 @@ A key names what the text says, not the feature that shows it. The toolbar and t
 
 The options of a feature that set a text, such as `boldLabel` of the toolbar or `inputPlaceholder` of the link tooltip, still work, and win over the locale. Use them to word one feature in another way.
 
-Set a text with the option of the feature, not on the config of its component, such as `tableBlockConfig` or `placeholderConfig`. A feature writes its texts to that config when it is configured, and replaces a text that was set there before.
+Set a text with the option of the feature, not on the config of its component, such as `tableBlockConfig` or `placeholderConfig`. A feature writes its texts to that config when it is configured and at each `setLocale`, and replaces a text that was set there.
 
 A text of the locale is plain text. Characters such as `<` and `&` show as they are, also where an option of a feature takes HTML.
 
-The locale is read when the editor is created. `defaultLocale` holds the English texts, and its keys are the full list. It is frozen, so set your texts with `locale`:
+To change the language later, call `setLocale`. It takes what the `locale` option takes, and a key that it does not give gets its English text again:
+
+```typescript
+crepe.setLocale(ja)
+```
+
+It works at any time. On an editor that is created, the UI shows the new texts right away, with no need to create the editor again: the document, the selection and the history stay. The menus and the tooltips are made again, so one that is open closes, and so are the views of the nodes, such as the code blocks and the images. The pill of an AI run that is going on keeps its texts until the next run. An image that is uploading loses the result of the upload, because its view is made again: call `setLocale` when no upload is running.
+
+`defaultLocale` holds the English texts, and its keys are the full list. It is frozen, so set your texts with `locale`:
 
 ```typescript
 import { defaultLocale } from '@milkdown/crepe'

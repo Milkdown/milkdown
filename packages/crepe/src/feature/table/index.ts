@@ -47,12 +47,13 @@ export const table: DefineFeature<TableFeatureConfig> = (editor, config) => {
   editor
     .config(crepeFeatureConfig(CrepeFeature.Table))
     .config((ctx) => {
-      const locale = useCrepeLocale(ctx)
       ctx.update(tableBlockConfig.key, (defaultConfig) => ({
         ...defaultConfig,
         selectCellOnClick:
           config?.selectCellOnClick ?? defaultConfig.selectCellOnClick,
         renderLabel: (renderType) => {
+          // Read each time, so the names follow `setLocale`.
+          const locale = useCrepeLocale(ctx)
           switch (renderType) {
             case 'add_row':
               return config?.addRowLabel ?? locale['table.addRow']

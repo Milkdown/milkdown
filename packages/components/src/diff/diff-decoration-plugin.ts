@@ -41,8 +41,6 @@ const diffDecorationKey = new PluginKey<DecorationSet>(
 )
 
 export const diffDecorationPlugin = $prose((ctx) => {
-  const config = ctx.get(diffComponentConfig.key)
-
   return new Plugin<DecorationSet>({
     key: diffDecorationKey,
     state: {
@@ -54,7 +52,13 @@ export const diffDecorationPlugin = $prose((ctx) => {
         // A rebuild costs a full diff, so only a dispatched action or a
         // doc change earns one. A selection change reuses the mapped set.
         if (tr.getMeta(diffPluginKey) || tr.docChanged)
-          return buildDecorations(ctx, newState.doc, diffState, config)
+          return buildDecorations(
+            ctx,
+            newState.doc,
+            diffState,
+            // Read each time, so the labels follow a change of the config.
+            ctx.get(diffComponentConfig.key)
+          )
 
         return decorations.map(tr.mapping, tr.doc)
       },
@@ -63,6 +67,29 @@ export const diffDecorationPlugin = $prose((ctx) => {
       decorations(state) {
         return diffDecorationKey.getState(state) ?? DecorationSet.empty
       },
+    },
+    // A change of the labels makes no transaction, and a rebuild keeps
+    // the DOM of a widget whose key is the same. So the buttons that are
+    // drawn take the new labels here.
+    view(view) {
+      const slice = ctx.use(diffComponentConfig.key)
+      const setLabels = (config: {
+        acceptLabel: string
+        rejectLabel: string
+      }) => {
+        const setText = (name: string, label: string) =>
+          view.dom
+            .querySelectorAll(
+              `.${CLASS_PREFIX}-controls > .${CLASS_PREFIX}-${name}`
+            )
+            .forEach((button) => {
+              button.textContent = label
+            })
+        setText('accept', config.acceptLabel)
+        setText('reject', config.rejectLabel)
+      }
+      slice.on(setLabels)
+      return { destroy: () => slice.off(setLabels) }
     },
   })
 })

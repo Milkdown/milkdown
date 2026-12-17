@@ -10,9 +10,14 @@ import {
 import { createSlice, type Ctx } from '@milkdown/kit/ctx'
 import { basicSetup } from 'codemirror'
 
+import type { CrepeLocale } from '../../core/locale'
 import type { DefineFeature } from '../shared'
 
-import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
+import {
+  crepeFeatureConfig,
+  onCrepeLocale,
+  useCrepeLocale,
+} from '../../core/slice'
 import {
   chevronDownIcon,
   clearIcon,
@@ -85,7 +90,6 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
     .config(crepeFeatureConfig(CrepeFeature.CodeMirror))
     .config((ctx) => {
       const { languages = [], theme = [] } = config
-      const locale = useCrepeLocale(ctx)
       // The string form keeps the slice out of more than one bundle entry.
       const tabIndent =
         !ctx.isInjected('CrepeTabIndentCtx') ||
@@ -104,6 +108,18 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
         surfaceTheme,
       ]
 
+      const texts = (locale: CrepeLocale) => ({
+        searchPlaceholder:
+          config.searchPlaceholder || locale['code.searchLanguage'],
+        copyText: config.copyText || locale['code.copy'],
+        noResultText: config.noResultText || locale['code.noResult'],
+        noLanguageText: config.noLanguageText || locale['code.noLanguage'],
+        previewLabel: config.previewLabel || locale['code.preview'],
+        // The preview takes HTML, and a text of the locale is plain.
+        previewLoading:
+          config.previewLoading || escapeHtml(locale['code.previewLoading']),
+      })
+
       ctx.inject(CodeMirrorThemeCtx, theme)
       ctx.use(CodeMirrorThemeCtx).on((theme) => {
         ctx.update(codeBlockConfig.key, (prev) => ({
@@ -119,13 +135,8 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
         expandIcon: config.expandIcon || chevronDownIcon,
         searchIcon: config.searchIcon || searchIcon,
         clearSearchIcon: config.clearSearchIcon || clearIcon,
-        searchPlaceholder:
-          config.searchPlaceholder || locale['code.searchLanguage'],
-        copyText: config.copyText || locale['code.copy'],
         copyIcon: config.copyIcon || copyIcon,
         onCopy: config.onCopy || (() => {}),
-        noResultText: config.noResultText || locale['code.noResult'],
-        noLanguageText: config.noLanguageText || locale['code.noLanguage'],
         renderLanguage: config.renderLanguage || defaultConfig.renderLanguage,
         renderPreview: config.renderPreview || defaultConfig.renderPreview,
         previewToggleButton: (previewOnlyMode) => {
@@ -136,16 +147,22 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
             config.previewToggleText?.(previewOnlyMode) ||
             // The button takes HTML, and a text of the locale is plain.
             escapeHtml(
-              previewOnlyMode ? locale['code.edit'] : locale['code.hide']
+              useCrepeLocale(ctx)[previewOnlyMode ? 'code.edit' : 'code.hide']
             )
           return [icon, text].map((v) => v.trim()).join(' ')
         },
-        previewLabel: config.previewLabel || locale['code.preview'],
-        previewLoading:
-          config.previewLoading || escapeHtml(locale['code.previewLoading']),
         previewOnlyByDefault:
           config.previewOnlyByDefault ?? defaultConfig.previewOnlyByDefault,
+        ...texts(useCrepeLocale(ctx)),
       }))
+      // Only the texts are set again, so the theme and what the host has
+      // set on the config since then stay.
+      onCrepeLocale(ctx, (locale) => {
+        ctx.update(codeBlockConfig.key, (prev) => ({
+          ...prev,
+          ...texts(locale),
+        }))
+      })
     })
     .use(codeBlockComponent)
 }

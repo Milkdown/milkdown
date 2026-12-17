@@ -1,4 +1,5 @@
 import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+import type { EditorProps, EditorView } from '@milkdown/kit/prose/view'
 
 import { imageBlockConfig } from '@milkdown/kit/component/image-block'
 import {
@@ -38,6 +39,8 @@ import { withMeta } from '../utils'
 import { focusSelection } from './focus-selection'
 import { type CrepeLocale, LocaleCtx, resolveLocale } from './locale'
 import { CrepeCtx, FeaturesCtx, TabIndentCtx, useCrepeFeatures } from './slice'
+
+type NodeViews = NonNullable<EditorProps['nodeViews']>
 
 /// The crepe builder configuration.
 export interface CrepeBuilderConfig {
@@ -80,7 +83,8 @@ export interface CrepeBuilderConfig {
   /// The texts of the UI, by key, for localization. A key that is not
   /// given keeps its English text, so a locale can be partial. See
   /// `defaultLocale` for the keys. An option of a feature that sets one
-  /// of these texts, such as `boldLabel`, wins over the locale.
+  /// of these texts, such as `boldLabel`, wins over the locale. Use
+  /// `setLocale` to change the texts later.
   locale?: Partial<CrepeLocale>
 }
 
@@ -95,6 +99,21 @@ export class CrepeBuilder {
 
   /// @internal
   #editable = true
+
+  /// @internal
+  /// The texts of the UI. Each creation starts with them.
+  #locale: CrepeLocale
+
+  /// @internal
+  /// Whether the creation that is running has injected its locale.
+  #localeInjected = false
+
+  /// @internal
+  /// The node view that each constructor of `setLocale` calls. A view
+  /// can get a constructor from elsewhere at any time, so what is wrapped
+  /// is read from the view at each redraw, and this map tells a wrapper
+  /// of ours from a constructor of the host.
+  #wrappedNodeViews = new WeakMap<NodeViews[string], NodeViews[string]>()
 
   /// @internal
   /// The markdown that was set while a creation was running, before its
@@ -204,6 +223,7 @@ export class CrepeBuilder {
       }
       return () => {
         this.#viewReady = false
+        this.#localeInjected = false
         this.#tracked = false
         if (this.#listenerManager === manager) this.#listenerManager = null
       }
@@ -224,6 +244,7 @@ export class CrepeBuilder {
     this.#rootElement =
       (typeof root === 'string' ? document.querySelector(root) : root) ??
       document.body
+    this.#locale = resolveLocale(locale)
     withMeta(this.#trackCreation, {
       displayName: 'TrackCreation',
       group: 'Crepe',
@@ -233,7 +254,8 @@ export class CrepeBuilder {
         ctx.inject(CrepeCtx, this)
         ctx.inject(FeaturesCtx, [])
         ctx.inject(TabIndentCtx, tabIndent)
-        ctx.inject(LocaleCtx, resolveLocale(locale))
+        ctx.inject(LocaleCtx, this.#locale)
+        this.#localeInjected = true
       })
       .config((ctx) => {
         ctx.set(rootCtx, this.#rootElement)
@@ -388,6 +410,47 @@ export class CrepeBuilder {
       }
     })
     return this
+  }
+
+  /// Set the texts of the UI, by key. It takes what the `locale` option
+  /// takes: a key that is not given gets its English text, also when
+  /// the locale before had a text for it.
+  ///
+  /// It can be called at any time. After the editor is created, the UI
+  /// shows the new texts right away: the menus and the tooltips are made
+  /// again, and so are the views of the nodes, such as the code blocks
+  /// and the images. A menu or a tooltip that is open closes.
+  ///
+  /// An option of a feature that sets a text, such as `boldLabel`, still
+  /// wins over the locale.
+  setLocale = (locale: Partial<CrepeLocale>) => {
+    this.#locale = resolveLocale(locale)
+    const { ctx, status } = this.#editor
+    const created = status === EditorStatus.Created
+    const creating = status === EditorStatus.OnCreate
+    // Without an editor, the next creation starts with the locale. So
+    // does a creation whose config has not run yet: the slice that is
+    // there then is the one of the editor before it.
+    if (!created && !(creating && this.#localeInjected)) return this
+    ctx.set(LocaleCtx, this.#locale)
+    if (created || this.#viewReady)
+      this.#redrawNodeViews(ctx.get(editorViewCtx))
+    return this
+  }
+
+  /// @internal
+  /// A node view reads its texts when it is made. ProseMirror draws the
+  /// document again when the node views of the view are not the ones it
+  /// had, so each one is put in a function of its own.
+  readonly #redrawNodeViews = (view: EditorView) => {
+    const nodeViews: NodeViews = {}
+    Object.entries(view.props.nodeViews ?? {}).forEach(([name, current]) => {
+      const create = this.#wrappedNodeViews.get(current) ?? current
+      const wrapper: NodeViews[string] = (...args) => create(...args)
+      this.#wrappedNodeViews.set(wrapper, create)
+      nodeViews[name] = wrapper
+    })
+    view.setProps({ nodeViews })
   }
 
   /// Get the markdown content of the editor.

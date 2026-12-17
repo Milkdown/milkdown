@@ -1,6 +1,7 @@
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark, linkSchema } from '@milkdown/preset-commonmark'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import { linkTooltipAPI, linkTooltipConfig, linkTooltipPlugin } from '..'
 import { LinkPreviewTooltip } from '../preview/preview-view'
@@ -123,6 +124,25 @@ describe('LinkPreviewTooltip', () => {
     view.dispatch(view.state.tr.insertText('XY', 1))
     preview.update(view, beforeInsert)
     expect(content.dataset.show).toBe('false')
+
+    preview.destroy()
+  })
+
+  it('takes a change of the config while it is open', async () => {
+    const { preview, content, mark } = await createPreview()
+    preview.show(mark, 1, 5, new DOMRect())
+    const edit = () =>
+      content.querySelector('.link-edit-button')?.getAttribute('aria-label')
+    expect(edit()).toBe('Edit link')
+
+    editors[0]!.ctx.update(linkTooltipConfig.key, (prev) => ({
+      ...prev,
+      editLabel: 'Custom edit label',
+    }))
+    await nextTick()
+
+    expect(edit()).toBe('Custom edit label')
+    expect(content.dataset.show).toBe('true')
 
     preview.destroy()
   })
