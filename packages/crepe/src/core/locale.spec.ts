@@ -510,6 +510,47 @@ describe('AI suggestions', () => {
       'Translate…',
     ])
   })
+
+  test('goes back to the main list when the open submenu is built away', async () => {
+    let withoutTone = false
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider,
+          buildAISuggestions: (builder) => {
+            if (withoutTone) builder.removeItem('tone')
+          },
+        },
+      },
+    })
+    await nextTick()
+    const option = (text: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.milkdown-ai-instruction [role="option"]'
+        )
+      ).find((option) => option.textContent?.trim() === text)!
+    option('Change tone…').click()
+    await nextTick()
+    expect(options()).toContain('Professional')
+
+    // The labels change and the submenu is still there: it stays open.
+    crepe.setLocale({ 'ai.tone.professional': 'Business' })
+    await nextTick()
+    expect(options()).toContain('Business')
+
+    withoutTone = true
+    crepe.setLocale({})
+    await nextTick()
+    expect(options()).toEqual([
+      'Improve writing',
+      'Fix grammar & spelling',
+      'Make shorter',
+      'Make longer',
+      'Translate…',
+    ])
+  })
 })
 
 describe('applyDefaultSuggestions', () => {

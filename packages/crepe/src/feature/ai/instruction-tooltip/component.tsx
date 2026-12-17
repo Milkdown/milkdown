@@ -187,6 +187,17 @@ export const AIInstructionInput = defineComponent<AIInstructionInputProps>({
       focusInput()
     }
 
+    // The suggestions are built again when the locale changes, and the
+    // host can build a list without the submenu that is open. The list
+    // would be empty then, with no way back for a pointer.
+    watch(
+      () =>
+        view.value.kind === 'submenu' && !suggestions.submenus[view.value.id],
+      (gone) => {
+        if (gone) exitSubmenu()
+      }
+    )
+
     const runItem = (item: DisplayItem) => {
       if (item.hasSubmenu) {
         enterSubmenu(item.id)
