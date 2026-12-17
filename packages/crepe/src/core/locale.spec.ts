@@ -1,0 +1,196 @@
+import '@testing-library/jest-dom/vitest'
+import { codeBlockConfig } from '@milkdown/kit/component/code-block'
+import { diffComponentConfig } from '@milkdown/kit/component/diff'
+import { imageBlockConfig } from '@milkdown/kit/component/image-block'
+import { inlineImageConfig } from '@milkdown/kit/component/image-inline'
+import { linkTooltipConfig } from '@milkdown/kit/component/link-tooltip'
+import { tableBlockConfig } from '@milkdown/kit/component/table-block'
+import { describe, expect, test } from 'vitest'
+import { nextTick } from 'vue'
+
+import { createCrepe } from '../__test__/create-crepe'
+import { CrepeFeature } from '../feature'
+import { getGroups as getSlashGroups } from '../feature/block-edit/menu/config'
+import { placeholderConfig } from '../feature/placeholder'
+import { type CrepeLocale, defaultLocale, resolveLocale } from './locale'
+import { useCrepeLocale } from './slice'
+
+/// A locale that words every key as the key in brackets, so a text
+/// tells which key it came from.
+const marked = Object.fromEntries(
+  Object.keys(defaultLocale).map((key) => [key, `[${key}]`])
+) as CrepeLocale
+
+async function create(config: Parameters<typeof createCrepe>[0] = {}) {
+  const crepe = createCrepe({
+    ...config,
+    features: { [CrepeFeature.TopBar]: true, ...config.features },
+  })
+  await crepe.create()
+  await nextTick()
+  return crepe
+}
+
+describe('resolveLocale', () => {
+  test('keeps the English text of a key that is left out or undefined', () => {
+    const locale = resolveLocale({
+      'format.bold': 'Fett',
+      'format.italic': undefined,
+    })
+
+    expect(locale['format.bold']).toBe('Fett')
+    expect(locale['format.italic']).toBe('Italic')
+    expect(locale['format.link']).toBe('Link')
+  })
+
+  test('does not change the default locale', () => {
+    resolveLocale({ 'format.bold': 'Fett' })
+
+    expect(defaultLocale['format.bold']).toBe('Bold')
+  })
+})
+
+describe('locale', () => {
+  test('is English when no locale is given', async () => {
+    const crepe = await create()
+
+    expect(useCrepeLocale(crepe.editor.ctx)).toEqual(defaultLocale)
+  })
+
+  test('each editor has its own locale', async () => {
+    const german = await create({ locale: { 'format.bold': 'Fett' } })
+    const english = await create()
+
+    expect(useCrepeLocale(german.editor.ctx)['format.bold']).toBe('Fett')
+    expect(useCrepeLocale(english.editor.ctx)['format.bold']).toBe('Bold')
+  })
+
+  test('words the configs of the components', async () => {
+    const { ctx } = (await create({ locale: marked })).editor
+
+    const link = ctx.get(linkTooltipConfig.key)
+    expect(link.inputPlaceholder).toBe('[link.placeholder]')
+    expect(link.copyLabel).toBe('[link.copy]')
+    expect(link.editLabel).toBe('[link.edit]')
+    expect(link.removeLabel).toBe('[link.remove]')
+    expect(link.confirmLabel).toBe('[common.confirm]')
+
+    const inlineImage = ctx.get(inlineImageConfig.key)
+    expect(inlineImage.uploadButton).toBe('[image.upload]')
+    expect(inlineImage.uploadPlaceholderText).toBe('[image.pasteLink]')
+
+    const image = ctx.get(imageBlockConfig.key)
+    expect(image.uploadButton).toBe('[image.uploadFile]')
+    expect(image.uploadPlaceholderText).toBe('[image.pasteLink]')
+    expect(image.captionPlaceholderText).toBe('[image.caption]')
+    expect(image.confirmButton).toBe('[common.confirm]')
+
+    const code = ctx.get(codeBlockConfig.key)
+    expect(code.searchPlaceholder).toBe('[code.searchLanguage]')
+    expect(code.noResultText).toBe('[code.noResult]')
+    expect(code.noLanguageText).toBe('[code.noLanguage]')
+    expect(code.copyText).toBe('[code.copy]')
+    expect(code.previewLabel).toBe('[code.preview]')
+    expect(code.previewLoading).toBe('[code.previewLoading]')
+    expect(code.previewToggleButton(true)).toContain('[code.edit]')
+    expect(code.previewToggleButton(false)).toContain('[code.hide]')
+
+    const { renderLabel } = ctx.get(tableBlockConfig.key)
+    expect(renderLabel?.('add_row')).toBe('[table.addRow]')
+    expect(renderLabel?.('add_col')).toBe('[table.addColumn]')
+    expect(renderLabel?.('delete_row')).toBe('[table.deleteRow]')
+    expect(renderLabel?.('delete_col')).toBe('[table.deleteColumn]')
+    expect(renderLabel?.('align_col_left')).toBe('[table.alignLeft]')
+    expect(renderLabel?.('align_col_center')).toBe('[table.alignCenter]')
+    expect(renderLabel?.('align_col_right')).toBe('[table.alignRight]')
+
+    expect(ctx.get(placeholderConfig.key).text).toBe('[placeholder.text]')
+  })
+
+  test('words the slash menu', async () => {
+    const { ctx } = (await create({ locale: marked })).editor
+    const { groups } = getSlashGroups(undefined, undefined, ctx)
+
+    expect(groups.map((group) => group.label)).toEqual([
+      '[slashMenu.textGroup]',
+      '[slashMenu.listGroup]',
+      '[slashMenu.advancedGroup]',
+    ])
+    expect(groups.flatMap((group) => group.items.map((item) => item.label)))
+      .toMatchInlineSnapshot(`
+        [
+          "[slashMenu.text]",
+          "[block.heading1]",
+          "[block.heading2]",
+          "[block.heading3]",
+          "[block.heading4]",
+          "[block.heading5]",
+          "[block.heading6]",
+          "[block.quote]",
+          "[block.divider]",
+          "[slashMenu.bulletList]",
+          "[slashMenu.orderedList]",
+          "[slashMenu.taskList]",
+          "[block.image]",
+          "[slashMenu.codeBlock]",
+          "[block.table]",
+          "[slashMenu.math]",
+        ]
+      `)
+  })
+
+  test('words the top bar, the heading selector included', async () => {
+    const crepe = await create({ locale: marked })
+    const topBar = document.querySelector('.milkdown-top-bar')!
+    const names = Array.from(topBar.querySelectorAll('[aria-label]')).map(
+      (button) => button.getAttribute('aria-label')
+    )
+
+    expect(names).toEqual(
+      expect.arrayContaining([
+        '[format.bold]',
+        '[format.inlineCode]',
+        '[block.bulletList]',
+        '[format.link]',
+        '[block.codeBlock]',
+        '[block.mathBlock]',
+        '[block.divider]',
+      ])
+    )
+    expect(topBar.textContent).toContain('[block.paragraph]')
+    await crepe.destroy()
+  })
+
+  test('words the diff of the AI feature', async () => {
+    const crepe = await create({
+      locale: marked,
+      features: { [CrepeFeature.AI]: true },
+    })
+    const diff = crepe.editor.ctx.get(diffComponentConfig.key)
+
+    expect(diff.acceptLabel).toBe('[ai.accept]')
+    expect(diff.rejectLabel).toBe('[ai.reject]')
+  })
+
+  test('an option of a feature wins over the locale', async () => {
+    const crepe = await create({
+      locale: marked,
+      featureConfigs: {
+        [CrepeFeature.LinkTooltip]: { inputPlaceholder: 'URL' },
+        [CrepeFeature.Placeholder]: { text: 'Write' },
+        [CrepeFeature.BlockEdit]: { textGroup: { h1: { label: 'Title' } } },
+      },
+    })
+    const { ctx } = crepe.editor
+
+    expect(ctx.get(linkTooltipConfig.key).inputPlaceholder).toBe('URL')
+    expect(ctx.get(linkTooltipConfig.key).copyLabel).toBe('[link.copy]')
+    expect(ctx.get(placeholderConfig.key).text).toBe('Write')
+    const { groups } = getSlashGroups(
+      undefined,
+      { textGroup: { h1: { label: 'Title' } } },
+      ctx
+    )
+    expect(groups[0]?.items[1]?.label).toBe('Title')
+  })
+})

@@ -23,11 +23,11 @@ function expectedShortcut(raw: string) {
 type Config = Parameters<typeof getGroups>[0]
 type Ctx = Parameters<typeof getGroups>[1]
 
-function itemsOf(config?: Config, ctx?: Ctx) {
+function itemsOf(config: Config, ctx: Ctx) {
   return getGroups(config, ctx).flatMap((group) => group.items)
 }
 
-function itemByKey(key: string, config?: Config, ctx?: Ctx) {
+function itemByKey(key: string, config: Config, ctx: Ctx) {
   const item = itemsOf(config, ctx).find((candidate) => candidate.key === key)
   if (!item) throw new Error(`No toolbar item with key ${key}`)
   return item as ToolbarItem & { key: string }
@@ -57,25 +57,42 @@ async function ctxWithAI() {
 }
 
 describe('toolbar item labels', () => {
-  test('every built-in item ships an accessible name', () => {
+  test('every built-in item ships an accessible name', async () => {
     // Without a label the button exposes no name, because its only child
     // is an SVG. A missing label is an accessibility regression.
-    for (const item of itemsOf()) {
+    const ctx = await ctxWithLatex()
+    for (const item of itemsOf(undefined, ctx)) {
       expect(item.label, `item ${item.key} has no label`).toBeTruthy()
     }
   })
 
-  test('labels default to English', () => {
-    expect(itemByKey('bold').label).toBe('Bold')
-    expect(itemByKey('italic').label).toBe('Italic')
-    expect(itemByKey('strikethrough').label).toBe('Strikethrough')
-    expect(itemByKey('code').label).toBe('Inline code')
-    expect(itemByKey('link').label).toBe('Link')
+  test('labels default to English', async () => {
+    const ctx = await ctxWithLatex()
+    expect(itemByKey('bold', undefined, ctx).label).toBe('Bold')
+    expect(itemByKey('italic', undefined, ctx).label).toBe('Italic')
+    expect(itemByKey('strikethrough', undefined, ctx).label).toBe(
+      'Strikethrough'
+    )
+    expect(itemByKey('code', undefined, ctx).label).toBe('Inline code')
+    expect(itemByKey('link', undefined, ctx).label).toBe('Link')
   })
 
-  test('config overrides a label for localization', () => {
-    expect(itemByKey('bold', { boldLabel: 'Fett' }).label).toBe('Fett')
-    expect(itemByKey('link', { linkLabel: 'Enlace' }).label).toBe('Enlace')
+  test('config overrides a label for localization', async () => {
+    const ctx = await ctxWithLatex()
+    expect(itemByKey('bold', { boldLabel: 'Fett' }, ctx).label).toBe('Fett')
+    expect(itemByKey('link', { linkLabel: 'Enlace' }, ctx).label).toBe('Enlace')
+  })
+
+  test('the locale words the labels, and an option of the feature wins', async () => {
+    const crepe = createCrepe({
+      locale: { 'format.bold': 'Fett', 'format.link': 'Verknüpfung' },
+    })
+    await crepe.create()
+    const { ctx } = crepe.editor
+
+    expect(itemByKey('bold', undefined, ctx).label).toBe('Fett')
+    expect(itemByKey('italic', undefined, ctx).label).toBe('Italic')
+    expect(itemByKey('link', { linkLabel: 'Enlace' }, ctx).label).toBe('Enlace')
   })
 
   describe('conditionally rendered items', () => {
@@ -108,15 +125,6 @@ describe('toolbar item labels', () => {
 })
 
 describe('toolbar item shortcuts', () => {
-  test('without a ctx there is no binding to read, so none is derived', () => {
-    // The keymap slices live on the editor ctx; getGroups is also called
-    // ctx-less (e.g. to inspect labels), and then it advertises no shortcut.
-    for (const item of itemsOf()) {
-      expect(item.shortcut).toBeUndefined()
-      expect(item.ariaKeyshortcuts).toBeUndefined()
-    }
-  })
-
   test('built-in items derive their shortcut from the keymap', async () => {
     const ctx = await ctxWithLatex()
     const bold = itemByKey('bold', undefined, ctx)
@@ -221,21 +229,25 @@ describe('toolbar item shortcuts', () => {
     }
   })
 
-  test('display glyphs and the ARIA value are carried separately', () => {
+  test('display glyphs and the ARIA value are carried separately', async () => {
     // A macOS user reads `⌘⇧H`, which is invalid in
     // `aria-keyshortcuts`. That gap is why the two fields exist.
-    const items = itemsOf({
-      buildToolbar: (builder) => {
-        builder.addGroup('custom', 'Custom').addItem('highlight', {
-          icon: '<svg />',
-          label: 'Highlight',
-          shortcut: '⌘⇧H',
-          ariaKeyshortcuts: 'Meta+Shift+H',
-          active: () => false,
-          onRun: () => {},
-        })
+    const ctx = await ctxWithLatex()
+    const items = itemsOf(
+      {
+        buildToolbar: (builder) => {
+          builder.addGroup('custom', 'Custom').addItem('highlight', {
+            icon: '<svg />',
+            label: 'Highlight',
+            shortcut: '⌘⇧H',
+            ariaKeyshortcuts: 'Meta+Shift+H',
+            active: () => false,
+            onRun: () => {},
+          })
+        },
       },
-    })
+      ctx
+    )
 
     const highlight = items.find((item) => item.key === 'highlight')
     expect(highlight?.label).toBe('Highlight')

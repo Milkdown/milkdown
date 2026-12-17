@@ -6,7 +6,7 @@ import {
 
 import type { DefineFeature } from '../shared'
 
-import { crepeFeatureConfig } from '../../core/slice'
+import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import { copyIcon, editIcon, removeIcon, confirmIcon } from '../../icons'
 import { CrepeFeature } from '../index'
 
@@ -35,17 +35,19 @@ export const linkTooltip: DefineFeature<LinkTooltipFeatureConfig> = (
     .config(crepeFeatureConfig(CrepeFeature.LinkTooltip))
     .config(configureLinkTooltip)
     .config((ctx) => {
+      const locale = useCrepeLocale(ctx)
       ctx.update(linkTooltipConfig.key, (prev) => ({
         ...prev,
         linkIcon: config?.linkIcon ?? copyIcon,
         editButton: config?.editButton ?? editIcon,
         removeButton: config?.removeButton ?? removeIcon,
         confirmButton: config?.confirmButton ?? confirmIcon,
-        inputPlaceholder: config?.inputPlaceholder ?? 'Paste link...',
-        copyLabel: config?.copyLabel ?? prev.copyLabel,
-        editLabel: config?.editLabel ?? prev.editLabel,
-        removeLabel: config?.removeLabel ?? prev.removeLabel,
-        confirmLabel: config?.confirmLabel ?? prev.confirmLabel,
+        inputPlaceholder:
+          config?.inputPlaceholder ?? locale['link.placeholder'],
+        copyLabel: config?.copyLabel ?? locale['link.copy'],
+        editLabel: config?.editLabel ?? locale['link.edit'],
+        removeLabel: config?.removeLabel ?? locale['link.remove'],
+        confirmLabel: config?.confirmLabel ?? locale['common.confirm'],
         onCopyLink: config?.onCopyLink ?? (() => {}),
       }))
     })

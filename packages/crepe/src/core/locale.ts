@@ -1,0 +1,127 @@
+import { createSlice } from '@milkdown/kit/ctx'
+
+/// The English texts of Crepe, by key. They are the defaults of every
+/// text of the UI. A key names what the text says, not the feature that
+/// shows it: the toolbar and the top bar both read `format.bold`.
+export const defaultLocale = {
+  'common.confirm': 'Confirm',
+
+  'placeholder.text': 'Please enter...',
+
+  // The marks, in the toolbar and the top bar.
+  'format.bold': 'Bold',
+  'format.italic': 'Italic',
+  'format.strikethrough': 'Strikethrough',
+  'format.inlineCode': 'Inline code',
+  'format.inlineMath': 'Inline math',
+  'format.link': 'Link',
+
+  // The blocks, in the top bar and the slash menu.
+  'block.paragraph': 'Paragraph',
+  'block.heading1': 'Heading 1',
+  'block.heading2': 'Heading 2',
+  'block.heading3': 'Heading 3',
+  'block.heading4': 'Heading 4',
+  'block.heading5': 'Heading 5',
+  'block.heading6': 'Heading 6',
+  'block.quote': 'Quote',
+  'block.divider': 'Divider',
+  'block.bulletList': 'Bullet list',
+  'block.orderedList': 'Ordered list',
+  'block.taskList': 'Task list',
+  'block.image': 'Image',
+  'block.table': 'Table',
+  'block.codeBlock': 'Code block',
+  'block.mathBlock': 'Math block',
+
+  // The groups of the slash menu, and the items that it words in its
+  // own way.
+  'slashMenu.textGroup': 'Text',
+  'slashMenu.listGroup': 'List',
+  'slashMenu.advancedGroup': 'Advanced',
+  'slashMenu.componentGroup': 'Components',
+  'slashMenu.text': 'Text',
+  'slashMenu.bulletList': 'Bullet List',
+  'slashMenu.orderedList': 'Ordered List',
+  'slashMenu.taskList': 'Task List',
+  'slashMenu.codeBlock': 'Code',
+  'slashMenu.math': 'Math',
+
+  'blockHandle.add': 'Add block',
+
+  'link.placeholder': 'Paste link...',
+  'link.copy': 'Copy link',
+  'link.edit': 'Edit link',
+  'link.remove': 'Remove link',
+
+  'image.upload': 'Upload',
+  'image.uploadFile': 'Upload file',
+  'image.pasteLink': 'or paste link',
+  'image.caption': 'Write Image Caption',
+
+  'code.searchLanguage': 'Search language',
+  'code.noResult': 'No result',
+  'code.noLanguage': 'Text',
+  'code.copy': 'Copy',
+  'code.edit': 'Edit',
+  'code.hide': 'Hide',
+  'code.preview': 'Preview',
+  'code.previewLoading': 'Loading...',
+
+  'table.addRow': 'Add row',
+  'table.addColumn': 'Add column',
+  'table.deleteRow': 'Delete row',
+  'table.deleteColumn': 'Delete column',
+  'table.alignLeft': 'Align column left',
+  'table.alignCenter': 'Align column center',
+  'table.alignRight': 'Align column right',
+
+  'ai.ask': 'Ask AI',
+  'ai.instructionPlaceholder': 'Tell AI what to do with the selection…',
+  'ai.suggestionsHeader': 'SUGGESTIONS',
+  'ai.sendAsPromptHeader': 'SEND AS PROMPT',
+  'ai.sendAsPrompt': 'Ask AI:',
+  'ai.submit': 'Send prompt',
+  'ai.listbox': 'AI suggestions',
+  'ai.generating': 'Generating',
+  'ai.cancelHint': 'Esc to cancel',
+  'ai.accept': 'Accept',
+  'ai.reject': 'Reject',
+  'ai.retry': 'Retry',
+  'ai.acceptAll': 'Accept all',
+  'ai.rejectAll': 'Reject all',
+
+  'mdx.editProps': 'Edit props',
+  'mdx.invalidExpression': 'This expression is not valid.',
+  'mdx.misplacedValue': 'This value does not fit where the element is.',
+  'mdx.requiredProp': 'This prop is required.',
+  'mdx.typeMismatch':
+    'This value does not fit the type. It is kept as written.',
+  'mdx.esm': 'import / export',
+  'mdx.expression': 'Expression',
+  'mdx.invalid': 'Invalid MDX',
+}
+
+/// The texts of Crepe, by key. See `defaultLocale` for the keys.
+export type CrepeLocale = typeof defaultLocale
+
+/// @internal
+/// The texts of the editor: `defaultLocale` with the texts of
+/// `CrepeBuilderConfig.locale` over it.
+/// ⚠️ Call `useCrepeLocale` to read it. A feature that imports this slice
+/// would carry a copy of the English texts in its bundle entry.
+export const LocaleCtx = createSlice(
+  { ...defaultLocale } as CrepeLocale,
+  'CrepeLocaleCtx'
+)
+
+/// @internal
+/// Put the texts that `locale` gives over the English ones. A key that
+/// is `undefined` keeps its English text.
+export function resolveLocale(locale: Partial<CrepeLocale> = {}): CrepeLocale {
+  const resolved: Record<string, string> = { ...defaultLocale }
+  Object.entries(locale).forEach(([key, value]) => {
+    if (value !== undefined) resolved[key] = value
+  })
+  return resolved as CrepeLocale
+}

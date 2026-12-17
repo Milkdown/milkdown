@@ -8,7 +8,7 @@ import { $ctx, $prose } from '@milkdown/kit/utils'
 
 import type { DefineFeature } from '../shared'
 
-import { crepeFeatureConfig, useCrepe } from '../../core/slice'
+import { crepeFeatureConfig, useCrepe, useCrepeLocale } from '../../core/slice'
 import { isInCodeBlock, isInList, withMeta } from '../../utils'
 import { CrepeFeature } from '../index'
 
@@ -94,14 +94,13 @@ export const placeholder: DefineFeature<PlaceholderFeatureConfig> = (
   editor
     .config(crepeFeatureConfig(CrepeFeature.Placeholder))
     .config((ctx) => {
-      if (config) {
-        ctx.update(placeholderConfig.key, (prev) => {
-          return {
-            ...prev,
-            ...config,
-          }
-        })
-      }
+      ctx.update(placeholderConfig.key, (prev) => {
+        return {
+          ...prev,
+          ...config,
+          text: config?.text ?? useCrepeLocale(ctx)['placeholder.text'],
+        }
+      })
     })
     .use(placeholderPlugin)
     .use(placeholderConfig)

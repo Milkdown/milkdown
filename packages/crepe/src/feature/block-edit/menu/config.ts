@@ -27,7 +27,7 @@ import { TextSelection } from '@milkdown/kit/prose/state'
 import type { BlockEditFeatureConfig } from '../index'
 import type { SlashMenuItem } from './utils'
 
-import { useCrepeFeatures } from '../../../core/slice'
+import { useCrepeFeatures, useCrepeLocale } from '../../../core/slice'
 import { CrepeFeature } from '../../../feature'
 import {
   bulletListIcon,
@@ -74,25 +74,26 @@ function moveCursorAfter(ctx: Ctx, start: number) {
 }
 
 export function getGroups(
-  filter?: string,
-  config?: BlockEditFeatureConfig,
-  ctx?: Ctx
+  filter: string | undefined,
+  config: BlockEditFeatureConfig | undefined,
+  ctx: Ctx
 ) {
-  const flags = ctx && useCrepeFeatures(ctx).get()
-  const isLatexEnabled = flags?.includes(CrepeFeature.Latex)
-  const isImageBlockEnabled = flags?.includes(CrepeFeature.ImageBlock)
-  const isTableEnabled = flags?.includes(CrepeFeature.Table)
-  const isMdxEnabled = flags?.includes(CrepeFeature.Mdx)
+  const locale = useCrepeLocale(ctx)
+  const flags = useCrepeFeatures(ctx).get()
+  const isLatexEnabled = flags.includes(CrepeFeature.Latex)
+  const isImageBlockEnabled = flags.includes(CrepeFeature.ImageBlock)
+  const isTableEnabled = flags.includes(CrepeFeature.Table)
+  const isMdxEnabled = flags.includes(CrepeFeature.Mdx)
 
   const groupBuilder = new GroupBuilder<SlashMenuItem>()
   if (config?.textGroup !== null) {
     const textGroup = groupBuilder.addGroup(
       'text',
-      config?.textGroup?.label ?? 'Text'
+      config?.textGroup?.label ?? locale['slashMenu.textGroup']
     )
     if (config?.textGroup?.text !== null) {
       textGroup.addItem('text', {
-        label: config?.textGroup?.text?.label ?? 'Text',
+        label: config?.textGroup?.text?.label ?? locale['slashMenu.text'],
         icon: config?.textGroup?.text?.icon ?? textIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -108,7 +109,7 @@ export function getGroups(
 
     if (config?.textGroup?.h1 !== null) {
       textGroup.addItem('h1', {
-        label: config?.textGroup?.h1?.label ?? 'Heading 1',
+        label: config?.textGroup?.h1?.label ?? locale['block.heading1'],
         icon: config?.textGroup?.h1?.icon ?? h1Icon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -127,7 +128,7 @@ export function getGroups(
 
     if (config?.textGroup?.h2 !== null) {
       textGroup.addItem('h2', {
-        label: config?.textGroup?.h2?.label ?? 'Heading 2',
+        label: config?.textGroup?.h2?.label ?? locale['block.heading2'],
         icon: config?.textGroup?.h2?.icon ?? h2Icon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -146,7 +147,7 @@ export function getGroups(
 
     if (config?.textGroup?.h3 !== null) {
       textGroup.addItem('h3', {
-        label: config?.textGroup?.h3?.label ?? 'Heading 3',
+        label: config?.textGroup?.h3?.label ?? locale['block.heading3'],
         icon: config?.textGroup?.h3?.icon ?? h3Icon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -165,7 +166,7 @@ export function getGroups(
 
     if (config?.textGroup?.h4 !== null) {
       textGroup.addItem('h4', {
-        label: config?.textGroup?.h4?.label ?? 'Heading 4',
+        label: config?.textGroup?.h4?.label ?? locale['block.heading4'],
         icon: config?.textGroup?.h4?.icon ?? h4Icon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -184,7 +185,7 @@ export function getGroups(
 
     if (config?.textGroup?.h5 !== null) {
       textGroup.addItem('h5', {
-        label: config?.textGroup?.h5?.label ?? 'Heading 5',
+        label: config?.textGroup?.h5?.label ?? locale['block.heading5'],
         icon: config?.textGroup?.h5?.icon ?? h5Icon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -203,7 +204,7 @@ export function getGroups(
 
     if (config?.textGroup?.h6 !== null) {
       textGroup.addItem('h6', {
-        label: config?.textGroup?.h6?.label ?? 'Heading 6',
+        label: config?.textGroup?.h6?.label ?? locale['block.heading6'],
         icon: config?.textGroup?.h6?.icon ?? h6Icon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -222,7 +223,7 @@ export function getGroups(
 
     if (config?.textGroup?.quote !== null) {
       textGroup.addItem('quote', {
-        label: config?.textGroup?.quote?.label ?? 'Quote',
+        label: config?.textGroup?.quote?.label ?? locale['block.quote'],
         icon: config?.textGroup?.quote?.icon ?? quoteIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -238,7 +239,7 @@ export function getGroups(
 
     if (config?.textGroup?.divider !== null) {
       textGroup.addItem('divider', {
-        label: config?.textGroup?.divider?.label ?? 'Divider',
+        label: config?.textGroup?.divider?.label ?? locale['block.divider'],
         icon: config?.textGroup?.divider?.icon ?? dividerIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -256,11 +257,13 @@ export function getGroups(
   if (config?.listGroup !== null) {
     const listGroup = groupBuilder.addGroup(
       'list',
-      config?.listGroup?.label ?? 'List'
+      config?.listGroup?.label ?? locale['slashMenu.listGroup']
     )
     if (config?.listGroup?.bulletList !== null) {
       listGroup.addItem('bullet-list', {
-        label: config?.listGroup?.bulletList?.label ?? 'Bullet List',
+        label:
+          config?.listGroup?.bulletList?.label ??
+          locale['slashMenu.bulletList'],
         icon: config?.listGroup?.bulletList?.icon ?? bulletListIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -276,7 +279,9 @@ export function getGroups(
 
     if (config?.listGroup?.orderedList !== null) {
       listGroup.addItem('ordered-list', {
-        label: config?.listGroup?.orderedList?.label ?? 'Ordered List',
+        label:
+          config?.listGroup?.orderedList?.label ??
+          locale['slashMenu.orderedList'],
         icon: config?.listGroup?.orderedList?.icon ?? orderedListIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -292,7 +297,8 @@ export function getGroups(
 
     if (config?.listGroup?.taskList !== null) {
       listGroup.addItem('task-list', {
-        label: config?.listGroup?.taskList?.label ?? 'Task List',
+        label:
+          config?.listGroup?.taskList?.label ?? locale['slashMenu.taskList'],
         icon: config?.listGroup?.taskList?.icon ?? todoListIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -311,12 +317,12 @@ export function getGroups(
   if (config?.advancedGroup !== null) {
     const advancedGroup = groupBuilder.addGroup(
       'advanced',
-      config?.advancedGroup?.label ?? 'Advanced'
+      config?.advancedGroup?.label ?? locale['slashMenu.advancedGroup']
     )
 
     if (config?.advancedGroup?.image !== null && isImageBlockEnabled) {
       advancedGroup.addItem('image', {
-        label: config?.advancedGroup?.image?.label ?? 'Image',
+        label: config?.advancedGroup?.image?.label ?? locale['block.image'],
         icon: config?.advancedGroup?.image?.icon ?? imageIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -332,7 +338,9 @@ export function getGroups(
 
     if (config?.advancedGroup?.codeBlock !== null) {
       advancedGroup.addItem('code', {
-        label: config?.advancedGroup?.codeBlock?.label ?? 'Code',
+        label:
+          config?.advancedGroup?.codeBlock?.label ??
+          locale['slashMenu.codeBlock'],
         icon: config?.advancedGroup?.codeBlock?.icon ?? codeIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -348,7 +356,7 @@ export function getGroups(
 
     if (config?.advancedGroup?.table !== null && isTableEnabled) {
       advancedGroup.addItem('table', {
-        label: config?.advancedGroup?.table?.label ?? 'Table',
+        label: config?.advancedGroup?.table?.label ?? locale['block.table'],
         icon: config?.advancedGroup?.table?.icon ?? tableIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -371,7 +379,7 @@ export function getGroups(
 
     if (config?.advancedGroup?.math !== null && isLatexEnabled) {
       advancedGroup.addItem('math', {
-        label: config?.advancedGroup?.math?.label ?? 'Math',
+        label: config?.advancedGroup?.math?.label ?? locale['slashMenu.math'],
         icon: config?.advancedGroup?.math?.icon ?? functionsIcon,
         onRun: (ctx) => {
           const commands = ctx.get(commandsCtx)
@@ -402,7 +410,7 @@ export function getGroups(
     if (names.length > 0) {
       const componentGroup = groupBuilder.addGroup(
         'component',
-        config?.componentGroup?.label ?? 'Components'
+        config?.componentGroup?.label ?? locale['slashMenu.componentGroup']
       )
       names.forEach((name) => {
         const spec = components[name]!

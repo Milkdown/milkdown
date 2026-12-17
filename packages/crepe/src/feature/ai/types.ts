@@ -37,11 +37,11 @@ export interface AIDiffConfig {
 export interface AIStreamingIndicatorConfig {
   /// Fallback active-form label when the current session has none set
   /// (i.e., `runAICmd` was called without a `label`).
-  /// @default DEFAULT_STREAMING_FALLBACK_LABEL
+  /// Defaults to the `ai.generating` text of the locale, `'Generating'`.
   fallbackLabel?: string
 
   /// Hint text shown after the label, suggesting how to cancel.
-  /// @default DEFAULT_STREAMING_CANCEL_HINT
+  /// Defaults to the `ai.cancelHint` text of the locale, `'Esc to cancel'`.
   cancelHint?: string
 }
 
@@ -51,13 +51,13 @@ export interface AIStreamingIndicatorConfig {
 /// shared with the instruction tooltip and overridden via the top-level
 /// `AIFeatureConfig.enterKeyIcon`.
 export interface AIDiffActionsConfig {
-  /// @default DEFAULT_DIFF_ACTIONS_RETRY_LABEL
+  /// Defaults to the `ai.retry` text of the locale, `'Retry'`.
   retryLabel?: string
 
-  /// @default DEFAULT_DIFF_ACTIONS_REJECT_ALL_LABEL
+  /// Defaults to the `ai.rejectAll` text of the locale, `'Reject all'`.
   rejectAllLabel?: string
 
-  /// @default DEFAULT_DIFF_ACTIONS_ACCEPT_ALL_LABEL
+  /// Defaults to the `ai.acceptAll` text of the locale, `'Accept all'`.
   acceptAllLabel?: string
 
   /// Icon for the Retry button. Default: refresh icon.
@@ -109,30 +109,30 @@ export interface AIFeatureConfig {
   aiIcon?: string
 
   /// Placeholder text for the AI instruction input on the main view.
-  /// @default DEFAULT_INSTRUCTION_PLACEHOLDER
+  /// Defaults to the `ai.instructionPlaceholder` text of the locale.
   instructionPlaceholder?: string
 
   /// Label for the suggestions section header.
-  /// @default DEFAULT_SUGGESTIONS_HEADER_LABEL
+  /// Defaults to the `ai.suggestionsHeader` text of the locale, `'SUGGESTIONS'`.
   suggestionsHeaderLabel?: string
 
   /// Label for the free-text prompt section header.
-  /// @default DEFAULT_SEND_AS_PROMPT_HEADER_LABEL
+  /// Defaults to the `ai.sendAsPromptHeader` text of the locale, `'SEND AS PROMPT'`.
   sendAsPromptHeaderLabel?: string
 
   /// Prefix text for the free-text prompt entry, before the quoted input.
-  /// @default DEFAULT_SEND_AS_PROMPT_LABEL
+  /// Defaults to the `ai.sendAsPrompt` text of the locale, `'Ask AI:'`.
   sendAsPromptLabel?: string
 
   /// Accessible name for the round submit button in the input pill.
   /// Surfaced as `aria-label` so screen readers don't announce the
   /// icon-only button as "unlabeled".
-  /// @default DEFAULT_SUBMIT_BUTTON_LABEL
+  /// Defaults to the `ai.submit` text of the locale, `'Send prompt'`.
   submitButtonLabel?: string
 
   /// Accessible name announced for the suggestion list (`role="listbox"`)
   /// inside the palette. Localize alongside the other strings.
-  /// @default DEFAULT_LISTBOX_LABEL
+  /// Defaults to the `ai.listbox` text of the locale, `'AI suggestions'`.
   listboxLabel?: string
 
   /// Icon for the round submit button in the input pill.

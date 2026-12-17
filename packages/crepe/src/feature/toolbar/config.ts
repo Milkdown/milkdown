@@ -23,7 +23,7 @@ import type { ToolbarFeatureConfig } from '.'
 import type { KeymapRef } from '../../utils/keyboard-shortcut'
 
 import { CrepeFeature } from '..'
-import { useCrepeFeatures } from '../../core/slice'
+import { useCrepeFeatures, useCrepeLocale } from '../../core/slice'
 import {
   aiIcon,
   boldIcon,
@@ -71,14 +71,15 @@ export type ToolbarItem = {
   keymap?: KeymapRef
 }
 
-export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
+export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
+  const locale = useCrepeLocale(ctx)
   const groupBuilder = new GroupBuilder<ToolbarItem>()
 
   groupBuilder
     .addGroup('formatting', 'Formatting')
     .addItem('bold', {
       icon: config?.boldIcon ?? boldIcon,
-      label: config?.boldLabel ?? 'Bold',
+      label: config?.boldLabel ?? locale['format.bold'],
       keymap: keymapRef(strongKeymap.key, 'ToggleBold'),
       active: (ctx) => getGfmFormat(ctx).strong,
       onRun: (ctx) => {
@@ -88,7 +89,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('italic', {
       icon: config?.italicIcon ?? italicIcon,
-      label: config?.italicLabel ?? 'Italic',
+      label: config?.italicLabel ?? locale['format.italic'],
       keymap: keymapRef(emphasisKeymap.key, 'ToggleEmphasis'),
       active: (ctx) => getGfmFormat(ctx).emphasis,
       onRun: (ctx) => {
@@ -98,7 +99,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
     })
     .addItem('strikethrough', {
       icon: config?.strikethroughIcon ?? strikethroughIcon,
-      label: config?.strikethroughLabel ?? 'Strikethrough',
+      label: config?.strikethroughLabel ?? locale['format.strikethrough'],
       keymap: keymapRef(strikethroughKeymap.key, 'ToggleStrikethrough'),
       active: (ctx) => getGfmFormat(ctx).strikethrough,
       onRun: (ctx) => {
@@ -110,7 +111,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
   const functionGroup = groupBuilder.addGroup('function', 'Function')
   functionGroup.addItem('code', {
     icon: config?.codeIcon ?? codeIcon,
-    label: config?.codeLabel ?? 'Inline code',
+    label: config?.codeLabel ?? locale['format.inlineCode'],
     keymap: keymapRef(inlineCodeKeymap.key, 'ToggleInlineCode'),
     active: (ctx) => getGfmFormat(ctx).inlineCode,
     onRun: (ctx) => {
@@ -119,12 +120,12 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
     },
   })
 
-  const flags = ctx && useCrepeFeatures(ctx).get()
-  const isLatexEnabled = flags?.includes(CrepeFeature.Latex)
+  const flags = useCrepeFeatures(ctx).get()
+  const isLatexEnabled = flags.includes(CrepeFeature.Latex)
   if (isLatexEnabled) {
     functionGroup.addItem('latex', {
       icon: config?.latexIcon ?? functionsIcon,
-      label: config?.latexLabel ?? 'Inline math',
+      label: config?.latexLabel ?? locale['format.inlineMath'],
       active: (ctx) => {
         const commands = ctx.get(commandsCtx)
         const nodeType = ctx.get(schemaCtx).nodes[mathInlineId]
@@ -138,7 +139,7 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
   }
   functionGroup.addItem('link', {
     icon: config?.linkIcon ?? linkIcon,
-    label: config?.linkLabel ?? 'Link',
+    label: config?.linkLabel ?? locale['format.link'],
     active: (ctx) =>
       isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
     onRun: (ctx) => {
@@ -153,12 +154,12 @@ export function getGroups(config?: ToolbarFeatureConfig, ctx?: Ctx) {
   // a consumer can override the toolbar entry alone and keep the tooltip
   // prefix. Only an active AI feature injects the `aiProviderConfig`
   // slice, so the flag check has to guard the lookup.
-  if (ctx && flags?.includes(CrepeFeature.AI)) {
+  if (flags.includes(CrepeFeature.AI)) {
     const aiCfg = ctx.get(aiProviderConfig.key)
     if (aiCfg.provider) {
       functionGroup.addItem('ai', {
         icon: config?.aiIcon ?? aiCfg.aiIcon ?? aiIcon,
-        label: config?.aiLabel ?? 'Ask AI',
+        label: config?.aiLabel ?? locale['ai.ask'],
         active: () => false,
         onRun: (ctx) => {
           const api = ctx.get(aiInstructionTooltipAPI.key)

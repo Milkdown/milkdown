@@ -12,14 +12,12 @@ import { $prose } from '@milkdown/kit/utils'
 
 import type { AIStreamingIndicatorConfig } from './types'
 
+import { useCrepeLocale } from '../../core/slice'
 import { withMeta } from '../../utils'
 import { abortAICmd, aiSessionCtx } from './commands'
 
 const CLASS_PREFIX = 'milkdown-ai-streaming'
 const SPINNER_PERIOD_MS = 800
-
-export const DEFAULT_STREAMING_FALLBACK_LABEL = 'Generating'
-export const DEFAULT_STREAMING_CANCEL_HINT = 'Esc to cancel'
 
 const indicatorKey = new PluginKey<DecorationSet>(
   'CREPE_AI_STREAMING_INDICATOR'
@@ -102,11 +100,11 @@ export function streamingIndicatorPlugin(
   options: StreamingIndicatorPluginOptions = {}
 ) {
   const { config } = options
-  const fallbackLabel =
-    config?.fallbackLabel ?? DEFAULT_STREAMING_FALLBACK_LABEL
-  const cancelHint = config?.cancelHint ?? DEFAULT_STREAMING_CANCEL_HINT
 
   const plugin = $prose((ctx) => {
+    const locale = useCrepeLocale(ctx)
+    const fallbackLabel = config?.fallbackLabel ?? locale['ai.generating']
+    const cancelHint = config?.cancelHint ?? locale['ai.cancelHint']
     let widget: IndicatorWidget | null = null
 
     function ensureWidget(): IndicatorWidget {

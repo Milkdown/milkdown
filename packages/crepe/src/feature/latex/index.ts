@@ -6,7 +6,11 @@ import katex from 'katex'
 import type { DefineFeature } from '../shared'
 
 import { InlineEditTooltip } from '../../components/inline-edit-tooltip/view'
-import { crepeFeatureConfig, useCrepeFeatures } from '../../core/slice'
+import {
+  crepeFeatureConfig,
+  useCrepeFeatures,
+  useCrepeLocale,
+} from '../../core/slice'
 import { CrepeFeature } from '../../feature'
 import { confirmIcon } from '../../icons'
 import { blockLatexSchema } from './block-latex'
@@ -36,6 +40,7 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
     .config(crepeFeatureConfig(CrepeFeature.Latex))
     .config(inlineMathStringifyConfig)
     .config((ctx) => {
+      const locale = useCrepeLocale(ctx)
       const flags = useCrepeFeatures(ctx).get()
       const isCodeMirrorEnabled = flags.includes(CrepeFeature.CodeMirror)
       if (!isCodeMirrorEnabled) {
@@ -59,7 +64,8 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
             nodeType: mathInlineId,
             className: 'milkdown-latex-inline-edit',
             confirmIcon: config?.inlineEditConfirm ?? confirmIcon,
-            confirmLabel: config?.inlineEditConfirmLabel ?? 'Confirm',
+            confirmLabel:
+              config?.inlineEditConfirmLabel ?? locale['common.confirm'],
           })
         },
       })

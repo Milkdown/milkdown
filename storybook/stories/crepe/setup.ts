@@ -2,7 +2,7 @@ import type { Extension } from '@codemirror/state'
 import type { AIFeatureConfig, AIProvider } from '@milkdown/crepe/feature/ai'
 import type { MdxFeatureConfig } from '@milkdown/crepe/feature/mdx'
 
-import { Crepe } from '@milkdown/crepe'
+import { Crepe, type CrepeLocale } from '@milkdown/crepe'
 import { createAnthropicProvider } from '@milkdown/crepe/llm-providers/anthropic'
 import { createOpenAIProvider } from '@milkdown/crepe/llm-providers/openai'
 import all from '@milkdown/crepe/theme/common/style.css?inline'
@@ -39,7 +39,42 @@ interface setupConfig {
   mdxConfig?: MdxFeatureConfig
 }
 
-/// Builds a Crepe instance with the common i18n / feature config used
+/// The Japanese texts of the stories. A locale can be partial: a key
+/// that is not here keeps its English text.
+const ja: Partial<CrepeLocale> = {
+  'common.confirm': '確認',
+  'link.placeholder': 'リンクを貼り付け...',
+  'image.upload': 'アップロード',
+  'image.uploadFile': 'ファイルをアップロード',
+  'image.pasteLink': 'またはリンクを貼り付ける',
+  'image.caption': '画像の説明を書く...',
+  'slashMenu.textGroup': 'テキスト',
+  'slashMenu.text': 'テキスト',
+  'block.heading1': '見出し1',
+  'block.heading2': '見出し2',
+  'block.heading3': '見出し3',
+  'block.heading4': '見出し4',
+  'block.heading5': '見出し5',
+  'block.heading6': '見出し6',
+  'block.quote': '引用',
+  'block.divider': '区切り線',
+  'slashMenu.listGroup': 'リスト',
+  'slashMenu.bulletList': '箇条書き',
+  'slashMenu.orderedList': '番号付きリスト',
+  'slashMenu.taskList': 'タスクリスト',
+  'slashMenu.advancedGroup': '高度な機能',
+  'block.image': '画像',
+  'slashMenu.codeBlock': 'コード',
+  'block.table': '表',
+  'slashMenu.math': '数式',
+  'code.searchLanguage': '言語を検索',
+  'code.noResult': '見つかりません',
+  'code.preview': 'プレビュー',
+  'code.edit': '編集',
+  'code.hide': '非表示',
+}
+
+/// Builds a Crepe instance with the common locale and feature config used
 /// by every story. `aiConfig` overrides the AI feature's config when
 /// `args.enableAI` is true; pass `undefined` for non-AI stories.
 /// Resolves once `crepe.create()` has finished so callers can show
@@ -62,76 +97,15 @@ async function createCrepeInstance(
       [Crepe.Feature.AI]: args.enableAI,
       [Crepe.Feature.Mdx]: !!mdxConfig,
     },
+    locale: language === 'JA' ? ja : undefined,
     featureConfigs: {
-      [Crepe.Feature.LinkTooltip]: {
-        inputPlaceholder:
-          language === 'JA' ? 'リンクを貼り付け...' : 'Paste link...',
-      },
-      [Crepe.Feature.ImageBlock]: {
-        inlineUploadButton: language === 'JA' ? 'アップロード' : 'Upload',
-        inlineUploadPlaceholderText:
-          language === 'JA' ? 'またはリンクを貼り付ける' : 'or paste link',
-        blockUploadButton:
-          language === 'JA' ? 'ファイルをアップロード' : 'Upload file',
-        blockUploadPlaceholderText:
-          language === 'JA' ? 'またはリンクを貼り付ける' : 'or paste link',
-        blockCaptionPlaceholderText:
-          language === 'JA' ? '画像の説明を書く...' : 'Write Image Caption',
-        blockConfirmButton: language === 'JA' ? '確認' : 'Confirm',
-      },
-      [Crepe.Feature.BlockEdit]: {
-        textGroup: {
-          label: language === 'JA' ? 'テキスト' : 'Text',
-          text: { label: language === 'JA' ? 'テキスト' : 'Text' },
-          h1: { label: language === 'JA' ? '見出し1' : 'Heading 1' },
-          h2: { label: language === 'JA' ? '見出し2' : 'Heading 2' },
-          h3: { label: language === 'JA' ? '見出し3' : 'Heading 3' },
-          h4: { label: language === 'JA' ? '見出し4' : 'Heading 4' },
-          h5: { label: language === 'JA' ? '見出し5' : 'Heading 5' },
-          h6: { label: language === 'JA' ? '見出し6' : 'Heading 6' },
-          quote: { label: language === 'JA' ? '引用' : 'Quote' },
-          divider: { label: language === 'JA' ? '区切り線' : 'Divider' },
-        },
-        listGroup: {
-          label: language === 'JA' ? 'リスト' : 'List',
-          bulletList: {
-            label: language === 'JA' ? '箇条書き' : 'Bullet List',
-          },
-          orderedList: {
-            label: language === 'JA' ? '番号付きリスト' : 'Ordered List',
-          },
-          taskList: {
-            label: language === 'JA' ? 'タスクリスト' : 'Task List',
-          },
-        },
-        advancedGroup: {
-          label: language === 'JA' ? '高度な機能' : 'Advanced',
-          image: { label: language === 'JA' ? '画像' : 'Image' },
-          codeBlock: { label: language === 'JA' ? 'コード' : 'Code' },
-          table: { label: language === 'JA' ? '表' : 'Table' },
-          math: { label: language === 'JA' ? '数式' : 'Math' },
-        },
-      },
       [Crepe.Feature.Placeholder]: {
         text:
           language === 'JA'
             ? 'スラッシュコマンドを使用するには/と入力します'
             : 'Type / to use slash command',
       },
-      [Crepe.Feature.CodeMirror]: {
-        theme,
-        searchPlaceholder: language === 'JA' ? '言語を検索' : 'Search language',
-        noResultText: language === 'JA' ? '見つかりません' : 'No result',
-        previewLabel: language === 'JA' ? 'プレビュー' : 'Preview',
-        previewToggleText: (previewOnlyMode) =>
-          language === 'JA'
-            ? previewOnlyMode
-              ? '編集'
-              : '非表示'
-            : previewOnlyMode
-              ? 'Edit'
-              : 'Hide',
-      },
+      [Crepe.Feature.CodeMirror]: { theme },
       ...(aiConfig ? { [Crepe.Feature.AI]: aiConfig } : {}),
       ...(mdxConfig ? { [Crepe.Feature.Mdx]: mdxConfig } : {}),
     },
