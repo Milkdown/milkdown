@@ -499,10 +499,10 @@ describe('AI suggestions', () => {
       '[ai.translate]',
     ])
 
-    crepe.setLocale({ 'ai.improve': 'Besser schreiben' })
+    crepe.setLocale({ 'ai.improve': 'Polish the text' })
     await nextTick()
     expect(options()).toEqual([
-      'Besser schreiben',
+      'Polish the text',
       'Fix grammar & spelling',
       'Make shorter',
       'Make longer',
@@ -538,14 +538,14 @@ describe('applyDefaultSuggestions', () => {
 
   test('the label of a translation names the language of the locale', () => {
     const locale = resolveLocale({
-      'ai.translatingTo': '{language}に翻訳中',
-      'ai.language.french': 'フランス語',
+      'ai.translatingTo': '{language}: translating',
+      'ai.language.french': 'Gallic',
     })
     const french = build(locale).submenus.translate?.items.find(
       ({ id }) => id === 'french'
     )
 
-    expect(french?.item.label).toBe('フランス語')
-    expect(french?.item.streamingLabel).toBe('フランス語に翻訳中')
+    expect(french?.item.label).toBe('Gallic')
+    expect(french?.item.streamingLabel).toBe('Gallic: translating')
   })
 })
