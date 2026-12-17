@@ -10,7 +10,9 @@ type IconProps = {
   icon?: string | null
   class?: string
   /// The event is a `pointerdown`, or a `click` that no pointer made.
-  onClick?: (event: MouseEvent) => void
+  /// It is declared as a method, so a handler that takes a
+  /// `PointerEvent` still fits.
+  onClick?(this: void, event: MouseEvent): void
 }
 
 /// `onClick` runs on `pointerdown`, which keeps the selection of the

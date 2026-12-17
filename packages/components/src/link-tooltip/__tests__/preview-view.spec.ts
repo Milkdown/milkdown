@@ -108,6 +108,25 @@ describe('LinkPreviewTooltip', () => {
     preview.destroy()
   })
 
+  it('hides when the document changes, and stays when it does not', async () => {
+    const { preview, content, mark } = await createPreview()
+    const view = editors[0]!.ctx.get(editorViewCtx)
+    preview.show(mark, 1, 5, new DOMRect())
+
+    const selectionOnly = view.state
+    view.dispatch(view.state.tr.setMeta('test', true))
+    preview.update(view, selectionOnly)
+    expect(content.dataset.show).toBe('true')
+
+    // The text moves the link, so the range of the preview is stale.
+    const beforeInsert = view.state
+    view.dispatch(view.state.tr.insertText('XY', 1))
+    preview.update(view, beforeInsert)
+    expect(content.dataset.show).toBe('false')
+
+    preview.destroy()
+  })
+
   it('can be destroyed before it is ever shown', async () => {
     const { preview, content } = await createPreview()
 
