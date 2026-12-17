@@ -38,6 +38,12 @@ export interface InlineEditTooltipOptions {
   closeOnEscape?: boolean
 }
 
+/// The texts of the tooltip.
+export type InlineEditTooltipTexts = Pick<
+  InlineEditTooltipOptions,
+  'confirmLabel' | 'invalidText'
+>
+
 // The schema of the inner editor: text only. What is pasted into it has
 // no node of the document, so all of it is in the text that is written.
 const innerSchema = new Schema({
@@ -77,6 +83,7 @@ export class InlineEditTooltip implements PluginView {
   #invalid: ShallowRef<boolean> = shallowRef(false)
   #app: App
   #options: InlineEditTooltipOptions
+  #texts: InlineEditTooltipTexts
   // The node that the inner editor is for.
   #node: Node | null = null
   // The node whose tooltip was closed with `close`. The tooltip does
@@ -90,15 +97,11 @@ export class InlineEditTooltip implements PluginView {
     const content = document.createElement('div')
     content.className = options.className
     this.#content = content
-    this.#app = createApp(InlineEditTooltipComponent, {
-      confirmIcon: options.confirmIcon,
+    this.#texts = {
       confirmLabel: options.confirmLabel,
-      invalidText: options.validate ? (options.invalidText ?? '') : undefined,
-      innerView: this.#innerView,
-      updateValue: this.#updateValue,
-      invalid: this.#invalid,
-    })
-    this.#app.mount(content)
+      invalidText: options.invalidText,
+    }
+    this.#app = this.#mount()
     this.#provider = new TooltipProvider({
       debounce: 0,
       content: this.#content,
@@ -110,6 +113,31 @@ export class InlineEditTooltip implements PluginView {
     })
     this.#provider.update(view)
     this.#dom = document.createElement('div')
+  }
+
+  #mount = () => {
+    const options = this.#options
+    const app = createApp(InlineEditTooltipComponent, {
+      confirmIcon: options.confirmIcon,
+      confirmLabel: this.#texts.confirmLabel,
+      invalidText: options.validate
+        ? (this.#texts.invalidText ?? '')
+        : undefined,
+      innerView: this.#innerView,
+      updateValue: this.#updateValue,
+      invalid: this.#invalid,
+    })
+    app.mount(this.#content)
+    return app
+  }
+
+  /// Set the texts of the tooltip again, when the locale changes. The
+  /// tooltip is mounted again with them. What it shows is kept outside
+  /// of its component, so an open tooltip stays as it is.
+  setTexts = (texts: InlineEditTooltipTexts) => {
+    this.#texts = { ...this.#texts, ...texts }
+    this.#app.unmount()
+    this.#app = this.#mount()
   }
 
   /// Whether the tooltip is open.

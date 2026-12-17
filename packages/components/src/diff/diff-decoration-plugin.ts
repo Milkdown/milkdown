@@ -41,8 +41,6 @@ const diffDecorationKey = new PluginKey<DecorationSet>(
 )
 
 export const diffDecorationPlugin = $prose((ctx) => {
-  const config = ctx.get(diffComponentConfig.key)
-
   return new Plugin<DecorationSet>({
     key: diffDecorationKey,
     state: {
@@ -54,7 +52,13 @@ export const diffDecorationPlugin = $prose((ctx) => {
         // A rebuild costs a full diff, so only a dispatched action or a
         // doc change earns one. A selection change reuses the mapped set.
         if (tr.getMeta(diffPluginKey) || tr.docChanged)
-          return buildDecorations(ctx, newState.doc, diffState, config)
+          return buildDecorations(
+            ctx,
+            newState.doc,
+            diffState,
+            // Read each time, so the labels follow a change of the config.
+            ctx.get(diffComponentConfig.key)
+          )
 
         return decorations.map(tr.mapping, tr.doc)
       },

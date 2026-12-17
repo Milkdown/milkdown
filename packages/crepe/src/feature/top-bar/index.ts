@@ -11,7 +11,7 @@ import type { GroupBuilder } from '../../utils'
 import type { DefineFeature } from '../shared'
 import type { HeadingOption, TopBarItem } from './config'
 
-import { crepeFeatureConfig } from '../../core/slice'
+import { crepeFeatureConfig, onCrepeLocale } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
 import { withMeta } from '../../utils'
 import { TopBar } from './component'
@@ -62,6 +62,7 @@ class TopBarView implements PluginView {
   #version: Ref<number>
   #viewReady = ref(false)
   #destroyed = false
+  #offLocale: () => void
 
   constructor(ctx: Ctx, view: EditorView, config?: TopBarFeatureConfig) {
     this.#version = ref(0)
@@ -69,15 +70,23 @@ class TopBarView implements PluginView {
     const container = document.createElement('div')
     container.className = 'milkdown-top-bar'
 
-    const app = createApp(TopBar, {
-      ctx,
-      config,
-      version: this.#version,
-      viewReady: this.#viewReady,
-    })
-    app.mount(container)
+    const mount = () => {
+      const app = createApp(TopBar, {
+        ctx,
+        config,
+        version: this.#version,
+        viewReady: this.#viewReady,
+      })
+      app.mount(container)
+      return app
+    }
     this.#container = container
-    this.#app = app
+    this.#app = mount()
+    // The items are worded when the top bar is mounted.
+    this.#offLocale = onCrepeLocale(ctx, () => {
+      this.#app.unmount()
+      this.#app = mount()
+    })
 
     // The view is made before the editor is created, and the items are
     // checked only once the view can be read from the ctx. Render again
@@ -107,6 +116,7 @@ class TopBarView implements PluginView {
 
   destroy = () => {
     this.#destroyed = true
+    this.#offLocale()
     this.#app.unmount()
     this.#container.remove()
   }

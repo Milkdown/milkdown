@@ -16,7 +16,7 @@ import { createApp, type App } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
-import { useCrepeLocale } from '../../../core/slice'
+import { onCrepeLocale, useCrepeLocale } from '../../../core/slice'
 import { menuIcon, plusIcon } from '../../../icons'
 import { mathInlineId } from '../../latex/constants'
 import { menuAPI } from '../menu'
@@ -26,6 +26,7 @@ class BlockHandleView implements PluginView {
   #content: HTMLElement
   #provider: BlockProvider
   #app: App | null = null
+  readonly #offLocale: () => void
   readonly #ctx: Ctx
   readonly #view: EditorView
   readonly #config?: BlockEditFeatureConfig
@@ -78,6 +79,13 @@ class BlockHandleView implements PluginView {
       this.#syncReadonly()
       show(active)
     }
+    // The add button is named when the handle is mounted.
+    this.#offLocale = onCrepeLocale(ctx, () => {
+      if (!this.#app) return
+      this.#app.unmount()
+      this.#app = null
+      this.#mount()
+    })
     this.update()
   }
 
@@ -106,6 +114,7 @@ class BlockHandleView implements PluginView {
   }
 
   destroy = () => {
+    this.#offLocale()
     this.#provider.destroy()
     this.#content.remove()
     this.#app?.unmount()

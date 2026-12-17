@@ -6,6 +6,7 @@ import { tooltipFactory } from '@milkdown/kit/plugin/tooltip'
 import { NodeSelection } from '@milkdown/kit/prose/state'
 
 import { InlineEditTooltip } from '../../../components/inline-edit-tooltip/view'
+import { onCrepeLocale } from '../../../core/slice'
 import { withMeta } from '../../../utils'
 import { isValidMdxExpression } from '../expression'
 
@@ -91,9 +92,14 @@ export function mdxExpressionTooltip(
           closeOnEscape: true,
         })
         current = created
+        const offLocale = onCrepeLocale(ctx, () => {
+          const { confirmLabel, invalidText } = getConfig(ctx)
+          created.setTexts({ confirmLabel, invalidText })
+        })
         return {
           update: created.update,
           destroy: () => {
+            offLocale()
             created.destroy()
             if (current === created) current = null
           },

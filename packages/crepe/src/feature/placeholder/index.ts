@@ -6,9 +6,15 @@ import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $ctx, $prose } from '@milkdown/kit/utils'
 
+import type { CrepeLocale } from '../../core/locale'
 import type { DefineFeature } from '../shared'
 
-import { crepeFeatureConfig, useCrepe, useCrepeLocale } from '../../core/slice'
+import {
+  crepeFeatureConfig,
+  onCrepeLocale,
+  useCrepe,
+  useCrepeLocale,
+} from '../../core/slice'
 import { isInCodeBlock, isInList, withMeta } from '../../utils'
 import { CrepeFeature } from '../index'
 
@@ -94,12 +100,20 @@ export const placeholder: DefineFeature<PlaceholderFeatureConfig> = (
   editor
     .config(crepeFeatureConfig(CrepeFeature.Placeholder))
     .config((ctx) => {
+      const text = (locale: CrepeLocale) =>
+        config?.text ?? locale['placeholder.text']
       ctx.update(placeholderConfig.key, (prev) => {
         return {
           ...prev,
           ...config,
-          text: config?.text ?? useCrepeLocale(ctx)['placeholder.text'],
+          text: text(useCrepeLocale(ctx)),
         }
+      })
+      onCrepeLocale(ctx, (locale) => {
+        ctx.update(placeholderConfig.key, (prev) => ({
+          ...prev,
+          text: text(locale),
+        }))
       })
     })
     .use(placeholderPlugin)

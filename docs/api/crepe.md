@@ -145,7 +145,15 @@ Set a text with the option of the feature, not on the config of its component, s
 
 A text of the locale is plain text. Characters such as `<` and `&` show as they are, also where an option of a feature takes HTML.
 
-The locale is read when the editor is created. `defaultLocale` holds the English texts, and its keys are the full list. It is frozen, so set your texts with `locale`:
+To change the language later, call `setLocale`. It takes what the `locale` option takes, and a key that it does not give gets its English text again:
+
+```typescript
+crepe.setLocale(ja)
+```
+
+It works at any time. On an editor that is created, the UI shows the new texts right away, with no need to create the editor again: the document, the selection and the history stay. The menus and the tooltips are made again, so one that is open closes, and so are the views of the nodes, such as the code blocks and the images. The pill of an AI run that is going on keeps its texts until the next run.
+
+`defaultLocale` holds the English texts, and its keys are the full list. It is frozen, so set your texts with `locale`:
 
 ```typescript
 import { defaultLocale } from '@milkdown/crepe'

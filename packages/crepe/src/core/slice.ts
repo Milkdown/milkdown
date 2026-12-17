@@ -67,6 +67,14 @@ export function useCrepeLocale(ctx: Ctx) {
 }
 
 /// @internal
+/// Call `fn` each time the locale of the editor is set with `setLocale`.
+/// It gives back a function that stops the calls. The watchers of a
+/// creation go away with it: each creation has its own slice.
+export function onCrepeLocale(ctx: Ctx, fn: (locale: CrepeLocale) => void) {
+  return ctx.use<CrepeLocale, 'CrepeLocaleCtx'>('CrepeLocaleCtx').on(fn)
+}
+
+/// @internal
 export function crepeFeatureConfig(feature: CrepeFeature) {
   return (ctx: Ctx) => {
     useCrepeFeatures(ctx).update((features) => {

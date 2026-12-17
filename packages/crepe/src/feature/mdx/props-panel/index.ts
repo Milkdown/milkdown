@@ -30,7 +30,7 @@ export function mdxPropsPanel(
         apply: (tr, prev, _, state) => applyTargetState(tr, prev, state),
       },
       view: (view) => {
-        panel = new MdxPropsPanelView(ctx, view, key, getConfig(ctx))
+        panel = new MdxPropsPanelView(ctx, view, key, () => getConfig(ctx))
         const current = panel
         return {
           update: current.update,

@@ -5,10 +5,15 @@ import {
 import { diff, diffConfig } from '@milkdown/kit/plugin/diff'
 import { streaming, streamingConfig } from '@milkdown/kit/plugin/streaming'
 
+import type { CrepeLocale } from '../../core/locale'
 import type { DefineFeature } from '../shared'
 import type { AIFeatureConfig } from './types'
 
-import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
+import {
+  crepeFeatureConfig,
+  onCrepeLocale,
+  useCrepeLocale,
+} from '../../core/slice'
 import { CrepeFeature } from '../index'
 import {
   aiProviderConfig,
@@ -69,15 +74,23 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
         ignoreAttrs: diffCfg.ignoreAttrs ?? CREPE_IGNORE_ATTRS,
       }))
       const { ignoreAttrs: _, ...componentConfig } = diffCfg
-      const locale = useCrepeLocale(ctx)
+      const texts = (locale: CrepeLocale) => ({
+        acceptLabel: componentConfig.acceptLabel ?? locale['ai.accept'],
+        rejectLabel: componentConfig.rejectLabel ?? locale['ai.reject'],
+      })
       ctx.update(diffComponentConfig.key, (prev) => ({
         ...prev,
-        acceptLabel: locale['ai.accept'],
-        rejectLabel: locale['ai.reject'],
         customBlockTypes:
           componentConfig.customBlockTypes ?? CREPE_CUSTOM_BLOCK_TYPES,
         ...componentConfig,
+        ...texts(useCrepeLocale(ctx)),
       }))
+      onCrepeLocale(ctx, (locale) => {
+        ctx.update(diffComponentConfig.key, (prev) => ({
+          ...prev,
+          ...texts(locale),
+        }))
+      })
     })
     .use(diff)
     .use(diffComponent)

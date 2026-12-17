@@ -5,6 +5,7 @@ import { imageBlockConfig } from '@milkdown/kit/component/image-block'
 import { inlineImageConfig } from '@milkdown/kit/component/image-inline'
 import { linkTooltipConfig } from '@milkdown/kit/component/link-tooltip'
 import { tableBlockConfig } from '@milkdown/kit/component/table-block'
+import { editorViewCtx } from '@milkdown/kit/core'
 import { describe, expect, test } from 'vitest'
 import { nextTick } from 'vue'
 
@@ -242,5 +243,139 @@ describe('locale', () => {
       ctx
     )
     expect(groups[0]?.items[1]?.label).toBe('Title')
+  })
+})
+
+describe('setLocale', () => {
+  const topBarNames = () =>
+    Array.from(document.querySelectorAll('.milkdown-top-bar [aria-label]')).map(
+      (button) => button.getAttribute('aria-label')
+    )
+
+  test('before the creation, sets the texts that the editor starts with', async () => {
+    const crepe = createCrepe({ locale: { 'format.bold': 'Fett' } })
+    crepe.setLocale(marked)
+    await crepe.create()
+
+    expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
+  })
+
+  test('takes the place of the locale before it', async () => {
+    const crepe = await create({
+      locale: { 'format.bold': 'Fett', 'format.italic': 'Kursiv' },
+    })
+    crepe.setLocale({ 'format.bold': 'Gras' })
+    const locale = useCrepeLocale(crepe.editor.ctx)
+
+    expect(locale['format.bold']).toBe('Gras')
+    expect(locale['format.italic']).toBe('Italic')
+  })
+
+  test('words the configs of the components again', async () => {
+    const crepe = await create()
+    const { ctx } = crepe.editor
+    crepe.setLocale(marked)
+
+    expect(ctx.get(linkTooltipConfig.key).copyLabel).toBe('[link.copy]')
+    expect(ctx.get(inlineImageConfig.key).uploadButton).toBe('[image.upload]')
+    expect(ctx.get(imageBlockConfig.key).uploadButton).toBe(
+      '[image.uploadFile]'
+    )
+    expect(ctx.get(codeBlockConfig.key).copyText).toBe('[code.copy]')
+    expect(ctx.get(codeBlockConfig.key).previewToggleButton(true)).toContain(
+      '[code.edit]'
+    )
+    expect(ctx.get(tableBlockConfig.key).renderLabel?.('add_row')).toBe(
+      '[table.addRow]'
+    )
+    expect(ctx.get(placeholderConfig.key).text).toBe('[placeholder.text]')
+  })
+
+  test('keeps what is not a text in the configs', async () => {
+    const onCopyLink = () => {}
+    const crepe = await create()
+    const { ctx } = crepe.editor
+    // The host sets the config itself, after the feature.
+    ctx.update(linkTooltipConfig.key, (prev) => ({ ...prev, onCopyLink }))
+    const { extensions, languages } = ctx.get(codeBlockConfig.key)
+    crepe.setLocale(marked)
+
+    expect(ctx.get(linkTooltipConfig.key).onCopyLink).toBe(onCopyLink)
+    expect(ctx.get(codeBlockConfig.key).extensions).toBe(extensions)
+    expect(ctx.get(codeBlockConfig.key).languages).toBe(languages)
+  })
+
+  test('an option of a feature still wins', async () => {
+    const crepe = await create({
+      featureConfigs: {
+        [CrepeFeature.LinkTooltip]: { inputPlaceholder: 'URL' },
+        [CrepeFeature.TopBar]: { boldLabel: 'Strong' },
+      },
+    })
+    crepe.setLocale(marked)
+    await nextTick()
+
+    expect(crepe.editor.ctx.get(linkTooltipConfig.key).inputPlaceholder).toBe(
+      'URL'
+    )
+    expect(topBarNames()).toContain('Strong')
+    expect(topBarNames()).not.toContain('[format.bold]')
+  })
+
+  test('words the top bar again, each time', async () => {
+    const crepe = await create()
+    expect(topBarNames()).toContain('Bold')
+
+    crepe.setLocale(marked)
+    await nextTick()
+    expect(topBarNames()).toContain('[format.bold]')
+    expect(topBarNames()).not.toContain('Bold')
+    expect(document.querySelectorAll('.milkdown-top-bar')).toHaveLength(1)
+
+    crepe.setLocale({ 'format.bold': 'Fett' })
+    await nextTick()
+    expect(topBarNames()).toContain('Fett')
+    expect(topBarNames()).toContain('Italic')
+  })
+
+  test('draws the node views again, each time', async () => {
+    const crepe = await create({ defaultValue: '![]()' })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const image = () => view.dom.querySelector('.milkdown-image-block')
+    const before = image()
+    expect(before).toHaveTextContent('Upload file')
+
+    crepe.setLocale(marked)
+    await nextTick()
+    expect(image()).not.toBe(before)
+    expect(image()).toHaveTextContent('[image.uploadFile]')
+
+    const second = image()
+    crepe.setLocale({})
+    await nextTick()
+    expect(image()).not.toBe(second)
+    expect(image()).toHaveTextContent('Upload file')
+    // The document is the same.
+    expect(crepe.getMarkdown()).toBe('![]()\n')
+  })
+
+  test('is kept for the next creation', async () => {
+    const crepe = await create()
+    crepe.setLocale(marked)
+    await crepe.destroy()
+    await crepe.create()
+    await nextTick()
+
+    expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
+    expect(topBarNames()).toContain('[format.bold]')
+  })
+
+  test('after the editor is destroyed, sets the texts of the next creation', async () => {
+    const crepe = await create()
+    await crepe.destroy()
+
+    expect(() => crepe.setLocale(marked)).not.toThrow()
+    await crepe.create()
+    expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
   })
 })

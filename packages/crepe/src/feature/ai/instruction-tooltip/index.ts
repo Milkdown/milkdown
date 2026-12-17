@@ -7,7 +7,7 @@ import type { CrepeLocale } from '../../../core/locale'
 import type { AIFeatureConfig } from '../types'
 import type { AIInstructionTooltipChrome } from './component'
 
-import { useCrepeLocale } from '../../../core/slice'
+import { onCrepeLocale, useCrepeLocale } from '../../../core/slice'
 import {
   aiIcon as defaultAiIcon,
   chevronLeftIcon as defaultChevronLeftIcon,
@@ -116,7 +116,6 @@ function resolveViewConfig(
 
 export function configureAIInstructionTooltip(config?: AIFeatureConfig) {
   return (ctx: Ctx) => {
-    const viewConfig = resolveViewConfig(config, useCrepeLocale(ctx))
     let tooltipView: AIInstructionTooltipView | null = null
 
     ctx.update(aiInstructionTooltipAPI.key, (api) => ({
@@ -128,8 +127,27 @@ export function configureAIInstructionTooltip(config?: AIFeatureConfig) {
 
     ctx.set(aiInstructionTooltip.key, {
       view: (view) => {
-        tooltipView = new AIInstructionTooltipView(ctx, view, viewConfig)
-        return tooltipView
+        const created = new AIInstructionTooltipView(
+          ctx,
+          view,
+          resolveViewConfig(config, useCrepeLocale(ctx))
+        )
+        tooltipView = created
+        const offLocale = onCrepeLocale(ctx, (locale) => {
+          created.setTexts({
+            placeholder:
+              config?.instructionPlaceholder ??
+              locale['ai.instructionPlaceholder'],
+            chrome: resolveChrome(config, locale),
+          })
+        })
+        return {
+          update: created.update,
+          destroy: () => {
+            offLocale()
+            created.destroy()
+          },
+        }
       },
     })
   }

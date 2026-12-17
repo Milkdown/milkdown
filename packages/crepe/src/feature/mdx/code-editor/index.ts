@@ -44,7 +44,6 @@ export function mdxCodeEditor(
   getConfig: (ctx: Ctx) => MdxCodeEditorConfig
 ): MilkdownPlugin {
   const plugin = $prose((ctx) => {
-    const config = getConfig(ctx)
     const enabled = useCrepeFeatures(ctx)
       .get()
       .includes(CrepeFeature.CodeMirror)
@@ -86,7 +85,9 @@ export function mdxCodeEditor(
             configSlice.on(({ extensions }) => onChange(extensions)),
           loadLanguage:
             kind === 'invalid' ? () => Promise.resolve(null) : loadLanguage,
-          config,
+          // Read for each view, so a view that is made again after
+          // `setLocale` has the new texts.
+          config: getConfig(ctx),
         })
 
     const types = new Set([

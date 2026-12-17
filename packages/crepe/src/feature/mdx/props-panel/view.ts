@@ -13,11 +13,18 @@ import {
 } from '@milkdown/kit/plugin/mdx'
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
 import { closeHistory } from '@milkdown/kit/prose/history'
-import { createApp, shallowRef, type App, type ShallowRef } from 'vue'
+import {
+  createApp,
+  shallowReactive,
+  shallowRef,
+  type App,
+  type ShallowRef,
+} from 'vue'
 
 import type { FieldCommit, FieldInput, PropField } from './fields'
 import type { TargetState, PropsTarget } from './target'
 
+import { onCrepeLocale } from '../../../core/slice'
 import { isValidMdxExpression } from '../expression'
 import { PropsPanel, type MdxPropsPanelConfig } from './component'
 import { commitField, readFields } from './fields'
@@ -51,12 +58,13 @@ export class MdxPropsPanelView implements PluginView {
   // A press on the panel that has not ended in a click yet.
   #pressed = false
   #destroyed = false
+  readonly #offLocale: () => void
 
   constructor(
     ctx: Ctx,
     view: EditorView,
     key: PluginKey<TargetState>,
-    config: MdxPropsPanelConfig
+    getConfig: () => MdxPropsPanelConfig
   ) {
     this.#ctx = ctx
     this.#view = view
@@ -65,6 +73,12 @@ export class MdxPropsPanelView implements PluginView {
     const content = document.createElement('div')
     content.className = 'milkdown-mdx-props-panel'
     this.#content = content
+    // The panel reads the config when it is rendered, so it is rendered
+    // again when the locale gives other texts.
+    const config = shallowReactive(getConfig())
+    this.#offLocale = onCrepeLocale(ctx, () => {
+      Object.assign(config, getConfig())
+    })
     this.#app = createApp(PropsPanel, {
       config,
       state: this.#state,
@@ -323,6 +337,7 @@ export class MdxPropsPanelView implements PluginView {
 
   destroy = () => {
     this.#destroyed = true
+    this.#offLocale()
     cancelAnimationFrame(this.#frame)
     this.#view.dom.removeEventListener('focus', this.#onFocusChange)
     this.#view.dom.removeEventListener('blur', this.#onFocusChange)

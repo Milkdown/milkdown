@@ -6,7 +6,7 @@ import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
 import { posToDOMRect } from '@milkdown/kit/prose'
 import { TextSelection } from '@milkdown/kit/prose/state'
-import { createApp, ref, type App } from 'vue'
+import { createApp, ref, shallowReactive, type App } from 'vue'
 
 import type { ResolvedSuggestions } from './suggestions'
 
@@ -27,6 +27,7 @@ export class AIInstructionTooltipView implements PluginView {
   #provider: TooltipProvider
   #app: App
   #placeholder
+  #chrome: AIInstructionTooltipChrome
   #resetSignal
   #from = -1
   #to = -1
@@ -46,6 +47,8 @@ export class AIInstructionTooltipView implements PluginView {
     // today, and the reactive form leaves room for a later API such as a
     // context-sensitive placeholder.
     this.#placeholder = ref(config.placeholder)
+    // The component reads the chrome when it is rendered.
+    this.#chrome = shallowReactive(config.chrome)
     // Each `show()` bumps this signal, which clears the input, the
     // submenu and the cursor state of the component. The Vue app stays
     // mounted across a hide and show cycle, so its local state would
@@ -59,7 +62,7 @@ export class AIInstructionTooltipView implements PluginView {
       placeholder: this.#placeholder,
       resetSignal: this.#resetSignal,
       suggestions: config.suggestions,
-      chrome: config.chrome,
+      chrome: this.#chrome,
       onConfirm: this.#onConfirm,
       onCancel: this.#onCancel,
     })
@@ -150,6 +153,14 @@ export class AIInstructionTooltipView implements PluginView {
     // calculation against the current view (anchor coordinates can shift
     // with layout/document changes even when from/to stay the same).
     this.#provider.update(view, prevState)
+  }
+
+  /// Set the texts of the palette again, when the locale changes.
+  setTexts = (
+    texts: Pick<AIInstructionTooltipViewConfig, 'placeholder' | 'chrome'>
+  ) => {
+    this.#placeholder.value = texts.placeholder
+    Object.assign(this.#chrome, texts.chrome)
   }
 
   destroy = () => {

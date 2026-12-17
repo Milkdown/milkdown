@@ -3,11 +3,13 @@ import type { KatexOptions } from 'katex'
 import { codeBlockConfig } from '@milkdown/kit/component/code-block'
 import katex from 'katex'
 
+import type { CrepeLocale } from '../../core/locale'
 import type { DefineFeature } from '../shared'
 
 import { InlineEditTooltip } from '../../components/inline-edit-tooltip/view'
 import {
   crepeFeatureConfig,
+  onCrepeLocale,
   useCrepeFeatures,
   useCrepeLocale,
 } from '../../core/slice'
@@ -40,7 +42,6 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
     .config(crepeFeatureConfig(CrepeFeature.Latex))
     .config(inlineMathStringifyConfig)
     .config((ctx) => {
-      const locale = useCrepeLocale(ctx)
       const flags = useCrepeFeatures(ctx).get()
       const isCodeMirrorEnabled = flags.includes(CrepeFeature.CodeMirror)
       if (!isCodeMirrorEnabled) {
@@ -60,13 +61,24 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
 
       ctx.set(inlineLatexTooltip.key, {
         view: (view) => {
-          return new InlineEditTooltip(view, {
+          const confirmLabel = (locale: CrepeLocale) =>
+            config?.inlineEditConfirmLabel ?? locale['common.confirm']
+          const tooltip = new InlineEditTooltip(view, {
             nodeType: mathInlineId,
             className: 'milkdown-latex-inline-edit',
             confirmIcon: config?.inlineEditConfirm ?? confirmIcon,
-            confirmLabel:
-              config?.inlineEditConfirmLabel ?? locale['common.confirm'],
+            confirmLabel: confirmLabel(useCrepeLocale(ctx)),
           })
+          const offLocale = onCrepeLocale(ctx, (locale) => {
+            tooltip.setTexts({ confirmLabel: confirmLabel(locale) })
+          })
+          return {
+            update: tooltip.update,
+            destroy: () => {
+              offLocale()
+              tooltip.destroy()
+            },
+          }
         },
       })
     })

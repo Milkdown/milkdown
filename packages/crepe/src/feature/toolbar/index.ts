@@ -14,7 +14,7 @@ import type { GroupBuilder } from '../../utils'
 import type { DefineFeature } from '../shared'
 import type { ToolbarItem } from './config'
 
-import { crepeFeatureConfig } from '../../core/slice'
+import { crepeFeatureConfig, onCrepeLocale } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
 import { withMeta } from '../../utils'
 import { Toolbar } from './component'
@@ -63,6 +63,7 @@ class ToolbarView implements PluginView {
   #app: App | null = null
   #selection: ShallowRef<Selection>
   #show = ref(false)
+  #offLocale: () => void
 
   constructor(ctx: Ctx, view: EditorView, config?: ToolbarFeatureConfig) {
     const content = document.createElement('div')
@@ -126,6 +127,13 @@ class ToolbarView implements PluginView {
     this.#tooltipProvider.onHide = () => {
       this.#show.value = false
     }
+    // The items are worded when the toolbar is mounted.
+    this.#offLocale = onCrepeLocale(ctx, () => {
+      if (!this.#app) return
+      this.#app.unmount()
+      this.#app = null
+      if (this.#show.value) mount()
+    })
     this.update(view)
   }
 
@@ -135,6 +143,7 @@ class ToolbarView implements PluginView {
   }
 
   destroy = () => {
+    this.#offLocale()
     this.#tooltipProvider.destroy()
     this.#app?.unmount()
     this.#content.remove()

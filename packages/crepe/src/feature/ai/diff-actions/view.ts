@@ -47,6 +47,8 @@ export class DiffActionsPanelView implements PluginView {
   readonly #panel: HTMLElement
   readonly #host: HTMLElement
   readonly #retryBtn: HTMLButtonElement
+  readonly #rejectBtn: HTMLButtonElement
+  readonly #acceptBtn: HTMLButtonElement
   readonly #config: ResolvedDiffActionsConfig
   #visible = false
   /// Tracks the diff plugin's `active` flag across transactions so we
@@ -84,14 +86,13 @@ export class DiffActionsPanelView implements PluginView {
       this.#retry
     )
     panel.appendChild(this.#retryBtn)
-    panel.appendChild(
-      this.#makeButton(
-        'reject',
-        config.rejectIcon,
-        config.rejectAllLabel,
-        this.#rejectAll
-      )
+    this.#rejectBtn = this.#makeButton(
+      'reject',
+      config.rejectIcon,
+      config.rejectAllLabel,
+      this.#rejectAll
     )
+    panel.appendChild(this.#rejectBtn)
     const acceptBtn = this.#makeButton(
       'accept',
       config.acceptIcon,
@@ -100,10 +101,27 @@ export class DiffActionsPanelView implements PluginView {
     )
     acceptBtn.appendChild(this.#makeShortcutChip())
     panel.appendChild(acceptBtn)
+    this.#acceptBtn = acceptBtn
 
     this.#panel = panel
     this.#host.appendChild(panel)
     this.update(view)
+  }
+
+  /// Set the labels of the buttons again, when the locale changes.
+  setLabels(
+    labels: Pick<
+      ResolvedDiffActionsConfig,
+      'retryLabel' | 'rejectAllLabel' | 'acceptAllLabel'
+    >
+  ): void {
+    const set = (btn: HTMLButtonElement, label: string) => {
+      const text = btn.querySelector(`.${PANEL_CLASS}-btn-label`)
+      if (text) text.textContent = label
+    }
+    set(this.#retryBtn, labels.retryLabel)
+    set(this.#rejectBtn, labels.rejectAllLabel)
+    set(this.#acceptBtn, labels.acceptAllLabel)
   }
 
   #findHost(view: EditorView): HTMLElement {
@@ -121,6 +139,7 @@ export class DiffActionsPanelView implements PluginView {
     btn.className = `${PANEL_CLASS}-btn ${PANEL_CLASS}-btn-${variant}`
     btn.appendChild(createIcon(icon))
     const text = document.createElement('span')
+    text.className = `${PANEL_CLASS}-btn-label`
     text.textContent = label
     btn.appendChild(text)
     btn.addEventListener('mousedown', (e) => e.preventDefault())

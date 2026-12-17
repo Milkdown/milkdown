@@ -102,14 +102,18 @@ export function streamingIndicatorPlugin(
   const { config } = options
 
   const plugin = $prose((ctx) => {
-    const locale = useCrepeLocale(ctx)
-    const fallbackLabel = config?.fallbackLabel ?? locale['ai.generating']
-    const cancelHint = config?.cancelHint ?? locale['ai.cancelHint']
     let widget: IndicatorWidget | null = null
 
     function ensureWidget(): IndicatorWidget {
-      if (!widget) widget = new IndicatorWidget(ctx, fallbackLabel, cancelHint)
-      else widget.setLabel(ctx)
+      if (!widget) {
+        // Read for each pill, so the next one follows `setLocale`.
+        const locale = useCrepeLocale(ctx)
+        widget = new IndicatorWidget(
+          ctx,
+          config?.fallbackLabel ?? locale['ai.generating'],
+          config?.cancelHint ?? locale['ai.cancelHint']
+        )
+      } else widget.setLabel(ctx)
       return widget
     }
 
