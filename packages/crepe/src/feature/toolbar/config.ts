@@ -4,10 +4,13 @@ import { toggleLinkCommand } from '@milkdown/kit/component/link-tooltip'
 import { commandsCtx, editorViewCtx, schemaCtx } from '@milkdown/kit/core'
 import {
   emphasisKeymap,
+  emphasisSchema,
   inlineCodeKeymap,
   isNodeSelectedCommand,
+  inlineCodeSchema,
   linkSchema,
   strongKeymap,
+  strongSchema,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleStrongCommand,
@@ -15,6 +18,7 @@ import {
 import {
   getGfmFormat,
   strikethroughKeymap,
+  strikethroughSchema,
   toggleStrikethroughCommand,
 } from '@milkdown/kit/preset/gfm'
 import { isMarkActive } from '@milkdown/kit/prose'
@@ -33,6 +37,7 @@ import {
   linkIcon,
   strikethroughIcon,
 } from '../../icons'
+import { dropEmptyGroups, inSchema } from '../../utils/checker'
 import { GroupBuilder } from '../../utils/group-builder'
 import { keymapRef, resolveKeymapShortcut } from '../../utils/keyboard-shortcut'
 import { aiProviderConfig } from '../ai/commands'
@@ -75,9 +80,10 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
   const locale = useCrepeLocale(ctx)
   const groupBuilder = new GroupBuilder<ToolbarItem>()
 
-  groupBuilder
-    .addGroup('formatting', 'Formatting')
-    .addItem('bold', {
+  // An item of a format that is excluded from the editor is left out.
+  const formattingGroup = groupBuilder.addGroup('formatting', 'Formatting')
+  if (inSchema(ctx, strongSchema)) {
+    formattingGroup.addItem('bold', {
       icon: config?.boldIcon ?? boldIcon,
       label: config?.boldLabel ?? locale['format.bold'],
       keymap: keymapRef(strongKeymap.key, 'ToggleBold'),
@@ -87,7 +93,9 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleStrongCommand.key)
       },
     })
-    .addItem('italic', {
+  }
+  if (inSchema(ctx, emphasisSchema)) {
+    formattingGroup.addItem('italic', {
       icon: config?.italicIcon ?? italicIcon,
       label: config?.italicLabel ?? locale['format.italic'],
       keymap: keymapRef(emphasisKeymap.key, 'ToggleEmphasis'),
@@ -97,7 +105,9 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleEmphasisCommand.key)
       },
     })
-    .addItem('strikethrough', {
+  }
+  if (inSchema(ctx, strikethroughSchema)) {
+    formattingGroup.addItem('strikethrough', {
       icon: config?.strikethroughIcon ?? strikethroughIcon,
       label: config?.strikethroughLabel ?? locale['format.strikethrough'],
       keymap: keymapRef(strikethroughKeymap.key, 'ToggleStrikethrough'),
@@ -107,18 +117,21 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleStrikethroughCommand.key)
       },
     })
+  }
 
   const functionGroup = groupBuilder.addGroup('function', 'Function')
-  functionGroup.addItem('code', {
-    icon: config?.codeIcon ?? codeIcon,
-    label: config?.codeLabel ?? locale['format.inlineCode'],
-    keymap: keymapRef(inlineCodeKeymap.key, 'ToggleInlineCode'),
-    active: (ctx) => getGfmFormat(ctx).inlineCode,
-    onRun: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      commands.call(toggleInlineCodeCommand.key)
-    },
-  })
+  if (inSchema(ctx, inlineCodeSchema)) {
+    functionGroup.addItem('code', {
+      icon: config?.codeIcon ?? codeIcon,
+      label: config?.codeLabel ?? locale['format.inlineCode'],
+      keymap: keymapRef(inlineCodeKeymap.key, 'ToggleInlineCode'),
+      active: (ctx) => getGfmFormat(ctx).inlineCode,
+      onRun: (ctx) => {
+        const commands = ctx.get(commandsCtx)
+        commands.call(toggleInlineCodeCommand.key)
+      },
+    })
+  }
 
   const flags = useCrepeFeatures(ctx).get()
   const isLatexEnabled = flags.includes(CrepeFeature.Latex)
@@ -137,16 +150,18 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
       },
     })
   }
-  functionGroup.addItem('link', {
-    icon: config?.linkIcon ?? linkIcon,
-    label: config?.linkLabel ?? locale['format.link'],
-    active: (ctx) =>
-      isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
-    onRun: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      commands.call(toggleLinkCommand.key)
-    },
-  })
+  if (inSchema(ctx, linkSchema)) {
+    functionGroup.addItem('link', {
+      icon: config?.linkIcon ?? linkIcon,
+      label: config?.linkLabel ?? locale['format.link'],
+      active: (ctx) =>
+        isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
+      onRun: (ctx) => {
+        const commands = ctx.get(commandsCtx)
+        commands.call(toggleLinkCommand.key)
+      },
+    })
+  }
 
   // The AI button needs both the feature and a provider. Without a
   // provider the palette opens and `runAICmd` rejects every action in
@@ -171,9 +186,10 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
     }
   }
 
+  const dropEmpty = dropEmptyGroups(groupBuilder.build())
   config?.buildToolbar?.(groupBuilder)
 
-  const groups = groupBuilder.build()
+  const groups = dropEmpty(groupBuilder.build())
 
   // The keymap reference of an item is the single place that binds the
   // shortcut, so the display form and `aria-keyshortcuts` derive from it

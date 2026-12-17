@@ -49,6 +49,9 @@ export interface CommonmarkFormat {
 /// `state` is the state to read. Default: the state of the editor view.
 /// Pass the state that a listener was given, when there is one.
 ///
+/// A node or mark that was left out of the preset with `withoutGroups` is
+/// never active.
+///
 /// ```typescript
 /// const format = editor.action(getCommonmarkFormat)
 /// boldButton.classList.toggle('active', format.strong)
@@ -62,9 +65,17 @@ export function getCommonmarkFormat(
   const block =
     selection instanceof NodeSelection ? selection.node : $from.parent
 
-  const bulletList = bulletListSchema.type(ctx)
-  const orderedList = orderedListSchema.type(ctx)
-  const blockquoteType = blockquoteSchema.type(ctx)
+  // A group of the preset can be left out with `withoutGroups`. The
+  // schema then has no type for it, and its format is never active.
+  const { nodes, marks } = state.schema
+  const bulletList = nodes[bulletListSchema.id]
+  const orderedList = nodes[orderedListSchema.id]
+  const blockquoteType = nodes[blockquoteSchema.id]
+  const linkType = marks[linkSchema.id]
+  const isActive = (id: string) => {
+    const type = marks[id]
+    return !!type && isMarkActive(state, type)
+  }
   let list: CommonmarkFormat['list'] = null
   let blockquote = false
   for (let depth = $from.depth; depth > 0; depth--) {
@@ -76,13 +87,13 @@ export function getCommonmarkFormat(
   }
 
   return {
-    strong: isMarkActive(state, strongSchema.type(ctx)),
-    emphasis: isMarkActive(state, emphasisSchema.type(ctx)),
-    inlineCode: isMarkActive(state, inlineCodeSchema.type(ctx)),
-    link: findLink(state, linkSchema.type(ctx)) ?? null,
+    strong: isActive(strongSchema.id),
+    emphasis: isActive(emphasisSchema.id),
+    inlineCode: isActive(inlineCodeSchema.id),
+    link: (linkType && findLink(state, linkType)) ?? null,
     block: block.type.name,
     headingLevel:
-      block.type === headingSchema.type(ctx) ? Number(block.attrs.level) : null,
+      block.type === nodes[headingSchema.id] ? Number(block.attrs.level) : null,
     list,
     blockquote,
   }

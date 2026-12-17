@@ -166,3 +166,5 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
     })
     .use(codeBlockComponent)
 }
+
+codeMirror.requires = ['CodeBlock']

@@ -102,3 +102,5 @@ export const table: DefineFeature<TableFeatureConfig> = (editor, config) => {
     })
     .use(tableBlock)
 }
+
+table.requires = ['Table']

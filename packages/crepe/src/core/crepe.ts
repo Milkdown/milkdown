@@ -2,12 +2,13 @@ import type { CrepeFeatureConfig } from '../feature'
 
 import { applyConfig } from '../default-config'
 import { CrepeFeature, defaultFeatures } from '../feature'
-import { loadFeature } from '../feature/loader'
+import { featureOf } from '../feature/loader'
 import { CrepeBuilder, type CrepeBuilderConfig } from './builder'
 
 /// The crepe editor configuration.
 export interface CrepeConfig extends CrepeBuilderConfig {
-  /// Enable/disable specific features.
+  /// Enable/disable specific features. A feature that works on a format
+  /// of the `exclude` option stays off.
   features?: Partial<Record<CrepeFeature, boolean>>
 
   /// Configure individual features.
@@ -43,7 +44,7 @@ export class Crepe extends CrepeBuilder {
       const config = (finalConfigs as Partial<Record<CrepeFeature, never>>)[
         feature
       ]
-      loadFeature(feature, this.editor, config)
+      this.addFeature(featureOf(feature), config)
     })
   }
 }

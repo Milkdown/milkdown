@@ -23,7 +23,11 @@ import {
 } from '@milkdown/kit/plugin/listener'
 import { trailing } from '@milkdown/kit/plugin/trailing'
 import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
-import { commonmark, listItemKeymap } from '@milkdown/kit/preset/commonmark'
+import {
+  commonmark,
+  listItemKeymap,
+  remarkUnsupportedPlugin,
+} from '@milkdown/kit/preset/commonmark'
 import { gfm } from '@milkdown/kit/preset/gfm'
 import {
   getMarkdown,
@@ -37,6 +41,7 @@ import type { DefineFeature } from '../feature/shared'
 import { CrepeFeature } from '../feature'
 import { withMeta } from '../utils'
 import { focusSelection } from './focus-selection'
+import { type CrepeFormat, resolveExclude, withoutFormats } from './format'
 import { type CrepeLocale, LocaleCtx, resolveLocale } from './locale'
 import { CrepeCtx, FeaturesCtx, TabIndentCtx, useCrepeFeatures } from './slice'
 
@@ -86,6 +91,24 @@ export interface CrepeBuilderConfig {
   /// of these texts, such as `boldLabel`, wins over the locale. Use
   /// `setLocale` to change the texts later.
   locale?: Partial<CrepeLocale>
+
+  /// The formats to make the editor without, for an editor that allows
+  /// only some of markdown, such as a comment field with no headings and
+  /// no tables. An excluded format has no node or mark in the schema, so
+  /// it cannot be typed, pasted or set. Its input rules, commands and
+  /// keys go with it, and so do its items in the toolbar, the top bar and
+  /// the slash menu. A feature that works on an excluded format is not
+  /// added: the table feature without `Table`, the link tooltip without
+  /// `Link`, the image block without `Image`, and CodeMirror and LaTeX
+  /// without `CodeBlock`.
+  ///
+  /// Markdown can still have the syntax of an excluded format. It is
+  /// kept as text: without `Image`, `![alt](url)` is that text.
+  ///
+  /// ```typescript
+  /// new Crepe({ exclude: ['Heading', 'Table', 'Image'] })
+  /// ```
+  exclude?: CrepeFormat[]
 }
 
 /// The crepe builder class.
@@ -99,6 +122,32 @@ export class CrepeBuilder {
 
   /// @internal
   #editable = true
+
+  /// @internal
+  /// The formats that the editor is made without.
+  readonly #exclude: ReadonlySet<CrepeFormat>
+
+  /// @internal
+  /// The plugin that keeps the markdown of an excluded format as text. It
+  /// has to come after every other remark plugin, and a feature can add
+  /// one. So it is used again after each feature, and only the one that
+  /// was used last runs.
+  #unsupported: MilkdownPlugin | null = null
+
+  /// @internal
+  readonly #useUnsupportedLast = () => {
+    if (this.#exclude.size === 0) return
+    const plugin: MilkdownPlugin = (ctx) =>
+      this.#unsupported === plugin
+        ? remarkUnsupportedPlugin.plugin(ctx)
+        : () => {}
+    withMeta(plugin, {
+      displayName: 'Remark<remarkUnsupportedPlugin>',
+      group: 'Crepe',
+    })
+    this.#unsupported = plugin
+    this.#editor.use(plugin)
+  }
 
   /// @internal
   /// The texts of the UI. Each creation starts with them.
@@ -240,7 +289,9 @@ export class CrepeBuilder {
     ariaLabelledBy,
     tabIndent = true,
     locale,
+    exclude,
   }: CrepeBuilderConfig = {}) {
+    this.#exclude = resolveExclude(exclude)
     this.#rootElement =
       (typeof root === 'string' ? document.querySelector(root) : root) ??
       document.body
@@ -325,7 +376,7 @@ export class CrepeBuilder {
           },
         }))
       })
-      .use(commonmark)
+      .use(withoutFormats(commonmark, this.#exclude))
       .use(listener)
       .use(this.#trackCreation)
       .use(history)
@@ -335,11 +386,15 @@ export class CrepeBuilder {
       .use(trailing)
       .use(clipboard)
       .use(upload)
-      .use(gfm)
+      .use(withoutFormats(gfm, this.#exclude))
       .use(focusSelection)
+    if (this.#exclude.size > 0)
+      this.#editor.use(remarkUnsupportedPlugin.options)
+    this.#useUnsupportedLast()
   }
 
-  /// Add a feature to the editor.
+  /// Add a feature to the editor. A feature that works on a format of the
+  /// `exclude` option is not added.
   addFeature: {
     <T extends CrepeFeature>(
       feature: DefineFeature<CrepeFeatureConfig[T]>,
@@ -347,7 +402,10 @@ export class CrepeBuilder {
     ): CrepeBuilder
     <C>(feature: DefineFeature<C>, config?: C): CrepeBuilder
   } = (feature: DefineFeature, config?: never) => {
+    if (feature.requires?.some((format) => this.#exclude.has(format)))
+      return this
     feature(this.#editor, config)
+    this.#useUnsupportedLast()
     return this
   }
 

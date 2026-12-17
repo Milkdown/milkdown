@@ -12,12 +12,12 @@ import { createApp, ref, shallowRef, type App, type ShallowRef } from 'vue'
 
 import type { GroupBuilder } from '../../utils'
 import type { DefineFeature } from '../shared'
-import type { ToolbarItem } from './config'
 
 import { crepeFeatureConfig, onCrepeLocale } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
 import { withMeta } from '../../utils'
 import { Toolbar } from './component'
+import { getGroups, type ToolbarItem } from './config'
 
 export { keymapRef } from '../../utils/keyboard-shortcut'
 export type { KeymapRef } from '../../utils/keyboard-shortcut'
@@ -116,6 +116,9 @@ class ToolbarView implements PluginView {
           isReadonly
         )
           return false
+
+        // With every format of the items excluded, there is no item.
+        if (getGroups(config, ctx).length === 0) return false
 
         mount()
         return true
