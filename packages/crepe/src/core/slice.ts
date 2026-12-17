@@ -77,6 +77,10 @@ export function onCrepeLocale(ctx: Ctx, fn: (locale: CrepeLocale) => void) {
   return ctx
     .use<CrepeLocale, 'CrepeLocaleCtx'>('CrepeLocaleCtx')
     .on((locale) => {
+      // A listener can set the locale again. The listeners after it are
+      // then called for the new locale first and for this one after, so
+      // a locale that is not the current one any more is left out.
+      if (useCrepeLocale(ctx) !== locale) return
       try {
         fn(locale)
       } catch (error) {

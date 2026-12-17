@@ -551,6 +551,38 @@ describe('AI suggestions', () => {
       'Translate…',
     ])
   })
+
+  test('keeps the newer list when the callback of the host sets the locale again', async () => {
+    let nested: (() => void) | null = null
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider,
+          buildAISuggestions: () => {
+            const run = nested
+            nested = null
+            run?.()
+          },
+        },
+      },
+    })
+    await nextTick()
+
+    nested = () =>
+      crepe.setLocale({ 'ai.improve': 'Second', 'format.bold': 'Heavy' })
+    crepe.setLocale({ 'ai.improve': 'First', 'format.bold': 'Light' })
+    await nextTick()
+
+    expect(useCrepeLocale(crepe.editor.ctx)['ai.improve']).toBe('Second')
+    expect(options()[0]).toBe('Second')
+    // The other features are not left with the older locale either.
+    const names = Array.from(
+      document.querySelectorAll('.milkdown-top-bar [aria-label]')
+    ).map((button) => button.getAttribute('aria-label'))
+    expect(names).toContain('Heavy')
+    expect(names).not.toContain('Light')
+  })
 })
 
 describe('applyDefaultSuggestions', () => {

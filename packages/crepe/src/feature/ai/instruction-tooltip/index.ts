@@ -143,7 +143,10 @@ export function configureAIInstructionTooltip(config?: AIFeatureConfig) {
         const offLocale = onCrepeLocale(ctx, (locale) => {
           // `buildAISuggestions` runs again, on suggestions that are
           // worded by the new locale.
-          created.setTexts(resolveViewConfig(config, locale))
+          const texts = resolveViewConfig(config, locale)
+          // The callback of the host can set the locale again. The
+          // palette has the texts of that one then, and keeps them.
+          if (useCrepeLocale(ctx) === locale) created.setTexts(texts)
         })
         return {
           update: created.update,

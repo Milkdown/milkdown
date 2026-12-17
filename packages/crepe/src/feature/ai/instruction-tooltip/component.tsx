@@ -194,7 +194,12 @@ export const AIInstructionInput = defineComponent<AIInstructionInputProps>({
       () =>
         view.value.kind === 'submenu' && !suggestions.submenus[view.value.id],
       (gone) => {
-        if (gone) exitSubmenu()
+        if (!gone) return
+        // As `exitSubmenu`, without the focus: no action of the user made
+        // this, and the focus can be in the UI of the host.
+        view.value = { kind: 'main' }
+        inputValue.value = ''
+        selectedIndex.value = 0
       }
     )
 
