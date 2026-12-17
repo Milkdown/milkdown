@@ -1,4 +1,4 @@
-import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx'
 import type { NodeViewConstructor } from '@milkdown/kit/prose/view'
 
 import { LanguageDescription, type LanguageSupport } from '@codemirror/language'
@@ -37,8 +37,14 @@ const languageNames = ['jsx', 'javascript']
 /// An `mdx_invalid` node is not replaced while it is typed in then, so
 /// that its editor does not go away under the cursor. It is read again
 /// when the cursor leaves it or the focus leaves the editor.
-export function mdxCodeEditor(config: MdxCodeEditorConfig): MilkdownPlugin {
+///
+/// `getConfig` gives the config, with the ctx of the editor to read the
+/// locale from.
+export function mdxCodeEditor(
+  getConfig: (ctx: Ctx) => MdxCodeEditorConfig
+): MilkdownPlugin {
   const plugin = $prose((ctx) => {
+    const config = getConfig(ctx)
     const enabled = useCrepeFeatures(ctx)
       .get()
       .includes(CrepeFeature.CodeMirror)

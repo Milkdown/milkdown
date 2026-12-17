@@ -36,6 +36,7 @@ import type { DefineFeature } from '../feature/shared'
 import { CrepeFeature } from '../feature'
 import { withMeta } from '../utils'
 import { focusSelection } from './focus-selection'
+import { type CrepeLocale, LocaleCtx, resolveLocale } from './locale'
 import { CrepeCtx, FeaturesCtx, TabIndentCtx, useCrepeFeatures } from './slice'
 
 /// The crepe builder configuration.
@@ -75,6 +76,12 @@ export interface CrepeBuilderConfig {
   /// the table after the last cell. In a code block, Tab leaves the
   /// block instead of indenting.
   tabIndent?: boolean
+
+  /// The texts of the UI, by key, for localization. A key that is not
+  /// given keeps its English text, so a locale can be partial. See
+  /// `defaultLocale` for the keys. An option of a feature that sets one
+  /// of these texts, such as `boldLabel`, wins over the locale.
+  locale?: Partial<CrepeLocale>
 }
 
 /// The crepe builder class.
@@ -212,6 +219,7 @@ export class CrepeBuilder {
     ariaLabel,
     ariaLabelledBy,
     tabIndent = true,
+    locale,
   }: CrepeBuilderConfig = {}) {
     this.#rootElement =
       (typeof root === 'string' ? document.querySelector(root) : root) ??
@@ -225,6 +233,7 @@ export class CrepeBuilder {
         ctx.inject(CrepeCtx, this)
         ctx.inject(FeaturesCtx, [])
         ctx.inject(TabIndentCtx, tabIndent)
+        ctx.inject(LocaleCtx, resolveLocale(locale))
       })
       .config((ctx) => {
         ctx.set(rootCtx, this.#rootElement)

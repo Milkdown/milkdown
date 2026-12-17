@@ -10,12 +10,13 @@ import {
   mdx as mdxPlugin,
 } from '@milkdown/kit/plugin/mdx'
 
+import type { CrepeLocale } from '../../core/locale'
 import type { DefineFeature } from '../shared'
 import type { MdxCodeEditorConfig } from './code-editor'
 import type { MdxExpressionTooltipConfig } from './expression-tooltip'
 import type { MdxPropsPanelConfig } from './props-panel'
 
-import { crepeFeatureConfig } from '../../core/slice'
+import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import { confirmIcon, editIcon } from '../../icons'
 import { CrepeFeature } from '../index'
 import { mdxCodeEditor } from './code-editor'
@@ -58,26 +59,57 @@ export interface MdxFeatureConfig {
   expressionTooltip?: Partial<MdxExpressionTooltipConfig>
 }
 
-const defaultPropsPanel: MdxPropsPanelConfig = {
-  editIcon,
-  editLabel: 'Edit props',
-  invalidText: 'This expression is not valid.',
-  placeText: 'This value does not fit where the element is.',
-  requiredText: 'This prop is required.',
-  mismatchText: 'This value does not fit the type. It is kept as written.',
+/// The options that `given` sets, over `defaults`. An option that is
+/// `undefined` keeps its default.
+function withDefaults<T extends object>(defaults: T, given?: Partial<T>): T {
+  const result = { ...defaults } as Record<string, unknown>
+  Object.entries(given ?? {}).forEach(([key, value]) => {
+    if (value !== undefined) result[key] = value
+  })
+  return result as T
 }
 
-const defaultCodeEditor: MdxCodeEditorConfig = {
-  esmLabel: 'import / export',
-  expressionLabel: 'Expression',
-  invalidLabel: 'Invalid MDX',
-}
+const propsPanelConfig = (
+  locale: CrepeLocale,
+  given?: Partial<MdxPropsPanelConfig>
+) =>
+  withDefaults<MdxPropsPanelConfig>(
+    {
+      editIcon,
+      editLabel: locale['mdx.editProps'],
+      invalidText: locale['mdx.invalidExpression'],
+      placeText: locale['mdx.misplacedValue'],
+      requiredText: locale['mdx.requiredProp'],
+      mismatchText: locale['mdx.typeMismatch'],
+    },
+    given
+  )
 
-const defaultExpressionTooltip: MdxExpressionTooltipConfig = {
-  confirmIcon,
-  confirmLabel: 'Confirm',
-  invalidText: 'This expression is not valid.',
-}
+const codeEditorConfig = (
+  locale: CrepeLocale,
+  given?: Partial<MdxCodeEditorConfig>
+) =>
+  withDefaults<MdxCodeEditorConfig>(
+    {
+      esmLabel: locale['mdx.esm'],
+      expressionLabel: locale['mdx.expression'],
+      invalidLabel: locale['mdx.invalid'],
+    },
+    given
+  )
+
+const expressionTooltipConfig = (
+  locale: CrepeLocale,
+  given?: Partial<MdxExpressionTooltipConfig>
+) =>
+  withDefaults<MdxExpressionTooltipConfig>(
+    {
+      confirmIcon,
+      confirmLabel: locale['common.confirm'],
+      invalidText: locale['mdx.invalidExpression'],
+    },
+    given
+  )
 
 /// Read and write MDX. It is off by default, because MDX is not
 /// markdown: HTML is read as JSX, and `{` and `<` are syntax.
@@ -104,11 +136,18 @@ export const mdx: DefineFeature<MdxFeatureConfig> = (editor, config = {}) => {
     // The tooltip comes before the panel: Escape closes the tooltip
     // first when both are open.
     .use(
-      mdxExpressionTooltip({
-        ...defaultExpressionTooltip,
-        ...config.expressionTooltip,
-      })
+      mdxExpressionTooltip((ctx) =>
+        expressionTooltipConfig(useCrepeLocale(ctx), config.expressionTooltip)
+      )
     )
-    .use(mdxPropsPanel({ ...defaultPropsPanel, ...config.propsPanel }))
-    .use(mdxCodeEditor({ ...defaultCodeEditor, ...config.codeEditor }))
+    .use(
+      mdxPropsPanel((ctx) =>
+        propsPanelConfig(useCrepeLocale(ctx), config.propsPanel)
+      )
+    )
+    .use(
+      mdxCodeEditor((ctx) =>
+        codeEditorConfig(useCrepeLocale(ctx), config.codeEditor)
+      )
+    )
 }

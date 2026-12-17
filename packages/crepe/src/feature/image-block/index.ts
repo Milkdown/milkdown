@@ -9,8 +9,9 @@ import {
 
 import type { DefineFeature } from '../shared'
 
-import { crepeFeatureConfig } from '../../core/slice'
+import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import { captionIcon, imageIcon, confirmIcon } from '../../icons'
+import { escapeHtml } from '../../utils/html'
 import { CrepeFeature } from '../index'
 
 interface ImageBlockConfig {
@@ -47,24 +48,29 @@ export const imageBlock: DefineFeature<ImageBlockFeatureConfig> = (
   editor
     .config(crepeFeatureConfig(CrepeFeature.ImageBlock))
     .config((ctx) => {
+      const locale = useCrepeLocale(ctx)
+      // The buttons take HTML, and a text of the locale is plain.
       ctx.update(inlineImageConfig.key, (value) => ({
-        uploadButton: config?.inlineUploadButton ?? 'Upload',
+        uploadButton:
+          config?.inlineUploadButton ?? escapeHtml(locale['image.upload']),
         imageIcon: config?.inlineImageIcon ?? imageIcon,
         confirmButton: config?.inlineConfirmButton ?? confirmIcon,
         uploadPlaceholderText:
-          config?.inlineUploadPlaceholderText ?? 'or paste link',
+          config?.inlineUploadPlaceholderText ?? locale['image.pasteLink'],
         onUpload: config?.inlineOnUpload ?? config?.onUpload ?? value.onUpload,
         proxyDomURL: config?.proxyDomURL,
       }))
       ctx.update(imageBlockConfig.key, (value) => ({
-        uploadButton: config?.blockUploadButton ?? 'Upload file',
+        uploadButton:
+          config?.blockUploadButton ?? escapeHtml(locale['image.uploadFile']),
         imageIcon: config?.blockImageIcon ?? imageIcon,
         captionIcon: config?.blockCaptionIcon ?? captionIcon,
-        confirmButton: config?.blockConfirmButton ?? 'Confirm',
+        confirmButton:
+          config?.blockConfirmButton ?? escapeHtml(locale['common.confirm']),
         captionPlaceholderText:
-          config?.blockCaptionPlaceholderText ?? 'Write Image Caption',
+          config?.blockCaptionPlaceholderText ?? locale['image.caption'],
         uploadPlaceholderText:
-          config?.blockUploadPlaceholderText ?? 'or paste link',
+          config?.blockUploadPlaceholderText ?? locale['image.pasteLink'],
         onUpload: config?.blockOnUpload ?? config?.onUpload ?? value.onUpload,
         proxyDomURL: config?.proxyDomURL,
         onImageLoadError: config?.onImageLoadError ?? value.onImageLoadError,

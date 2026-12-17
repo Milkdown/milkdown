@@ -6,7 +6,7 @@ import {
 
 import type { DefineFeature } from '../shared'
 
-import { crepeFeatureConfig } from '../../core/slice'
+import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import {
   alignCenterIcon,
   alignLeftIcon,
@@ -47,29 +47,32 @@ export const table: DefineFeature<TableFeatureConfig> = (editor, config) => {
   editor
     .config(crepeFeatureConfig(CrepeFeature.Table))
     .config((ctx) => {
+      const locale = useCrepeLocale(ctx)
       ctx.update(tableBlockConfig.key, (defaultConfig) => ({
         ...defaultConfig,
         selectCellOnClick:
           config?.selectCellOnClick ?? defaultConfig.selectCellOnClick,
         renderLabel: (renderType) => {
-          const fallback = defaultConfig.renderLabel ?? defaultTableBlockLabel
           switch (renderType) {
             case 'add_row':
-              return config?.addRowLabel ?? fallback(renderType)
+              return config?.addRowLabel ?? locale['table.addRow']
             case 'add_col':
-              return config?.addColLabel ?? fallback(renderType)
+              return config?.addColLabel ?? locale['table.addColumn']
             case 'delete_row':
-              return config?.deleteRowLabel ?? fallback(renderType)
+              return config?.deleteRowLabel ?? locale['table.deleteRow']
             case 'delete_col':
-              return config?.deleteColLabel ?? fallback(renderType)
+              return config?.deleteColLabel ?? locale['table.deleteColumn']
             case 'align_col_left':
-              return config?.alignLeftLabel ?? fallback(renderType)
+              return config?.alignLeftLabel ?? locale['table.alignLeft']
             case 'align_col_center':
-              return config?.alignCenterLabel ?? fallback(renderType)
+              return config?.alignCenterLabel ?? locale['table.alignCenter']
             case 'align_col_right':
-              return config?.alignRightLabel ?? fallback(renderType)
+              return config?.alignRightLabel ?? locale['table.alignRight']
             default:
-              return fallback(renderType)
+              // The drag handles are not buttons and take no name.
+              return (defaultConfig.renderLabel ?? defaultTableBlockLabel)(
+                renderType
+              )
           }
         },
         renderButton: (renderType) => {

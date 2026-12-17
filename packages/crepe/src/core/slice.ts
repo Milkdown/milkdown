@@ -2,6 +2,7 @@ import { createSlice, type Ctx } from '@milkdown/kit/ctx'
 
 import type { CrepeFeature } from '../feature'
 import type { CrepeBuilder } from './builder'
+import type { CrepeLocale } from './locale'
 
 /// @internal
 /// The feature flags context.
@@ -48,6 +49,21 @@ export function useCrepe(ctx: Ctx) {
 export function useCrepeFeatures(ctx: Ctx) {
   // The string form keeps the slice out of more than one bundle entry.
   return ctx.use<CrepeFeature[], 'FeaturesCtx'>('FeaturesCtx')
+}
+
+/// The texts of the editor, by key: the English texts with the texts of
+/// `CrepeBuilderConfig.locale` over them. Use it to word what a plugin
+/// adds to the UI in the language of the editor.
+/// ```ts
+/// import { useCrepeLocale } from '@milkdown/crepe'
+/// const plugin = (ctx: Ctx) => {
+///   const locale = useCrepeLocale(ctx)
+///   const label = locale['format.bold']
+/// }
+/// ```
+export function useCrepeLocale(ctx: Ctx) {
+  // The string form keeps the slice out of more than one bundle entry.
+  return ctx.get<CrepeLocale, 'CrepeLocaleCtx'>('CrepeLocaleCtx')
 }
 
 /// @internal

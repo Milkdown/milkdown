@@ -1,4 +1,4 @@
-import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
@@ -33,8 +33,11 @@ const NODE_TYPE = 'mdx_text_expression'
 /// - Escape closes the tooltip without writing. The node stays selected,
 ///   and a click on it opens the tooltip again. When the form of the
 ///   props panel is open too, Escape closes the tooltip first.
+///
+/// `getConfig` gives the config, with the ctx of the editor to read the
+/// locale from.
 export function mdxExpressionTooltip(
-  config: MdxExpressionTooltipConfig
+  getConfig: (ctx: Ctx) => MdxExpressionTooltipConfig
 ): MilkdownPlugin[] {
   const tooltip = tooltipFactory('CREPE_MDX_EXPRESSION')
 
@@ -76,6 +79,7 @@ export function mdxExpressionTooltip(
     }
     ctx.set(tooltip.key, {
       view: (view) => {
+        const config = getConfig(ctx)
         const created = new InlineEditTooltip(view, {
           nodeType: NODE_TYPE,
           className: 'milkdown-mdx-expression-edit',

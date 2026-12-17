@@ -90,6 +90,9 @@ interface CrepeBuilderConfig {
 
   /// Whether Tab and Shift-Tab indent. On by default.
   tabIndent?: boolean
+
+  /// The texts of the UI, by key, for localization.
+  locale?: Partial<CrepeLocale>
 }
 ```
 
@@ -107,7 +110,7 @@ const crepe = new Crepe({
 
 By default, Tab and Shift-Tab indent, so a keyboard user cannot leave the editor with Tab. Set `tabIndent: false` when the editor sits in a form. Tab then moves the focus out of the editor, as it does in a `<textarea>`. List items still nest with `Mod-]` and lift with `Mod-[`, and Tab still moves between the cells of a table. In a code block, Tab leaves the block instead of indenting.
 
-The buttons of the toolbar, the top bar and the tables have accessible names, which you can localize through the `*Label` options of each feature. A focused button runs on Enter or Space. The buttons of the top bar are in the tab order. The row and column buttons of a table show only after a row or column is selected with a pointer, so a keyboard user cannot reach them yet. A button with the keyboard focus shows a ring in `--crepe-color-primary`.
+The buttons of the toolbar, the top bar and the tables have accessible names, which you can localize through the `locale` option, or through the `*Label` options of each feature. A focused button runs on Enter or Space. The buttons of the top bar are in the tab order. The row and column buttons of a table show only after a row or column is selected with a pointer, so a keyboard user cannot reach them yet. A button with the keyboard focus shows a ring in `--crepe-color-primary`.
 
 The editable area shows no focus ring, since the caret shows the focus. To draw one, for example to match the other fields of a form, set `--crepe-editor-focus-outline`:
 
@@ -116,6 +119,146 @@ The editable area shows no focus ring, since the caret shows the focus. To draw 
   --crepe-editor-focus-outline: 2px solid var(--crepe-color-primary);
 }
 ```
+
+### Localization
+
+Every text of the Crepe UI has a key. Pass the texts of your language as `locale`, to `Crepe` or to `CrepeBuilder`. A key that you leave out keeps its English text, so a locale can be partial:
+
+```typescript
+import { Crepe, type CrepeLocale } from '@milkdown/crepe'
+
+const de: Partial<CrepeLocale> = {
+  'format.bold': 'Fett',
+  'format.italic': 'Kursiv',
+  'block.heading1': 'Überschrift 1',
+  'link.placeholder': 'Link einfügen...',
+}
+
+const crepe = new Crepe({ root: '#editor', locale: de })
+```
+
+A key names what the text says, not the feature that shows it. The toolbar and the top bar both read `format.bold`, and the top bar and the slash menu both read `block.heading1`, so each text is translated once.
+
+The options of a feature that set a text, such as `boldLabel` of the toolbar or `inputPlaceholder` of the link tooltip, still work, and win over the locale. Use them to word one feature in another way.
+
+Set a text with the option of the feature, not on the config of its component, such as `tableBlockConfig` or `placeholderConfig`. A feature writes its texts to that config when it is configured, and replaces a text that was set there before.
+
+A text of the locale is plain text. Characters such as `<` and `&` show as they are, also where an option of a feature takes HTML.
+
+The locale is read when the editor is created. `defaultLocale` holds the English texts, and its keys are the full list. It is frozen, so set your texts with `locale`:
+
+```typescript
+import { defaultLocale } from '@milkdown/crepe'
+
+const defaultLocale = {
+  'common.confirm': 'Confirm',
+
+  'placeholder.text': 'Please enter...',
+
+  // The marks, in the toolbar and the top bar.
+  'format.bold': 'Bold',
+  'format.italic': 'Italic',
+  'format.strikethrough': 'Strikethrough',
+  'format.inlineCode': 'Inline code',
+  'format.inlineMath': 'Inline math',
+  'format.link': 'Link',
+
+  // The blocks, in the top bar and the slash menu.
+  'block.paragraph': 'Paragraph',
+  'block.heading1': 'Heading 1',
+  'block.heading2': 'Heading 2',
+  'block.heading3': 'Heading 3',
+  'block.heading4': 'Heading 4',
+  'block.heading5': 'Heading 5',
+  'block.heading6': 'Heading 6',
+  'block.quote': 'Quote',
+  'block.divider': 'Divider',
+  'block.bulletList': 'Bullet list',
+  'block.orderedList': 'Ordered list',
+  'block.taskList': 'Task list',
+  'block.image': 'Image',
+  'block.table': 'Table',
+  'block.codeBlock': 'Code block',
+  'block.mathBlock': 'Math block',
+
+  // The groups of the slash menu, and the items that it words in its
+  // own way.
+  'slashMenu.textGroup': 'Text',
+  'slashMenu.listGroup': 'List',
+  'slashMenu.advancedGroup': 'Advanced',
+  'slashMenu.componentGroup': 'Components',
+  'slashMenu.text': 'Text',
+  'slashMenu.bulletList': 'Bullet List',
+  'slashMenu.orderedList': 'Ordered List',
+  'slashMenu.taskList': 'Task List',
+  'slashMenu.codeBlock': 'Code',
+  'slashMenu.math': 'Math',
+
+  'blockHandle.add': 'Add block',
+
+  'link.placeholder': 'Paste link...',
+  'link.copy': 'Copy link',
+  'link.edit': 'Edit link',
+  'link.remove': 'Remove link',
+
+  'image.upload': 'Upload',
+  'image.uploadFile': 'Upload file',
+  'image.pasteLink': 'or paste link',
+  'image.caption': 'Write Image Caption',
+
+  'code.searchLanguage': 'Search language',
+  'code.noResult': 'No result',
+  'code.noLanguage': 'Text',
+  'code.copy': 'Copy',
+  'code.edit': 'Edit',
+  'code.hide': 'Hide',
+  'code.preview': 'Preview',
+  'code.previewLoading': 'Loading...',
+
+  'table.addRow': 'Add row',
+  'table.addColumn': 'Add column',
+  'table.deleteRow': 'Delete row',
+  'table.deleteColumn': 'Delete column',
+  'table.alignLeft': 'Align column left',
+  'table.alignCenter': 'Align column center',
+  'table.alignRight': 'Align column right',
+
+  'ai.ask': 'Ask AI',
+  'ai.instructionPlaceholder': 'Tell AI what to do with the selection…',
+  'ai.suggestionsHeader': 'SUGGESTIONS',
+  'ai.sendAsPromptHeader': 'SEND AS PROMPT',
+  'ai.sendAsPrompt': 'Ask AI:',
+  'ai.submit': 'Send prompt',
+  'ai.listbox': 'AI suggestions',
+  'ai.generating': 'Generating',
+  'ai.cancelHint': 'Esc to cancel',
+  'ai.accept': 'Accept',
+  'ai.reject': 'Reject',
+  'ai.retry': 'Retry',
+  'ai.acceptAll': 'Accept all',
+  'ai.rejectAll': 'Reject all',
+
+  'mdx.editProps': 'Edit props',
+  'mdx.invalidExpression': 'This expression is not valid.',
+  'mdx.misplacedValue': 'This value does not fit where the element is.',
+  'mdx.requiredProp': 'This prop is required.',
+  'mdx.typeMismatch':
+    'This value does not fit the type. It is kept as written.',
+  'mdx.esm': 'import / export',
+  'mdx.expression': 'Expression',
+  'mdx.invalid': 'Invalid MDX',
+}
+```
+
+A plugin of your own can read the texts of the editor with `useCrepeLocale`, for example to label an item that it adds to the toolbar:
+
+```typescript
+import { useCrepeLocale } from '@milkdown/crepe'
+
+const label = useCrepeLocale(ctx)['format.bold']
+```
+
+The suggestions of the AI feature are not in the locale yet. Set them with `buildAISuggestions`.
 
 ### Feature Configurations
 

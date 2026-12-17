@@ -3,8 +3,10 @@ import { acceptAllDiffsCmd, diffPluginKey } from '@milkdown/kit/plugin/diff'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { $prose } from '@milkdown/kit/utils'
 
+import type { CrepeLocale } from '../../../core/locale'
 import type { AIDiffActionsConfig } from '../types'
 
+import { useCrepeLocale } from '../../../core/slice'
 import {
   clearIcon as defaultRejectIcon,
   confirmIcon as defaultAcceptIcon,
@@ -16,10 +18,6 @@ import { aiSessionCtx } from '../commands'
 import { DiffActionsPanelView, type ResolvedDiffActionsConfig } from './view'
 
 const diffActionsPanelKey = new PluginKey('CREPE_AI_DIFF_ACTIONS_PANEL')
-
-export const DEFAULT_DIFF_ACTIONS_RETRY_LABEL = 'Retry'
-export const DEFAULT_DIFF_ACTIONS_REJECT_ALL_LABEL = 'Reject all'
-export const DEFAULT_DIFF_ACTIONS_ACCEPT_ALL_LABEL = 'Accept all'
 
 function detectModSymbol(): string {
   if (typeof navigator === 'undefined') return '⌘'
@@ -50,15 +48,14 @@ interface DiffActionsPluginOptions {
 }
 
 function resolveDiffActionsConfig(
-  options: DiffActionsPluginOptions
+  options: DiffActionsPluginOptions,
+  locale: CrepeLocale
 ): ResolvedDiffActionsConfig {
   const { config, enterKeyIcon } = options
   return {
-    retryLabel: config?.retryLabel ?? DEFAULT_DIFF_ACTIONS_RETRY_LABEL,
-    rejectAllLabel:
-      config?.rejectAllLabel ?? DEFAULT_DIFF_ACTIONS_REJECT_ALL_LABEL,
-    acceptAllLabel:
-      config?.acceptAllLabel ?? DEFAULT_DIFF_ACTIONS_ACCEPT_ALL_LABEL,
+    retryLabel: config?.retryLabel ?? locale['ai.retry'],
+    rejectAllLabel: config?.rejectAllLabel ?? locale['ai.rejectAll'],
+    acceptAllLabel: config?.acceptAllLabel ?? locale['ai.acceptAll'],
     retryIcon: config?.retryIcon ?? defaultRetryIcon,
     rejectIcon: config?.rejectIcon ?? defaultRejectIcon,
     acceptIcon: config?.acceptIcon ?? defaultAcceptIcon,
@@ -68,9 +65,8 @@ function resolveDiffActionsConfig(
 }
 
 export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
-  const resolved = resolveDiffActionsConfig(options)
-
   const plugin = $prose((ctx) => {
+    const resolved = resolveDiffActionsConfig(options, useCrepeLocale(ctx))
     return new Plugin({
       key: diffActionsPanelKey,
       view(view) {

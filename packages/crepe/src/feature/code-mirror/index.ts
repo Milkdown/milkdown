@@ -12,7 +12,7 @@ import { basicSetup } from 'codemirror'
 
 import type { DefineFeature } from '../shared'
 
-import { crepeFeatureConfig } from '../../core/slice'
+import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import {
   chevronDownIcon,
   clearIcon,
@@ -21,6 +21,7 @@ import {
   searchIcon,
   visibilityOffIcon,
 } from '../../icons'
+import { escapeHtml } from '../../utils/html'
 import { CrepeFeature } from '../index'
 
 interface CodeMirrorConfig extends CodeBlockConfig {
@@ -84,6 +85,7 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
     .config(crepeFeatureConfig(CrepeFeature.CodeMirror))
     .config((ctx) => {
       const { languages = [], theme = [] } = config
+      const locale = useCrepeLocale(ctx)
       // The string form keeps the slice out of more than one bundle entry.
       const tabIndent =
         !ctx.isInjected('CrepeTabIndentCtx') ||
@@ -117,12 +119,13 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
         expandIcon: config.expandIcon || chevronDownIcon,
         searchIcon: config.searchIcon || searchIcon,
         clearSearchIcon: config.clearSearchIcon || clearIcon,
-        searchPlaceholder: config.searchPlaceholder || 'Search language',
-        copyText: config.copyText || 'Copy',
+        searchPlaceholder:
+          config.searchPlaceholder || locale['code.searchLanguage'],
+        copyText: config.copyText || locale['code.copy'],
         copyIcon: config.copyIcon || copyIcon,
         onCopy: config.onCopy || (() => {}),
-        noResultText: config.noResultText || 'No result',
-        noLanguageText: config.noLanguageText || defaultConfig.noLanguageText,
+        noResultText: config.noResultText || locale['code.noResult'],
+        noLanguageText: config.noLanguageText || locale['code.noLanguage'],
         renderLanguage: config.renderLanguage || defaultConfig.renderLanguage,
         renderPreview: config.renderPreview || defaultConfig.renderPreview,
         previewToggleButton: (previewOnlyMode) => {
@@ -131,11 +134,15 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
             (previewOnlyMode ? editIcon : visibilityOffIcon)
           const text =
             config.previewToggleText?.(previewOnlyMode) ||
-            (previewOnlyMode ? 'Edit' : 'Hide')
+            // The button takes HTML, and a text of the locale is plain.
+            escapeHtml(
+              previewOnlyMode ? locale['code.edit'] : locale['code.hide']
+            )
           return [icon, text].map((v) => v.trim()).join(' ')
         },
-        previewLabel: config.previewLabel || defaultConfig.previewLabel,
-        previewLoading: config.previewLoading || defaultConfig.previewLoading,
+        previewLabel: config.previewLabel || locale['code.preview'],
+        previewLoading:
+          config.previewLoading || escapeHtml(locale['code.previewLoading']),
         previewOnlyByDefault:
           config.previewOnlyByDefault ?? defaultConfig.previewOnlyByDefault,
       }))

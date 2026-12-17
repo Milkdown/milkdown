@@ -16,6 +16,7 @@ import { createApp, type App } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
+import { useCrepeLocale } from '../../../core/slice'
 import { menuIcon, plusIcon } from '../../../icons'
 import { mathInlineId } from '../../latex/constants'
 import { menuAPI } from '../menu'
@@ -86,7 +87,8 @@ class BlockHandleView implements PluginView {
     const app = createApp(BlockHandle, {
       onAdd: this.onAdd,
       addIcon: config?.handleAddIcon ?? plusIcon,
-      addLabel: config?.handleAddLabel ?? 'Add block',
+      addLabel:
+        config?.handleAddLabel ?? useCrepeLocale(this.#ctx)['blockHandle.add'],
       handleIcon: config?.handleDragIcon ?? menuIcon,
     })
     app.mount(this.#content)
