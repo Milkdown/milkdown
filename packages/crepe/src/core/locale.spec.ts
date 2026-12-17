@@ -5,8 +5,9 @@ import { imageBlockConfig } from '@milkdown/kit/component/image-block'
 import { inlineImageConfig } from '@milkdown/kit/component/image-inline'
 import { linkTooltipConfig } from '@milkdown/kit/component/link-tooltip'
 import { tableBlockConfig } from '@milkdown/kit/component/table-block'
-import { editorViewCtx } from '@milkdown/kit/core'
-import { describe, expect, test } from 'vitest'
+import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
+import { startDiffReviewCmd } from '@milkdown/kit/plugin/diff'
+import { describe, expect, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { createCrepe } from '../__test__/create-crepe'
@@ -357,6 +358,66 @@ describe('setLocale', () => {
     expect(image()).toHaveTextContent('Upload file')
     // The document is the same.
     expect(crepe.getMarkdown()).toBe('![]()\n')
+  })
+
+  test('keeps a node view that the host sets between two calls', async () => {
+    const crepe = await create({ defaultValue: '![]()' })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    crepe.setLocale(marked)
+    await nextTick()
+
+    const custom = () => {
+      const dom = document.createElement('div')
+      dom.className = 'custom-image'
+      return { dom }
+    }
+    view.setProps({
+      nodeViews: { ...view.props.nodeViews, 'image-block': custom },
+    })
+    expect(view.dom.querySelector('.custom-image')).not.toBeNull()
+
+    crepe.setLocale({})
+    await nextTick()
+    expect(view.dom.querySelector('.custom-image')).not.toBeNull()
+    expect(view.dom.querySelector('.milkdown-image-block')).toBeNull()
+  })
+
+  test('words the buttons of a diff that is shown', async () => {
+    const crepe = await create({
+      defaultValue: 'hello',
+      features: { [CrepeFeature.AI]: true },
+    })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    crepe.editor.action((ctx) => {
+      ctx.get(commandsCtx).call(startDiffReviewCmd.key, 'goodbye')
+    })
+    const texts = (name: string) =>
+      Array.from(
+        view.dom.querySelectorAll(`.milkdown-diff-controls > .${name}`)
+      ).map((button) => button.textContent)
+    expect(texts('milkdown-diff-accept')).toEqual(['Accept'])
+    expect(texts('milkdown-diff-reject')).toEqual(['Reject'])
+
+    crepe.setLocale(marked)
+
+    expect(texts('milkdown-diff-accept')).toEqual(['[ai.accept]'])
+    expect(texts('milkdown-diff-reject')).toEqual(['[ai.reject]'])
+  })
+
+  test('closes an open slash menu whose filter matches no new text', async () => {
+    const crepe = await create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    // jsdom cannot focus the contenteditable element.
+    vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+    const menu = () => document.body.querySelector('.milkdown-slash-menu')
+    view.dispatch(view.state.tr.insertText('/quo'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(menu()).toHaveAttribute('data-show', 'true')
+
+    crepe.setLocale({ 'block.quote': 'Cite' })
+    await nextTick()
+
+    expect(menu()).toHaveAttribute('data-show', 'false')
   })
 
   test('is kept for the next creation', async () => {

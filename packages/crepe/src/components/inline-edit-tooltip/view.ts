@@ -133,11 +133,15 @@ export class InlineEditTooltip implements PluginView {
 
   /// Set the texts of the tooltip again, when the locale changes. The
   /// tooltip is mounted again with them. What it shows is kept outside
-  /// of its component, so an open tooltip stays as it is.
+  /// of its component, so an open tooltip stays as it is. The inner
+  /// editor moves to the new mount, which takes the focus from it, so
+  /// the focus is given back.
   setTexts = (texts: InlineEditTooltipTexts) => {
     this.#texts = { ...this.#texts, ...texts }
+    const focused = this.#innerView.value?.hasFocus() ?? false
     this.#app.unmount()
     this.#app = this.#mount()
+    if (focused) this.#innerView.value?.focus()
   }
 
   /// Whether the tooltip is open.

@@ -109,9 +109,11 @@ export class CrepeBuilder {
   #localeInjected = false
 
   /// @internal
-  /// The node views that the view had before `setLocale` put others in
-  /// their place, and the view that they are of.
-  #nodeViews: { view: EditorView; views: NodeViews } | null = null
+  /// The node view that each constructor of `setLocale` calls. A view
+  /// can get a constructor from elsewhere at any time, so what is wrapped
+  /// is read from the view at each redraw, and this map tells a wrapper
+  /// of ours from a constructor of the host.
+  #wrappedNodeViews = new WeakMap<NodeViews[string], NodeViews[string]>()
 
   /// @internal
   /// The markdown that was set while a creation was running, before its
@@ -441,12 +443,12 @@ export class CrepeBuilder {
   /// document again when the node views of the view are not the ones it
   /// had, so each one is put in a function of its own.
   readonly #redrawNodeViews = (view: EditorView) => {
-    if (this.#nodeViews?.view !== view)
-      this.#nodeViews = { view, views: view.props.nodeViews ?? {} }
-    const { views } = this.#nodeViews
     const nodeViews: NodeViews = {}
-    Object.entries(views).forEach(([name, create]) => {
-      nodeViews[name] = (...args) => create(...args)
+    Object.entries(view.props.nodeViews ?? {}).forEach(([name, current]) => {
+      const create = this.#wrappedNodeViews.get(current) ?? current
+      const wrapper: NodeViews[string] = (...args) => create(...args)
+      this.#wrappedNodeViews.set(wrapper, create)
+      nodeViews[name] = wrapper
     })
     view.setProps({ nodeViews })
   }

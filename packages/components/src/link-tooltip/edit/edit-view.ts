@@ -1,4 +1,4 @@
-import type { Ctx } from '@milkdown/ctx'
+import type { Ctx, Slice } from '@milkdown/ctx'
 import type { Mark } from '@milkdown/prose/model'
 import type { PluginView } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
@@ -39,6 +39,9 @@ export class LinkEditTooltip implements PluginView {
   #data: Data = { ...defaultData }
   #app: App
   #config: Ref<LinkTooltipConfig>
+  // Kept, because the context has no slice any more when an editor that
+  // is destroyed destroys its views.
+  #configSlice: Slice<LinkTooltipConfig>
   #src = ref('')
 
   constructor(
@@ -71,6 +74,14 @@ export class LinkEditTooltip implements PluginView {
       })
     }
     this.#provider.update(view)
+    this.#configSlice = ctx.use(linkTooltipConfig.key)
+    this.#configSlice.on(this.#onConfigChange)
+  }
+
+  // An editor that is open takes the new config, for example its
+  // placeholder when the language of the host changes.
+  #onConfigChange = (config: LinkTooltipConfig) => {
+    this.#config.value = config
   }
 
   #reset = () => {
@@ -191,6 +202,7 @@ export class LinkEditTooltip implements PluginView {
   }
 
   destroy = () => {
+    this.#configSlice.off(this.#onConfigChange)
     this.#stopOutsideClickListener()
     this.#app.unmount()
     this.#provider.destroy()

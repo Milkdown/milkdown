@@ -151,7 +151,7 @@ To change the language later, call `setLocale`. It takes what the `locale` optio
 crepe.setLocale(ja)
 ```
 
-It works at any time. On an editor that is created, the UI shows the new texts right away, with no need to create the editor again: the document, the selection and the history stay. The menus and the tooltips are made again, so one that is open closes, and so are the views of the nodes, such as the code blocks and the images. The pill of an AI run that is going on keeps its texts until the next run.
+It works at any time. On an editor that is created, the UI shows the new texts right away, with no need to create the editor again: the document, the selection and the history stay. The menus and the tooltips are made again, so one that is open closes, and so are the views of the nodes, such as the code blocks and the images. The pill of an AI run that is going on keeps its texts until the next run. An image that is uploading loses the result of the upload, because its view is made again: call `setLocale` when no upload is running.
 
 `defaultLocale` holds the English texts, and its keys are the full list. It is frozen, so set your texts with `locale`:
 

@@ -68,6 +68,29 @@ export const diffDecorationPlugin = $prose((ctx) => {
         return diffDecorationKey.getState(state) ?? DecorationSet.empty
       },
     },
+    // A change of the labels makes no transaction, and a rebuild keeps
+    // the DOM of a widget whose key is the same. So the buttons that are
+    // drawn take the new labels here.
+    view(view) {
+      const slice = ctx.use(diffComponentConfig.key)
+      const setLabels = (config: {
+        acceptLabel: string
+        rejectLabel: string
+      }) => {
+        const setText = (name: string, label: string) =>
+          view.dom
+            .querySelectorAll(
+              `.${CLASS_PREFIX}-controls > .${CLASS_PREFIX}-${name}`
+            )
+            .forEach((button) => {
+              button.textContent = label
+            })
+        setText('accept', config.acceptLabel)
+        setText('reject', config.rejectLabel)
+      }
+      slice.on(setLabels)
+      return { destroy: () => slice.off(setLabels) }
+    },
   })
 })
 
