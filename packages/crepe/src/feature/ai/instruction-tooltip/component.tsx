@@ -159,15 +159,32 @@ export const AIInstructionInput = defineComponent<AIInstructionInputProps>({
       () => filteredItems.value.length + (showSendAsPrompt.value ? 1 : 0)
     )
 
-    watch([filteredItems, view, showSendAsPrompt], () => {
-      // When the user has typed something, default the highlight to the
-      // "Send as prompt" row (always last in the list) so pressing Enter
-      // sends the typed text instead of running whichever built-in
-      // suggestion happens to substring-match the query.
-      selectedIndex.value = showSendAsPrompt.value
-        ? filteredItems.value.length
-        : 0
-    })
+    watch(
+      [filteredItems, view, inputValue],
+      ([items, currentView, input], [oldItems, oldView, oldInput]) => {
+        // The list is new and the user did nothing: the suggestions were
+        // built again, for a new locale. The highlight stays on the row
+        // that it was on, so Enter still runs what the user chose.
+        if (currentView === oldView && input === oldInput) {
+          const index = selectedIndex.value
+          if (showSendAsPrompt.value && index === oldItems.length) {
+            selectedIndex.value = items.length
+            return
+          }
+          const id = oldItems[index]?.id
+          const kept = items.findIndex((item) => item.id === id)
+          if (kept >= 0) {
+            selectedIndex.value = kept
+            return
+          }
+        }
+        // When the user has typed something, default the highlight to the
+        // "Send as prompt" row (always last in the list) so pressing Enter
+        // sends the typed text instead of running whichever built-in
+        // suggestion happens to substring-match the query.
+        selectedIndex.value = showSendAsPrompt.value ? items.length : 0
+      }
+    )
 
     const focusInput = () => {
       void nextTick(() => inputRef.value?.focus())
@@ -186,6 +203,22 @@ export const AIInstructionInput = defineComponent<AIInstructionInputProps>({
       selectedIndex.value = 0
       focusInput()
     }
+
+    // The suggestions are built again when the locale changes, and the
+    // host can build a list without the submenu that is open. The list
+    // would be empty then, with no way back for a pointer.
+    watch(
+      () =>
+        view.value.kind === 'submenu' && !suggestions.submenus[view.value.id],
+      (gone) => {
+        if (!gone) return
+        // Not `exitSubmenu`: no action of the user made this. The focus
+        // can be in the UI of the host, and the input can hold a text
+        // that the user has not sent, so both stay. The highlight is set
+        // again for the main list by the watcher of the list.
+        view.value = { kind: 'main' }
+      }
+    )
 
     const runItem = (item: DisplayItem) => {
       if (item.hasSubmenu) {

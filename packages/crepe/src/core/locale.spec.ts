@@ -12,6 +12,10 @@ import { nextTick } from 'vue'
 
 import { createCrepe } from '../__test__/create-crepe'
 import { CrepeFeature } from '../feature'
+import {
+  AISuggestionsBuilder,
+  applyDefaultSuggestions,
+} from '../feature/ai/instruction-tooltip/suggestions'
 import { getGroups as getSlashGroups } from '../feature/block-edit/menu/config'
 import { placeholderConfig } from '../feature/placeholder'
 import { type CrepeLocale, defaultLocale, resolveLocale } from './locale'
@@ -466,5 +470,239 @@ describe('setLocale', () => {
     expect(() => crepe.setLocale(marked)).not.toThrow()
     await crepe.create()
     expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
+  })
+})
+
+describe('AI suggestions', () => {
+  const provider = async function* () {
+    yield ''
+  }
+
+  const options = () =>
+    Array.from(
+      document.querySelectorAll('.milkdown-ai-instruction [role="option"]')
+    ).map((option) => option.textContent?.trim())
+
+  test('are worded by the locale, and again after setLocale', async () => {
+    const crepe = await create({
+      locale: marked,
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider } },
+    })
+    await nextTick()
+    expect(options()).toEqual([
+      '[ai.improve]',
+      '[ai.fixGrammar]',
+      '[ai.shorter]',
+      '[ai.longer]',
+      '[ai.tone]',
+      '[ai.translate]',
+    ])
+
+    crepe.setLocale({ 'ai.improve': 'Polish the text' })
+    await nextTick()
+    expect(options()).toEqual([
+      'Polish the text',
+      'Fix grammar & spelling',
+      'Make shorter',
+      'Make longer',
+      'Change tone…',
+      'Translate…',
+    ])
+  })
+
+  test('keeps the highlight on the same suggestion', async () => {
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider } },
+    })
+    await nextTick()
+    const selected = () =>
+      document
+        .querySelector('.milkdown-ai-instruction [aria-selected="true"]')
+        ?.textContent?.trim()
+    const input = document.querySelector<HTMLInputElement>(
+      '.milkdown-ai-instruction input'
+    )!
+    const down = () =>
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })
+      )
+    down()
+    down()
+    await nextTick()
+    expect(selected()).toBe('Make shorter')
+
+    crepe.setLocale({ 'ai.shorter': 'Cut it down' })
+    await nextTick()
+
+    expect(selected()).toBe('Cut it down')
+  })
+
+  test('goes back to the main list when the open submenu is built away', async () => {
+    let withoutTone = false
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider,
+          buildAISuggestions: (builder) => {
+            if (withoutTone) builder.removeItem('tone')
+          },
+        },
+      },
+    })
+    await nextTick()
+    const option = (text: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.milkdown-ai-instruction [role="option"]'
+        )
+      ).find((option) => option.textContent?.trim() === text)!
+    option('Change tone…').click()
+    await nextTick()
+    expect(options()).toContain('Professional')
+
+    // The labels change and the submenu is still there: it stays open.
+    crepe.setLocale({ 'ai.tone.professional': 'Business' })
+    await nextTick()
+    expect(options()).toContain('Business')
+
+    withoutTone = true
+    crepe.setLocale({})
+    await nextTick()
+    expect(options()).toEqual([
+      'Improve writing',
+      'Fix grammar & spelling',
+      'Make shorter',
+      'Make longer',
+      'Translate…',
+    ])
+  })
+
+  test('keeps the text of the input when the open submenu is built away', async () => {
+    let withoutTone = false
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider,
+          buildAISuggestions: (builder) => {
+            if (withoutTone) builder.removeItem('tone')
+          },
+        },
+      },
+    })
+    await nextTick()
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.milkdown-ai-instruction [role="option"]'
+      )
+    )
+      .find((option) => option.textContent?.trim() === 'Change tone…')!
+      .click()
+    await nextTick()
+    const input = document.querySelector<HTMLInputElement>(
+      '.milkdown-ai-instruction input'
+    )!
+    input.value = 'make it rhyme'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+
+    withoutTone = true
+    crepe.setLocale({})
+    await nextTick()
+
+    expect(input.value).toBe('make it rhyme')
+    // The row that sends the text is the one that Enter runs.
+    expect(
+      document.querySelector('.milkdown-ai-instruction [aria-selected="true"]')
+    ).toHaveTextContent('make it rhyme')
+  })
+
+  test('keeps the newer list when the callback of the host sets the locale again', async () => {
+    let nested: (() => void) | null = null
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider,
+          buildAISuggestions: () => {
+            const run = nested
+            nested = null
+            run?.()
+          },
+        },
+      },
+    })
+    await nextTick()
+
+    nested = () =>
+      crepe.setLocale({ 'ai.improve': 'Second', 'format.bold': 'Heavy' })
+    crepe.setLocale({ 'ai.improve': 'First', 'format.bold': 'Light' })
+    await nextTick()
+
+    expect(useCrepeLocale(crepe.editor.ctx)['ai.improve']).toBe('Second')
+    expect(options()[0]).toBe('Second')
+    // The other features are not left with the older locale either.
+    const names = Array.from(
+      document.querySelectorAll('.milkdown-top-bar [aria-label]')
+    ).map((button) => button.getAttribute('aria-label'))
+    expect(names).toContain('Heavy')
+    expect(names).not.toContain('Light')
+  })
+})
+
+describe('applyDefaultSuggestions', () => {
+  const build = (locale: CrepeLocale) => {
+    const builder = new AISuggestionsBuilder()
+    applyDefaultSuggestions(builder, locale)
+    return builder.build()
+  }
+  const prompts = (locale: CrepeLocale) => {
+    const { main, submenus } = build(locale)
+    return [
+      ...main.flatMap((entry) =>
+        entry.kind === 'item' ? [entry.item.prompt] : []
+      ),
+      ...Object.values(submenus).flatMap((submenu) =>
+        submenu.items.map(({ item }) => item.prompt)
+      ),
+    ]
+  }
+
+  test('a submenu is found by its own id only', () => {
+    // An id that every object with a prototype has a property for.
+    const id: string = 'constructor'
+    const builder = new AISuggestionsBuilder()
+    builder.addSubmenu(id, {
+      icon: '',
+      label: 'Custom',
+      title: 'Custom',
+      searchPlaceholder: '',
+    })
+    expect(builder.build().submenus[id]?.def.label).toBe('Custom')
+
+    builder.removeItem(id)
+    expect(builder.build().submenus[id]).toBeUndefined()
+  })
+
+  test('the prompts do not depend on the locale', () => {
+    expect(prompts(marked)).toEqual(prompts(defaultLocale))
+    expect(prompts(marked)).toContain('Rewrite this in a professional tone.')
+    expect(prompts(marked)).toContain('Translate this to Chinese (Simplified).')
+  })
+
+  test('the label of a translation names the language of the locale', () => {
+    const locale = resolveLocale({
+      'ai.translatingTo': '{language}: translating',
+      'ai.language.french': 'Gallic',
+    })
+    const french = build(locale).submenus.translate?.items.find(
+      ({ id }) => id === 'french'
+    )
+
+    expect(french?.item.label).toBe('Gallic')
+    expect(french?.item.streamingLabel).toBe('Gallic: translating')
   })
 })

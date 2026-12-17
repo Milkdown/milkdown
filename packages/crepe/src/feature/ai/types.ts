@@ -155,6 +155,11 @@ export interface AIFeatureConfig {
   /// Customize the suggestion list. The builder is pre-populated with the
   /// built-in suggestions; the callback can add, remove, or replace any
   /// item or submenu. To start from scratch, call `builder.clear()` first.
+  /// The built-in suggestions are worded by the locale of the editor. The
+  /// callback runs when the palette is made, and again each time the
+  /// locale is set, so it must give the same list for the same locale.
+  /// It must not call `setLocale`, and an error that it throws there is
+  /// logged: the palette keeps the list that it had.
   buildAISuggestions?: (builder: AISuggestionsBuilder) => void
 
   /// Customize the inline streaming indicator pill shown while AI runs.
