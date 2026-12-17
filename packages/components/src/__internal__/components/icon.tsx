@@ -9,7 +9,8 @@ keepAlive(h)
 type IconProps = {
   icon?: string | null
   class?: string
-  onClick?: (event: PointerEvent) => void
+  /// The event is a `pointerdown`, or a `click` that no pointer made.
+  onClick?: (event: MouseEvent) => void
 }
 
 /// `onClick` runs on `pointerdown`, which keeps the selection of the
@@ -22,7 +23,7 @@ export function Icon({ icon, class: className, onClick }: IconProps) {
       class={clsx('milkdown-icon', className)}
       onPointerdown={onClick}
       onClick={(event: MouseEvent) => {
-        if (event.detail === 0) onClick?.(event as PointerEvent)
+        if (event.detail === 0) onClick?.(event)
       }}
       innerHTML={icon ? DOMPurify.sanitize(icon.trim()) : undefined}
     />
