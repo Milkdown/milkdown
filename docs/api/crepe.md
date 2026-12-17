@@ -141,7 +141,7 @@ A key names what the text says, not the feature that shows it. The toolbar and t
 
 The options of a feature that set a text, such as `boldLabel` of the toolbar or `inputPlaceholder` of the link tooltip, still work, and win over the locale. Use them to word one feature in another way.
 
-A feature writes its texts to the config of its component when it is configured. A text that you set on that config yourself, for example on `tableBlockConfig` or `placeholderConfig`, has to be set after the feature, in `crepe.editor.config`, or the feature replaces it.
+Set a text with the option of the feature, not on the config of its component, such as `tableBlockConfig` or `placeholderConfig`. A feature writes its texts to that config when it is configured, and replaces a text that was set there before.
 
 A text of the locale is plain text. Characters such as `<` and `&` show as they are, also where an option of a feature takes HTML.
 
