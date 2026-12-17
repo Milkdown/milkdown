@@ -70,8 +70,19 @@ export function useCrepeLocale(ctx: Ctx) {
 /// Call `fn` each time the locale of the editor is set with `setLocale`.
 /// It gives back a function that stops the calls. The watchers of a
 /// creation go away with it: each creation has its own slice.
+/// An error of `fn` is logged and goes no further. The features take the
+/// new locale one after the other, and one that fails, for example in a
+/// renderer of the host, must not leave the others with the old texts.
 export function onCrepeLocale(ctx: Ctx, fn: (locale: CrepeLocale) => void) {
-  return ctx.use<CrepeLocale, 'CrepeLocaleCtx'>('CrepeLocaleCtx').on(fn)
+  return ctx
+    .use<CrepeLocale, 'CrepeLocaleCtx'>('CrepeLocaleCtx')
+    .on((locale) => {
+      try {
+        fn(locale)
+      } catch (error) {
+        console.error(error)
+      }
+    })
 }
 
 /// @internal

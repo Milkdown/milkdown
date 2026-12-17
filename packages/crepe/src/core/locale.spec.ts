@@ -15,7 +15,7 @@ import { CrepeFeature } from '../feature'
 import { getGroups as getSlashGroups } from '../feature/block-edit/menu/config'
 import { placeholderConfig } from '../feature/placeholder'
 import { type CrepeLocale, defaultLocale, resolveLocale } from './locale'
-import { useCrepeLocale } from './slice'
+import { onCrepeLocale, useCrepeLocale } from './slice'
 
 /// A locale that words every key as the key in brackets, so a text
 /// tells which key it came from.
@@ -418,6 +418,34 @@ describe('setLocale', () => {
     await nextTick()
 
     expect(menu()).toHaveAttribute('data-show', 'false')
+  })
+
+  test('a feature that fails leaves the others to take the locale', async () => {
+    const error = new Error('renderer of the host')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const crepe = createCrepe({
+      defaultValue: '![]()',
+      features: { [CrepeFeature.TopBar]: true },
+    })
+    // One more listener of the locale, as a feature has.
+    crepe.editor.config((ctx) => {
+      onCrepeLocale(ctx, () => {
+        throw error
+      })
+    })
+    await crepe.create()
+    await nextTick()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+
+    expect(() => crepe.setLocale(marked)).not.toThrow()
+    await nextTick()
+
+    expect(logged).toHaveBeenCalledWith(error)
+    expect(topBarNames()).toContain('[format.bold]')
+    expect(view.dom.querySelector('.milkdown-image-block')).toHaveTextContent(
+      '[image.uploadFile]'
+    )
+    logged.mockRestore()
   })
 
   test('is kept for the next creation', async () => {
