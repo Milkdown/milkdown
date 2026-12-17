@@ -580,6 +580,46 @@ describe('AI suggestions', () => {
     ])
   })
 
+  test('keeps the text of the input when the open submenu is built away', async () => {
+    let withoutTone = false
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider,
+          buildAISuggestions: (builder) => {
+            if (withoutTone) builder.removeItem('tone')
+          },
+        },
+      },
+    })
+    await nextTick()
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.milkdown-ai-instruction [role="option"]'
+      )
+    )
+      .find((option) => option.textContent?.trim() === 'Change tone…')!
+      .click()
+    await nextTick()
+    const input = document.querySelector<HTMLInputElement>(
+      '.milkdown-ai-instruction input'
+    )!
+    input.value = 'make it rhyme'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+
+    withoutTone = true
+    crepe.setLocale({})
+    await nextTick()
+
+    expect(input.value).toBe('make it rhyme')
+    // The row that sends the text is the one that Enter runs.
+    expect(
+      document.querySelector('.milkdown-ai-instruction [aria-selected="true"]')
+    ).toHaveTextContent('make it rhyme')
+  })
+
   test('keeps the newer list when the callback of the host sets the locale again', async () => {
     let nested: (() => void) | null = null
     const crepe = await create({
