@@ -16,6 +16,12 @@ interface LinkTooltipConfig {
   removeButton: string
   confirmButton: string
   inputPlaceholder: string
+  /// Accessible names of the buttons, for localization. Each name
+  /// defaults to its English label.
+  copyLabel: string
+  editLabel: string
+  removeLabel: string
+  confirmLabel: string
   onCopyLink: (link: string) => void
 }
 
@@ -36,6 +42,10 @@ export const linkTooltip: DefineFeature<LinkTooltipFeatureConfig> = (
         removeButton: config?.removeButton ?? removeIcon,
         confirmButton: config?.confirmButton ?? confirmIcon,
         inputPlaceholder: config?.inputPlaceholder ?? 'Paste link...',
+        copyLabel: config?.copyLabel ?? prev.copyLabel,
+        editLabel: config?.editLabel ?? prev.editLabel,
+        removeLabel: config?.removeLabel ?? prev.removeLabel,
+        confirmLabel: config?.confirmLabel ?? prev.confirmLabel,
         onCopyLink: config?.onCopyLink ?? (() => {}),
       }))
     })

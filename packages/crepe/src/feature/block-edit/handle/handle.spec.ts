@@ -6,6 +6,8 @@ import { editorViewCtx } from '@milkdown/kit/core'
 import { blockConfig } from '@milkdown/kit/plugin/block'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
+import type { BlockEditFeatureConfig } from '../index'
+
 import { Crepe } from '../../../core'
 
 const providers = vi.hoisted(() => [] as BlockProvider[])
@@ -29,9 +31,12 @@ function wait(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms))
 }
 
-async function create() {
+async function create(blockEdit?: BlockEditFeatureConfig) {
   providers.length = 0
-  const crepe = new Crepe({ defaultValue: 'Hello' })
+  const crepe = new Crepe({
+    defaultValue: 'Hello',
+    featureConfigs: { [Crepe.Feature.BlockEdit]: blockEdit },
+  })
   await crepe.create()
   // The provider joins the document on the next frame.
   await wait(50)
@@ -118,6 +123,24 @@ describe('block handle', () => {
 
     expect(view.state.doc.eq(before)).toBe(true)
     await crepe.destroy()
+  })
+
+  test('names the add button, and takes the name from the config', async () => {
+    const { crepe, provider, active } = await create()
+    provider.show(active)
+    const add = getHandle()!.querySelector('.operation-item.add')!
+    expect(add).toHaveAttribute('aria-label', 'Add block')
+    expect(add).toHaveAttribute('title', 'Add block')
+    await crepe.destroy()
+    document.body.replaceChildren()
+
+    const localized = await create({ handleAddLabel: 'Ajouter un bloc' })
+    localized.provider.show(localized.active)
+    expect(getHandle()!.querySelector('.operation-item.add')).toHaveAttribute(
+      'aria-label',
+      'Ajouter un bloc'
+    )
+    await localized.crepe.destroy()
   })
 
   test('passes `handleInReadonly` to the block plugin', async () => {

@@ -42,14 +42,18 @@ You can configure the component by updating the `linkTooltipConfig` ctx in `edit
 
 ## Configuration Options
 
-| Option             | Type                     | Default           | Description                                         |
-| ------------------ | ------------------------ | ----------------- | --------------------------------------------------- |
-| `linkIcon`         | `string`                 | `'🔗'`            | Icon for the link preview (click to copy the link)  |
-| `editButton`       | `string`                 | `'✎'`             | Icon/text for the edit button                       |
-| `removeButton`     | `string`                 | `'⌫'`             | Icon/text for the remove button                     |
-| `confirmButton`    | `string`                 | `'Confirm ⏎'`     | Icon/text for the confirm button in the link editor |
-| `onCopyLink`       | `(link: string) => void` | `() => {}`        | Callback triggered when the link is copied          |
-| `inputPlaceholder` | `string`                 | `'Paste link...'` | Placeholder text in the link editor input           |
+| Option             | Type                     | Default           | Description                                                            |
+| ------------------ | ------------------------ | ----------------- | ---------------------------------------------------------------------- |
+| `linkIcon`         | `string`                 | `'🔗'`            | Icon for the link preview (click to copy the link)                     |
+| `editButton`       | `string`                 | `'✎'`             | Icon/text for the edit button                                          |
+| `removeButton`     | `string`                 | `'⌫'`             | Icon/text for the remove button                                        |
+| `confirmButton`    | `string`                 | `'Confirm ⏎'`     | Icon/text for the confirm button in the link editor                    |
+| `onCopyLink`       | `(link: string) => void` | `() => {}`        | Callback triggered when the link is copied                             |
+| `inputPlaceholder` | `string`                 | `'Paste link...'` | Placeholder text in the link editor input                              |
+| `copyLabel`        | `string`                 | `'Copy link'`     | Accessible name of the link icon, rendered as `title` and `aria-label` |
+| `editLabel`        | `string`                 | `'Edit link'`     | Accessible name of the edit button                                     |
+| `removeLabel`      | `string`                 | `'Remove link'`   | Accessible name of the remove button                                   |
+| `confirmLabel`     | `string`                 | `'Confirm'`       | Accessible name of the confirm button                                  |
 
 ---
 

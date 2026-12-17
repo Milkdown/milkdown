@@ -45,6 +45,14 @@ export interface LinkTooltipConfig {
   removeButton: string
   onCopyLink: (link: string) => void
   inputPlaceholder: string
+  /// The accessible names of the buttons, rendered as `title` and
+  /// `aria-label`, for localization. The buttons often show only an
+  /// icon, so without a name a screen reader announces nothing useful.
+  /// Each defaults to its English name.
+  copyLabel?: string
+  editLabel?: string
+  removeLabel?: string
+  confirmLabel?: string
 }
 
 const defaultConfig: LinkTooltipConfig = {
@@ -54,6 +62,20 @@ const defaultConfig: LinkTooltipConfig = {
   confirmButton: 'Confirm ⏎',
   onCopyLink: () => {},
   inputPlaceholder: 'Paste link...',
+  copyLabel: 'Copy link',
+  editLabel: 'Edit link',
+  removeLabel: 'Remove link',
+  confirmLabel: 'Confirm',
+}
+
+/// @internal
+/// The `title` and the `aria-label` of a button of the tooltip.
+export function linkTooltipLabel(
+  config: LinkTooltipConfig,
+  key: 'copyLabel' | 'editLabel' | 'removeLabel' | 'confirmLabel'
+) {
+  const label = config[key] ?? defaultConfig[key]
+  return { role: 'button', title: label, 'aria-label': label }
 }
 
 export const linkTooltipConfig = $ctx(

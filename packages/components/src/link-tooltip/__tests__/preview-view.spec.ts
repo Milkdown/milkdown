@@ -2,7 +2,7 @@ import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark, linkSchema } from '@milkdown/preset-commonmark'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { linkTooltipPlugin } from '..'
+import { linkTooltipConfig, linkTooltipPlugin } from '..'
 import { LinkPreviewTooltip } from '../preview/preview-view'
 
 const editors: Editor[] = []
@@ -12,10 +12,12 @@ afterEach(async () => {
   document.body.replaceChildren()
 })
 
-async function createPreview() {
+async function createPreview(labels?: { editLabel: string }) {
   const editor = Editor.make()
     .config((ctx) => {
       ctx.set(defaultValueCtx, '[link](https://example.com)')
+      if (labels)
+        ctx.update(linkTooltipConfig.key, (prev) => ({ ...prev, ...labels }))
     })
     .use(commonmark)
     .use(linkTooltipPlugin)
@@ -48,6 +50,42 @@ describe('LinkPreviewTooltip', () => {
 
     preview.destroy()
     expect(content.isConnected).toBe(false)
+  })
+
+  it('names its buttons', async () => {
+    const { preview, content, mark } = await createPreview()
+    preview.show(mark, 1, 5, new DOMRect())
+
+    const names = ['.link-icon', '.link-edit-button', '.link-remove-button']
+      .map((selector) => content.querySelector(selector)!)
+      .map((button) => [
+        button.getAttribute('role'),
+        button.getAttribute('aria-label'),
+        button.getAttribute('title'),
+      ])
+    expect(names).toEqual([
+      ['button', 'Copy link', 'Copy link'],
+      ['button', 'Edit link', 'Edit link'],
+      ['button', 'Remove link', 'Remove link'],
+    ])
+
+    preview.destroy()
+  })
+
+  it('takes the names of its buttons from the config', async () => {
+    const { preview, content, mark } = await createPreview({
+      editLabel: 'Modifier le lien',
+    })
+    preview.show(mark, 1, 5, new DOMRect())
+
+    expect(
+      content.querySelector('.link-edit-button')?.getAttribute('aria-label')
+    ).toBe('Modifier le lien')
+    expect(
+      content.querySelector('.link-remove-button')?.getAttribute('aria-label')
+    ).toBe('Remove link')
+
+    preview.destroy()
   })
 
   it('can be destroyed before it is ever shown', async () => {

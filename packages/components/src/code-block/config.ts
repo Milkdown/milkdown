@@ -13,6 +13,9 @@ export interface CodeBlockConfig {
   clearSearchIcon: string
   searchPlaceholder: string
   noResultText: string
+  /// The text of the language button of a code block with no language.
+  /// Defaults to `'Text'`.
+  noLanguageText?: string
   copyText: string
   copyIcon: string
   onCopy?: (text: string) => void
@@ -36,6 +39,7 @@ export const defaultConfig: CodeBlockConfig = {
   clearSearchIcon: '⌫',
   searchPlaceholder: 'Search language',
   noResultText: 'No result',
+  noLanguageText: 'Text',
   copyText: 'Copy',
   copyIcon: '📋',
   onCopy: () => {},

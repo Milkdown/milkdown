@@ -185,6 +185,12 @@ interface LinkTooltipFeatureConfig {
   removeButton?: string // Custom remove button icon
   confirmButton?: string // Custom confirm button icon
   inputPlaceholder?: string // Placeholder text for link input
+
+  // Accessible names, for localization. Each defaults to its English label.
+  copyLabel?: string // Default: 'Copy link'
+  editLabel?: string // Default: 'Edit link'
+  removeLabel?: string // Default: 'Remove link'
+  confirmLabel?: string // Default: 'Confirm'
   onCopyLink?: (link: string) => void // Callback when link is copied
 }
 
@@ -260,6 +266,9 @@ interface BlockEditFeatureConfig {
   // Block handle icons
   handleAddIcon?: string
   handleDragIcon?: string
+
+  // Accessible name of the button that adds a block, for localization
+  handleAddLabel?: string // Default: 'Add block'
 
   // Block handle configuration
   blockHandle?: {
@@ -750,6 +759,7 @@ interface CodeMirrorFeatureConfig {
   clearSearchIcon?: string
   searchPlaceholder?: string
   noResultText?: string
+  noLanguageText?: string // Language button of a block with no language, default: 'Text'
 
   // Copy button customization
   copyIcon?: string // Custom copy button icon

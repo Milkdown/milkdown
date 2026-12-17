@@ -62,6 +62,31 @@ test('uses the default theme and languages when they are not given', async () =>
   expect(config.searchPlaceholder).toBe('Find a language')
 })
 
+test('passes the texts of the code block, and keeps an empty one', async () => {
+  const crepe = await createCrepe({
+    featureConfigs: {
+      [Crepe.Feature.CodeMirror]: {
+        noLanguageText: 'Texte',
+        copyText: '',
+        previewToggleText: () => '',
+      },
+    },
+  })
+
+  const config = crepe.editor.ctx.get(codeBlockConfig.key)
+  expect(config.noLanguageText).toBe('Texte')
+  expect(config.copyText).toBe('')
+  expect(config.noResultText).toBe('No result')
+  // Only the icon is left, with no space after it.
+  expect(config.previewToggleButton(true)).toMatch(/^<svg[\s\S]*<\/svg>$/)
+})
+
+test('falls back to the default text of a code block with no language', async () => {
+  const crepe = await createCrepe({})
+
+  expect(crepe.editor.ctx.get(codeBlockConfig.key).noLanguageText).toBe('Text')
+})
+
 const renderOrderedLabel = (crepe: Crepe, depth: number) =>
   crepe.editor.ctx.get(listItemBlockConfig.key).renderLabel({
     label: '2.',
