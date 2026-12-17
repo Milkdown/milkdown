@@ -99,18 +99,25 @@ function resolveChrome(
   }
 }
 
+function resolveSuggestions(
+  config: AIFeatureConfig | undefined,
+  locale: CrepeLocale
+) {
+  const builder = new AISuggestionsBuilder()
+  applyDefaultSuggestions(builder, locale)
+  config?.buildAISuggestions?.(builder)
+  return builder.build()
+}
+
 function resolveViewConfig(
   config: AIFeatureConfig | undefined,
   locale: CrepeLocale
 ): AIInstructionTooltipViewConfig {
-  const builder = new AISuggestionsBuilder()
-  applyDefaultSuggestions(builder)
-  config?.buildAISuggestions?.(builder)
   return {
     placeholder:
       config?.instructionPlaceholder ?? locale['ai.instructionPlaceholder'],
     chrome: resolveChrome(config, locale),
-    suggestions: builder.build(),
+    suggestions: resolveSuggestions(config, locale),
   }
 }
 
@@ -134,12 +141,9 @@ export function configureAIInstructionTooltip(config?: AIFeatureConfig) {
         )
         tooltipView = created
         const offLocale = onCrepeLocale(ctx, (locale) => {
-          created.setTexts({
-            placeholder:
-              config?.instructionPlaceholder ??
-              locale['ai.instructionPlaceholder'],
-            chrome: resolveChrome(config, locale),
-          })
+          // `buildAISuggestions` runs again, on suggestions that are
+          // worded by the new locale.
+          created.setTexts(resolveViewConfig(config, locale))
         })
         return {
           update: created.update,

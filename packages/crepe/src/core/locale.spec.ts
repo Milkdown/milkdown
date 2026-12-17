@@ -12,6 +12,10 @@ import { nextTick } from 'vue'
 
 import { createCrepe } from '../__test__/create-crepe'
 import { CrepeFeature } from '../feature'
+import {
+  AISuggestionsBuilder,
+  applyDefaultSuggestions,
+} from '../feature/ai/instruction-tooltip/suggestions'
 import { getGroups as getSlashGroups } from '../feature/block-edit/menu/config'
 import { placeholderConfig } from '../feature/placeholder'
 import { type CrepeLocale, defaultLocale, resolveLocale } from './locale'
@@ -466,5 +470,82 @@ describe('setLocale', () => {
     expect(() => crepe.setLocale(marked)).not.toThrow()
     await crepe.create()
     expect(useCrepeLocale(crepe.editor.ctx)).toEqual(marked)
+  })
+})
+
+describe('AI suggestions', () => {
+  const provider = async function* () {
+    yield ''
+  }
+
+  const options = () =>
+    Array.from(
+      document.querySelectorAll('.milkdown-ai-instruction [role="option"]')
+    ).map((option) => option.textContent?.trim())
+
+  test('are worded by the locale, and again after setLocale', async () => {
+    const crepe = await create({
+      locale: marked,
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider } },
+    })
+    await nextTick()
+    expect(options()).toEqual([
+      '[ai.improve]',
+      '[ai.fixGrammar]',
+      '[ai.shorter]',
+      '[ai.longer]',
+      '[ai.tone]',
+      '[ai.translate]',
+    ])
+
+    crepe.setLocale({ 'ai.improve': 'Besser schreiben' })
+    await nextTick()
+    expect(options()).toEqual([
+      'Besser schreiben',
+      'Fix grammar & spelling',
+      'Make shorter',
+      'Make longer',
+      'Change tone…',
+      'Translate…',
+    ])
+  })
+})
+
+describe('applyDefaultSuggestions', () => {
+  const build = (locale: CrepeLocale) => {
+    const builder = new AISuggestionsBuilder()
+    applyDefaultSuggestions(builder, locale)
+    return builder.build()
+  }
+  const prompts = (locale: CrepeLocale) => {
+    const { main, submenus } = build(locale)
+    return [
+      ...main.flatMap((entry) =>
+        entry.kind === 'item' ? [entry.item.prompt] : []
+      ),
+      ...Object.values(submenus).flatMap((submenu) =>
+        submenu.items.map(({ item }) => item.prompt)
+      ),
+    ]
+  }
+
+  test('the prompts do not depend on the locale', () => {
+    expect(prompts(marked)).toEqual(prompts(defaultLocale))
+    expect(prompts(marked)).toContain('Rewrite this in a professional tone.')
+    expect(prompts(marked)).toContain('Translate this to Chinese (Simplified).')
+  })
+
+  test('the label of a translation names the language of the locale', () => {
+    const locale = resolveLocale({
+      'ai.translatingTo': '{language}に翻訳中',
+      'ai.language.french': 'フランス語',
+    })
+    const french = build(locale).submenus.translate?.items.find(
+      ({ id }) => id === 'french'
+    )
+
+    expect(french?.item.label).toBe('フランス語')
+    expect(french?.item.streamingLabel).toBe('フランス語に翻訳中')
   })
 })

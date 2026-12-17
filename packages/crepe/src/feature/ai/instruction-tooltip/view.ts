@@ -28,6 +28,7 @@ export class AIInstructionTooltipView implements PluginView {
   #app: App
   #placeholder
   #chrome: AIInstructionTooltipChrome
+  #suggestions: ResolvedSuggestions
   #resetSignal
   #from = -1
   #to = -1
@@ -49,6 +50,7 @@ export class AIInstructionTooltipView implements PluginView {
     this.#placeholder = ref(config.placeholder)
     // The component reads the chrome when it is rendered.
     this.#chrome = shallowReactive(config.chrome)
+    this.#suggestions = shallowReactive(config.suggestions)
     // Each `show()` bumps this signal, which clears the input, the
     // submenu and the cursor state of the component. The Vue app stays
     // mounted across a hide and show cycle, so its local state would
@@ -61,7 +63,7 @@ export class AIInstructionTooltipView implements PluginView {
     const app = createApp(AIInstructionInput, {
       placeholder: this.#placeholder,
       resetSignal: this.#resetSignal,
-      suggestions: config.suggestions,
+      suggestions: this.#suggestions,
       chrome: this.#chrome,
       onConfirm: this.#onConfirm,
       onCancel: this.#onCancel,
@@ -156,11 +158,10 @@ export class AIInstructionTooltipView implements PluginView {
   }
 
   /// Set the texts of the palette again, when the locale changes.
-  setTexts = (
-    texts: Pick<AIInstructionTooltipViewConfig, 'placeholder' | 'chrome'>
-  ) => {
+  setTexts = (texts: AIInstructionTooltipViewConfig) => {
     this.#placeholder.value = texts.placeholder
     Object.assign(this.#chrome, texts.chrome)
+    Object.assign(this.#suggestions, texts.suggestions)
   }
 
   destroy = () => {

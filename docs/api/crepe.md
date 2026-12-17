@@ -246,6 +246,40 @@ const defaultLocale = {
   'ai.acceptAll': 'Accept all',
   'ai.rejectAll': 'Reject all',
 
+  // The suggestions of the AI palette. A text that ends in `ing` is
+  // shown while the AI runs. The prompts are not here: they are for the
+  // model, and stay in English.
+  'ai.improve': 'Improve writing',
+  'ai.improving': 'Improving writing',
+  'ai.fixGrammar': 'Fix grammar & spelling',
+  'ai.fixingGrammar': 'Fixing grammar & spelling',
+  'ai.shorter': 'Make shorter',
+  'ai.makingShorter': 'Making shorter',
+  'ai.longer': 'Make longer',
+  'ai.makingLonger': 'Expanding',
+  'ai.tone': 'Change tone…',
+  'ai.toneTitle': 'Change tone',
+  'ai.searchTones': 'Search tones…',
+  'ai.adjustingTone': 'Adjusting tone',
+  'ai.tone.professional': 'Professional',
+  'ai.tone.casual': 'Casual',
+  'ai.tone.confident': 'Confident',
+  'ai.tone.friendly': 'Friendly',
+  'ai.tone.direct': 'Direct',
+  'ai.tone.formal': 'Formal',
+  'ai.translate': 'Translate…',
+  'ai.translateTitle': 'Translate',
+  'ai.searchLanguages': 'Search languages…',
+  // `{language}` is the name of the language, from the keys below.
+  'ai.translatingTo': 'Translating to {language}',
+  'ai.language.english': 'English',
+  'ai.language.chinese': 'Chinese',
+  'ai.language.japanese': 'Japanese',
+  'ai.language.korean': 'Korean',
+  'ai.language.spanish': 'Spanish',
+  'ai.language.french': 'French',
+  'ai.language.german': 'German',
+
   'mdx.editProps': 'Edit props',
   'mdx.invalidExpression': 'This expression is not valid.',
   'mdx.misplacedValue': 'This value does not fit where the element is.',
@@ -266,7 +300,7 @@ import { useCrepeLocale } from '@milkdown/crepe'
 const label = useCrepeLocale(ctx)['format.bold']
 ```
 
-The suggestions of the AI feature are not in the locale yet. Set them with `buildAISuggestions`.
+The built-in suggestions of the AI feature are worded by the locale too. Their prompts are for the model, and stay in English.
 
 ### Feature Configurations
 
@@ -1301,8 +1335,10 @@ interface AIFeatureConfig {
 
 The instruction palette ships with built-in suggestions: _Improve
 writing_, _Fix grammar & spelling_, _Make shorter_, _Make longer_, plus
-_Change tone…_ and _Translate…_ submenus. Customize the list via
-`buildAISuggestions`:
+_Change tone…_ and _Translate…_ submenus. Their labels come from the
+`locale` of the editor, under the `ai.*` keys. Customize the list via
+`buildAISuggestions`. It runs again each time `setLocale` is called, on
+suggestions worded by the new locale:
 
 ```typescript
 const config: AIFeatureConfig = {

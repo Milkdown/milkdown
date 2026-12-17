@@ -1,3 +1,5 @@
+import type { CrepeLocale } from '../../../core/locale'
+
 import {
   aiIcon,
   editIcon,
@@ -159,34 +161,40 @@ export class AISuggestionsBuilder {
   }
 }
 
-/// Populate a builder with the built-in defaults. Called before the
-/// user's `buildAISuggestions` callback so the user can add to,
-/// inspect, or remove any default.
-export function applyDefaultSuggestions(builder: AISuggestionsBuilder): void {
+/// Populate a builder with the built-in defaults, worded by `locale`.
+/// Called before the user's `buildAISuggestions` callback so the user
+/// can add to, inspect, or remove any default.
+///
+/// The prompts are for the model. They are in English whatever the
+/// locale is, and none of them is made from a label.
+export function applyDefaultSuggestions(
+  builder: AISuggestionsBuilder,
+  locale: CrepeLocale
+): void {
   builder
     .addItem('improve', {
       icon: aiIcon,
-      label: 'Improve writing',
-      streamingLabel: 'Improving writing',
+      label: locale['ai.improve'],
+      streamingLabel: locale['ai.improving'],
       prompt: 'Improve the writing while preserving the original meaning.',
     })
     .addItem('grammar', {
       icon: grammarCheckIcon,
-      label: 'Fix grammar & spelling',
-      streamingLabel: 'Fixing grammar & spelling',
+      label: locale['ai.fixGrammar'],
+      streamingLabel: locale['ai.fixingGrammar'],
       prompt:
         'Fix any grammar and spelling errors without changing the meaning.',
     })
     .addItem('shorter', {
       icon: shorterIcon,
-      label: 'Make shorter',
-      streamingLabel: 'Making shorter',
+      label: locale['ai.shorter'],
+      streamingLabel: locale['ai.makingShorter'],
       prompt: 'Make this shorter while preserving the key information.',
     })
     .addItem('longer', {
       icon: longerIcon,
-      label: 'Make longer',
-      streamingLabel: 'Expanding',
+      label: locale['ai.longer'],
+      streamingLabel: locale['ai.makingLonger'],
       prompt: 'Expand this with more detail and examples.',
     })
 
@@ -194,25 +202,26 @@ export function applyDefaultSuggestions(builder: AISuggestionsBuilder): void {
     'tone',
     {
       icon: editIcon,
-      label: 'Change tone…',
-      title: 'Change tone',
-      searchPlaceholder: 'Search tones…',
+      label: locale['ai.tone'],
+      title: locale['ai.toneTitle'],
+      searchPlaceholder: locale['ai.searchTones'],
     },
     (sub) => {
-      const tones: Array<[string, string]> = [
-        ['professional', 'Professional'],
-        ['casual', 'Casual'],
-        ['confident', 'Confident'],
-        ['friendly', 'Friendly'],
-        ['direct', 'Direct'],
-        ['formal', 'Formal'],
-      ]
-      for (const [id, label] of tones) {
-        sub.addItem(id, {
+      // The id is the name of the tone in the prompt.
+      const tones = [
+        'professional',
+        'casual',
+        'confident',
+        'friendly',
+        'direct',
+        'formal',
+      ] as const
+      for (const tone of tones) {
+        sub.addItem(tone, {
           icon: editIcon,
-          label,
-          streamingLabel: 'Adjusting tone',
-          prompt: `Rewrite this in a ${label.toLowerCase()} tone.`,
+          label: locale[`ai.tone.${tone}`],
+          streamingLabel: locale['ai.adjustingTone'],
+          prompt: `Rewrite this in a ${tone} tone.`,
         })
       }
     }
@@ -222,25 +231,30 @@ export function applyDefaultSuggestions(builder: AISuggestionsBuilder): void {
     'translate',
     {
       icon: translateIcon,
-      label: 'Translate…',
-      title: 'Translate',
-      searchPlaceholder: 'Search languages…',
+      label: locale['ai.translate'],
+      title: locale['ai.translateTitle'],
+      searchPlaceholder: locale['ai.searchLanguages'],
     },
     (sub) => {
-      const languages: Array<[string, string, string]> = [
-        ['english', 'English', 'English'],
-        ['chinese', 'Chinese', 'Chinese (Simplified)'],
-        ['japanese', 'Japanese', 'Japanese'],
-        ['korean', 'Korean', 'Korean'],
-        ['spanish', 'Spanish', 'Spanish'],
-        ['french', 'French', 'French'],
-        ['german', 'German', 'German'],
-      ]
-      for (const [id, label, promptName] of languages) {
+      // The id, and the name of the language in the prompt.
+      const languages = [
+        ['english', 'English'],
+        ['chinese', 'Chinese (Simplified)'],
+        ['japanese', 'Japanese'],
+        ['korean', 'Korean'],
+        ['spanish', 'Spanish'],
+        ['french', 'French'],
+        ['german', 'German'],
+      ] as const
+      for (const [id, promptName] of languages) {
+        const label = locale[`ai.language.${id}`]
         sub.addItem(id, {
           icon: translateIcon,
           label,
-          streamingLabel: `Translating to ${label}`,
+          streamingLabel: locale['ai.translatingTo'].replace(
+            '{language}',
+            label
+          ),
           prompt: `Translate this to ${promptName}.`,
         })
       }
