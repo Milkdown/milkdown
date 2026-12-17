@@ -21,6 +21,7 @@ import {
   searchIcon,
   visibilityOffIcon,
 } from '../../icons'
+import { escapeHtml } from '../../utils/html'
 import { CrepeFeature } from '../index'
 
 interface CodeMirrorConfig extends CodeBlockConfig {
@@ -133,11 +134,15 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
             (previewOnlyMode ? editIcon : visibilityOffIcon)
           const text =
             config.previewToggleText?.(previewOnlyMode) ||
-            (previewOnlyMode ? locale['code.edit'] : locale['code.hide'])
+            // The button takes HTML, and a text of the locale is plain.
+            escapeHtml(
+              previewOnlyMode ? locale['code.edit'] : locale['code.hide']
+            )
           return [icon, text].map((v) => v.trim()).join(' ')
         },
         previewLabel: config.previewLabel || locale['code.preview'],
-        previewLoading: config.previewLoading || locale['code.previewLoading'],
+        previewLoading:
+          config.previewLoading || escapeHtml(locale['code.previewLoading']),
         previewOnlyByDefault:
           config.previewOnlyByDefault ?? defaultConfig.previewOnlyByDefault,
       }))

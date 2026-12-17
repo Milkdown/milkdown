@@ -3,7 +3,9 @@ import { createSlice } from '@milkdown/kit/ctx'
 /// The English texts of Crepe, by key. They are the defaults of every
 /// text of the UI. A key names what the text says, not the feature that
 /// shows it: the toolbar and the top bar both read `format.bold`.
-export const defaultLocale = {
+/// The object is frozen: every editor reads it, so a text is changed
+/// with the `locale` of an editor, not here.
+export const defaultLocale = Object.freeze({
   'common.confirm': 'Confirm',
 
   'placeholder.text': 'Please enter...',
@@ -100,10 +102,12 @@ export const defaultLocale = {
   'mdx.esm': 'import / export',
   'mdx.expression': 'Expression',
   'mdx.invalid': 'Invalid MDX',
-}
+})
 
 /// The texts of Crepe, by key. See `defaultLocale` for the keys.
-export type CrepeLocale = typeof defaultLocale
+export type CrepeLocale = {
+  -readonly [Key in keyof typeof defaultLocale]: string
+}
 
 /// @internal
 /// The texts of the editor: `defaultLocale` with the texts of

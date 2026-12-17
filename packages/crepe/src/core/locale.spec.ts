@@ -48,6 +48,14 @@ describe('resolveLocale', () => {
 
     expect(defaultLocale['format.bold']).toBe('Bold')
   })
+
+  test('the default locale cannot be changed', () => {
+    expect(Object.isFrozen(defaultLocale)).toBe(true)
+    expect(() => {
+      ;(defaultLocale as CrepeLocale)['format.bold'] = 'Strong'
+    }).toThrow(TypeError)
+    expect(defaultLocale['format.bold']).toBe('Bold')
+  })
 })
 
 describe('locale', () => {
@@ -105,6 +113,48 @@ describe('locale', () => {
     expect(renderLabel?.('align_col_right')).toBe('[table.alignRight]')
 
     expect(ctx.get(placeholderConfig.key).text).toBe('[placeholder.text]')
+  })
+
+  test('a text of the locale stays plain where a component takes HTML', async () => {
+    const text = 'a <b> & "c"'
+    const html = 'a &lt;b&gt; &amp; &quot;c&quot;'
+    const { ctx } = (
+      await create({
+        locale: {
+          'common.confirm': text,
+          'image.upload': text,
+          'image.uploadFile': text,
+          'code.edit': text,
+          'code.hide': text,
+          'code.previewLoading': text,
+          'code.copy': text,
+        },
+      })
+    ).editor
+
+    expect(ctx.get(inlineImageConfig.key).uploadButton).toBe(html)
+    const image = ctx.get(imageBlockConfig.key)
+    expect(image.uploadButton).toBe(html)
+    expect(image.confirmButton).toBe(html)
+    const code = ctx.get(codeBlockConfig.key)
+    expect(code.previewToggleButton(true)).toContain(html)
+    expect(code.previewToggleButton(false)).toContain(html)
+    expect(code.previewLoading).toBe(html)
+    // A text that a component renders as text is not escaped.
+    expect(code.copyText).toBe(text)
+    expect(ctx.get(linkTooltipConfig.key).confirmLabel).toBe(text)
+  })
+
+  test('an option of a feature that takes HTML is kept as HTML', async () => {
+    const { ctx } = (
+      await create({
+        featureConfigs: {
+          [CrepeFeature.ImageBlock]: { blockUploadButton: '<b>Upload</b>' },
+        },
+      })
+    ).editor
+
+    expect(ctx.get(imageBlockConfig.key).uploadButton).toBe('<b>Upload</b>')
   })
 
   test('words the slash menu', async () => {

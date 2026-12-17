@@ -11,6 +11,7 @@ import type { DefineFeature } from '../shared'
 
 import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import { captionIcon, imageIcon, confirmIcon } from '../../icons'
+import { escapeHtml } from '../../utils/html'
 import { CrepeFeature } from '../index'
 
 interface ImageBlockConfig {
@@ -48,8 +49,10 @@ export const imageBlock: DefineFeature<ImageBlockFeatureConfig> = (
     .config(crepeFeatureConfig(CrepeFeature.ImageBlock))
     .config((ctx) => {
       const locale = useCrepeLocale(ctx)
+      // The buttons take HTML, and a text of the locale is plain.
       ctx.update(inlineImageConfig.key, (value) => ({
-        uploadButton: config?.inlineUploadButton ?? locale['image.upload'],
+        uploadButton:
+          config?.inlineUploadButton ?? escapeHtml(locale['image.upload']),
         imageIcon: config?.inlineImageIcon ?? imageIcon,
         confirmButton: config?.inlineConfirmButton ?? confirmIcon,
         uploadPlaceholderText:
@@ -58,10 +61,12 @@ export const imageBlock: DefineFeature<ImageBlockFeatureConfig> = (
         proxyDomURL: config?.proxyDomURL,
       }))
       ctx.update(imageBlockConfig.key, (value) => ({
-        uploadButton: config?.blockUploadButton ?? locale['image.uploadFile'],
+        uploadButton:
+          config?.blockUploadButton ?? escapeHtml(locale['image.uploadFile']),
         imageIcon: config?.blockImageIcon ?? imageIcon,
         captionIcon: config?.blockCaptionIcon ?? captionIcon,
-        confirmButton: config?.blockConfirmButton ?? locale['common.confirm'],
+        confirmButton:
+          config?.blockConfirmButton ?? escapeHtml(locale['common.confirm']),
         captionPlaceholderText:
           config?.blockCaptionPlaceholderText ?? locale['image.caption'],
         uploadPlaceholderText:
