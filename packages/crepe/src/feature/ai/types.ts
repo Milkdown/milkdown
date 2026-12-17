@@ -158,6 +158,8 @@ export interface AIFeatureConfig {
   /// The built-in suggestions are worded by the locale of the editor. The
   /// callback runs when the palette is made, and again each time the
   /// locale is set, so it must give the same list for the same locale.
+  /// It must not call `setLocale`, and an error that it throws there is
+  /// logged: the palette keeps the list that it had.
   buildAISuggestions?: (builder: AISuggestionsBuilder) => void
 
   /// Customize the inline streaming indicator pill shown while AI runs.

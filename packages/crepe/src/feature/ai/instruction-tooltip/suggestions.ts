@@ -138,7 +138,9 @@ export class AISuggestionsBuilder {
 
   build = (): ResolvedSuggestions => {
     const main: ResolvedSuggestions['main'] = []
-    const submenus: ResolvedSuggestions['submenus'] = {}
+    // No prototype: an id such as `constructor` is then not found
+    // unless a submenu has it.
+    const submenus: ResolvedSuggestions['submenus'] = Object.create(null)
     for (const node of this.#nodes) {
       if (node.kind === 'item') {
         main.push({ kind: 'item', id: node.id, item: node.item })

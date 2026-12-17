@@ -1338,7 +1338,9 @@ writing_, _Fix grammar & spelling_, _Make shorter_, _Make longer_, plus
 _Change tone…_ and _Translate…_ submenus. Their labels come from the
 `locale` of the editor, under the `ai.*` keys. Customize the list via
 `buildAISuggestions`. It runs again each time `setLocale` is called, on
-suggestions worded by the new locale:
+suggestions worded by the new locale. Do not call `setLocale` in it. An
+error that it throws at a change of the locale is logged, and the palette
+keeps the list that it had:
 
 ```typescript
 const config: AIFeatureConfig = {

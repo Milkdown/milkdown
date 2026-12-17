@@ -603,6 +603,22 @@ describe('applyDefaultSuggestions', () => {
     ]
   }
 
+  test('a submenu is found by its own id only', () => {
+    // An id that every object with a prototype has a property for.
+    const id: string = 'constructor'
+    const builder = new AISuggestionsBuilder()
+    builder.addSubmenu(id, {
+      icon: '',
+      label: 'Custom',
+      title: 'Custom',
+      searchPlaceholder: '',
+    })
+    expect(builder.build().submenus[id]?.def.label).toBe('Custom')
+
+    builder.removeItem(id)
+    expect(builder.build().submenus[id]).toBeUndefined()
+  })
+
   test('the prompts do not depend on the locale', () => {
     expect(prompts(marked)).toEqual(prompts(defaultLocale))
     expect(prompts(marked)).toContain('Rewrite this in a professional tone.')
