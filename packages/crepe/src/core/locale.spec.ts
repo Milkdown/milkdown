@@ -511,6 +511,34 @@ describe('AI suggestions', () => {
     ])
   })
 
+  test('keeps the highlight on the same suggestion', async () => {
+    const crepe = await create({
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider } },
+    })
+    await nextTick()
+    const selected = () =>
+      document
+        .querySelector('.milkdown-ai-instruction [aria-selected="true"]')
+        ?.textContent?.trim()
+    const input = document.querySelector<HTMLInputElement>(
+      '.milkdown-ai-instruction input'
+    )!
+    const down = () =>
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })
+      )
+    down()
+    down()
+    await nextTick()
+    expect(selected()).toBe('Make shorter')
+
+    crepe.setLocale({ 'ai.shorter': 'Cut it down' })
+    await nextTick()
+
+    expect(selected()).toBe('Cut it down')
+  })
+
   test('goes back to the main list when the open submenu is built away', async () => {
     let withoutTone = false
     const crepe = await create({

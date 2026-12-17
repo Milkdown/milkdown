@@ -159,15 +159,32 @@ export const AIInstructionInput = defineComponent<AIInstructionInputProps>({
       () => filteredItems.value.length + (showSendAsPrompt.value ? 1 : 0)
     )
 
-    watch([filteredItems, view, showSendAsPrompt], () => {
-      // When the user has typed something, default the highlight to the
-      // "Send as prompt" row (always last in the list) so pressing Enter
-      // sends the typed text instead of running whichever built-in
-      // suggestion happens to substring-match the query.
-      selectedIndex.value = showSendAsPrompt.value
-        ? filteredItems.value.length
-        : 0
-    })
+    watch(
+      [filteredItems, view, inputValue],
+      ([items, currentView, input], [oldItems, oldView, oldInput]) => {
+        // The list is new and the user did nothing: the suggestions were
+        // built again, for a new locale. The highlight stays on the row
+        // that it was on, so Enter still runs what the user chose.
+        if (currentView === oldView && input === oldInput) {
+          const index = selectedIndex.value
+          if (showSendAsPrompt.value && index === oldItems.length) {
+            selectedIndex.value = items.length
+            return
+          }
+          const id = oldItems[index]?.id
+          const kept = items.findIndex((item) => item.id === id)
+          if (kept >= 0) {
+            selectedIndex.value = kept
+            return
+          }
+        }
+        // When the user has typed something, default the highlight to the
+        // "Send as prompt" row (always last in the list) so pressing Enter
+        // sends the typed text instead of running whichever built-in
+        // suggestion happens to substring-match the query.
+        selectedIndex.value = showSendAsPrompt.value ? items.length : 0
+      }
+    )
 
     const focusInput = () => {
       void nextTick(() => inputRef.value?.focus())
