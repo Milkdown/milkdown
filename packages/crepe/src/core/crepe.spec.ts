@@ -62,11 +62,28 @@ test('uses the default theme and languages when they are not given', async () =>
   expect(config.searchPlaceholder).toBe('Find a language')
 })
 
-test('passes the texts of the code block, and keeps an empty one', async () => {
+test('passes the texts of the code block', async () => {
   const crepe = await createCrepe({
     featureConfigs: {
       [Crepe.Feature.CodeMirror]: {
-        noLanguageText: 'Texte',
+        noLanguageText: 'Plain text',
+        copyText: 'Copy code',
+      },
+    },
+  })
+
+  const config = crepe.editor.ctx.get(codeBlockConfig.key)
+  expect(config.noLanguageText).toBe('Plain text')
+  expect(config.copyText).toBe('Copy code')
+  expect(config.noResultText).toBe('No result')
+})
+
+test('an empty text of a code block falls back to its default', async () => {
+  // Each of these texts is the only name of its control.
+  const crepe = await createCrepe({
+    featureConfigs: {
+      [Crepe.Feature.CodeMirror]: {
+        noLanguageText: '',
         copyText: '',
         previewToggleText: () => '',
       },
@@ -74,11 +91,9 @@ test('passes the texts of the code block, and keeps an empty one', async () => {
   })
 
   const config = crepe.editor.ctx.get(codeBlockConfig.key)
-  expect(config.noLanguageText).toBe('Texte')
-  expect(config.copyText).toBe('')
-  expect(config.noResultText).toBe('No result')
-  // Only the icon is left, with no space after it.
-  expect(config.previewToggleButton(true)).toMatch(/^<svg[\s\S]*<\/svg>$/)
+  expect(config.noLanguageText).toBe('Text')
+  expect(config.copyText).toBe('Copy')
+  expect(config.previewToggleButton(true)).toMatch(/Edit$/)
 })
 
 test('falls back to the default text of a code block with no language', async () => {

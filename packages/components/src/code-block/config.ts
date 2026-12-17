@@ -14,7 +14,8 @@ export interface CodeBlockConfig {
   searchPlaceholder: string
   noResultText: string
   /// The text of the language button of a code block with no language.
-  /// Defaults to `'Text'`.
+  /// It is the name of the button then, so an empty text falls back to
+  /// the default, `'Text'`.
   noLanguageText?: string
   copyText: string
   copyIcon: string

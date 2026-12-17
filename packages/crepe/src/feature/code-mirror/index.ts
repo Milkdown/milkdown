@@ -117,12 +117,12 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
         expandIcon: config.expandIcon || chevronDownIcon,
         searchIcon: config.searchIcon || searchIcon,
         clearSearchIcon: config.clearSearchIcon || clearIcon,
-        searchPlaceholder: config.searchPlaceholder ?? 'Search language',
-        copyText: config.copyText ?? 'Copy',
+        searchPlaceholder: config.searchPlaceholder || 'Search language',
+        copyText: config.copyText || 'Copy',
         copyIcon: config.copyIcon || copyIcon,
         onCopy: config.onCopy || (() => {}),
-        noResultText: config.noResultText ?? 'No result',
-        noLanguageText: config.noLanguageText ?? defaultConfig.noLanguageText,
+        noResultText: config.noResultText || 'No result',
+        noLanguageText: config.noLanguageText || defaultConfig.noLanguageText,
         renderLanguage: config.renderLanguage || defaultConfig.renderLanguage,
         renderPreview: config.renderPreview || defaultConfig.renderPreview,
         previewToggleButton: (previewOnlyMode) => {
@@ -130,12 +130,9 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
             config.previewToggleIcon?.(previewOnlyMode) ||
             (previewOnlyMode ? editIcon : visibilityOffIcon)
           const text =
-            config.previewToggleText?.(previewOnlyMode) ??
+            config.previewToggleText?.(previewOnlyMode) ||
             (previewOnlyMode ? 'Edit' : 'Hide')
-          return [icon, text]
-            .map((v) => v.trim())
-            .filter(Boolean)
-            .join(' ')
+          return [icon, text].map((v) => v.trim()).join(' ')
         },
         previewLabel: config.previewLabel || defaultConfig.previewLabel,
         previewLoading: config.previewLoading || defaultConfig.previewLoading,

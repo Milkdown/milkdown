@@ -5,10 +5,12 @@ import type { ActiveNode, BlockProvider } from '@milkdown/kit/plugin/block'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { blockConfig } from '@milkdown/kit/plugin/block'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { createApp } from 'vue'
 
 import type { BlockEditFeatureConfig } from '../index'
 
 import { Crepe } from '../../../core'
+import { BlockHandle } from './component'
 
 const providers = vi.hoisted(() => [] as BlockProvider[])
 
@@ -134,13 +136,36 @@ describe('block handle', () => {
     await crepe.destroy()
     document.body.replaceChildren()
 
-    const localized = await create({ handleAddLabel: 'Ajouter un bloc' })
+    const localized = await create({ handleAddLabel: 'Insert block' })
     localized.provider.show(localized.active)
     expect(getHandle()!.querySelector('.operation-item.add')).toHaveAttribute(
       'aria-label',
-      'Ajouter un bloc'
+      'Insert block'
     )
     await localized.crepe.destroy()
+  })
+
+  test('the add button runs once on a click that no pointer made, and once on a pointer click', () => {
+    const onAdd = vi.fn()
+    const root = document.createElement('div')
+    const app = createApp(BlockHandle, {
+      onAdd,
+      addIcon: '',
+      addLabel: 'Add block',
+      handleIcon: '',
+    })
+    app.mount(root)
+    const add = root.querySelector('.operation-item.add')!
+
+    // A pointer: `pointerup` adds the block, and its click adds none.
+    add.dispatchEvent(new Event('pointerup', { bubbles: true }))
+    add.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(onAdd).toHaveBeenCalledTimes(1)
+
+    // A screen reader: a click alone.
+    add.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    expect(onAdd).toHaveBeenCalledTimes(2)
+    app.unmount()
   })
 
   test('passes `handleInReadonly` to the block plugin', async () => {

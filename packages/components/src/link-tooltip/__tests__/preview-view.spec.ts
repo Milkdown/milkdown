@@ -1,8 +1,8 @@
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark, linkSchema } from '@milkdown/preset-commonmark'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { linkTooltipConfig, linkTooltipPlugin } from '..'
+import { linkTooltipAPI, linkTooltipConfig, linkTooltipPlugin } from '..'
 import { LinkPreviewTooltip } from '../preview/preview-view'
 
 const editors: Editor[] = []
@@ -72,15 +72,35 @@ describe('LinkPreviewTooltip', () => {
     preview.destroy()
   })
 
+  it('runs a button on a click that no pointer made, and not on a pointer click', async () => {
+    const { preview, content, mark } = await createPreview()
+    const removeLink = vi.fn()
+    editors[0]!.ctx.update(linkTooltipAPI.key, (api) => ({
+      ...api,
+      removeLink,
+    }))
+    preview.show(mark, 1, 5, new DOMRect())
+    const remove = content.querySelector('.link-remove-button')!
+
+    // The click that follows `pointerdown`, which has run the button.
+    remove.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(removeLink).not.toHaveBeenCalled()
+
+    remove.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    expect(removeLink).toHaveBeenCalledTimes(1)
+
+    preview.destroy()
+  })
+
   it('takes the names of its buttons from the config', async () => {
     const { preview, content, mark } = await createPreview({
-      editLabel: 'Modifier le lien',
+      editLabel: 'Custom edit label',
     })
     preview.show(mark, 1, 5, new DOMRect())
 
     expect(
       content.querySelector('.link-edit-button')?.getAttribute('aria-label')
-    ).toBe('Modifier le lien')
+    ).toBe('Custom edit label')
     expect(
       content.querySelector('.link-remove-button')?.getAttribute('aria-label')
     ).toBe('Remove link')

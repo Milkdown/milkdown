@@ -54,6 +54,15 @@ export const BlockHandle = defineComponent<BlockHandleProps>({
               addButton.value?.classList.remove('active')
               props.onAdd()
             }}
+            // A screen reader activates the button with a click that no
+            // pointer made. That click has `detail` 0. A click of a
+            // pointer comes after `pointerup`, which has added the block.
+            onClick={(e) => {
+              if (e.detail !== 0) return
+              e.preventDefault()
+              e.stopPropagation()
+              props.onAdd()
+            }}
           >
             <Icon icon={props.addIcon} />
           </div>
