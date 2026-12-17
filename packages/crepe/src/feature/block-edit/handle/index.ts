@@ -86,6 +86,7 @@ class BlockHandleView implements PluginView {
     const app = createApp(BlockHandle, {
       onAdd: this.onAdd,
       addIcon: config?.handleAddIcon ?? plusIcon,
+      addLabel: config?.handleAddLabel ?? 'Add block',
       handleIcon: config?.handleDragIcon ?? menuIcon,
     })
     app.mount(this.#content)

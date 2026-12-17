@@ -122,6 +122,7 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
         copyIcon: config.copyIcon || copyIcon,
         onCopy: config.onCopy || (() => {}),
         noResultText: config.noResultText || 'No result',
+        noLanguageText: config.noLanguageText || defaultConfig.noLanguageText,
         renderLanguage: config.renderLanguage || defaultConfig.renderLanguage,
         renderPreview: config.renderPreview || defaultConfig.renderPreview,
         previewToggleButton: (previewOnlyMode) => {

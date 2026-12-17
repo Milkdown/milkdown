@@ -19,6 +19,10 @@ import { configureMenu, menu, menuAPI } from './menu'
 interface BlockEditConfig {
   handleAddIcon: string
   handleDragIcon: string
+  /// The accessible name of the button that adds a block, for
+  /// localization. Defaults to `'Add block'`. The drag handle is not a
+  /// button and takes no name.
+  handleAddLabel: string
   /// Keep the block handle in a read-only editor, to drag a block out of
   /// it. The button that adds a block is hidden there. `false` by default.
   handleInReadonly: boolean

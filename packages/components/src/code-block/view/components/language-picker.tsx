@@ -155,7 +155,7 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
             onClick={onTogglePicker}
             data-expanded={String(showPicker.value)}
           >
-            {language.value || 'Text'}
+            {language.value || config.noLanguageText || 'Text'}
             <div class="expand-icon">
               <Icon icon={config.expandIcon} />
             </div>

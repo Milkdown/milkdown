@@ -1,6 +1,6 @@
 import type { Ctx, Slice } from '@milkdown/ctx'
 import type { Mark } from '@milkdown/prose/model'
-import type { PluginView } from '@milkdown/prose/state'
+import type { EditorState, PluginView } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
 import { TooltipProvider } from '@milkdown/plugin-tooltip'
@@ -63,6 +63,8 @@ export class LinkPreviewTooltip implements PluginView {
   }
 
   #hide = () => {
+    // The listeners go away below, so no `mouseleave` would clear it.
+    this.#hovering = false
     this.#provider.hide()
     this.#provider.element.removeEventListener('mouseenter', this.#onMouseEnter)
     this.#provider.element.removeEventListener('mouseleave', this.#onMouseLeave)
@@ -95,7 +97,12 @@ export class LinkPreviewTooltip implements PluginView {
     this.#hide()
   }
 
-  update = () => {}
+  // The actions hold the range of the link from when the preview was
+  // shown. A change of the document can move the link, so the preview
+  // goes away with it.
+  update = (view: EditorView, prevState?: EditorState) => {
+    if (prevState && !prevState.doc.eq(view.state.doc)) this.#hide()
+  }
 
   destroy = () => {
     if (this.#mounted) this.#app.unmount()

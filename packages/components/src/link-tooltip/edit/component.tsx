@@ -1,10 +1,9 @@
 import { defineComponent, ref, watch, type Ref, h } from 'vue'
 
-import type { LinkTooltipConfig } from '../slices'
-
 import { Icon } from '../../__internal__/components/icon'
 import { keepAlive } from '../../__internal__/keep-alive'
 import { inputId } from '../../__internal__/unique-id'
+import { linkTooltipLabel, type LinkTooltipConfig } from '../slices'
 
 keepAlive(h)
 
@@ -76,6 +75,7 @@ export const EditLink = defineComponent<EditLinkProps>({
               class="button confirm"
               icon={config.value.confirmButton}
               onClick={onConfirmEdit}
+              {...linkTooltipLabel(config.value, 'confirmLabel')}
             />
           ) : null}
         </div>

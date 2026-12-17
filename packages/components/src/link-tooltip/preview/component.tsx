@@ -1,10 +1,9 @@
 import { sanitizeLinkHref } from '@milkdown/preset-commonmark'
 import { computed, defineComponent, type Ref, h } from 'vue'
 
-import type { LinkTooltipConfig } from '../slices'
-
 import { Icon } from '../../__internal__/components/icon'
 import { keepAlive } from '../../__internal__/keep-alive'
+import { linkTooltipLabel, type LinkTooltipConfig } from '../slices'
 
 keepAlive(h)
 
@@ -72,6 +71,7 @@ export const PreviewLink = defineComponent<PreviewLinkProps>({
             class="button link-icon"
             icon={config.value.linkIcon}
             onClick={onClickPreview}
+            {...linkTooltipLabel(config.value, 'copyLabel')}
           />
           <a
             href={safeHref.value}
@@ -85,11 +85,13 @@ export const PreviewLink = defineComponent<PreviewLinkProps>({
             class="button link-edit-button"
             icon={config.value.editButton}
             onClick={onClickEditButton}
+            {...linkTooltipLabel(config.value, 'editLabel')}
           />
           <Icon
             class="button link-remove-button"
             icon={config.value.removeButton}
             onClick={onClickRemoveButton}
+            {...linkTooltipLabel(config.value, 'removeLabel')}
           />
         </div>
       )
