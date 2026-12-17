@@ -1,4 +1,5 @@
 import { editorViewCtx, schemaCtx } from '@milkdown/kit/core'
+import { Slice } from '@milkdown/kit/prose/model'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
@@ -82,14 +83,14 @@ function itemsOf(crepe: CrepeBuilder) {
   }
 }
 
-type Case = {
+type Case = Readonly<{
   // The nodes and marks that the format brings.
   types: string[]
   toolbar?: string[]
   topBar?: string[]
   slash?: string[]
   features?: CrepeFeature[]
-}
+}>
 
 const cases: Record<CrepeFormat, Case> = {
   Heading: {
@@ -137,7 +138,7 @@ const cases: Record<CrepeFormat, Case> = {
   Footnote: { types: ['footnote_definition', 'footnote_reference'] },
 }
 
-const formats = Object.keys(cases) as CrepeFormat[]
+const formats: readonly CrepeFormat[] = Object.keys(cases) as CrepeFormat[]
 
 describe('the exclude option', () => {
   it('has every item and every type with nothing excluded', async () => {
@@ -192,7 +193,7 @@ describe('the exclude option', () => {
   })
 
   it('makes an editor with every format excluded', async () => {
-    const crepe = await createCrepe({ exclude: formats })
+    const crepe = await createCrepe({ exclude: [...formats] })
     const { ctx } = crepe.editor
     const schema = ctx.get(schemaCtx)
     expect(Object.keys(schema.marks)).toEqual([])
@@ -249,6 +250,47 @@ describe('the exclude option', () => {
     const after = crepe.editor.ctx.get(editorViewCtx).state.doc
     expect(after.child(0).type.name).toBe('paragraph')
     expect(after.textContent).toBe('# again')
+  })
+
+  it('writes the markdown back as it was loaded with preserveSource', async () => {
+    const source = '# title\n\ntext\n'
+    const crepe = await createCrepe({
+      defaultValue: source,
+      exclude: ['Heading'],
+      preserveSource: true,
+    })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    expect(view.state.doc.child(0).type.name).toBe('paragraph')
+    expect(crepe.getMarkdown()).toBe(source)
+
+    // The block that did not change keeps its text after an edit, and it
+    // is read as the same paragraph again.
+    view.dispatch(
+      view.state.tr.insertText('!', view.state.doc.content.size - 1)
+    )
+    const written = crepe.getMarkdown()
+    expect(written).toBe('# title\n\ntext!\n')
+    crepe.setMarkdown(written)
+    const { doc } = crepe.editor.ctx.get(editorViewCtx).state
+    expect(doc.child(0).type.name).toBe('paragraph')
+    expect(doc.child(0).textContent).toBe('# title')
+  })
+
+  it('pastes code from VSCode as text without the code block', async () => {
+    const crepe = await createCrepe({
+      defaultValue: '',
+      exclude: ['CodeBlock'],
+    })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    const data: Record<string, string> = {
+      'text/plain': 'const a = 1',
+      'vscode-editor-data': JSON.stringify({ mode: 'typescript' }),
+    }
+    const event = {
+      clipboardData: { getData: (type: string) => data[type] ?? '' },
+    } as unknown as ClipboardEvent
+    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+    expect(view.state.doc.textContent).toBe('const a = 1')
   })
 
   it('still reads what the features add to markdown', async () => {

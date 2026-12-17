@@ -102,8 +102,11 @@ export interface CrepeBuilderConfig {
   /// `Link`, the image block without `Image`, and CodeMirror and LaTeX
   /// without `CodeBlock`.
   ///
-  /// Markdown can still have the syntax of an excluded format. It is
-  /// kept as text: without `Image`, `![alt](url)` is that text.
+  /// Markdown can still have the syntax of an excluded format, also in
+  /// text that is pasted. It is kept as text: without `Image`,
+  /// `![alt](url)` is that text. HTML that is pasted is read by the
+  /// schema, which drops an element it has no node for and keeps the
+  /// text in it.
   ///
   /// ```typescript
   /// new Crepe({ exclude: ['Heading', 'Table', 'Image'] })

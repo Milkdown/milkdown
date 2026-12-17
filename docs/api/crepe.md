@@ -333,7 +333,9 @@ A feature that works on an excluded format is not added, also when it is turned 
 
 So one builder can serve several fields that differ only in what they exclude.
 
-Markdown can still have the syntax of an excluded format: in the default value, in `setMarkdown` or in a paste. It is kept as text, so nothing is lost. Without `Image`, `![alt](url)` is that text, and without `Heading`, `## Title` is a paragraph with the text `## Title`.
+Markdown can still have the syntax of an excluded format: in the default value, in `setMarkdown` or in text that is pasted. It is kept as text, so nothing is lost. Without `Image`, `![alt](url)` is that text, and without `Heading`, `## Title` is a paragraph with the text `## Title`. With `preserveSource`, such markdown is written back as it was loaded, like any other block that did not change.
+
+HTML that is pasted is read by the schema, as ProseMirror does it. An element of an excluded format that holds text gives its text, so a pasted heading is a paragraph. An element with no text, such as an image, is dropped.
 
 ### Feature Configurations
 

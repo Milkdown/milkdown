@@ -21,22 +21,23 @@ export type CrepeFormat =
   | 'Table'
   | 'Footnote'
 
-const formats: ReadonlySet<string> = new Set<CrepeFormat>([
-  'Heading',
-  'Blockquote',
-  'CodeBlock',
-  'Hr',
-  'Image',
-  'Html',
-  'Hardbreak',
-  'Strong',
-  'Emphasis',
-  'InlineCode',
-  'Link',
-  'Strikethrough',
-  'Table',
-  'Footnote',
-])
+// A record, so that it has every format of the type and no other name.
+const formats: Readonly<Record<CrepeFormat, true>> = {
+  Heading: true,
+  Blockquote: true,
+  CodeBlock: true,
+  Hr: true,
+  Image: true,
+  Html: true,
+  Hardbreak: true,
+  Strong: true,
+  Emphasis: true,
+  InlineCode: true,
+  Link: true,
+  Strikethrough: true,
+  Table: true,
+  Footnote: true,
+}
 
 /// @internal
 /// The formats to leave out, checked. A name that is no format throws, so
@@ -45,7 +46,7 @@ const formats: ReadonlySet<string> = new Set<CrepeFormat>([
 export function resolveExclude(
   exclude: readonly CrepeFormat[] = []
 ): ReadonlySet<CrepeFormat> {
-  const unknown = exclude.filter((format) => !formats.has(format))
+  const unknown = exclude.filter((format) => !Object.hasOwn(formats, format))
   if (unknown.length)
     throw new Error(
       `[Crepe]: ${unknown.map((x) => `"${x}"`).join(', ')} cannot be excluded.`

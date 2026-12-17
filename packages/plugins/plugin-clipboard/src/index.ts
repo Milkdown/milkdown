@@ -6,7 +6,7 @@ import {
   schemaCtx,
   serializerCtx,
 } from '@milkdown/core'
-import { getNodeFromSchema, isTextOnlySlice } from '@milkdown/prose'
+import { isTextOnlySlice } from '@milkdown/prose'
 import {
   DOMParser,
   DOMSerializer,
@@ -103,9 +103,11 @@ export const clipboard = $prose((ctx) => {
         // markdown. The HTML next to them is only syntax highlighting.
         const language = readVSCodeLanguage(clipboardData)
         const isProse = isProseLanguage(language)
-        if (text && language && !isProse) {
+        // A schema can be without the code block. The text is then pasted
+        // as any other text.
+        const codeBlock = schema.nodes.code_block
+        if (text && language && !isProse && codeBlock) {
           const { tr } = view.state
-          const codeBlock = getNodeFromSchema('code_block', schema)
 
           tr.replaceSelectionWith(codeBlock.create({ language }))
             .setSelection(
