@@ -253,7 +253,7 @@ describe('setLocale', () => {
     )
 
   test('before the creation, sets the texts that the editor starts with', async () => {
-    const crepe = createCrepe({ locale: { 'format.bold': 'Fett' } })
+    const crepe = createCrepe({ locale: { 'format.bold': 'Strong' } })
     crepe.setLocale(marked)
     await crepe.create()
 
@@ -262,12 +262,12 @@ describe('setLocale', () => {
 
   test('takes the place of the locale before it', async () => {
     const crepe = await create({
-      locale: { 'format.bold': 'Fett', 'format.italic': 'Kursiv' },
+      locale: { 'format.bold': 'Strong', 'format.italic': 'Slanted' },
     })
-    crepe.setLocale({ 'format.bold': 'Gras' })
+    crepe.setLocale({ 'format.bold': 'Heavy' })
     const locale = useCrepeLocale(crepe.editor.ctx)
 
-    expect(locale['format.bold']).toBe('Gras')
+    expect(locale['format.bold']).toBe('Heavy')
     expect(locale['format.italic']).toBe('Italic')
   })
 
@@ -332,9 +332,9 @@ describe('setLocale', () => {
     expect(topBarNames()).not.toContain('Bold')
     expect(document.querySelectorAll('.milkdown-top-bar')).toHaveLength(1)
 
-    crepe.setLocale({ 'format.bold': 'Fett' })
+    crepe.setLocale({ 'format.bold': 'Strong' })
     await nextTick()
-    expect(topBarNames()).toContain('Fett')
+    expect(topBarNames()).toContain('Strong')
     expect(topBarNames()).toContain('Italic')
   })
 
