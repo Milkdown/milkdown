@@ -85,14 +85,14 @@ describe('toolbar item labels', () => {
 
   test('the locale words the labels, and an option of the feature wins', async () => {
     const crepe = createCrepe({
-      locale: { 'format.bold': 'Fett', 'format.link': 'Verknüpfung' },
+      locale: { 'format.bold': 'Strong', 'format.link': 'Hyperlink' },
     })
     await crepe.create()
     const { ctx } = crepe.editor
 
-    expect(itemByKey('bold', undefined, ctx).label).toBe('Fett')
+    expect(itemByKey('bold', undefined, ctx).label).toBe('Strong')
     expect(itemByKey('italic', undefined, ctx).label).toBe('Italic')
-    expect(itemByKey('link', { linkLabel: 'Enlace' }, ctx).label).toBe('Enlace')
+    expect(itemByKey('link', { linkLabel: 'URL' }, ctx).label).toBe('URL')
   })
 
   describe('conditionally rendered items', () => {

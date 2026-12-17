@@ -34,17 +34,17 @@ async function create(config: Parameters<typeof createCrepe>[0] = {}) {
 describe('resolveLocale', () => {
   test('keeps the English text of a key that is left out or undefined', () => {
     const locale = resolveLocale({
-      'format.bold': 'Fett',
+      'format.bold': 'Strong',
       'format.italic': undefined,
     })
 
-    expect(locale['format.bold']).toBe('Fett')
+    expect(locale['format.bold']).toBe('Strong')
     expect(locale['format.italic']).toBe('Italic')
     expect(locale['format.link']).toBe('Link')
   })
 
   test('does not change the default locale', () => {
-    resolveLocale({ 'format.bold': 'Fett' })
+    resolveLocale({ 'format.bold': 'Strong' })
 
     expect(defaultLocale['format.bold']).toBe('Bold')
   })
@@ -58,10 +58,10 @@ describe('locale', () => {
   })
 
   test('each editor has its own locale', async () => {
-    const german = await create({ locale: { 'format.bold': 'Fett' } })
+    const custom = await create({ locale: { 'format.bold': 'Strong' } })
     const english = await create()
 
-    expect(useCrepeLocale(german.editor.ctx)['format.bold']).toBe('Fett')
+    expect(useCrepeLocale(custom.editor.ctx)['format.bold']).toBe('Strong')
     expect(useCrepeLocale(english.editor.ctx)['format.bold']).toBe('Bold')
   })
 
