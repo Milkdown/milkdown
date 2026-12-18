@@ -24,6 +24,9 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # The default pauses the review after 5 reviewed pushes. A pull request
+    # that gets a fix for each review reaches that quickly.
+    auto_pause_after_reviewed_commits: 0
     base_branches:
       - main
     ignore_usernames:
