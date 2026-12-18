@@ -134,22 +134,20 @@ export function useOperation(
 
   /// Focus the editor view again on the next frame. The view is the one
   /// of this press: the editor can be destroyed or recreated before then.
-  /// It does not take the focus back from a control the host moved it to
-  /// meanwhile.
+  /// It does not take the focus back from a control out of the editor
+  /// that the host moved it to, in a command or before the frame.
   const refocus = () => {
     const view = ctx?.get(editorViewCtx)
     if (!view) return
     const root = view.root as Document | ShadowRoot
-    const before = root.activeElement
+    const isOutside = (element: Element | null) =>
+      element != null &&
+      element !== view.dom.ownerDocument.body &&
+      !view.dom.contains(element)
+    if (isOutside(root.activeElement)) return
     requestAnimationFrame(() => {
       if (view.isDestroyed) return
-      const now = root.activeElement
-      const moved =
-        now != null &&
-        now !== before &&
-        now !== view.dom.ownerDocument.body &&
-        !view.dom.contains(now)
-      if (!moved) view.focus()
+      if (!isOutside(root.activeElement)) view.focus()
     })
   }
 

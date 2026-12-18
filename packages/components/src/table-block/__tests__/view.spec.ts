@@ -703,6 +703,29 @@ describe('table block keyboard tools', () => {
     expect(view.hasFocus()).toBe(true)
   })
 
+  it('leaves the focus where a command of the add button moved it', async () => {
+    const view = await createFocused()
+    const field = document.createElement('input')
+    document.body.append(field)
+    setCaret(view, findText(view, 'Alice'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Tab', { shiftKey: true })
+    expect(label()).toBe('Add column')
+
+    view.setProps({
+      dispatchTransaction(tr) {
+        view.updateState(view.state.apply(tr))
+        field.focus()
+      },
+    })
+    activate(document.activeElement)
+    expect(view.state.doc.child(0).child(0).childCount).toBe(3)
+    runFrame()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
   it('opens the row buttons for the row of the caret', async () => {
     const view = await createFocused()
     setCaret(view, findText(view, 'Bob'))
@@ -836,6 +859,7 @@ describe('table block keyboard tools', () => {
     await settle()
 
     expect(document.activeElement).toBe(input)
+    expect(shownGroups(view)).toHaveLength(0)
     input.remove()
   })
 

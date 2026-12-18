@@ -194,6 +194,9 @@ export const TableBlock = defineComponent<TableBlockProps>({
       if (colGroup) colGroup.dataset.show = String(type === 'col')
       if (rowGroup) rowGroup.dataset.show = String(showRowGroup)
       hideLineHandles()
+      // The keyboard has the buttons from now, so each way out closes
+      // all of them.
+      keyboardTools.value = true
 
       const positioned =
         type === 'col'
@@ -215,14 +218,13 @@ export const TableBlock = defineComponent<TableBlockProps>({
           live.doc === doc &&
           live.selection.eq(selection)
         if (!current) {
-          hideLineHandles()
+          closeTools()
           return
         }
         const first = shownButtons()[0]
-        if (!first) return
-        first.focus()
+        first?.focus()
         const root = view.root as Document | ShadowRoot
-        keyboardTools.value = root.activeElement === first
+        if (!first || root.activeElement !== first) closeTools()
       })
     }
     onTools({ open: openTools })
