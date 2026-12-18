@@ -965,6 +965,41 @@ describe('table block keyboard tools', () => {
     expect(cells()).toBe(1)
   })
 
+  it('focuses the editor when a refused add removed the button', async () => {
+    const view = await createFocused()
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Tab', { shiftKey: true })
+    const addColumn = document.activeElement!
+    expect(label()).toBe('Add column')
+
+    // A host that selects another column, which makes the view again.
+    commands.create(selectColCommand.key, (payload) => (state, run) => {
+      if (!payload) return false
+      run?.(selectCol(0, payload.pos)(state.tr))
+      return true
+    })
+    activate(addColumn)
+    expect(view.state.doc.child(0).child(0).childCount).toBe(2)
+    expect(addColumn.isConnected).toBe(false)
+    runFrame()
+    expect(view.hasFocus()).toBe(true)
+  })
+
+  it('keeps the add button of the pointer when the focus leaves it', async () => {
+    const view = await createFocused()
+    const handle = view.dom.querySelector<HTMLElement>(
+      '[data-role="y-line-drag-handle"]'
+    )!
+    handle.dataset.show = 'true'
+    const button = handle.querySelector('button')!
+    button.focus()
+    view.focus()
+    expect(handle.dataset.show).toBe('true')
+  })
+
   it('takes the shortcuts from the keymap config', async () => {
     const editor = Editor.make()
       .config((ctx) => {

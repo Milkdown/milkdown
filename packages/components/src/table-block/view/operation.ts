@@ -160,20 +160,33 @@ export function useOperation(
   /// A keyboard activation is a click with `detail` 0. The button that
   /// had the focus can be gone after the insert, so the editor gets the
   /// focus again.
+  /// After an add button ran from the keyboard. The insert makes the
+  /// table view again, so the editor gets the focus. A refused insert
+  /// leaves the focus on the button, if the button is still there: the
+  /// select command can also make the view again.
+  const afterKeyboardAdd = (inserted: boolean) => {
+    const view = ctx?.get(editorViewCtx)
+    if (!view) return
+    const root = view.root as Document | ShadowRoot
+    const active = root.activeElement
+    const lost = active == null || active === view.dom.ownerDocument.body
+    if (inserted || lost) refocus()
+  }
+
   const onAddRow = (e?: MouseEvent) => {
     const xHandle = xLineHandleRef.value
     if (!xHandle) return
 
     const [rowIndex] = lineHoverIndex.value!
-    if (!insertLine('row', rowIndex)) return
-    xHandle.dataset.show = 'false'
-    if (e?.detail === 0) refocus()
+    const inserted = insertLine('row', rowIndex)
+    if (inserted) xHandle.dataset.show = 'false'
+    if (e?.detail === 0) afterKeyboardAdd(inserted)
   }
 
   const onAddCol = (e?: MouseEvent) => {
     const [_, colIndex] = lineHoverIndex.value!
-    if (!insertLine('col', colIndex)) return
-    if (e?.detail === 0) refocus()
+    const inserted = insertLine('col', colIndex)
+    if (e?.detail === 0) afterKeyboardAdd(inserted)
   }
 
   const deleteSelected = (e: Event) => {

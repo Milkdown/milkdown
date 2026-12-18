@@ -169,12 +169,13 @@ export const TableBlock = defineComponent<TableBlockProps>({
 
     /// End the use of the buttons from the keyboard. The buttons that
     /// the keyboard opened hide, so they are not in the tab order with
-    /// no column or row to act on. Buttons that the pointer opened stay.
+    /// no column or row to act on. Buttons that the pointer opened stay,
+    /// the add buttons too.
     const closeTools = () => {
-      hideLineHandles()
-      keyboardSelection.value = undefined
       if (!keyboardTools.value) return
       keyboardTools.value = false
+      keyboardSelection.value = undefined
+      hideLineHandles()
       for (const handle of [colHandleRef.value, rowHandleRef.value]) {
         if (!handle) continue
         handle.dataset.show = 'false'
