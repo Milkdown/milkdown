@@ -865,8 +865,8 @@ importers:
         specifier: workspace:*
         version: link:../../utils
       prosemirror-highlight:
-        specifier: ^0.17.0
-        version: 0.17.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.3)(refractor@5.0.0)(sugar-high@2.8.0)
+        specifier: ^0.18.0
+        version: 0.18.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.3)(refractor@5.0.0)(sugar-high@2.8.0)
     devDependencies:
       '@milkdown/preset-commonmark':
         specifier: workspace:*
@@ -5027,8 +5027,8 @@ packages:
   prosemirror-gapcursor@1.4.1:
     resolution: {integrity: sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw==}
 
-  prosemirror-highlight@0.17.0:
-    resolution: {integrity: sha512-wAurmE/QB3xUMZuJA/OcI70wB1bCWrijOHDhQnxCHF+41VZwt1sM0z/lbIKGLBMecYBmh+b/WSTulEXI47sYHQ==}
+  prosemirror-highlight@0.18.0:
+    resolution: {integrity: sha512-mjaKmud04G/Llr0b7VaFjMpuM+qt8LQ6MKuWS91iigVMWu1r1u5RlMFgsZ1tZqK+X6D9jL6CcbtHaTSEKgWi6A==}
     peerDependencies:
       '@lezer/common': ^1.0.0
       '@lezer/highlight': ^1.0.0
@@ -5038,7 +5038,7 @@ packages:
       lowlight: ^3.1.0
       prosemirror-model: ^1.19.3
       prosemirror-state: ^1.4.3
-      prosemirror-transform: ^1.8.0
+      prosemirror-transform: ^1.13.0
       prosemirror-view: ^1.32.4
       refractor: ^5.0.0
       sugar-high: ^2.0.0
@@ -9645,7 +9645,7 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-view: 1.44.3
 
-  prosemirror-highlight@0.17.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.3)(refractor@5.0.0)(sugar-high@2.8.0):
+  prosemirror-highlight@0.18.0(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.1)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.3)(refractor@5.0.0)(sugar-high@2.8.0):
     optionalDependencies:
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
