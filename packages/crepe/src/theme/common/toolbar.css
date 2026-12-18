@@ -15,6 +15,17 @@
     border-radius: 8px;
     overflow: hidden;
 
+    /* The items scroll when the screen is narrower than their row. */
+    @media (max-width: 720px) {
+      max-width: calc(100vw - 16px);
+      overflow-x: auto;
+
+      .divider,
+      .toolbar-item {
+        flex-shrink: 0;
+      }
+    }
+
     .divider {
       width: 1px;
       background: color-mix(

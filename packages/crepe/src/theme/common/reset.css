@@ -48,6 +48,11 @@
   .ProseMirror {
     padding: 60px 120px;
 
+    /* A narrow screen has no room for the wide margins. */
+    @media (max-width: 720px) {
+      padding: 24px 16px;
+    }
+
     *::selection {
       background: var(--crepe-color-selected);
     }
