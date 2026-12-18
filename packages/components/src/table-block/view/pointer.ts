@@ -18,6 +18,9 @@ function createPointerMoveHandler(
 ): (e: PointerEvent) => void {
   return throttle((e: PointerEvent) => {
     if (!view?.editable) return
+    // A button that the keyboard opened has the focus. A pointer move
+    // must not hide it or change the line it acts on.
+    if (refs.keyboardTools.value) return
     const {
       contentWrapperRef,
       yLineHandleRef,
@@ -122,6 +125,7 @@ function createPointerLeaveHandlers(refs: Refs): {
     cancelHide()
     hideTimer = setTimeout(() => {
       hideTimer = undefined
+      if (refs.keyboardTools.value) return
       const rowHandle = rowHandleRef.value
       if (!rowHandle) return
       const colHandle = colHandleRef.value

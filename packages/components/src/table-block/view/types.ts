@@ -32,6 +32,9 @@ export interface Refs {
   hoverIndex: Ref<CellIndex>
   lineHoverIndex: Ref<CellIndex>
   dragInfo: Ref<DragInfo | undefined>
+  /// Whether the keyboard opened the buttons and one of them has the
+  /// focus. The pointer then does not hide or move them.
+  keyboardTools: Ref<boolean>
 }
 
 /// The keyboard entry to the buttons of one table view.

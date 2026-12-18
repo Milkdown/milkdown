@@ -10,6 +10,8 @@ import { commonmark } from '@milkdown/preset-commonmark'
 import {
   addRowBeforeCommand,
   gfm,
+  selectCol,
+  selectColCommand,
   selectRowCommand,
 } from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
@@ -758,6 +760,59 @@ describe('table block keyboard tools', () => {
     view.setProps({ editable: () => false })
     expect(press(view, 'F10', { altKey: true }).defaultPrevented).toBe(false)
     expect(view.state.selection).toBeInstanceOf(TextSelection)
+  })
+
+  // The buttons act on the selection. If the host selects another line,
+  // the buttons of the line of the caret would act on the wrong one.
+  it('does not open the buttons when the host selects another line', async () => {
+    const view = await createFocused()
+    const editor = editors[editors.length - 1]!
+    const commands = editor.ctx.get(commandsCtx)
+    commands.create(selectColCommand.key, (payload) => (state, run) => {
+      if (!payload) return false
+      run?.(selectCol(0, payload.pos)(state.tr))
+      return true
+    })
+    setCaret(view, findText(view, '28'))
+
+    press(view, 'F10', { altKey: true })
+    await settle()
+
+    // The decision of the host stays.
+    const { selection } = view.state
+    expect((selection as CellSelection).$headCell.index()).toBe(0)
+    expect(view.dom.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement?.closest('.handle')).toBeNull()
+  })
+
+  it('keeps the buttons from the pointer while one has the focus', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(label()).toBe('Align column left')
+
+    const root = view.dom.querySelector(
+      '.milkdown-table-block'
+    )!.firstElementChild!
+    const group = view.dom.querySelector<HTMLElement>(
+      '[data-role="col-drag-handle"] .button-group'
+    )!
+    const colHandle = group.parentElement!
+    // The pointer moves over another cell, then leaves the table.
+    pointAt(view, findText(view, 'Alice'))
+    root.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
+    root.dispatchEvent(new MouseEvent('pointerleave'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(group.dataset.show).toBe('true')
+    expect(colHandle.dataset.show).toBe('true')
+
+    // After Escape the pointer has the buttons again.
+    pressOn(document.activeElement!, 'Escape')
+    root.dispatchEvent(new MouseEvent('pointerleave'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(colHandle.dataset.show).toBe('false')
   })
 
   it('takes the shortcuts from the keymap config', async () => {

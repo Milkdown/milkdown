@@ -52,7 +52,7 @@ export class TableNodeView implements NodeView {
         div.appendChild(contentDOM)
       },
       onTools: (tools: TableBlockTools) => {
-        registerTableBlockTools(dom, tools)
+        registerTableBlockTools(ctx, dom, tools)
       },
       node: this.nodeRef,
     })

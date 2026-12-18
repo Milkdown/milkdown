@@ -2,7 +2,12 @@ import type { Ctx } from '@milkdown/ctx'
 import type { Command } from '@milkdown/prose/state'
 
 import { commandsCtx } from '@milkdown/core'
-import { selectColCommand, selectRowCommand } from '@milkdown/preset-gfm'
+import {
+  selectCol,
+  selectColCommand,
+  selectRow,
+  selectRowCommand,
+} from '@milkdown/preset-gfm'
 import { cellAround, CellSelection, TableMap } from '@milkdown/prose/tables'
 import { $useKeymap } from '@milkdown/utils'
 
@@ -12,7 +17,7 @@ import { findTableBlockTools } from './view/tools'
 /// Select the column or row of the cell that has the selection, and move
 /// the focus to its buttons. The registered select command does the
 /// selection, so a host that replaces it keeps its decision: the buttons
-/// open only if the column or row of this table is then the selection.
+/// open only if exactly that column or row is then the selection.
 function openTools(ctx: Ctx, type: 'row' | 'col'): Command {
   return (state, dispatch, view) => {
     if (!view?.editable) return false
@@ -28,20 +33,24 @@ function openTools(ctx: Ctx, type: 'row' | 'col'): Command {
     const { top, left } = TableMap.get(table).findCell($cell.pos - start)
     if (!dispatch) return true
 
+    // The selection the stock select command makes, to compare with.
+    const index = type === 'row' ? top : left
+    const select = type === 'row' ? selectRow : selectCol
+    const prepared = select(index, start)(state.tr).selection
     const key = type === 'row' ? selectRowCommand.key : selectColCommand.key
-    ctx
-      .get(commandsCtx)
-      .call(key, { pos: start, index: type === 'row' ? top : left })
+    ctx.get(commandsCtx).call(key, { pos: start, index })
 
-    const live = view.state.selection
+    // The select command or a listener of it can select something else,
+    // change the document or make the editor readonly. The buttons act
+    // on the selection, so they open only for the line that was asked
+    // for.
+    const live = view.state
     const selected =
-      view.editable &&
-      live instanceof CellSelection &&
-      live.$headCell.start(-1) === start &&
-      (type === 'row' ? live.isRowSelection() : live.isColSelection())
+      view.editable && live.doc === state.doc && live.selection.eq(prepared)
     // The selection can make the table view again, so the view is the
     // one that is there now.
-    if (selected) findTableBlockTools(view, start - 1)?.open(type, [top, left])
+    if (selected)
+      findTableBlockTools(ctx, view, start - 1)?.open(type, [top, left])
     return true
   }
 }

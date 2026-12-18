@@ -91,6 +91,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
     const hoverIndex = ref<CellIndex>([0, 0])
     const lineHoverIndex = ref<CellIndex>([-1, -1])
     const dragInfo = ref<DragInfo>()
+    const keyboardTools = ref(false)
 
     const refs: Refs = {
       dragPreviewRef,
@@ -103,6 +104,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
       hoverIndex,
       lineHoverIndex,
       dragInfo,
+      keyboardTools,
     }
 
     const { pointerLeave, pointerMove, pointerEnter } = usePointerHandlers(
@@ -184,7 +186,13 @@ export const TableBlock = defineComponent<TableBlockProps>({
       void Promise.all([
         positioned,
         showLineHandle(refs, type, index, false),
-      ]).then(() => shownButtons()[0]?.focus())
+      ]).then(() => {
+        const first = shownButtons()[0]
+        if (!first) return
+        first.focus()
+        const root = view.root as Document | ShadowRoot
+        keyboardTools.value = root.activeElement === first
+      })
     }
     onTools({ open: openTools })
 
@@ -199,6 +207,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
+        keyboardTools.value = false
         hideLineHandles()
         view.focus()
         return
@@ -214,14 +223,16 @@ export const TableBlock = defineComponent<TableBlockProps>({
     }
 
     /// The add buttons that the keyboard opened hide when the focus
-    /// leaves the buttons.
+    /// leaves the buttons, and the pointer takes the buttons back.
     const onFocusout = (e: FocusEvent) => {
       const next = e.relatedTarget
       const inButtons =
         next instanceof Element &&
         !!rootRef.value?.contains(next) &&
         !!next.closest('.handle')
-      if (!inButtons) hideLineHandles()
+      if (inButtons) return
+      keyboardTools.value = false
+      hideLineHandles()
     }
 
     return () => {
