@@ -11,7 +11,7 @@ import {
 import { getMarkdown, withoutGroups } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
-import { gfm } from '..'
+import { getGfmFormat, gfm } from '..'
 
 // Markdown with every node and mark of the two presets.
 const markdown = `# h
@@ -99,6 +99,12 @@ describe('withoutGroups', () => {
 
       const written = editor.action(getMarkdown())
       expect(written).toContain('!')
+
+      // The format of a node or mark that is left out is never active.
+      const format = editor.action(getGfmFormat)
+      expect(format.block).toBe(group === 'Heading' ? 'paragraph' : 'heading')
+      if (group === 'Strong') expect(format.strong).toBe(false)
+      if (group === 'Strikethrough') expect(format.strikethrough).toBe(false)
     })
   })
 

@@ -28,13 +28,15 @@ export function $mark(id: string, schema: (ctx: Ctx) => MarkSchema): $Mark {
     ctx.update(marksCtx, (ns) =>
       upsertById(ns, id, [id, markSchema] as [string, MarkSchema])
     )
-    ;(<$Mark>plugin).id = id
     ;(<$Mark>plugin).schema = markSchema
 
     return () => {
       ctx.update(marksCtx, (ns) => ns.filter(([x]) => x !== id))
     }
   }
+  // The id is known before the plugin runs, and also in an editor that
+  // does not use the plugin.
+  ;(<$Mark>plugin).id = id
   ;(<$Mark>plugin).type = (ctx) => {
     const markType = ctx.get(schemaCtx).marks[id]
     if (!markType) throw missingMarkInSchema(id)
@@ -65,7 +67,6 @@ export function $markAsync(
         upsertById(ns, id, [id, markSchema] as [string, MarkSchema])
       )
 
-      plugin.id = id
       plugin.schema = markSchema
       done()
 
@@ -77,6 +78,7 @@ export function $markAsync(
     timerName
   )
 
+  plugin.id = id
   plugin.type = (ctx) => {
     const markType = ctx.get(schemaCtx).marks[id]
     if (!markType) throw missingMarkInSchema(id)

@@ -55,6 +55,8 @@ interface CrepeConfig {
   ariaLabel?: string // Accessible name of the editable area
   ariaLabelledBy?: string // Id of the element that labels the editable area
   tabIndent?: boolean // Whether Tab and Shift-Tab indent (default: true)
+  locale?: Partial<CrepeLocale> // Texts of the UI, for localization
+  exclude?: CrepeFormat[] // Formats to make the editor without
 }
 ```
 
@@ -93,6 +95,9 @@ interface CrepeBuilderConfig {
 
   /// The texts of the UI, by key, for localization.
   locale?: Partial<CrepeLocale>
+
+  /// The formats to make the editor without.
+  exclude?: CrepeFormat[]
 }
 ```
 
@@ -301,6 +306,36 @@ const label = useCrepeLocale(ctx)['format.bold']
 ```
 
 The built-in suggestions of the AI feature are worded by the locale too. Their prompts are for the model, and stay in English.
+
+### Limiting the Formats
+
+An editor for a short field, such as a comment or a bio, often allows only some of markdown. List the formats to leave out in the `exclude` option:
+
+```typescript
+const crepe = new Crepe({
+  root: '#bio-editor',
+  exclude: ['Heading', 'Table', 'Image', 'Footnote'],
+})
+```
+
+These formats can be excluded: `Heading`, `Blockquote`, `CodeBlock`, `Hr`, `Image`, `Html`, `Hardbreak`, `Strong`, `Emphasis`, `InlineCode`, `Link`, `Strikethrough`, `Table` and `Footnote`. The paragraph and the lists are in every editor. Another name throws.
+
+An excluded format has no node or mark in the schema, so it cannot be typed, pasted or set. Its input rules, commands and keys go with it. Its items in the toolbar, the top bar and the slash menu are left out, and so is a group that has no item left. An item that you add with `buildToolbar`, `buildTopBar` or `buildMenu` stays.
+
+A feature that works on an excluded format is not added, also when it is turned on or added to a `CrepeBuilder`:
+
+| Excluded    | Features that are not added |
+| ----------- | --------------------------- |
+| `Table`     | `Table`                     |
+| `Link`      | `LinkTooltip`               |
+| `Image`     | `ImageBlock`                |
+| `CodeBlock` | `CodeMirror` and `Latex`    |
+
+So one builder can serve several fields that differ only in what they exclude.
+
+Markdown can still have the syntax of an excluded format: in the default value, in `setMarkdown` or in text that is pasted. It is kept as text, so nothing is lost. Without `Image`, `![alt](url)` is that text, and without `Heading`, `## Title` is a paragraph with the text `## Title`. With `preserveSource`, such markdown is written back as it was loaded, like any other block that did not change.
+
+HTML that is pasted is read by the schema, as ProseMirror does it. An element of an excluded format that holds text gives its text, so a pasted heading is a paragraph. An element with no text, such as an image, is dropped.
 
 ### Feature Configurations
 
@@ -1757,6 +1792,8 @@ in a layer of your app, such as a dialog, that other elements of the app cover:
 @CrepeBuilder
 
 @CrepeBuilderConfig
+
+@CrepeFormat
 
 @SetMarkdownOptions
 

@@ -5,9 +5,12 @@ import { toggleLinkCommand } from '@milkdown/kit/component/link-tooltip'
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import {
   addBlockTypeCommand,
+  blockquoteSchema,
   codeBlockSchema,
+  emphasisSchema,
   headingSchema,
   hrSchema,
+  inlineCodeSchema,
   paragraphSchema,
   selectTextNearPosCommand,
   setBlockTypeCommand,
@@ -18,10 +21,12 @@ import {
   toggleOrderedListCommand,
   toggleStrongCommand,
   linkSchema,
+  strongSchema,
 } from '@milkdown/kit/preset/commonmark'
 import {
   createTable,
   getGfmFormat,
+  strikethroughSchema,
   toggleStrikethroughCommand,
   toggleTaskListCommand,
 } from '@milkdown/kit/preset/gfm'
@@ -49,6 +54,7 @@ import {
   tableIcon,
   todoListIcon,
 } from '../../icons'
+import { dropEmptyGroups, inSchema } from '../../utils/checker'
 import { GroupBuilder } from '../../utils/group-builder'
 
 export interface TopBarSelectorOption {
@@ -167,16 +173,22 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
 
   const groupBuilder = new GroupBuilder<TopBarItem>()
 
-  groupBuilder.addGroup('heading', 'Heading').addItem('heading-selector', {
-    ...buildHeadingSelector(
-      config?.headingOptions ?? localizedHeadingOptions(locale),
-      config?.chevronDownIcon
-    ),
-  })
+  // An item of a format that is excluded from the editor is left out.
+  const has = (type: { id: string }) => inSchema(ctx, type)
 
-  groupBuilder
-    .addGroup('formatting', 'Formatting')
-    .addItem('bold', {
+  const headingGroup = groupBuilder.addGroup('heading', 'Heading')
+  if (has(headingSchema)) {
+    headingGroup.addItem('heading-selector', {
+      ...buildHeadingSelector(
+        config?.headingOptions ?? localizedHeadingOptions(locale),
+        config?.chevronDownIcon
+      ),
+    })
+  }
+
+  const formattingGroup = groupBuilder.addGroup('formatting', 'Formatting')
+  if (has(strongSchema)) {
+    formattingGroup.addItem('bold', {
       icon: config?.boldIcon ?? boldIcon,
       label: config?.boldLabel ?? locale['format.bold'],
       active: (ctx) => getGfmFormat(ctx).strong,
@@ -185,7 +197,9 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleStrongCommand.key)
       },
     })
-    .addItem('italic', {
+  }
+  if (has(emphasisSchema)) {
+    formattingGroup.addItem('italic', {
       icon: config?.italicIcon ?? italicIcon,
       label: config?.italicLabel ?? locale['format.italic'],
       active: (ctx) => getGfmFormat(ctx).emphasis,
@@ -194,7 +208,9 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleEmphasisCommand.key)
       },
     })
-    .addItem('strikethrough', {
+  }
+  if (has(strikethroughSchema)) {
+    formattingGroup.addItem('strikethrough', {
       icon: config?.strikethroughIcon ?? strikethroughIcon,
       label: config?.strikethroughLabel ?? locale['format.strikethrough'],
       active: (ctx) => getGfmFormat(ctx).strikethrough,
@@ -203,7 +219,9 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleStrikethroughCommand.key)
       },
     })
-    .addItem('code', {
+  }
+  if (has(inlineCodeSchema)) {
+    formattingGroup.addItem('code', {
       icon: config?.codeIcon ?? codeIcon,
       label: config?.codeLabel ?? locale['format.inlineCode'],
       active: (ctx) => getGfmFormat(ctx).inlineCode,
@@ -212,6 +230,7 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleInlineCodeCommand.key)
       },
     })
+  }
 
   groupBuilder
     .addGroup('list', 'List')
@@ -244,27 +263,29 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
     })
 
   const insertGroup = groupBuilder.addGroup('insert', 'Insert')
-  insertGroup.addItem('link', {
-    icon: config?.linkIcon ?? linkIcon,
-    label: config?.linkLabel ?? locale['format.link'],
-    active: (ctx) =>
-      isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
-    onRun: (ctx) => {
-      const view = ctx.get(editorViewCtx)
-      const { state } = view
-      const markType = linkSchema.type(ctx)
+  if (has(linkSchema)) {
+    insertGroup.addItem('link', {
+      icon: config?.linkIcon ?? linkIcon,
+      label: config?.linkLabel ?? locale['format.link'],
+      active: (ctx) =>
+        isMarkActive(ctx.get(editorViewCtx).state, linkSchema.type(ctx)),
+      onRun: (ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const { state } = view
+        const markType = linkSchema.type(ctx)
 
-      // When cursor is inside a link with empty selection,
-      // remove the stored link mark so next input won't be a link
-      if (state.selection.empty && isMarkActive(state, markType)) {
-        view.dispatch(state.tr.removeStoredMark(markType))
-        return
-      }
+        // When cursor is inside a link with empty selection,
+        // remove the stored link mark so next input won't be a link
+        if (state.selection.empty && isMarkActive(state, markType)) {
+          view.dispatch(state.tr.removeStoredMark(markType))
+          return
+        }
 
-      const commands = ctx.get(commandsCtx)
-      commands.call(toggleLinkCommand.key)
-    },
-  })
+        const commands = ctx.get(commandsCtx)
+        commands.call(toggleLinkCommand.key)
+      },
+    })
+  }
 
   if (isImageBlockEnabled) {
     insertGroup.addItem('image', {
@@ -297,16 +318,19 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
   }
 
   const blockGroup = groupBuilder.addGroup('block', 'Block')
-  blockGroup.addItem('code-block', {
-    icon: config?.codeBlockIcon ?? codeBlockIcon,
-    label: config?.codeBlockLabel ?? locale['block.codeBlock'],
-    active: (ctx) => getGfmFormat(ctx).block === codeBlockSchema.type(ctx).name,
-    onRun: (ctx) => {
-      const commands = ctx.get(commandsCtx)
-      const codeBlock = codeBlockSchema.type(ctx)
-      commands.call(setBlockTypeCommand.key, { nodeType: codeBlock })
-    },
-  })
+  if (has(codeBlockSchema)) {
+    blockGroup.addItem('code-block', {
+      icon: config?.codeBlockIcon ?? codeBlockIcon,
+      label: config?.codeBlockLabel ?? locale['block.codeBlock'],
+      active: (ctx) =>
+        getGfmFormat(ctx).block === codeBlockSchema.type(ctx).name,
+      onRun: (ctx) => {
+        const commands = ctx.get(commandsCtx)
+        const codeBlock = codeBlockSchema.type(ctx)
+        commands.call(setBlockTypeCommand.key, { nodeType: codeBlock })
+      },
+    })
+  }
 
   if (isLatexEnabled) {
     blockGroup.addItem('math', {
@@ -324,9 +348,9 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
     })
   }
 
-  groupBuilder
-    .addGroup('more', 'More')
-    .addItem('quote', {
+  const moreGroup = groupBuilder.addGroup('more', 'More')
+  if (has(blockquoteSchema)) {
+    moreGroup.addItem('quote', {
       icon: config?.quoteIcon ?? quoteIcon,
       label: config?.quoteLabel ?? locale['block.quote'],
       active: (ctx) => getGfmFormat(ctx).blockquote,
@@ -335,7 +359,9 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(toggleBlockquoteCommand.key)
       },
     })
-    .addItem('hr', {
+  }
+  if (has(hrSchema)) {
+    moreGroup.addItem('hr', {
       icon: config?.hrIcon ?? dividerIcon,
       label: config?.hrLabel ?? locale['block.divider'],
       active: () => false,
@@ -345,8 +371,10 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
         commands.call(addBlockTypeCommand.key, { nodeType: hr })
       },
     })
+  }
 
+  const dropEmpty = dropEmptyGroups(groupBuilder.build())
   config?.buildTopBar?.(groupBuilder)
 
-  return groupBuilder.build()
+  return dropEmpty(groupBuilder.build())
 }

@@ -93,6 +93,9 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
     .use(toggleLatexCommand)
 }
 
+// Block math is a code block, and it is drawn by CodeMirror.
+latex.requires = ['CodeBlock']
+
 function renderLatex(content: string, options?: KatexOptions) {
   const html = katex.renderToString(content, {
     ...options,

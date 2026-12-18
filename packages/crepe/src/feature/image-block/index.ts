@@ -105,3 +105,5 @@ export const imageBlock: DefineFeature<ImageBlockFeatureConfig> = (
     .use(imageBlockComponent)
     .use(imageInlineComponent)
 }
+
+imageBlock.requires = ['Image']

@@ -1,5 +1,6 @@
 export { Crepe, type CrepeConfig } from './crepe'
 export { CrepeBuilder, type CrepeBuilderConfig } from './builder'
+export type { CrepeFormat } from './format'
 export { defaultLocale, type CrepeLocale } from './locale'
 export { useCrepe, useCrepeFeatures, useCrepeLocale } from './slice'
 export type { SetMarkdownOptions } from '@milkdown/kit/utils'

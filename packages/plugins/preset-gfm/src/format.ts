@@ -61,14 +61,17 @@ export function getGfmFormat(
   state: EditorState = ctx.get(editorViewCtx).state
 ): GfmFormat {
   const format = getCommonmarkFormat(ctx, state)
+  const { nodes, marks } = state.schema
   const item = findParentNodeType(
     state.selection.$from,
-    listItemSchema.type(ctx)
+    nodes[listItemSchema.id]!
   )
+  // The strikethrough can be left out of the preset with `withoutGroups`.
+  const strikethrough = marks[strikethroughSchema.id]
 
   return {
     ...format,
-    strikethrough: isMarkActive(state, strikethroughSchema.type(ctx)),
+    strikethrough: !!strikethrough && isMarkActive(state, strikethrough),
     list: item && item.node.attrs.checked != null ? 'task' : format.list,
   }
 }

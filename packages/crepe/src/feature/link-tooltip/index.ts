@@ -68,3 +68,5 @@ export const linkTooltip: DefineFeature<LinkTooltipFeatureConfig> = (
     })
     .use(linkTooltipPlugin)
 }
+
+linkTooltip.requires = ['Link']

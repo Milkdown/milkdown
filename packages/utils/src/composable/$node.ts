@@ -28,7 +28,6 @@ export function $node(id: string, schema: (ctx: Ctx) => NodeSchema): $Node {
     ctx.update(nodesCtx, (ns) =>
       upsertById(ns, id, [id, nodeSchema] as [string, NodeSchema])
     )
-    ;(<$Node>plugin).id = id
     ;(<$Node>plugin).schema = nodeSchema
 
     return () => {
@@ -36,6 +35,9 @@ export function $node(id: string, schema: (ctx: Ctx) => NodeSchema): $Node {
     }
   }
 
+  // The id is known before the plugin runs, and also in an editor that
+  // does not use the plugin.
+  ;(<$Node>plugin).id = id
   ;(<$Node>plugin).type = (ctx) => {
     const nodeType = ctx.get(schemaCtx).nodes[id]
     if (!nodeType) throw missingNodeInSchema(id)
@@ -67,7 +69,6 @@ export function $nodeAsync(
         upsertById(ns, id, [id, nodeSchema] as [string, NodeSchema])
       )
 
-      plugin.id = id
       plugin.schema = nodeSchema
       done()
 
@@ -79,6 +80,7 @@ export function $nodeAsync(
     timerName
   )
 
+  plugin.id = id
   plugin.type = (ctx) => {
     const nodeType = ctx.get(schemaCtx).nodes[id]
     if (!nodeType) throw missingNodeInSchema(id)

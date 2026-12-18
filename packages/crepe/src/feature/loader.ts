@@ -1,5 +1,7 @@
 import type { Editor } from '@milkdown/kit/core'
 
+import type { DefineFeature } from './shared'
+
 import { ai } from './ai'
 import { blockEdit } from './block-edit'
 import { codeMirror } from './code-mirror'
@@ -15,50 +17,42 @@ import { table } from './table'
 import { toolbar } from './toolbar'
 import { topBar } from './top-bar'
 
+/// The feature of a flag.
+export function featureOf(feature: CrepeFeature): DefineFeature<never> {
+  switch (feature) {
+    case CrepeFeature.CodeMirror:
+      return codeMirror
+    case CrepeFeature.ListItem:
+      return listItem
+    case CrepeFeature.LinkTooltip:
+      return linkTooltip
+    case CrepeFeature.ImageBlock:
+      return imageBlock
+    case CrepeFeature.Cursor:
+      return cursor
+    case CrepeFeature.BlockEdit:
+      return blockEdit
+    case CrepeFeature.Placeholder:
+      return placeholder
+    case CrepeFeature.Toolbar:
+      return toolbar
+    case CrepeFeature.Table:
+      return table
+    case CrepeFeature.Latex:
+      return latex
+    case CrepeFeature.TopBar:
+      return topBar
+    case CrepeFeature.AI:
+      return ai
+    case CrepeFeature.Mdx:
+      return mdx
+  }
+}
+
 export function loadFeature(
   feature: CrepeFeature,
   editor: Editor,
   config?: never
 ) {
-  switch (feature) {
-    case CrepeFeature.CodeMirror: {
-      return codeMirror(editor, config)
-    }
-    case CrepeFeature.ListItem: {
-      return listItem(editor, config)
-    }
-    case CrepeFeature.LinkTooltip: {
-      return linkTooltip(editor, config)
-    }
-    case CrepeFeature.ImageBlock: {
-      return imageBlock(editor, config)
-    }
-    case CrepeFeature.Cursor: {
-      return cursor(editor, config)
-    }
-    case CrepeFeature.BlockEdit: {
-      return blockEdit(editor, config)
-    }
-    case CrepeFeature.Placeholder: {
-      return placeholder(editor, config)
-    }
-    case CrepeFeature.Toolbar: {
-      return toolbar(editor, config)
-    }
-    case CrepeFeature.Table: {
-      return table(editor, config)
-    }
-    case CrepeFeature.Latex: {
-      return latex(editor, config)
-    }
-    case CrepeFeature.TopBar: {
-      return topBar(editor, config)
-    }
-    case CrepeFeature.AI: {
-      return ai(editor, config)
-    }
-    case CrepeFeature.Mdx: {
-      return mdx(editor, config)
-    }
-  }
+  return featureOf(feature)(editor, config)
 }

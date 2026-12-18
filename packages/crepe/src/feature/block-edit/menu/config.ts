@@ -48,6 +48,7 @@ import {
   textIcon,
   todoListIcon,
 } from '../../../icons'
+import { dropEmptyGroups, inSchema } from '../../../utils/checker'
 import { GroupBuilder, type MenuItemGroup } from '../../../utils/group-builder'
 
 /// An element with no content has no place for the cursor. The cursor goes
@@ -85,6 +86,12 @@ export function getGroups(
   const isTableEnabled = flags.includes(CrepeFeature.Table)
   const isMdxEnabled = flags.includes(CrepeFeature.Mdx)
 
+  // An item of a format that is excluded from the editor is left out.
+  const hasHeading = inSchema(ctx, headingSchema)
+  const hasBlockquote = inSchema(ctx, blockquoteSchema)
+  const hasHr = inSchema(ctx, hrSchema)
+  const hasCodeBlock = inSchema(ctx, codeBlockSchema)
+
   const groupBuilder = new GroupBuilder<SlashMenuItem>()
   if (config?.textGroup !== null) {
     const textGroup = groupBuilder.addGroup(
@@ -107,7 +114,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.h1 !== null) {
+    if (config?.textGroup?.h1 !== null && hasHeading) {
       textGroup.addItem('h1', {
         label: config?.textGroup?.h1?.label ?? locale['block.heading1'],
         icon: config?.textGroup?.h1?.icon ?? h1Icon,
@@ -126,7 +133,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.h2 !== null) {
+    if (config?.textGroup?.h2 !== null && hasHeading) {
       textGroup.addItem('h2', {
         label: config?.textGroup?.h2?.label ?? locale['block.heading2'],
         icon: config?.textGroup?.h2?.icon ?? h2Icon,
@@ -145,7 +152,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.h3 !== null) {
+    if (config?.textGroup?.h3 !== null && hasHeading) {
       textGroup.addItem('h3', {
         label: config?.textGroup?.h3?.label ?? locale['block.heading3'],
         icon: config?.textGroup?.h3?.icon ?? h3Icon,
@@ -164,7 +171,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.h4 !== null) {
+    if (config?.textGroup?.h4 !== null && hasHeading) {
       textGroup.addItem('h4', {
         label: config?.textGroup?.h4?.label ?? locale['block.heading4'],
         icon: config?.textGroup?.h4?.icon ?? h4Icon,
@@ -183,7 +190,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.h5 !== null) {
+    if (config?.textGroup?.h5 !== null && hasHeading) {
       textGroup.addItem('h5', {
         label: config?.textGroup?.h5?.label ?? locale['block.heading5'],
         icon: config?.textGroup?.h5?.icon ?? h5Icon,
@@ -202,7 +209,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.h6 !== null) {
+    if (config?.textGroup?.h6 !== null && hasHeading) {
       textGroup.addItem('h6', {
         label: config?.textGroup?.h6?.label ?? locale['block.heading6'],
         icon: config?.textGroup?.h6?.icon ?? h6Icon,
@@ -221,7 +228,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.quote !== null) {
+    if (config?.textGroup?.quote !== null && hasBlockquote) {
       textGroup.addItem('quote', {
         label: config?.textGroup?.quote?.label ?? locale['block.quote'],
         icon: config?.textGroup?.quote?.icon ?? quoteIcon,
@@ -237,7 +244,7 @@ export function getGroups(
       })
     }
 
-    if (config?.textGroup?.divider !== null) {
+    if (config?.textGroup?.divider !== null && hasHr) {
       textGroup.addItem('divider', {
         label: config?.textGroup?.divider?.label ?? locale['block.divider'],
         icon: config?.textGroup?.divider?.icon ?? dividerIcon,
@@ -336,7 +343,7 @@ export function getGroups(
       })
     }
 
-    if (config?.advancedGroup?.codeBlock !== null) {
+    if (config?.advancedGroup?.codeBlock !== null && hasCodeBlock) {
       advancedGroup.addItem('code', {
         label:
           config?.advancedGroup?.codeBlock?.label ??
@@ -432,9 +439,10 @@ export function getGroups(
     }
   }
 
+  const dropEmpty = dropEmptyGroups(groupBuilder.build())
   config?.buildMenu?.(groupBuilder)
 
-  let groups = groupBuilder.build()
+  let groups = dropEmpty(groupBuilder.build())
 
   if (filter) {
     groups = groups
