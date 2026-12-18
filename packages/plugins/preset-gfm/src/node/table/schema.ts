@@ -1,4 +1,4 @@
-import type { Node, NodeType } from '@milkdown/prose/model'
+import type { Node, NodeType, TagParseRule } from '@milkdown/prose/model'
 import type { MarkdownNode, SerializerState } from '@milkdown/transformer'
 
 import { tableNodes } from '@milkdown/prose/tables'
@@ -47,6 +47,28 @@ const originalSchema = tableNodes({
     },
   },
 })
+
+/// A GFM table has no merged cells, so the span of a pasted cell is dropped.
+/// prosemirror-tables reads `colspan` and `rowspan` from the DOM without a
+/// limit and fills the table up to its widest row, so `colspan="1000000"`
+/// became a million cells and froze the editor. A cell that spans columns
+/// has one width for each of them, which fits no single column either.
+function withoutSpan(rules: readonly TagParseRule[] | undefined) {
+  return rules?.map((rule): TagParseRule => ({
+    ...rule,
+    getAttrs: (dom) => {
+      const attrs = rule.getAttrs?.(dom)
+      if (!attrs) return attrs ?? null
+
+      return {
+        ...attrs,
+        colspan: 1,
+        rowspan: 1,
+        colwidth: attrs.colwidth?.length === 1 ? attrs.colwidth : null,
+      }
+    },
+  }))
+}
 
 /// Schema for table node.
 export const tableSchema = $nodeSchema('table', () => ({
@@ -201,6 +223,7 @@ withMeta(tableRowSchema.ctx, {
 export const tableCellSchema = $nodeSchema('table_cell', () => ({
   ...originalSchema.table_cell,
   disableDropCursor: true,
+  parseDOM: withoutSpan(originalSchema.table_cell.parseDOM),
   parseMarkdown: {
     match: (node) => node.type === 'tableCell' && !node.isHeader,
     runner: (state, node, type) => {
@@ -237,6 +260,7 @@ withMeta(tableCellSchema.ctx, {
 export const tableHeaderSchema = $nodeSchema('table_header', () => ({
   ...originalSchema.table_header,
   disableDropCursor: true,
+  parseDOM: withoutSpan(originalSchema.table_header.parseDOM),
   parseMarkdown: {
     match: (node) => node.type === 'tableCell' && !!node.isHeader,
     runner: (state, node, type) => {
