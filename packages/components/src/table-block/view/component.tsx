@@ -27,6 +27,7 @@ import { usePointerHandlers } from './pointer'
 import {
   computeColHandlePositionByIndex,
   computeRowHandlePositionByIndex,
+  focusIsLost,
   recoveryStateBetweenUpdate,
   showLineHandle,
 } from './utils'
@@ -168,6 +169,11 @@ export const TableBlock = defineComponent<TableBlockProps>({
         if (handle) handle.dataset.show = 'false'
     }
 
+    // The number of the last open. A later open takes the buttons from
+    // an open that still waits for the positions.
+    let lastOpen = 0
+    let lastType: 'row' | 'col' = 'col'
+
     /// End the use of the buttons from the keyboard. The buttons that
     /// the keyboard opened hide, so they are not in the tab order with
     /// no column or row to act on. Buttons that the pointer opened stay,
@@ -176,6 +182,8 @@ export const TableBlock = defineComponent<TableBlockProps>({
       if (!keyboardTools.value) return
       keyboardTools.value = false
       keyboardSelection.value = undefined
+      // An open that still waits for the positions is not the last now.
+      lastOpen++
       hideLineHandles()
       for (const handle of [colHandleRef.value, rowHandleRef.value]) {
         if (!handle) continue
@@ -190,15 +198,6 @@ export const TableBlock = defineComponent<TableBlockProps>({
     /// with a move to a line. A keyboard cannot do the two, so this
     /// shows the buttons of one column or row together: the buttons that
     /// act on it, then the button that adds one after it.
-    // The number of the last open. A later open takes the buttons from
-    // an open that still waits for the positions.
-    let lastOpen = 0
-    let lastType: 'row' | 'col' = 'col'
-    // An open that a later open replaced can still show its add button.
-    const hideOtherLineHandle = () => {
-      const other = lastType === 'col' ? xLineHandleRef : yLineHandleRef
-      if (other.value) other.value.dataset.show = 'false'
-    }
     const openTools: TableBlockTools['open'] = (type, index) => {
       const open = ++lastOpen
       lastType = type
@@ -212,6 +211,10 @@ export const TableBlock = defineComponent<TableBlockProps>({
       const showRowGroup = type === 'row' && rowIndex > 0
       if (colGroup) colGroup.dataset.show = String(type === 'col')
       if (rowGroup) rowGroup.dataset.show = String(showRowGroup)
+      // The other handle can show for a cell under the pointer. The
+      // open moves the hover index, so that handle hides.
+      const other = type === 'col' ? rowHandleRef.value : colHandleRef.value
+      if (other) other.dataset.show = 'false'
       hideLineHandles()
       // The keyboard has the buttons from now, so each way out closes
       // all of them.
@@ -229,8 +232,14 @@ export const TableBlock = defineComponent<TableBlockProps>({
         positioned,
         showLineHandle(refs, type, index, false),
       ]).then(() => {
-        hideOtherLineHandle()
-        if (open !== lastOpen) return
+        if (open !== lastOpen) {
+          // This open was replaced or closed, but its add button just
+          // got shown. It stays only if the last open uses it too.
+          const own = type === 'col' ? yLineHandleRef : xLineHandleRef
+          const inUse = keyboardTools.value && lastType === type
+          if (!inUse && own.value) own.value.dataset.show = 'false'
+          return
+        }
         const live = view.state
         const current =
           !view.isDestroyed &&
@@ -277,9 +286,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
       const active = root.activeElement
       if (!keyboardTools.value || !rootRef.value?.contains(active)) return
       requestAnimationFrame(() => {
-        if (view.isDestroyed) return
-        const now = root.activeElement
-        if (now == null || now === view.dom.ownerDocument.body) view.focus()
+        if (!view.isDestroyed && focusIsLost(view)) view.focus()
       })
     })
 

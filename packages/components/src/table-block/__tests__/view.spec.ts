@@ -5,6 +5,7 @@ import {
   defaultValueCtx,
   Editor,
   editorViewCtx,
+  rootCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import {
@@ -918,6 +919,10 @@ describe('table block keyboard tools', () => {
     await settle()
 
     expect(document.activeElement).toBe(field)
+    expect(
+      view.dom.querySelector<HTMLElement>('[data-role="y-line-drag-handle"]')
+        ?.dataset.show
+    ).toBe('false')
     field.remove()
   })
 
@@ -1000,6 +1005,62 @@ describe('table block keyboard tools', () => {
     button.focus()
     view.focus()
     expect(handle.dataset.show).toBe('true')
+  })
+
+  it('hides the column handle of the pointer when the row buttons open', async () => {
+    const view = await createFocused()
+    const colHandle = view.dom.querySelector<HTMLElement>(
+      '[data-role="col-drag-handle"]'
+    )!
+    colHandle.dataset.show = 'true'
+    setCaret(view, findText(view, '31'))
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+
+    expect(label()).toBe('Delete row')
+    const live = view.dom.querySelector<HTMLElement>(
+      '[data-role="col-drag-handle"]'
+    )!
+    expect(live.dataset.show).toBe('false')
+  })
+
+  it('leaves the focus on a control out of a shadow root', async () => {
+    // prosemirror-view calls it for a view in a shadow root. jsdom has none.
+    document.execCommand = () => false
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const mount = document.createElement('div')
+    shadow.append(mount)
+    const field = document.createElement('input')
+    document.body.append(field)
+
+    const editor = Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, mount)
+        ctx.set(defaultValueCtx, markdown)
+      })
+      .use(commonmark)
+      .use(gfm)
+      .use(tableBlock)
+    await editor.create()
+    editors.push(editor)
+    const view = editor.ctx.get(editorViewCtx)
+    view.focus()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    expect(shadow.activeElement?.getAttribute('aria-label')).toBe(
+      'Align column left'
+    )
+
+    setCaret(view, findText(view, 'Alice'))
+    field.focus()
+    runFrame()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+    host.remove()
+    Reflect.deleteProperty(document, 'execCommand')
   })
 
   it('takes the shortcuts from the keymap config', async () => {

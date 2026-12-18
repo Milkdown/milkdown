@@ -18,6 +18,8 @@ import { CellSelection, TableMap } from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
 
+import { focusIsLost } from './utils'
+
 export function useOperation(
   refs: Refs,
   ctx?: Ctx,
@@ -145,21 +147,16 @@ export function useOperation(
     const view = ctx?.get(editorViewCtx)
     if (!view) return
     const root = view.root as Document | ShadowRoot
-    const { body } = view.dom.ownerDocument
     const before = root.activeElement
-    const isOutside =
-      before != null && before !== body && !view.dom.contains(before)
-    if (isOutside) return
+    const inEditor = before != null && view.dom.contains(before)
+    if (!inEditor && !focusIsLost(view)) return
     requestAnimationFrame(() => {
       if (view.isDestroyed) return
       const now = root.activeElement
-      if (now == null || now === body || now === before) view.focus()
+      if (focusIsLost(view) || (now != null && now === before)) view.focus()
     })
   }
 
-  /// A keyboard activation is a click with `detail` 0. The button that
-  /// had the focus can be gone after the insert, so the editor gets the
-  /// focus again.
   /// After an add button ran from the keyboard. The insert makes the
   /// table view again, so the editor gets the focus. A refused insert
   /// leaves the focus on the button, if the button is still there: the
@@ -167,10 +164,7 @@ export function useOperation(
   const afterKeyboardAdd = (inserted: boolean) => {
     const view = ctx?.get(editorViewCtx)
     if (!view) return
-    const root = view.root as Document | ShadowRoot
-    const active = root.activeElement
-    const lost = active == null || active === view.dom.ownerDocument.body
-    if (inserted || lost) refocus()
+    if (inserted || focusIsLost(view)) refocus()
   }
 
   const onAddRow = (e?: MouseEvent) => {
