@@ -24,8 +24,16 @@ import {
 } from './schema'
 import { createTable } from './utils'
 
+/// The largest number of rows or columns that the table input rule
+/// creates. A table is that many cells, so a larger size typed by
+/// mistake, such as `|1000x1000|`, would freeze the editor.
+const maxTableInputSize = 100
+
 /// A input rule for creating table.
 /// For example, `|2x2|` will create a 2x2 table.
+/// It makes no table, and keeps the text, when a size is over 100 or the
+/// number of columns is 0. A table has at least 2 rows: the header row
+/// and a row of cells.
 export const insertTableInputRule = $inputRule(
   (ctx) =>
     new InputRule(
@@ -43,9 +51,12 @@ export const insertTableInputRule = $inputRule(
         )
           return null
 
+        const col = Number(match.groups?.col ?? 0)
         const row = Math.max(Number(match.groups?.row ?? 0), 2)
+        if (col < 1 || col > maxTableInputSize || row > maxTableInputSize)
+          return null
 
-        const tableNode = createTable(ctx, row, Number(match.groups?.col))
+        const tableNode = createTable(ctx, row, col)
         const tr = state.tr.replaceRangeWith(start, end, tableNode)
         return tr
           .setSelection(TextSelection.create(tr.doc, start + 3))
