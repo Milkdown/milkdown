@@ -18,6 +18,8 @@ import { CellSelection, TableMap } from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
 
+import { focusIsLost } from './utils'
+
 export function useOperation(
   refs: Refs,
   ctx?: Ctx,
@@ -92,20 +94,6 @@ export function useOperation(
     return true
   }
 
-  const onAddRow = () => {
-    const xHandle = xLineHandleRef.value
-    if (!xHandle) return
-
-    const [rowIndex] = lineHoverIndex.value!
-    if (!insertLine('row', rowIndex)) return
-    xHandle.dataset.show = 'false'
-  }
-
-  const onAddCol = () => {
-    const [_, colIndex] = lineHoverIndex.value!
-    insertLine('col', colIndex)
-  }
-
   const selectCol = () => {
     if (!ctx) return
     const [_, colIndex] = hoverIndex.value!
@@ -132,7 +120,8 @@ export function useOperation(
         buttonGroup.dataset.show === 'true' ? 'false' : 'true'
   }
 
-  /// Whether the selection is in the table of this view. The column and
+  /// Whether the selection is one that the buttons can act on: in the
+  /// table of this view, and the one that the keyboard opened them for. The column and
   /// row buttons act on the selection, and the host can move it to
   /// another table while a button of this one keeps the focus.
   const selectionIsInThisTable = () => {
@@ -141,30 +130,71 @@ export function useOperation(
     if (pos == null) return false
     const { state } = ctx.get(editorViewCtx)
     const { selection } = state
+    // Buttons that the keyboard opened are for one column or row.
+    const opened = refs.keyboardSelection?.value
+    if (opened && !selection.eq(opened)) return false
     const table = state.doc.nodeAt(pos)
     if (!table) return false
     return selection.from > pos && selection.to < pos + table.nodeSize
   }
 
+  const activeElement = () => {
+    const view = ctx?.get(editorViewCtx)
+    return (view?.root as Document | ShadowRoot | undefined)?.activeElement
+  }
+
   /// Focus the editor view again on the next frame. The view is the one
   /// of this press: the editor can be destroyed or recreated before then.
-  /// It does not take the focus back from a control the host moved it to
-  /// meanwhile.
-  const refocus = () => {
+  /// It does not take the focus back from another control: one out of
+  /// the editor that the host moved the focus to, in a command or before
+  /// the frame, or a button that a later shortcut opened. With `origin`,
+  /// the control that had the focus before the commands, a control in
+  /// the editor that a command moved the focus to keeps it too.
+  const refocus = (origin?: Element | null) => {
     const view = ctx?.get(editorViewCtx)
     if (!view) return
     const root = view.root as Document | ShadowRoot
     const before = root.activeElement
+    const inEditor = before != null && view.dom.contains(before)
+    const moved =
+      origin === undefined ? !inEditor : before != null && before !== origin
+    // A script can run a button while a control out of the editor has
+    // the focus. That control keeps it.
+    if (origin != null && !view.dom.contains(origin)) return
+    if (moved && !focusIsLost(view)) return
     requestAnimationFrame(() => {
       if (view.isDestroyed) return
       const now = root.activeElement
-      const moved =
-        now != null &&
-        now !== before &&
-        now !== view.dom.ownerDocument.body &&
-        !view.dom.contains(now)
-      if (!moved) view.focus()
+      if (focusIsLost(view) || (now != null && now === before)) view.focus()
     })
+  }
+
+  /// After an add button ran from the keyboard. The insert makes the
+  /// table view again, so the editor gets the focus. A refused insert
+  /// leaves the focus on the button, if the button is still there: the
+  /// select command can also make the view again.
+  const afterKeyboardAdd = (inserted: boolean, origin?: Element | null) => {
+    const view = ctx?.get(editorViewCtx)
+    if (!view) return
+    if (inserted || focusIsLost(view)) refocus(origin)
+  }
+
+  const onAddRow = (e?: MouseEvent) => {
+    const xHandle = xLineHandleRef.value
+    if (!xHandle) return
+
+    const origin = activeElement()
+    const [rowIndex] = lineHoverIndex.value!
+    const inserted = insertLine('row', rowIndex)
+    if (inserted) xHandle.dataset.show = 'false'
+    if (e?.detail === 0) afterKeyboardAdd(inserted, origin)
+  }
+
+  const onAddCol = (e?: MouseEvent) => {
+    const origin = activeElement()
+    const [_, colIndex] = lineHoverIndex.value!
+    const inserted = insertLine('col', colIndex)
+    if (e?.detail === 0) afterKeyboardAdd(inserted, origin)
   }
 
   const deleteSelected = (e: Event) => {

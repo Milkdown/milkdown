@@ -14,9 +14,12 @@ import { CellSelection } from '@milkdown/prose/tables'
 import { $view } from '@milkdown/utils'
 import { createApp, shallowRef, type App, type ShallowRef } from 'vue'
 
+import type { TableBlockTools } from './types'
+
 import { withMeta } from '../../__internal__/meta'
 import { tableBlockConfig } from '../config'
 import { TableBlock } from './component'
+import { registerTableBlockTools } from './tools'
 
 export class TableNodeView implements NodeView {
   dom: HTMLElement
@@ -47,6 +50,9 @@ export class TableNodeView implements NodeView {
       config: ctx.get(tableBlockConfig.key),
       onMount: (div: Element) => {
         div.appendChild(contentDOM)
+      },
+      onTools: (tools: TableBlockTools) => {
+        registerTableBlockTools(ctx, dom, tools)
       },
       node: this.nodeRef,
     })

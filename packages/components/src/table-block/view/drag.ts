@@ -79,7 +79,7 @@ export function useDragHandlers(
       })
       commands.call(moveColCommand.key, payload)
       const index: CellIndex = [0, info.endIndex]
-      computeColHandlePositionByIndex({
+      void computeColHandlePositionByIndex({
         refs,
         index,
       })
@@ -90,7 +90,7 @@ export function useDragHandlers(
       })
       commands.call(moveRowCommand.key, payload)
       const index: CellIndex = [info.endIndex, 0]
-      computeRowHandlePositionByIndex({
+      void computeRowHandlePositionByIndex({
         refs,
         index,
       })

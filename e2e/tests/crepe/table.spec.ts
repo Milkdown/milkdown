@@ -348,3 +348,39 @@ test('a handle stays shown when the pointer comes back to it', async ({
   await expect(rowHandle).toHaveAttribute('data-show', 'true')
   await expect(rowHandle).toBeVisible()
 })
+
+test('should be able to use the column and row buttons from the keyboard', async ({
+  page,
+}) => {
+  const pom = new TablePageObjectModel(page)
+  await pom.addTable()
+  await page.keyboard.type('First Cell')
+  await expect(pom.cellsInRow(0)).toHaveCount(3)
+  await expect(pom.rows()).toHaveCount(3)
+
+  // The column buttons, then the button that adds a column.
+  await page.keyboard.press('Alt+F10')
+  const focused = page.locator(':focus')
+  await expect(focused).toHaveAttribute('aria-label', 'Align column left')
+  await page.keyboard.press('Shift+Tab')
+  await expect(focused).toHaveAttribute('aria-label', 'Add column')
+  await page.keyboard.press('Enter')
+  await expect(pom.cellsInRow(0)).toHaveCount(4)
+  await expect(pom.cell(0, 0)).toContainText('First Cell')
+  await expect(pom.editor()).toBeFocused()
+
+  // Escape moves the focus back to the editor.
+  await page.keyboard.press('Alt+F10')
+  await expect(focused).toHaveAttribute('aria-label', 'Align column left')
+  await page.keyboard.press('Escape')
+  await expect(pom.editor()).toBeFocused()
+
+  // The row buttons of the second row.
+  await pom.cell(1, 0).click()
+  await pom.cell(1, 0).click()
+  await page.keyboard.press('Alt+Shift+F10')
+  await expect(focused).toHaveAttribute('aria-label', 'Delete row')
+  await expect(focused).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(pom.rows()).toHaveCount(2)
+})

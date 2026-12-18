@@ -5,11 +5,14 @@ import {
   defaultValueCtx,
   Editor,
   editorViewCtx,
+  rootCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import {
   addRowBeforeCommand,
   gfm,
+  selectCol,
+  selectColCommand,
   selectRowCommand,
 } from '@milkdown/preset-gfm'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
@@ -20,7 +23,12 @@ import { ref } from 'vue'
 import type { CellIndex, Refs } from '../view/types'
 import type { TableNodeView } from '../view/view'
 
-import { tableBlock, tableBlockConfig, type TableBlockConfig } from '..'
+import {
+  tableBlock,
+  tableBlockConfig,
+  tableBlockKeymap,
+  type TableBlockConfig,
+} from '..'
 import { useOperation } from '../view/operation'
 
 // A manual frame clock. `runFrame` runs the queued callbacks.
@@ -593,5 +601,552 @@ describe('table block add buttons', () => {
     await editors.pop()!.destroy()
     expect(() => runFrame()).not.toThrow()
     expect(focus).not.toHaveBeenCalled()
+  })
+})
+
+describe('table block keyboard tools', () => {
+  // The positions of the handles come from promises.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  function press(view: EditorView, key: string, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+    view.dom.dispatchEvent(event)
+    return event
+  }
+
+  function pressOn(target: Element, key: string, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  const activate = (button: Element | null) =>
+    button!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+    )
+
+  const label = () => document.activeElement?.getAttribute('aria-label')
+
+  const shownGroups = (view: EditorView) =>
+    view.dom.querySelectorAll('.button-group[data-show="true"]')
+
+  async function createFocused(value = markdown) {
+    const view = await createEditor(value)
+    document.body.appendChild(view.dom.parentElement ?? view.dom)
+    view.focus()
+    return view
+  }
+
+  it('opens the column buttons for the column of the caret', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+
+    expect(press(view, 'F10', { altKey: true }).defaultPrevented).toBe(true)
+    await settle()
+
+    const { selection } = view.state
+    expect(selection).toBeInstanceOf(CellSelection)
+    expect((selection as CellSelection).isColSelection()).toBe(true)
+    expect((selection as CellSelection).$headCell.index()).toBe(1)
+    expect(label()).toBe('Align column left')
+  })
+
+  it('moves between the shown buttons with Tab', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+
+    const seen = [label()]
+    for (let i = 0; i < 5; i++) {
+      const event = pressOn(document.activeElement!, 'Tab')
+      expect(event.defaultPrevented).toBe(true)
+      seen.push(label())
+    }
+    expect(seen).toEqual([
+      'Align column left',
+      'Align column center',
+      'Align column right',
+      'Delete column',
+      'Add column',
+      'Align column left',
+    ])
+    pressOn(document.activeElement!, 'Tab', { shiftKey: true })
+    expect(label()).toBe('Add column')
+  })
+
+  it('adds a column after the column of the caret', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, 'Alice'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Tab', { shiftKey: true })
+    expect(label()).toBe('Add column')
+
+    activate(document.activeElement)
+    const table = view.state.doc.child(0)
+    expect(table.child(0).childCount).toBe(3)
+    expect(table.child(0).child(0).textContent).toBe('name')
+    expect(table.child(0).child(1).textContent).toBe('')
+    expect(table.child(0).child(2).textContent).toBe('age')
+
+    runFrame()
+    expect(view.hasFocus()).toBe(true)
+  })
+
+  it('leaves the focus where a command of the add button moved it', async () => {
+    const view = await createFocused()
+    const field = document.createElement('input')
+    document.body.append(field)
+    setCaret(view, findText(view, 'Alice'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Tab', { shiftKey: true })
+    expect(label()).toBe('Add column')
+
+    view.setProps({
+      dispatchTransaction(tr) {
+        view.updateState(view.state.apply(tr))
+        field.focus()
+      },
+    })
+    activate(document.activeElement)
+    expect(view.state.doc.child(0).child(0).childCount).toBe(3)
+    runFrame()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
+  it('opens the row buttons for the row of the caret', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, 'Bob'))
+
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+
+    const { selection } = view.state
+    expect((selection as CellSelection).isRowSelection()).toBe(true)
+    expect(label()).toBe('Delete row')
+    pressOn(document.activeElement!, 'Tab')
+    expect(label()).toBe('Add row')
+
+    activate(document.activeElement)
+    const table = view.state.doc.child(0)
+    expect(table.childCount).toBe(4)
+    expect(table.child(2).textContent).toBe('Bob31')
+    expect(table.child(3).textContent).toBe('')
+  })
+
+  it('offers only the add button for the header row', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, 'name'))
+
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+    expect(label()).toBe('Add row')
+
+    activate(document.activeElement)
+    const table = view.state.doc.child(0)
+    expect(table.childCount).toBe(4)
+    expect(table.child(0).textContent).toBe('nameage')
+    expect(table.child(1).textContent).toBe('')
+  })
+
+  it('moves the focus back to the editor on Escape', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    const addColumn = view.dom.querySelector<HTMLElement>(
+      '[data-role="y-line-drag-handle"]'
+    )!
+    expect(addColumn.dataset.show).toBe('true')
+
+    const event = pressOn(document.activeElement!, 'Escape')
+    expect(event.defaultPrevented).toBe(true)
+    expect(view.hasFocus()).toBe(true)
+    expect(addColumn.dataset.show).toBe('false')
+    expect(shownGroups(view)).toHaveLength(0)
+  })
+
+  it('leaves the keys alone out of a table and in a readonly editor', async () => {
+    const view = await createFocused(`before\n${markdown}`)
+    setCaret(view, findText(view, 'before'))
+    expect(press(view, 'F10', { altKey: true }).defaultPrevented).toBe(false)
+
+    setCaret(view, findText(view, '28'))
+    view.setProps({ editable: () => false })
+    expect(press(view, 'F10', { altKey: true }).defaultPrevented).toBe(false)
+    expect(view.state.selection).toBeInstanceOf(TextSelection)
+  })
+
+  // The buttons of one line must not act on a line that the host selected.
+  it('does not open the buttons when the host selects another line', async () => {
+    const view = await createFocused()
+    const editor = editors[editors.length - 1]!
+    const commands = editor.ctx.get(commandsCtx)
+    commands.create(selectColCommand.key, (payload) => (state, run) => {
+      if (!payload) return false
+      run?.(selectCol(0, payload.pos)(state.tr))
+      return true
+    })
+    setCaret(view, findText(view, '28'))
+
+    press(view, 'F10', { altKey: true })
+    await settle()
+
+    // The decision of the host stays.
+    const { selection } = view.state
+    expect((selection as CellSelection).$headCell.index()).toBe(0)
+    expect(view.dom.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement?.closest('.handle')).toBeNull()
+  })
+
+  it('keeps the buttons from the pointer while one has the focus', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(label()).toBe('Align column left')
+
+    const root = view.dom.querySelector(
+      '.milkdown-table-block'
+    )!.firstElementChild!
+    const group = view.dom.querySelector<HTMLElement>(
+      '[data-role="col-drag-handle"] .button-group'
+    )!
+    const colHandle = group.parentElement!
+    pointAt(view, findText(view, 'Alice'))
+    root.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
+    root.dispatchEvent(new MouseEvent('pointerleave'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(group.dataset.show).toBe('true')
+    expect(colHandle.dataset.show).toBe('true')
+
+    pressOn(document.activeElement!, 'Escape')
+    root.dispatchEvent(new MouseEvent('pointerleave'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(colHandle.dataset.show).toBe('false')
+  })
+
+  it('does not take the focus when the selection changed meanwhile', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    setCaret(view, findText(view, 'Alice'))
+    await settle()
+
+    expect(document.activeElement?.closest('.handle')).toBeNull()
+  })
+
+  it('does not take the focus back from another control', async () => {
+    const view = await createFocused()
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    input.focus()
+    await settle()
+
+    expect(document.activeElement).toBe(input)
+    expect(shownGroups(view)).toHaveLength(0)
+    input.remove()
+  })
+
+  it('closes the buttons when the table changes', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    expect(label()).toBe('Align column left')
+
+    // A change from the host, with the same table view.
+    view.dispatch(view.state.tr.insertText('x', findText(view, 'Bob')))
+    expect(view.hasFocus()).toBe(true)
+    expect(
+      view.dom.querySelector<HTMLElement>('[data-role="y-line-drag-handle"]')
+        ?.dataset.show
+    ).toBe('false')
+    expect(shownGroups(view)).toHaveLength(0)
+  })
+
+  it('keeps the buttons of a later open in the same task', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+
+    expect((view.state.selection as CellSelection).isRowSelection()).toBe(true)
+    expect(document.activeElement?.closest('.handle')).not.toBeNull()
+  })
+
+  // A selection that leaves the line makes the table view again.
+  it('focuses the editor when the selection removes a focused button', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    const button = document.activeElement!
+    expect(button.getAttribute('aria-label')).toBe('Align column left')
+
+    setCaret(view, findText(view, 'Alice'))
+    expect(button.isConnected).toBe(false)
+    expect(view.hasFocus()).toBe(false)
+    runFrame()
+    expect(view.hasFocus()).toBe(true)
+  })
+
+  it('does not take the focus from the host when the table changes', async () => {
+    const view = await createFocused()
+    const field = document.createElement('input')
+    document.body.append(field)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    field.focus()
+    view.dispatch(view.state.tr.insertText('x', findText(view, 'Bob')))
+    await settle()
+
+    expect(document.activeElement).toBe(field)
+    expect(
+      view.dom.querySelector<HTMLElement>('[data-role="y-line-drag-handle"]')
+        ?.dataset.show
+    ).toBe('false')
+    field.remove()
+  })
+
+  it('shows only the add button of the later open', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, 'name'))
+    press(view, 'F10', { altKey: true })
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+
+    expect(label()).toBe('Add row')
+    pressOn(document.activeElement!, 'Tab')
+    expect(label()).toBe('Add row')
+  })
+
+  it('leaves Tab to the browser in buttons that the pointer opened', async () => {
+    const view = await createFocused()
+    clickCell(view, 'Alice')
+    const alignLeft = view.dom.querySelector<HTMLButtonElement>(
+      '.milkdown-table-block button'
+    )!
+    alignLeft.focus()
+    expect(pressOn(alignLeft, 'Tab').defaultPrevented).toBe(false)
+  })
+
+  it('runs a button only on the selection that opened it', async () => {
+    const view = await createFocused()
+    const editor = editors[editors.length - 1]!
+    const column = (index: number) =>
+      CellSelection.colSelection(view.state.doc.resolve(2 + index * 6))
+    const opened = column(0)
+    const refs = { keyboardSelection: ref(opened) } as unknown as Refs
+    const { deleteSelected } = useOperation(refs, editor.ctx, () => 0)
+    const cells = () => view.state.doc.child(0).child(0).childCount
+
+    // The host selects the other column while the button has the focus.
+    const other = CellSelection.colSelection(
+      view.state.doc.resolve(findText(view, 'age') - 2)
+    )
+    expect(other.eq(opened)).toBe(false)
+    view.dispatch(view.state.tr.setSelection(other))
+    deleteSelected(new Event('click', { cancelable: true }))
+    expect(cells()).toBe(2)
+
+    view.dispatch(view.state.tr.setSelection(opened))
+    deleteSelected(new Event('click', { cancelable: true }))
+    expect(cells()).toBe(1)
+  })
+
+  it('focuses the editor when a refused add removed the button', async () => {
+    const view = await createFocused()
+    const commands = editors[editors.length - 1]!.ctx.get(commandsCtx)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Tab', { shiftKey: true })
+    const addColumn = document.activeElement!
+    expect(label()).toBe('Add column')
+
+    // A host that selects another column, which makes the view again.
+    commands.create(selectColCommand.key, (payload) => (state, run) => {
+      if (!payload) return false
+      run?.(selectCol(0, payload.pos)(state.tr))
+      return true
+    })
+    activate(addColumn)
+    expect(view.state.doc.child(0).child(0).childCount).toBe(2)
+    expect(addColumn.isConnected).toBe(false)
+    runFrame()
+    expect(view.hasFocus()).toBe(true)
+  })
+
+  it('keeps the add button of the pointer when the focus leaves it', async () => {
+    const view = await createFocused()
+    const handle = view.dom.querySelector<HTMLElement>(
+      '[data-role="y-line-drag-handle"]'
+    )!
+    handle.dataset.show = 'true'
+    const button = handle.querySelector('button')!
+    button.focus()
+    view.focus()
+    expect(handle.dataset.show).toBe('true')
+  })
+
+  it('hides the column handle of the pointer when the row buttons open', async () => {
+    const view = await createFocused()
+    const colHandle = view.dom.querySelector<HTMLElement>(
+      '[data-role="col-drag-handle"]'
+    )!
+    colHandle.dataset.show = 'true'
+    setCaret(view, findText(view, '31'))
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+
+    expect(label()).toBe('Delete row')
+    const live = view.dom.querySelector<HTMLElement>(
+      '[data-role="col-drag-handle"]'
+    )!
+    expect(live.dataset.show).toBe('false')
+  })
+
+  it('leaves the focus on a control out of a shadow root', async () => {
+    // prosemirror-view calls it for a view in a shadow root. jsdom has none.
+    document.execCommand = () => false
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const mount = document.createElement('div')
+    shadow.append(mount)
+    const field = document.createElement('input')
+    document.body.append(field)
+
+    const editor = Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, mount)
+        ctx.set(defaultValueCtx, markdown)
+      })
+      .use(commonmark)
+      .use(gfm)
+      .use(tableBlock)
+    await editor.create()
+    editors.push(editor)
+    const view = editor.ctx.get(editorViewCtx)
+    view.focus()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    expect(shadow.activeElement?.getAttribute('aria-label')).toBe(
+      'Align column left'
+    )
+
+    setCaret(view, findText(view, 'Alice'))
+    field.focus()
+    runFrame()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+    host.remove()
+    Reflect.deleteProperty(document, 'execCommand')
+  })
+
+  it('keeps the buttons hidden after Escape before the mount frame', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Escape')
+    runFrame()
+    await settle()
+
+    expect(shownGroups(view)).toHaveLength(0)
+    expect(
+      view.dom.querySelector<HTMLElement>('[data-role="col-drag-handle"]')
+        ?.dataset.show
+    ).toBe('false')
+  })
+
+  it('leaves the focus on a control in the editor that an add command focused', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Tab')
+    expect(label()).toBe('Add row')
+
+    // A control of the host in the editor, out of the table.
+    const control = document.createElement('button')
+    view.dom.parentElement!.append(control)
+    const focus = vi.spyOn(view, 'focus')
+    let done = false
+    view.setProps({
+      dispatchTransaction(tr) {
+        view.updateState(view.state.apply(tr))
+        if (done || !tr.docChanged) return
+        done = true
+        view.dom.append(control)
+        control.focus()
+      },
+    })
+    activate(document.activeElement)
+    expect(view.state.doc.child(0).childCount).toBe(4)
+    runFrame()
+    expect(focus).not.toHaveBeenCalled()
+    control.remove()
+  })
+
+  it('leaves the focus out of the editor when a script runs an add button', async () => {
+    const view = await createFocused()
+    const field = document.createElement('input')
+    document.body.append(field)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    const addColumn = view.dom.querySelector(
+      '[data-role="y-line-drag-handle"] button'
+    )!
+
+    field.focus()
+    await settle()
+    activate(addColumn)
+    runFrame()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
+  it('takes the shortcuts from the keymap config', async () => {
+    const editor = Editor.make()
+      .config((ctx) => {
+        ctx.set(defaultValueCtx, markdown)
+        ctx.update(tableBlockKeymap.key, (prev) => ({
+          ...prev,
+          ColumnTools: { shortcuts: 'Mod-Alt-k' },
+        }))
+      })
+      .use(commonmark)
+      .use(gfm)
+      .use(tableBlock)
+    await editor.create()
+    editors.push(editor)
+    const view = editor.ctx.get(editorViewCtx)
+    setCaret(view, findText(view, '28'))
+
+    expect(press(view, 'F10', { altKey: true }).defaultPrevented).toBe(false)
+    expect(
+      press(view, 'k', { altKey: true, ctrlKey: true }).defaultPrevented
+    ).toBe(true)
   })
 })

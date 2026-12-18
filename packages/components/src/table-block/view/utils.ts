@@ -2,7 +2,7 @@ import type { Node } from '@milkdown/prose/model'
 import type { EditorView } from '@milkdown/prose/view'
 import type { Ref } from 'vue'
 
-import { computePosition } from '@floating-ui/dom'
+import { computePosition, offset } from '@floating-ui/dom'
 import { findParent } from '@milkdown/prose'
 import { CellSelection, findTable } from '@milkdown/prose/tables'
 
@@ -98,7 +98,7 @@ export function recoveryStateBetweenUpdate(
   if (selection.isColSelection()) {
     const { $head } = selection
     const colIndex = $head.index($head.depth - 1)
-    computeColHandlePositionByIndex({
+    void computeColHandlePositionByIndex({
       refs,
       index: [0, colIndex],
       before: (handleDOM) => {
@@ -117,7 +117,7 @@ export function recoveryStateBetweenUpdate(
     )($head)
     if (!rowNode) return
     const rowIndex = findNodeIndex(table.node, rowNode.node)
-    computeRowHandlePositionByIndex({
+    void computeRowHandlePositionByIndex({
       refs,
       index: [rowIndex, 0],
       before: (handleDOM) => {
@@ -142,18 +142,18 @@ export function computeColHandlePositionByIndex({
   index,
   before,
   after,
-}: ComputeHandlePositionByIndexProps) {
+}: ComputeHandlePositionByIndexProps): Promise<void> {
   const { contentWrapperRef, colHandleRef, hoverIndex } = refs
   const colHandle = colHandleRef.value
-  if (!colHandle) return
+  if (!colHandle) return Promise.resolve()
 
   hoverIndex.value = index
   const dom = getRelatedDOM(contentWrapperRef, index)
-  if (!dom) return
+  if (!dom) return Promise.resolve()
   const { headerCol: col } = dom
   colHandle.dataset.show = 'true'
   if (before) before(colHandle)
-  computePosition(col, colHandle, { placement: 'top' })
+  return computePosition(col, colHandle, { placement: 'top' })
     .then(({ x, y }) => {
       Object.assign(colHandle.style, {
         left: `${x}px`,
@@ -169,18 +169,18 @@ export function computeRowHandlePositionByIndex({
   index,
   before,
   after,
-}: ComputeHandlePositionByIndexProps) {
+}: ComputeHandlePositionByIndexProps): Promise<void> {
   const { contentWrapperRef, rowHandleRef, hoverIndex } = refs
   const rowHandle = rowHandleRef.value
-  if (!rowHandle) return
+  if (!rowHandle) return Promise.resolve()
 
   hoverIndex.value = index
   const dom = getRelatedDOM(contentWrapperRef, index)
-  if (!dom) return
+  if (!dom) return Promise.resolve()
   const { row } = dom
   rowHandle.dataset.show = 'true'
   if (before) before(rowHandle)
-  computePosition(row, rowHandle, { placement: 'left' })
+  return computePosition(row, rowHandle, { placement: 'left' })
     .then(({ x, y }) => {
       Object.assign(rowHandle.style, {
         left: `${x}px`,
@@ -189,4 +189,69 @@ export function computeRowHandlePositionByIndex({
       if (after) after(rowHandle)
     })
     .catch(console.error)
+}
+
+/// Show the line handle with the add button at an edge of the cell at
+/// `index`: the column line at the left or right edge, the row line at the
+/// top or bottom edge. `before` selects the left or top edge. The add
+/// button then inserts at that line.
+export function showLineHandle(
+  refs: Refs,
+  type: 'row' | 'col',
+  index: CellIndex,
+  before: boolean
+): Promise<void> {
+  const { contentWrapperRef, xLineHandleRef, yLineHandleRef, lineHoverIndex } =
+    refs
+  const content = contentWrapperRef.value
+  const handle = type === 'row' ? xLineHandleRef.value : yLineHandleRef.value
+  const dom = getRelatedDOM(contentWrapperRef, index)
+  if (!content || !handle || !dom) return Promise.resolve()
+
+  const [rowIndex, colIndex] = index
+  const contentBoundary = content.getBoundingClientRect()
+  handle.dataset.displayType = 'tool'
+  const handleBoundary = handle.getBoundingClientRect()
+
+  if (type === 'col') {
+    lineHoverIndex.value[1] = before ? colIndex : colIndex + 1
+    return computePosition(dom.col, handle, {
+      placement: before ? 'left' : 'right',
+      middleware: [offset(before ? -1 * handleBoundary.width : 0)],
+    })
+      .then(({ x }) => {
+        handle.dataset.show = 'true'
+        Object.assign(handle.style, {
+          height: `${contentBoundary.height}px`,
+          left: `${x}px`,
+        })
+      })
+      .catch(console.error)
+  }
+
+  lineHoverIndex.value[0] = before ? rowIndex : rowIndex + 1
+  return computePosition(dom.row, handle, {
+    placement: before ? 'top' : 'bottom',
+    middleware: [offset(before ? -1 * handleBoundary.height : 0)],
+  })
+    .then(({ y }) => {
+      handle.dataset.show = 'true'
+      Object.assign(handle.style, {
+        width: `${contentBoundary.width}px`,
+        top: `${y}px`,
+      })
+    })
+    .catch(console.error)
+}
+
+/// Whether no control has the focus: the focus is on the body, or on
+/// nothing. With the editor in a shadow root, the root has no active
+/// element also when a control out of the root has the focus, so the
+/// document decides.
+export function focusIsLost(view: EditorView) {
+  const doc = view.dom.ownerDocument
+  const active = doc.activeElement
+  if (active == null || active === doc.body) return true
+  const root = view.root
+  return 'host' in root && active === root.host && root.activeElement == null
 }

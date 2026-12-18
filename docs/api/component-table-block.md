@@ -126,3 +126,30 @@ ctx.update(tableBlockConfig.key, (defaultConfig) => ({
   selectCellOnClick: false,
 }))
 ```
+
+# Keyboard
+
+A pointer shows the buttons with a move over the table. The `tableBlock` plugin also has a keymap, so the buttons can be used without a pointer. The caret must be in a table.
+
+| Key             | Action                                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `Alt-F10`       | Select the column of the caret. The focus moves to the align and delete buttons of the column. The last button adds a column after. |
+| `Alt-Shift-F10` | Select the row of the caret. The focus moves to the delete button of the row. The last button adds a row after.                     |
+| `Tab`           | On a button: move the focus to the next button.                                                                                     |
+| `Shift-Tab`     | On a button: move the focus to the previous button.                                                                                 |
+| `Enter`/`Space` | On a button: run the button. The focus then moves back to the editor.                                                               |
+| `Escape`        | On a button: move the focus back to the editor.                                                                                     |
+
+The header row cannot be deleted, so it has only the button that adds a row.
+
+You can change the two shortcuts through the `tableBlockKeymap` ctx.
+
+```typescript
+import { tableBlockKeymap } from '@milkdown/components/table-block'
+
+ctx.update(tableBlockKeymap.key, (keymap) => ({
+  ...keymap,
+  ColumnTools: { shortcuts: 'Mod-Alt-k' },
+  RowTools: { shortcuts: 'Mod-Alt-j' },
+}))
+```

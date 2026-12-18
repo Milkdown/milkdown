@@ -1,6 +1,5 @@
 import type { EditorView } from '@milkdown/prose/view'
 
-import { computePosition, offset } from '@floating-ui/dom'
 import { throttle } from 'lodash-es'
 
 import type { Refs } from './types'
@@ -10,6 +9,7 @@ import {
   computeRowHandlePositionByIndex,
   findPointerIndex,
   getRelatedDOM,
+  showLineHandle,
 } from './utils'
 
 function createPointerMoveHandler(
@@ -18,6 +18,9 @@ function createPointerMoveHandler(
 ): (e: PointerEvent) => void {
   return throttle((e: PointerEvent) => {
     if (!view?.editable) return
+    // A button that the keyboard opened has the focus. A pointer move
+    // must not hide it or change the line it acts on.
+    if (refs.keyboardTools.value) return
     const {
       contentWrapperRef,
       yLineHandleRef,
@@ -44,7 +47,7 @@ function createPointerMoveHandler(
     const dom = getRelatedDOM(contentWrapperRef, index)
     if (!dom) return
 
-    const [rowIndex, colIndex] = index
+    const [rowIndex] = index
     const boundary = dom.col.getBoundingClientRect()
     const closeToBoundaryLeft = Math.abs(e.clientX - boundary.left) < 8
     const closeToBoundaryRight = Math.abs(boundary.right - e.clientX) < 8
@@ -63,53 +66,21 @@ function createPointerMoveHandler(
     if (colButtonGroup) colButtonGroup.dataset.show = 'false'
 
     if (closeToBoundary) {
-      const contentBoundary = content.getBoundingClientRect()
       rowHandle.dataset.show = 'false'
       colHandle.dataset.show = 'false'
       xHandle.dataset.displayType = 'tool'
       yHandle.dataset.displayType = 'tool'
 
-      const yHandleWidth = yHandle.getBoundingClientRect().width
-      const xHandleHeight = xHandle.getBoundingClientRect().height
-
       // display vertical line handle
-      if (closeToBoundaryLeft || closeToBoundaryRight) {
-        lineHoverIndex.value![1] = closeToBoundaryLeft ? colIndex : colIndex + 1
-        computePosition(dom.col, yHandle, {
-          placement: closeToBoundaryLeft ? 'left' : 'right',
-          middleware: [offset(closeToBoundaryLeft ? -1 * yHandleWidth : 0)],
-        })
-          .then(({ x }) => {
-            yHandle.dataset.show = 'true'
-            Object.assign(yHandle.style, {
-              height: `${contentBoundary.height}px`,
-              left: `${x}px`,
-            })
-          })
-          .catch(console.error)
-      } else {
-        yHandle.dataset.show = 'false'
-      }
+      if (closeToBoundaryLeft || closeToBoundaryRight)
+        void showLineHandle(refs, 'col', index, closeToBoundaryLeft)
+      else yHandle.dataset.show = 'false'
 
       // display horizontal line handle
       // won't display if the row is the header row
-      if (index[0] !== 0 && (closeToBoundaryTop || closeToBoundaryBottom)) {
-        lineHoverIndex.value![0] = closeToBoundaryTop ? rowIndex : rowIndex + 1
-        computePosition(dom.row, xHandle, {
-          placement: closeToBoundaryTop ? 'top' : 'bottom',
-          middleware: [offset(closeToBoundaryTop ? -1 * xHandleHeight : 0)],
-        })
-          .then(({ y }) => {
-            xHandle.dataset.show = 'true'
-            Object.assign(xHandle.style, {
-              width: `${contentBoundary.width}px`,
-              top: `${y}px`,
-            })
-          })
-          .catch(console.error)
-      } else {
-        xHandle.dataset.show = 'false'
-      }
+      if (rowIndex !== 0 && (closeToBoundaryTop || closeToBoundaryBottom))
+        void showLineHandle(refs, 'row', index, closeToBoundaryTop)
+      else xHandle.dataset.show = 'false'
 
       return
     }
@@ -121,11 +92,11 @@ function createPointerMoveHandler(
     rowHandle.dataset.show = 'true'
     colHandle.dataset.show = 'true'
 
-    computeRowHandlePositionByIndex({
+    void computeRowHandlePositionByIndex({
       refs,
       index,
     })
-    computeColHandlePositionByIndex({
+    void computeColHandlePositionByIndex({
       refs,
       index,
     })
@@ -154,6 +125,7 @@ function createPointerLeaveHandlers(refs: Refs): {
     cancelHide()
     hideTimer = setTimeout(() => {
       hideTimer = undefined
+      if (refs.keyboardTools.value) return
       const rowHandle = rowHandleRef.value
       if (!rowHandle) return
       const colHandle = colHandleRef.value
