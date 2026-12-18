@@ -636,6 +636,9 @@ describe('table block keyboard tools', () => {
 
   const label = () => document.activeElement?.getAttribute('aria-label')
 
+  const shownGroups = (view: EditorView) =>
+    view.dom.querySelectorAll('.button-group[data-show="true"]')
+
   async function createFocused(value = markdown) {
     const view = await createEditor(value)
     document.body.appendChild(view.dom.parentElement ?? view.dom)
@@ -749,6 +752,7 @@ describe('table block keyboard tools', () => {
     expect(event.defaultPrevented).toBe(true)
     expect(view.hasFocus()).toBe(true)
     expect(addColumn.dataset.show).toBe('false')
+    expect(shownGroups(view)).toHaveLength(0)
   })
 
   it('leaves the keys alone out of a table and in a readonly editor', async () => {
@@ -849,6 +853,7 @@ describe('table block keyboard tools', () => {
       view.dom.querySelector<HTMLElement>('[data-role="y-line-drag-handle"]')
         ?.dataset.show
     ).toBe('false')
+    expect(shownGroups(view)).toHaveLength(0)
   })
 
   it('takes the shortcuts from the keymap config', async () => {

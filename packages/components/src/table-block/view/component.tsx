@@ -163,6 +163,21 @@ export const TableBlock = defineComponent<TableBlockProps>({
         if (handle) handle.dataset.show = 'false'
     }
 
+    /// End the use of the buttons from the keyboard. The buttons that
+    /// the keyboard opened hide, so they are not in the tab order with
+    /// no column or row to act on. Buttons that the pointer opened stay.
+    const closeTools = () => {
+      hideLineHandles()
+      if (!keyboardTools.value) return
+      keyboardTools.value = false
+      for (const handle of [colHandleRef.value, rowHandleRef.value]) {
+        if (!handle) continue
+        handle.dataset.show = 'false'
+        const group = handle.querySelector<HTMLElement>('.button-group')
+        if (group) group.dataset.show = 'false'
+      }
+    }
+
     /// The keyboard entry to the buttons. A pointer shows the column or
     /// row buttons with a click on a drag handle, and the add buttons
     /// with a move to a line. A keyboard cannot do the two, so this
@@ -219,8 +234,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
       node,
       () => {
         if (!keyboardTools.value) return
-        keyboardTools.value = false
-        hideLineHandles()
+        closeTools()
         view.focus()
       },
       { flush: 'sync' }
@@ -237,8 +251,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        keyboardTools.value = false
-        hideLineHandles()
+        closeTools()
         view.focus()
         return
       }
@@ -260,9 +273,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
         next instanceof Element &&
         !!rootRef.value?.contains(next) &&
         !!next.closest('.handle')
-      if (inButtons) return
-      keyboardTools.value = false
-      hideLineHandles()
+      if (!inButtons) closeTools()
     }
 
     return () => {
