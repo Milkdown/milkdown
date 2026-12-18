@@ -26,9 +26,10 @@ let showInReadonly: boolean | undefined
 let service: BlockService
 let shown: ActiveNode | null
 
-// The throttled pointer move runs its first call right away.
-function hover() {
+// The lookup for a pointer move runs on the next frame.
+async function hover() {
   service.mousemoveCallback(view, { clientY: 0 } as MouseEvent)
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 }
 
 beforeEach(() => {
@@ -72,21 +73,21 @@ afterEach(() => {
 })
 
 describe('block service in a read-only editor', () => {
-  it('shows no handle by default', () => {
-    hover()
+  it('shows no handle by default', async () => {
+    await hover()
     expect(shown).toBeNull()
   })
 
-  it('shows the handle with `showInReadonly`', () => {
+  it('shows the handle with `showInReadonly`', async () => {
     showInReadonly = true
-    hover()
+    await hover()
     expect(shown?.node.textContent).toBe('first')
   })
 
-  it('shows the handle of an editable editor without the option', () => {
+  it('shows the handle of an editable editor without the option', async () => {
     editable = true
     view.setProps({})
-    hover()
+    await hover()
     expect(shown?.node.textContent).toBe('first')
   })
 })
