@@ -891,9 +891,8 @@ describe('table block keyboard tools', () => {
     expect(document.activeElement?.closest('.handle')).not.toBeNull()
   })
 
-  // A selection that leaves the line changes the cell decorations, so the
-  // table view and its focused button are made again.
-  it('drops a focused button when the selection leaves its line', async () => {
+  // A selection that leaves the line makes the table view again.
+  it('focuses the editor when the selection removes a focused button', async () => {
     const view = await createFocused()
     setCaret(view, findText(view, '28'))
     press(view, 'F10', { altKey: true })
@@ -903,6 +902,9 @@ describe('table block keyboard tools', () => {
 
     setCaret(view, findText(view, 'Alice'))
     expect(button.isConnected).toBe(false)
+    expect(view.hasFocus()).toBe(false)
+    runFrame()
+    expect(view.hasFocus()).toBe(true)
   })
 
   it('does not take the focus from the host when the table changes', async () => {

@@ -8,6 +8,7 @@ import {
   ref,
   type VNodeRef,
   h,
+  onBeforeUnmount,
   onMounted,
   shallowRef,
   watch,
@@ -266,6 +267,21 @@ export const TableBlock = defineComponent<TableBlockProps>({
       },
       { flush: 'sync' }
     )
+
+    /// A selection from the host can make the table view again. A
+    /// button that the keyboard opened then goes with the focus on it,
+    /// so the editor gets the focus on the next frame, unless the host
+    /// gave it to another control.
+    onBeforeUnmount(() => {
+      const root = view.root as Document | ShadowRoot
+      const active = root.activeElement
+      if (!keyboardTools.value || !rootRef.value?.contains(active)) return
+      requestAnimationFrame(() => {
+        if (view.isDestroyed) return
+        const now = root.activeElement
+        if (now == null || now === view.dom.ownerDocument.body) view.focus()
+      })
+    })
 
     /// Keys on a focused button. Tab is the key that moves between the
     /// cells of a table, so the focus stays in the buttons until Escape
