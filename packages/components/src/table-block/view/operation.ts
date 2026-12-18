@@ -158,6 +158,9 @@ export function useOperation(
     const inEditor = before != null && view.dom.contains(before)
     const moved =
       origin === undefined ? !inEditor : before != null && before !== origin
+    // A script can run a button while a control out of the editor has
+    // the focus. That control keeps it.
+    if (origin != null && !view.dom.contains(origin)) return
     if (moved && !focusIsLost(view)) return
     requestAnimationFrame(() => {
       if (view.isDestroyed) return

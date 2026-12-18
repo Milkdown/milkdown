@@ -1108,6 +1108,25 @@ describe('table block keyboard tools', () => {
     control.remove()
   })
 
+  it('leaves the focus out of the editor when a script runs an add button', async () => {
+    const view = await createFocused()
+    const field = document.createElement('input')
+    document.body.append(field)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    const addColumn = view.dom.querySelector(
+      '[data-role="y-line-drag-handle"] button'
+    )!
+
+    field.focus()
+    await settle()
+    activate(addColumn)
+    runFrame()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
   it('takes the shortcuts from the keymap config', async () => {
     const editor = Editor.make()
       .config((ctx) => {
