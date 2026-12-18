@@ -15,6 +15,13 @@
     border-radius: 8px;
     overflow: hidden;
 
+    /* The items wrap when the screen is narrower than their row. A row
+       that scrolls would run an item when a swipe starts on it. */
+    @media (max-width: 720px) {
+      max-width: calc(100vw - 16px);
+      flex-wrap: wrap;
+    }
+
     .divider {
       width: 1px;
       background: color-mix(

@@ -5,6 +5,17 @@
     &[data-show='false'] {
       display: none;
     }
+
+    /* On a narrow screen the address gives up its width first. */
+    @media (max-width: 720px) {
+      max-width: calc(100vw - 16px);
+
+      & > .link-preview > .link-display {
+        flex: 0 1 240px;
+        min-width: 0;
+      }
+    }
+
     & > .link-preview {
       height: 32px;
       display: flex;
@@ -75,6 +86,16 @@
     &[data-show='false'] {
       display: none;
     }
+
+    @media (max-width: 720px) {
+      max-width: calc(100vw - 16px);
+
+      & > .link-edit > .input-area {
+        flex: 0 1 200px;
+        min-width: 0;
+      }
+    }
+
     & > .link-edit {
       height: 32px;
       display: flex;

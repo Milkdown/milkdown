@@ -24,6 +24,12 @@
   overflow: hidden;
 }
 
+@media (max-width: 720px) {
+  .milkdown .milkdown-ai-instruction > .ai-instruction {
+    max-width: calc(100vw - 16px);
+  }
+}
+
 .milkdown .ai-instruction-input {
   display: flex;
   align-items: center;

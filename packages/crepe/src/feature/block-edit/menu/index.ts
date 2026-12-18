@@ -1,6 +1,7 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
+import { shift } from '@floating-ui/dom'
 import {
   SlashProvider,
   slashFactory,
@@ -130,7 +131,12 @@ class MenuView implements PluginView {
         return true
       },
       offset: slashMenuOptions.offset ?? 10,
-      middleware: slashMenuOptions.middleware,
+      // The menu starts at the caret. Near the right edge it moves left to
+      // stay on the screen.
+      middleware: [
+        shift({ padding: 8 }),
+        ...(slashMenuOptions.middleware ?? []),
+      ],
       floatingUIOptions: slashMenuOptions.floatingUIOptions,
       root: slashMenuOptions.root,
     })

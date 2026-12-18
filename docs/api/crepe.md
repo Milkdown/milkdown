@@ -1781,6 +1781,43 @@ in a layer of your app, such as a dialog, that other elements of the app cover:
 }
 ```
 
+### Narrow screens
+
+On a viewport of `720px` or narrower, the themes lay the editor out for a
+phone:
+
+- The editable area has a padding of `24px 16px` instead of `60px 120px`.
+- The block handle is hidden, since it sits in the left margin. A typed `/`
+  still opens the slash menu.
+- The slash menu, the toolbar, the link tooltip and the AI instruction panel
+  are never wider than the viewport. The tabs of the slash menu scroll and the
+  items of the toolbar wrap when they do not fit, and the slash menu is at
+  most half the viewport tall.
+
+The rules follow the width of the viewport, not the width of the editor. An
+editor in a narrow column of a wide page keeps the wide layout, so set the
+padding yourself there:
+
+```css
+.milkdown .ProseMirror {
+  padding: 24px 16px;
+}
+```
+
+To keep the block handle on a narrow screen, leave room for it and show it
+again:
+
+```css
+@media (max-width: 720px) {
+  .milkdown .ProseMirror {
+    padding-left: 88px;
+  }
+  .milkdown .milkdown-block-handle {
+    display: flex;
+  }
+}
+```
+
 ## API Reference
 
 @CrepeFeature

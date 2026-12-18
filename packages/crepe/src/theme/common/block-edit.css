@@ -37,6 +37,12 @@
     &[data-readonly='true'] .operation-item.add {
       display: none;
     }
+
+    /* The handle sits in the left margin of the editor, and a narrow
+       screen has none. */
+    @media (max-width: 720px) {
+      display: none;
+    }
   }
 
   .milkdown-slash-menu {
@@ -51,6 +57,10 @@
     background: var(--crepe-color-surface);
     border-radius: 12px;
     box-shadow: var(--crepe-shadow-1);
+
+    @media (max-width: 720px) {
+      max-width: calc(100vw - 16px);
+    }
 
     ul {
       list-style-type: none;
@@ -70,6 +80,12 @@
         display: flex;
         gap: 10px;
         flex-wrap: nowrap;
+
+        /* The tabs scroll when the screen is narrower than their row. */
+        @media (max-width: 720px) {
+          overflow-x: auto;
+          white-space: nowrap;
+        }
 
         li {
           padding: 6px 10px;
@@ -91,6 +107,13 @@
       padding: 0 12px 12px;
       max-height: 420px;
       overflow: auto;
+
+      /* A short screen, such as a phone on its side, keeps the block
+         under edit in view. */
+      @media (max-width: 720px) {
+        max-height: min(420px, 50vh);
+        max-height: min(420px, 50dvh);
+      }
       overscroll-behavior: contain;
       scroll-behavior: smooth;
 
