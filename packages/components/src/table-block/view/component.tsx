@@ -8,6 +8,7 @@ import {
   type VNodeRef,
   h,
   onMounted,
+  watch,
   type Ref,
 } from 'vue'
 
@@ -183,10 +184,25 @@ export const TableBlock = defineComponent<TableBlockProps>({
         type === 'col'
           ? computeColHandlePositionByIndex({ refs, index: [0, colIndex] })
           : computeRowHandlePositionByIndex({ refs, index: [rowIndex, 0] })
+      // The positions come later. The focus moves only if nothing
+      // changed meanwhile: the selection is the one that opened the
+      // buttons, and the editor still has the focus.
+      const { doc, selection } = view.state
       void Promise.all([
         positioned,
         showLineHandle(refs, type, index, false),
       ]).then(() => {
+        const live = view.state
+        const current =
+          !view.isDestroyed &&
+          view.editable &&
+          view.hasFocus() &&
+          live.doc === doc &&
+          live.selection.eq(selection)
+        if (!current) {
+          hideLineHandles()
+          return
+        }
         const first = shownButtons()[0]
         if (!first) return
         first.focus()
@@ -195,6 +211,20 @@ export const TableBlock = defineComponent<TableBlockProps>({
       })
     }
     onTools({ open: openTools })
+
+    /// The buttons that the keyboard opened are for one column or row.
+    /// A change of the table can move that line or put the selection on
+    /// another one, so the buttons close and the editor gets the focus.
+    watch(
+      node,
+      () => {
+        if (!keyboardTools.value) return
+        keyboardTools.value = false
+        hideLineHandles()
+        view.focus()
+      },
+      { flush: 'sync' }
+    )
 
     /// Keys on a focused button. Tab is the key that moves between the
     /// cells of a table, so the focus stays in the buttons until Escape

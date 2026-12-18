@@ -762,8 +762,7 @@ describe('table block keyboard tools', () => {
     expect(view.state.selection).toBeInstanceOf(TextSelection)
   })
 
-  // The buttons act on the selection. If the host selects another line,
-  // the buttons of the line of the caret would act on the wrong one.
+  // The buttons of one line must not act on a line that the host selected.
   it('does not open the buttons when the host selects another line', async () => {
     const view = await createFocused()
     const editor = editors[editors.length - 1]!
@@ -800,7 +799,6 @@ describe('table block keyboard tools', () => {
       '[data-role="col-drag-handle"] .button-group'
     )!
     const colHandle = group.parentElement!
-    // The pointer moves over another cell, then leaves the table.
     pointAt(view, findText(view, 'Alice'))
     root.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
     root.dispatchEvent(new MouseEvent('pointerleave'))
@@ -808,11 +806,49 @@ describe('table block keyboard tools', () => {
     expect(group.dataset.show).toBe('true')
     expect(colHandle.dataset.show).toBe('true')
 
-    // After Escape the pointer has the buttons again.
     pressOn(document.activeElement!, 'Escape')
     root.dispatchEvent(new MouseEvent('pointerleave'))
     await vi.advanceTimersByTimeAsync(500)
     expect(colHandle.dataset.show).toBe('false')
+  })
+
+  it('does not take the focus when the selection changed meanwhile', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    setCaret(view, findText(view, 'Alice'))
+    await settle()
+
+    expect(document.activeElement?.closest('.handle')).toBeNull()
+  })
+
+  it('does not take the focus back from another control', async () => {
+    const view = await createFocused()
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    input.focus()
+    await settle()
+
+    expect(document.activeElement).toBe(input)
+    input.remove()
+  })
+
+  it('closes the buttons when the table changes', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    expect(label()).toBe('Align column left')
+
+    // A change from the host, with the same table view.
+    view.dispatch(view.state.tr.insertText('x', findText(view, 'Bob')))
+    expect(view.hasFocus()).toBe(true)
+    expect(
+      view.dom.querySelector<HTMLElement>('[data-role="y-line-drag-handle"]')
+        ?.dataset.show
+    ).toBe('false')
   })
 
   it('takes the shortcuts from the keymap config', async () => {
