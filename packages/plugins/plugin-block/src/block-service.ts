@@ -5,7 +5,6 @@ import type { EditorView } from '@milkdown/prose/view'
 import { editorViewCtx } from '@milkdown/core'
 import { browser } from '@milkdown/prose'
 import { NodeSelection } from '@milkdown/prose/state'
-import { throttle } from 'lodash-es'
 
 import type { FilterNodes } from './block-config'
 import type { ActiveNode } from './types'
@@ -92,6 +91,15 @@ export class BlockService {
   #doc: null | Node = null
 
   /// @internal
+  /// The handle may not be where its block is: the blocks moved, or the
+  /// provider hid the handle. The next lookup then shows the handle again,
+  /// also on the same block.
+  #outdated = false
+
+  /// @internal
+  /// The pending lookup. All the causes of a lookup share it: pointer moves,
+  /// document changes and layout changes. Thus there is one lookup for each
+  /// frame at most.
   #frame = 0
 
   /// @internal
@@ -177,12 +185,12 @@ export class BlockService {
     this.#dom?.removeEventListener('pointermove', this.#trackPointer)
     this.#dom?.removeEventListener('pointerleave', this.#forgetPointer)
     this.#dom = undefined
-    this.#mousemoveCallback.cancel()
     cancelAnimationFrame(this.#frame)
     this.#frame = 0
     this.#active = null
     this.#doc = null
     this.#pointerY = null
+    this.#outdated = false
   }
 
   /// Look for the block under the pointer again on the next frame if the
@@ -194,6 +202,7 @@ export class BlockService {
   /// Look for the block under the pointer again on the next frame, for when
   /// the blocks may have moved under it: on scroll or a layout change.
   relocate = () => {
+    this.#outdated = true
     this.#schedule()
   }
 
@@ -208,7 +217,7 @@ export class BlockService {
   /// moves again. The block provider calls this when it hides the handle.
   dismiss = () => {
     this.#pointerY = null
-    this.#mousemoveCallback.cancel()
+    this.#outdated = true
   }
 
   /// @internal
@@ -230,7 +239,9 @@ export class BlockService {
   }
 
   /// @internal
-  /// Look for the block under the resting pointer on the next frame.
+  /// Look for the block under the pointer on the next frame. The lookup reads
+  /// the layout, and a frame callback is where that is cheap. The frame uses
+  /// the last pointer position, so pointer moves in between cost nothing.
   #schedule = () => {
     if (this.#frame || this.#pointerY === null || this.#dragging) return
     this.#frame = requestAnimationFrame(() => {
@@ -358,10 +369,28 @@ export class BlockService {
 
   /// @internal
   #locate = (view: EditorView, y: number) => {
+    const active = this.#active
+    const inPlace = !this.#outdated && view.state.doc === this.#doc
     this.#doc = view.state.doc
+    this.#outdated = false
+
     const result = this.#find(view, y)
-    if (result) this.#show(result)
-    else this.#hide()
+    if (!result) {
+      this.#hide()
+      return
+    }
+    // The handle is on this block already. To show it again calculates its
+    // position again, which is not necessary for each frame of a pointer
+    // move.
+    if (
+      inPlace &&
+      active &&
+      result.el === active.el &&
+      result.$pos.pos === active.$pos.pos
+    )
+      return
+
+    this.#show(result)
   }
 
   /// @internal
@@ -381,16 +410,11 @@ export class BlockService {
   }
 
   /// @internal
-  #mousemoveCallback = throttle(
-    (view: EditorView, event: MouseEvent) => this.#locate(view, event.clientY),
-    200
-  )
-
-  /// @internal
   mousemoveCallback = (view: EditorView, event: MouseEvent) => {
     if (view.composing || !this.#enabled(view)) return false
 
-    this.#mousemoveCallback(view, event)
+    this.#pointerY = event.clientY
+    this.#schedule()
 
     return false
   }

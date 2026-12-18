@@ -733,12 +733,6 @@ importers:
       '@milkdown/utils':
         specifier: workspace:*
         version: link:../../utils
-      '@types/lodash-es':
-        specifier: ^4.17.12
-        version: 4.17.12
-      lodash-es:
-        specifier: ^4.17.21
-        version: 4.18.1
 
   packages/plugins/plugin-clipboard:
     dependencies:

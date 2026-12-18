@@ -100,7 +100,7 @@ describe('block drag', () => {
   let handle: HTMLElement
   let place: HTMLElement
 
-  beforeEach(() => {
+  beforeEach(async () => {
     place = document.createElement('div')
     document.body.appendChild(place)
     view = new EditorView(place, {
@@ -132,7 +132,9 @@ describe('block drag', () => {
       affinity: 0,
     })
 
+    // The lookup for a pointer move runs on the next frame.
     service.mousemoveCallback(view, { clientY: 0 } as MouseEvent)
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
   })
 

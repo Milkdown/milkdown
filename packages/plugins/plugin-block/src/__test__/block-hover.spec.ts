@@ -50,10 +50,17 @@ function createCtx() {
   } as unknown as Ctx
 }
 
-// Rest the pointer on the editor, over "second".
-function hover() {
-  view.dom.dispatchEvent(new MouseEvent('pointermove', { clientY: 0 }))
-  service.mousemoveCallback(view, { clientY: 0 } as MouseEvent)
+// Move the pointer on the editor, as the browser and the plugin do.
+function move(clientY = 0) {
+  view.dom.dispatchEvent(new MouseEvent('pointermove', { clientY }))
+  service.mousemoveCallback(view, { clientY } as MouseEvent)
+}
+
+// Rest the pointer on the editor, over "second". The lookup runs on the next
+// frame.
+async function hover() {
+  move()
+  await nextFrame()
 }
 
 // Another editor inserts a paragraph above: "second" moves away, and
@@ -87,18 +94,121 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('block service on a pointer move', () => {
+  let shows: ActiveNode[]
+  let lookups: number
+
+  beforeEach(() => {
+    shows = []
+    service.bind(createCtx(), (message) => {
+      if (message.type === 'show') shows.push(message.active)
+    })
+    lookups = 0
+    view.posAtCoords = () => {
+      lookups += 1
+      return under === null
+        ? null
+        : { pos: under + 1, inside: under, affinity: 0 }
+    }
+  })
+
+  afterEach(() => {
+    service.unBind()
+  })
+
+  it('looks for the block one time for each frame', async () => {
+    move()
+    move()
+    move()
+    expect(lookups).toBe(0)
+
+    await nextFrame()
+    expect(lookups).toBe(1)
+    expect(shows).toHaveLength(1)
+  })
+
+  it('looks for the block at the last pointer position', async () => {
+    const elementFromPoint = vi
+      .spyOn(document, 'elementFromPoint')
+      .mockImplementation(() => view.dom)
+    // The editor of the test setup has no height. Give it one, so the
+    // positions are in it.
+    vi.spyOn(view.dom, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 100, 100)
+    )
+    move(1)
+    move(2)
+    await nextFrame()
+
+    expect(elementFromPoint).toHaveBeenLastCalledWith(expect.anything(), 2)
+  })
+
+  it('does not show the handle again on the same block', async () => {
+    await hover()
+    await hover()
+
+    expect(lookups).toBe(2)
+    expect(shows).toHaveLength(1)
+  })
+
+  it('shows the handle on the next block', async () => {
+    await hover()
+    under = FIRST
+    await hover()
+
+    expect(shows.map((active) => active.node.textContent)).toEqual([
+      'second',
+      'first',
+    ])
+  })
+
+  it('shows the handle again on the same block after the blocks moved', async () => {
+    await hover()
+    service.relocate()
+    await nextFrame()
+
+    expect(shows).toHaveLength(2)
+  })
+
+  it('shows the handle again on the same block after a dismiss', async () => {
+    await hover()
+    service.dismiss()
+    await hover()
+
+    expect(shows).toHaveLength(2)
+  })
+
+  it('shows the handle again on the same block after a change', async () => {
+    await hover()
+    // The block stays at its position, but the node is a new one.
+    view.dispatch(view.state.tr.insertText('!', SECOND + 1))
+    await hover()
+
+    expect(shows).toHaveLength(2)
+    expect(shows[1]?.$pos.doc).toBe(view.state.doc)
+  })
+
+  it('does not look for the block after unbind', async () => {
+    move()
+    service.unBind()
+    await nextFrame()
+
+    expect(lookups).toBe(0)
+  })
+})
+
 describe('block service without a pointer move', () => {
   let handle: HTMLElement
   let shown: ActiveNode | null
 
-  beforeEach(() => {
+  beforeEach(async () => {
     service.bind(
       createCtx(),
       (message) => (shown = message.type === 'show' ? message.active : null)
     )
     handle = document.body.appendChild(document.createElement('div'))
     service.addEvent(handle)
-    hover()
+    await hover()
   })
 
   afterEach(() => {
@@ -181,7 +291,7 @@ describe('block provider without a pointer move', () => {
     provider = new BlockProvider({ ctx: createCtx(), content })
     provider.update()
     await nextFrame()
-    hover()
+    await hover()
     // Showing the handle positions it asynchronously.
     await nextFrame()
   })
