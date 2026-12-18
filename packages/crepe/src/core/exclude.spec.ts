@@ -276,21 +276,38 @@ describe('the exclude option', () => {
     expect(doc.child(0).textContent).toBe('# title')
   })
 
-  it('pastes code from VSCode as text without the code block', async () => {
+  it('pastes code from VSCode as it is without the code block', async () => {
     const crepe = await createCrepe({
       defaultValue: '',
       exclude: ['CodeBlock'],
     })
     const view = crepe.editor.ctx.get(editorViewCtx)
     const data: Record<string, string> = {
-      'text/plain': 'const a = 1',
+      'text/plain': '# a\n\n  b * c * d',
       'vscode-editor-data': JSON.stringify({ mode: 'typescript' }),
     }
     const event = {
       clipboardData: { getData: (type: string) => data[type] ?? '' },
     } as unknown as ClipboardEvent
     view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
-    expect(view.state.doc.textContent).toBe('const a = 1')
+    // The code is no markdown: it is not a heading, and has no emphasis.
+    const { doc } = view.state
+    const blocks = Array.from({ length: doc.childCount }, (_, index) =>
+      doc.child(index)
+    )
+    expect(blocks.map((block) => block.type.name)).toEqual([
+      'paragraph',
+      'paragraph',
+      'paragraph',
+    ])
+    expect(blocks.map((block) => block.textContent)).toEqual([
+      '# a',
+      '',
+      '  b * c * d',
+    ])
+    expect(
+      doc.rangeHasMark(0, doc.content.size, doc.type.schema.marks.emphasis!)
+    ).toBe(false)
   })
 
   it('still reads what the features add to markdown', async () => {

@@ -10,8 +10,9 @@ import { isTextOnlySlice } from '@milkdown/prose'
 import {
   DOMParser,
   DOMSerializer,
+  Fragment,
   type Node as ProsemirrorNode,
-  type Slice,
+  Slice,
 } from '@milkdown/prose/model'
 import { Plugin, PluginKey, TextSelection } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
@@ -103,9 +104,22 @@ export const clipboard = $prose((ctx) => {
         // markdown. The HTML next to them is only syntax highlighting.
         const language = readVSCodeLanguage(clipboardData)
         const isProse = isProseLanguage(language)
-        // A schema can be without the code block. The text is then pasted
-        // as any other text.
         const codeBlock = schema.nodes.code_block
+        const paragraph = schema.nodes.paragraph
+        // A schema can be without the code block. The code is then pasted
+        // as it is, one paragraph for each line: it is not markdown, so
+        // a `#` or a `*` in it is no syntax. The first line joins the
+        // block at the caret.
+        if (text && language && !isProse && !codeBlock && paragraph) {
+          const lines = text.split(/\r\n?|\n/)
+          const paragraphs = lines.map((line) =>
+            paragraph.create(null, line ? schema.text(line) : null)
+          )
+          return dispatchPasteSlice(
+            view,
+            new Slice(Fragment.from(paragraphs), 1, 1)
+          )
+        }
         if (text && language && !isProse && codeBlock) {
           const { tr } = view.state
 
