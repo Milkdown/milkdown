@@ -24,9 +24,10 @@ import {
 } from './schema'
 import { createTable } from './utils'
 
-/// The largest number of rows or columns that the table input rule
-/// creates. A table is that many cells, so a larger size typed by
-/// mistake, such as `|1000x1000|`, would freeze the editor.
+/// The largest number of rows, and of columns, that the table input
+/// rule creates. Each is limited on its own, so the largest table is
+/// 100 by 100. A size typed by mistake, such as `|1000x1000|`, would
+/// make a million cells and freeze the editor.
 const maxTableInputSize = 100
 
 /// A input rule for creating table.

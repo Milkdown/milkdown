@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { gfm } from '..'
 
-// The table input rule makes a table of the typed size. A size typed by
-// mistake, such as `|1000x1000|`, made a million cells and froze the editor.
+// A size typed by mistake, such as `|1000x1000|`, made a million cells
+// and froze the editor.
 
 describe('table input rule', () => {
   const editors: Editor[] = []
