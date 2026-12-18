@@ -56,6 +56,39 @@ test('keeps the slash menu in a narrow screen', async ({ page }) => {
   expect(groups?.height).toBeLessThanOrEqual(narrow.height / 2)
 })
 
+test('moves the slash menu left when the caret is near the right edge', async ({
+  page,
+}) => {
+  await focusEditor(page)
+  await setMarkdown(page, '> > > > > x')
+  await waitNextFrame(page)
+
+  await page.locator('.editor p').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('/')
+
+  await expectInViewport(page, page.locator('.milkdown-slash-menu'))
+})
+
+test('wraps the items of a toolbar wider than a narrow screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 240, height: 568 })
+  await focusEditor(page)
+  await setMarkdown(page, 'Some words on a narrow screen.')
+  await waitNextFrame(page)
+
+  await page
+    .locator('.editor p')
+    .first()
+    .dblclick({ position: { x: 20, y: 10 } })
+  const toolbar = page.locator('.milkdown-toolbar')
+  await expectInViewport(page, toolbar)
+  const box = await toolbar.boundingBox()
+  expect(box?.height).toBeGreaterThan(44)
+})
+
 test('keeps the toolbar and the link tooltip in a narrow screen', async ({
   page,
 }) => {

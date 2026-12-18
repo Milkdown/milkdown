@@ -1790,9 +1790,9 @@ phone:
 - The block handle is hidden, since it sits in the left margin. A typed `/`
   still opens the slash menu.
 - The slash menu, the toolbar, the link tooltip and the AI instruction panel
-  are never wider than the viewport. The tabs of the slash menu and the items
-  of the toolbar scroll when they do not fit, and the slash menu is at most
-  half the viewport tall.
+  are never wider than the viewport. The tabs of the slash menu scroll and the
+  items of the toolbar wrap when they do not fit, and the slash menu is at
+  most half the viewport tall.
 
 The rules follow the width of the viewport, not the width of the editor. An
 editor in a narrow column of a wide page keeps the wide layout, so set the
