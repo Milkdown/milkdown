@@ -33,3 +33,11 @@ export interface Refs {
   lineHoverIndex: Ref<CellIndex>
   dragInfo: Ref<DragInfo | undefined>
 }
+
+/// The keyboard entry to the buttons of one table view.
+export interface TableBlockTools {
+  /// Show the column or row buttons for the cell at `index`, and move the
+  /// focus to the first of them. The column or row of the cell must be
+  /// the selection.
+  open: (type: 'row' | 'col', index: CellIndex) => void
+}

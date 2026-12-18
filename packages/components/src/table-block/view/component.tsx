@@ -12,7 +12,7 @@ import {
 } from 'vue'
 
 import type { RenderType, TableBlockConfig } from '../config'
-import type { CellIndex, DragInfo, Refs } from './types'
+import type { CellIndex, DragInfo, Refs, TableBlockTools } from './types'
 
 import { Icon } from '../../__internal__/components/icon'
 import { keepAlive } from '../../__internal__/keep-alive'
@@ -20,7 +20,12 @@ import { defaultTableBlockLabel } from '../config'
 import { useDragHandlers } from './drag'
 import { useOperation } from './operation'
 import { usePointerHandlers } from './pointer'
-import { recoveryStateBetweenUpdate } from './utils'
+import {
+  computeColHandlePositionByIndex,
+  computeRowHandlePositionByIndex,
+  recoveryStateBetweenUpdate,
+  showLineHandle,
+} from './utils'
 
 keepAlive(h)
 
@@ -30,6 +35,7 @@ type TableBlockProps = {
   getPos: () => number | undefined
   config: TableBlockConfig
   onMount: (div: Element) => void
+  onTools: (tools: TableBlockTools) => void
   node: Ref<Node>
 }
 
@@ -55,12 +61,17 @@ export const TableBlock = defineComponent<TableBlockProps>({
       type: Function,
       required: true,
     },
+    onTools: {
+      type: Function,
+      required: true,
+    },
     node: {
       type: Object,
       required: true,
     },
   },
-  setup({ view, node, ctx, getPos, config, onMount }) {
+  setup({ view, node, ctx, getPos, config, onMount, onTools }) {
+    const rootRef = ref<HTMLElement>()
     const contentWrapperRef = ref<HTMLElement>()
     const contentWrapperFunctionRef: VNodeRef = (div) => {
       if (div == null) return
@@ -132,9 +143,93 @@ export const TableBlock = defineComponent<TableBlockProps>({
       },
     })
 
+    /// The buttons that show now, in the order of the focus.
+    const shownButtons = () =>
+      Array.from(
+        rootRef.value?.querySelectorAll<HTMLButtonElement>('.handle button') ??
+          []
+      ).filter((button) => {
+        const handle = button.closest<HTMLElement>('.handle')
+        if (handle?.dataset.show !== 'true') return false
+        const group = button.closest<HTMLElement>('.button-group')
+        return !group || group.dataset.show === 'true'
+      })
+
+    const hideLineHandles = () => {
+      for (const handle of [xLineHandleRef.value, yLineHandleRef.value])
+        if (handle) handle.dataset.show = 'false'
+    }
+
+    /// The keyboard entry to the buttons. A pointer shows the column or
+    /// row buttons with a click on a drag handle, and the add buttons
+    /// with a move to a line. A keyboard cannot do the two, so this
+    /// shows the buttons of one column or row together: the buttons that
+    /// act on it, then the button that adds one after it.
+    const openTools: TableBlockTools['open'] = (type, index) => {
+      const [rowIndex, colIndex] = index
+      const groupOf = (handle?: HTMLElement) =>
+        handle?.querySelector<HTMLElement>('.button-group')
+      const colGroup = groupOf(colHandleRef.value)
+      const rowGroup = groupOf(rowHandleRef.value)
+      // The header row cannot be deleted, so it has no row buttons.
+      const showRowGroup = type === 'row' && rowIndex > 0
+      if (colGroup) colGroup.dataset.show = String(type === 'col')
+      if (rowGroup) rowGroup.dataset.show = String(showRowGroup)
+      hideLineHandles()
+
+      const positioned =
+        type === 'col'
+          ? computeColHandlePositionByIndex({ refs, index: [0, colIndex] })
+          : computeRowHandlePositionByIndex({ refs, index: [rowIndex, 0] })
+      void Promise.all([
+        positioned,
+        showLineHandle(refs, type, index, false),
+      ]).then(() => shownButtons()[0]?.focus())
+    }
+    onTools({ open: openTools })
+
+    /// Keys on a focused button. Tab is the key that moves between the
+    /// cells of a table, so the focus stays in the buttons until Escape
+    /// moves it back to the editor.
+    const onKeydown = (e: KeyboardEvent) => {
+      const target = e.target
+      if (!(target instanceof HTMLElement) || !target.closest('.handle button'))
+        return
+
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        hideLineHandles()
+        view.focus()
+        return
+      }
+
+      if (e.key !== 'Tab') return
+      const buttons = shownButtons()
+      const current = buttons.indexOf(target as HTMLButtonElement)
+      if (current < 0) return
+      e.preventDefault()
+      const step = e.shiftKey ? -1 : 1
+      buttons[(current + step + buttons.length) % buttons.length]?.focus()
+    }
+
+    /// The add buttons that the keyboard opened hide when the focus
+    /// leaves the buttons.
+    const onFocusout = (e: FocusEvent) => {
+      const next = e.relatedTarget
+      const inButtons =
+        next instanceof Element &&
+        !!rootRef.value?.contains(next) &&
+        !!next.closest('.handle')
+      if (!inButtons) hideLineHandles()
+    }
+
     return () => {
       return (
         <div
+          ref={rootRef}
+          onKeydown={onKeydown}
+          onFocusout={onFocusout}
           onDragstart={(e) => e.preventDefault()}
           onDragover={(e) => e.preventDefault()}
           onDragleave={(e) => e.preventDefault()}

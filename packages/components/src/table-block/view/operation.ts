@@ -92,20 +92,6 @@ export function useOperation(
     return true
   }
 
-  const onAddRow = () => {
-    const xHandle = xLineHandleRef.value
-    if (!xHandle) return
-
-    const [rowIndex] = lineHoverIndex.value!
-    if (!insertLine('row', rowIndex)) return
-    xHandle.dataset.show = 'false'
-  }
-
-  const onAddCol = () => {
-    const [_, colIndex] = lineHoverIndex.value!
-    insertLine('col', colIndex)
-  }
-
   const selectCol = () => {
     if (!ctx) return
     const [_, colIndex] = hoverIndex.value!
@@ -165,6 +151,25 @@ export function useOperation(
         !view.dom.contains(now)
       if (!moved) view.focus()
     })
+  }
+
+  /// A keyboard activation is a click with `detail` 0. The button that
+  /// had the focus can be gone after the insert, so the editor gets the
+  /// focus again.
+  const onAddRow = (e?: MouseEvent) => {
+    const xHandle = xLineHandleRef.value
+    if (!xHandle) return
+
+    const [rowIndex] = lineHoverIndex.value!
+    if (!insertLine('row', rowIndex)) return
+    xHandle.dataset.show = 'false'
+    if (e?.detail === 0) refocus()
+  }
+
+  const onAddCol = (e?: MouseEvent) => {
+    const [_, colIndex] = lineHoverIndex.value!
+    if (!insertLine('col', colIndex)) return
+    if (e?.detail === 0) refocus()
   }
 
   const deleteSelected = (e: Event) => {
