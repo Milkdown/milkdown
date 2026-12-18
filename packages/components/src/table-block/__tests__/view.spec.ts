@@ -1127,6 +1127,31 @@ describe('table block keyboard tools', () => {
     field.remove()
   })
 
+  // The insert makes the table view again, which removes the button.
+  it('focuses the editor after a keyboard add on a button that the pointer opened', async () => {
+    const view = await createFocused()
+    // jsdom has no layout, so the pointer is at each edge of the cell.
+    pointAt(view, findText(view, 'Bob'))
+    view.dom
+      .querySelector('.milkdown-table-block')!
+      .firstElementChild!.dispatchEvent(
+        new MouseEvent('pointermove', { bubbles: true })
+      )
+    await settle()
+    const handle = view.dom.querySelector<HTMLElement>(
+      '[data-role="x-line-drag-handle"]'
+    )!
+    expect(handle.dataset.show).toBe('true')
+    const addRow = handle.querySelector('button')!
+    addRow.focus()
+
+    activate(addRow)
+    expect(view.state.doc.child(0).childCount).toBe(4)
+    expect(addRow.isConnected).toBe(false)
+    runFrame()
+    expect(view.hasFocus()).toBe(true)
+  })
+
   it('takes the shortcuts from the keymap config', async () => {
     const editor = Editor.make()
       .config((ctx) => {

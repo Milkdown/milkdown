@@ -138,9 +138,15 @@ export function useOperation(
     return selection.from > pos && selection.to < pos + table.nodeSize
   }
 
-  const activeElement = () => {
+  /// The control that has the focus, and whether it is out of the
+  /// editor. A command can remove the control from the document, so the
+  /// place is read before the commands run.
+  const focusOrigin = () => {
     const view = ctx?.get(editorViewCtx)
-    return (view?.root as Document | ShadowRoot | undefined)?.activeElement
+    if (!view) return undefined
+    const element = (view.root as Document | ShadowRoot).activeElement
+    const inEditor = element != null && view.dom.contains(element)
+    return { element, outside: !inEditor && !focusIsLost(view) }
   }
 
   /// Focus the editor view again on the next frame. The view is the one
@@ -148,19 +154,21 @@ export function useOperation(
   /// It does not take the focus back from another control: one out of
   /// the editor that the host moved the focus to, in a command or before
   /// the frame, or a button that a later shortcut opened. With `origin`,
-  /// the control that had the focus before the commands, a control in
-  /// the editor that a command moved the focus to keeps it too.
-  const refocus = (origin?: Element | null) => {
+  /// the focus before the commands, a control in the editor that a
+  /// command moved the focus to keeps it too.
+  const refocus = (origin?: ReturnType<typeof focusOrigin>) => {
     const view = ctx?.get(editorViewCtx)
     if (!view) return
     const root = view.root as Document | ShadowRoot
     const before = root.activeElement
     const inEditor = before != null && view.dom.contains(before)
     const moved =
-      origin === undefined ? !inEditor : before != null && before !== origin
+      origin === undefined
+        ? !inEditor
+        : before != null && before !== origin.element
     // A script can run a button while a control out of the editor has
     // the focus. That control keeps it.
-    if (origin != null && !view.dom.contains(origin)) return
+    if (origin?.outside) return
     if (moved && !focusIsLost(view)) return
     requestAnimationFrame(() => {
       if (view.isDestroyed) return
@@ -173,7 +181,10 @@ export function useOperation(
   /// table view again, so the editor gets the focus. A refused insert
   /// leaves the focus on the button, if the button is still there: the
   /// select command can also make the view again.
-  const afterKeyboardAdd = (inserted: boolean, origin?: Element | null) => {
+  const afterKeyboardAdd = (
+    inserted: boolean,
+    origin?: ReturnType<typeof focusOrigin>
+  ) => {
     const view = ctx?.get(editorViewCtx)
     if (!view) return
     if (inserted || focusIsLost(view)) refocus(origin)
@@ -183,7 +194,7 @@ export function useOperation(
     const xHandle = xLineHandleRef.value
     if (!xHandle) return
 
-    const origin = activeElement()
+    const origin = focusOrigin()
     const [rowIndex] = lineHoverIndex.value!
     const inserted = insertLine('row', rowIndex)
     if (inserted) xHandle.dataset.show = 'false'
@@ -191,7 +202,7 @@ export function useOperation(
   }
 
   const onAddCol = (e?: MouseEvent) => {
-    const origin = activeElement()
+    const origin = focusOrigin()
     const [_, colIndex] = lineHoverIndex.value!
     const inserted = insertLine('col', colIndex)
     if (e?.detail === 0) afterKeyboardAdd(inserted, origin)
