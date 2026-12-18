@@ -919,6 +919,52 @@ describe('table block keyboard tools', () => {
     field.remove()
   })
 
+  it('shows only the add button of the later open', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, 'name'))
+    press(view, 'F10', { altKey: true })
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+
+    expect(label()).toBe('Add row')
+    pressOn(document.activeElement!, 'Tab')
+    expect(label()).toBe('Add row')
+  })
+
+  it('leaves Tab to the browser in buttons that the pointer opened', async () => {
+    const view = await createFocused()
+    clickCell(view, 'Alice')
+    const alignLeft = view.dom.querySelector<HTMLButtonElement>(
+      '.milkdown-table-block button'
+    )!
+    alignLeft.focus()
+    expect(pressOn(alignLeft, 'Tab').defaultPrevented).toBe(false)
+  })
+
+  it('runs a button only on the selection that opened it', async () => {
+    const view = await createFocused()
+    const editor = editors[editors.length - 1]!
+    const column = (index: number) =>
+      CellSelection.colSelection(view.state.doc.resolve(2 + index * 6))
+    const opened = column(0)
+    const refs = { keyboardSelection: ref(opened) } as unknown as Refs
+    const { deleteSelected } = useOperation(refs, editor.ctx, () => 0)
+    const cells = () => view.state.doc.child(0).child(0).childCount
+
+    // The host selects the other column while the button has the focus.
+    const other = CellSelection.colSelection(
+      view.state.doc.resolve(findText(view, 'age') - 2)
+    )
+    expect(other.eq(opened)).toBe(false)
+    view.dispatch(view.state.tr.setSelection(other))
+    deleteSelected(new Event('click', { cancelable: true }))
+    expect(cells()).toBe(2)
+
+    view.dispatch(view.state.tr.setSelection(opened))
+    deleteSelected(new Event('click', { cancelable: true }))
+    expect(cells()).toBe(1)
+  })
+
   it('takes the shortcuts from the keymap config', async () => {
     const editor = Editor.make()
       .config((ctx) => {

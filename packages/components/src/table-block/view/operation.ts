@@ -118,7 +118,8 @@ export function useOperation(
         buttonGroup.dataset.show === 'true' ? 'false' : 'true'
   }
 
-  /// Whether the selection is in the table of this view. The column and
+  /// Whether the selection is one that the buttons can act on: in the
+  /// table of this view, and the one that the keyboard opened them for. The column and
   /// row buttons act on the selection, and the host can move it to
   /// another table while a button of this one keeps the focus.
   const selectionIsInThisTable = () => {
@@ -127,6 +128,9 @@ export function useOperation(
     if (pos == null) return false
     const { state } = ctx.get(editorViewCtx)
     const { selection } = state
+    // Buttons that the keyboard opened are for one column or row.
+    const opened = refs.keyboardSelection?.value
+    if (opened && !selection.eq(opened)) return false
     const table = state.doc.nodeAt(pos)
     if (!table) return false
     return selection.from > pos && selection.to < pos + table.nodeSize

@@ -1,3 +1,4 @@
+import type { Selection } from '@milkdown/prose/state'
 import type { Ref } from 'vue'
 
 export type CellIndex = [row: number, col: number]
@@ -35,6 +36,9 @@ export interface Refs {
   /// Whether the keyboard opened the buttons and one of them has the
   /// focus. The pointer then does not hide or move them.
   keyboardTools: Ref<boolean>
+  /// The selection of the column or row that the keyboard opened the
+  /// buttons for. The buttons act only on this selection.
+  keyboardSelection: Ref<Selection | undefined>
 }
 
 /// The keyboard entry to the buttons of one table view.

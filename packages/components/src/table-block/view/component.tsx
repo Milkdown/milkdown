@@ -1,5 +1,6 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
+import type { Selection } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
 import {
@@ -8,6 +9,7 @@ import {
   type VNodeRef,
   h,
   onMounted,
+  shallowRef,
   watch,
   type Ref,
 } from 'vue'
@@ -93,6 +95,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
     const lineHoverIndex = ref<CellIndex>([-1, -1])
     const dragInfo = ref<DragInfo>()
     const keyboardTools = ref(false)
+    const keyboardSelection = shallowRef<Selection>()
 
     const refs: Refs = {
       dragPreviewRef,
@@ -106,6 +109,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
       lineHoverIndex,
       dragInfo,
       keyboardTools,
+      keyboardSelection,
     }
 
     const { pointerLeave, pointerMove, pointerEnter } = usePointerHandlers(
@@ -168,6 +172,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
     /// no column or row to act on. Buttons that the pointer opened stay.
     const closeTools = () => {
       hideLineHandles()
+      keyboardSelection.value = undefined
       if (!keyboardTools.value) return
       keyboardTools.value = false
       for (const handle of [colHandleRef.value, rowHandleRef.value]) {
@@ -186,8 +191,16 @@ export const TableBlock = defineComponent<TableBlockProps>({
     // The number of the last open. A later open takes the buttons from
     // an open that still waits for the positions.
     let lastOpen = 0
+    let lastType: 'row' | 'col' = 'col'
+    // An open that a later open replaced can still show its add button.
+    const hideOtherLineHandle = () => {
+      const other = lastType === 'col' ? xLineHandleRef : yLineHandleRef
+      if (other.value) other.value.dataset.show = 'false'
+    }
     const openTools: TableBlockTools['open'] = (type, index) => {
       const open = ++lastOpen
+      lastType = type
+      keyboardSelection.value = undefined
       const [rowIndex, colIndex] = index
       const groupOf = (handle?: HTMLElement) =>
         handle?.querySelector<HTMLElement>('.button-group')
@@ -214,6 +227,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
         positioned,
         showLineHandle(refs, type, index, false),
       ]).then(() => {
+        hideOtherLineHandle()
         if (open !== lastOpen) return
         const live = view.state
         const current =
@@ -230,6 +244,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
         first?.focus()
         const root = view.root as Document | ShadowRoot
         if (!first || root.activeElement !== first) closeTools()
+        else keyboardSelection.value = selection
       })
     }
     onTools({ open: openTools })
@@ -267,7 +282,8 @@ export const TableBlock = defineComponent<TableBlockProps>({
         return
       }
 
-      if (e.key !== 'Tab') return
+      // Tab moves in a loop only in buttons that the keyboard opened.
+      if (e.key !== 'Tab' || !keyboardTools.value) return
       const buttons = shownButtons()
       const current = buttons.indexOf(target as HTMLButtonElement)
       if (current < 0) return
