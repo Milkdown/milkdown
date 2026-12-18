@@ -880,6 +880,45 @@ describe('table block keyboard tools', () => {
     expect(shownGroups(view)).toHaveLength(0)
   })
 
+  it('keeps the buttons of a later open in the same task', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+
+    expect((view.state.selection as CellSelection).isRowSelection()).toBe(true)
+    expect(document.activeElement?.closest('.handle')).not.toBeNull()
+  })
+
+  // A selection that leaves the line changes the cell decorations, so the
+  // table view and its focused button are made again.
+  it('drops a focused button when the selection leaves its line', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    const button = document.activeElement!
+    expect(button.getAttribute('aria-label')).toBe('Align column left')
+
+    setCaret(view, findText(view, 'Alice'))
+    expect(button.isConnected).toBe(false)
+  })
+
+  it('does not take the focus from the host when the table changes', async () => {
+    const view = await createFocused()
+    const field = document.createElement('input')
+    document.body.append(field)
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    field.focus()
+    view.dispatch(view.state.tr.insertText('x', findText(view, 'Bob')))
+    await settle()
+
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
   it('takes the shortcuts from the keymap config', async () => {
     const editor = Editor.make()
       .config((ctx) => {

@@ -183,7 +183,11 @@ export const TableBlock = defineComponent<TableBlockProps>({
     /// with a move to a line. A keyboard cannot do the two, so this
     /// shows the buttons of one column or row together: the buttons that
     /// act on it, then the button that adds one after it.
+    // The number of the last open. A later open takes the buttons from
+    // an open that still waits for the positions.
+    let lastOpen = 0
     const openTools: TableBlockTools['open'] = (type, index) => {
+      const open = ++lastOpen
       const [rowIndex, colIndex] = index
       const groupOf = (handle?: HTMLElement) =>
         handle?.querySelector<HTMLElement>('.button-group')
@@ -210,6 +214,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
         positioned,
         showLineHandle(refs, type, index, false),
       ]).then(() => {
+        if (open !== lastOpen) return
         const live = view.state
         const current =
           !view.isDestroyed &&
@@ -236,8 +241,12 @@ export const TableBlock = defineComponent<TableBlockProps>({
       node,
       () => {
         if (!keyboardTools.value) return
+        // The focus goes back only from a button. The host can have
+        // the focus before a button gets it.
+        const root = view.root as Document | ShadowRoot
+        const inButtons = !!rootRef.value?.contains(root.activeElement)
         closeTools()
-        view.focus()
+        if (inButtons) view.focus()
       },
       { flush: 'sync' }
     )
