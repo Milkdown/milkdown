@@ -4,7 +4,7 @@ import { Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { TextSelection } from '@milkdown/prose/state'
 import { getMarkdown } from '@milkdown/utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { gfm } from '..'
 
@@ -12,13 +12,21 @@ import { gfm } from '..'
 // `rowspan` from the pasted HTML without a limit and fills the table up to
 // its widest row, so a huge span made that many cells and froze the editor.
 
+const editors: Editor[] = []
+
 async function createEditor() {
   const editor = Editor.make()
   editor.use(commonmark)
   editor.use(gfm)
+  editors.push(editor)
   await editor.create()
   return editor
 }
+
+// An editor stays in `document.body` until it is destroyed.
+afterEach(async () => {
+  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+})
 
 function tableWith(cellAttrs: string) {
   return `<table><tr><th>a</th><th>b</th></tr><tr><td ${cellAttrs}>c</td><td>d</td></tr></table>`
