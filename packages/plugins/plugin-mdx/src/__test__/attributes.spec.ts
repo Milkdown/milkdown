@@ -91,6 +91,13 @@ describe('mdx attributes', () => {
   it.each([
     ['3', 3],
     [' -1.5e3 ', -1500],
+    ['1.', 1],
+    ['.5', 0.5],
+    ['+2.25', 2.25],
+    ['1e2', 100],
+    ['.', undefined],
+    ['1.2.3', undefined],
+    ['1e', undefined],
     ['true', true],
     ['false', false],
     ['null', null],
@@ -105,5 +112,11 @@ describe('mdx attributes', () => {
     ['', undefined],
   ])('reads the literal %s', (source, value) => {
     expect(parseMdxLiteral(source)).toBe(value)
+  })
+
+  it('reads a long run of digits that is not a number in linear time', () => {
+    const start = performance.now()
+    expect(parseMdxLiteral(`${'9'.repeat(200_000)}x`)).toBeUndefined()
+    expect(performance.now() - start).toBeLessThan(1000)
   })
 })

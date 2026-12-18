@@ -157,7 +157,9 @@ export function mergeProps(
   return result
 }
 
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
+// The digits after the point are only tried after a point, so a long run
+// of digits is matched one way and the match takes linear time.
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
 
 /// Read the source of an expression that is a literal: a number, a
 /// boolean, a string in quotes or `null`. It gives `undefined` for any
