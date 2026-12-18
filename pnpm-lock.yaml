@@ -226,6 +226,9 @@ importers:
       '@commitlint/config-conventional':
         specifier: ^21.0.1
         version: 21.3.0
+      '@mattbusel/throng-review':
+        specifier: https://github.com/Mattbusel/throng/releases/download/review-npm-v0.1.0/mattbusel-throng-review-0.1.0.tgz
+        version: https://github.com/Mattbusel/throng/releases/download/review-npm-v0.1.0/mattbusel-throng-review-0.1.0.tgz
       '@milkdown/dev':
         specifier: workspace:*
         version: link:dev
@@ -1964,6 +1967,12 @@ packages:
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
+
+  '@mattbusel/throng-review@https://github.com/Mattbusel/throng/releases/download/review-npm-v0.1.0/mattbusel-throng-review-0.1.0.tgz':
+    resolution: {integrity: sha512-yKY5logKllQvfCvjvfFeIIAqLTHr/1HO0eGgQMmxSTtEcibQvayz88xgu1byq4fuakAsCZyKjBYVFZV73ryYUw==, tarball: https://github.com/Mattbusel/throng/releases/download/review-npm-v0.1.0/mattbusel-throng-review-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@napi-rs/wasm-runtime@1.2.7':
     resolution: {integrity: sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ==}
@@ -6746,6 +6755,8 @@ snapshots:
       yaml: 2.9.1
 
   '@marijn/find-cluster-break@1.0.4': {}
+
+  '@mattbusel/throng-review@https://github.com/Mattbusel/throng/releases/download/review-npm-v0.1.0/mattbusel-throng-review-0.1.0.tgz': {}
 
   '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)':
     dependencies:

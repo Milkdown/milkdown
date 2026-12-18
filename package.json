@@ -5,6 +5,7 @@
   "scripts": {
     "test": "pnpm test:lint && pnpm test:unit",
     "test:unit": "vitest run",
+    "review:unit": "throng-review --base origin/main -- node node_modules/vitest/vitest.mjs run",
     "test:unit:watch": "vitest",
     "test:lint": "oxlint -c .oxlintrc.json --deny-warnings",
     "test:types": "tsx ./scripts/check-types.mts",
@@ -36,6 +37,7 @@
     "@changesets/cli": "^3.0.0",
     "@commitlint/cli": "^21.0.1",
     "@commitlint/config-conventional": "^21.0.1",
+    "@mattbusel/throng-review": "https://github.com/Mattbusel/throng/releases/download/review-npm-v0.1.0/mattbusel-throng-review-0.1.0.tgz",
     "@milkdown/dev": "workspace:*",
     "@rollup/plugin-commonjs": "^29.0.0",
     "@rollup/plugin-json": "^6.0.0",

@@ -21,6 +21,16 @@ You can run several commands:
 - `pnpm build` runs build for all packages.
 - `pnpm commit` runs commit with git hooks.
 
+## Optional review before a push
+
+Fetch `origin/main` and run `pnpm review:unit` on a clean, trusted branch.
+To run only the table tests, use `pnpm review:unit packages/components/src/table-block`.
+
+Throng runs Vitest while Claude Code and Codex independently review the full
+committed diff. The test filter does not limit the diff. Both signed-in CLIs
+receive the text patch (under 80 KB) and can incur charges. Check for secrets
+first. Use `pnpm test:unit` to run the tests alone.
+
 # Comments
 
 A comment must earn its place. Follow these rules:
