@@ -1063,6 +1063,51 @@ describe('table block keyboard tools', () => {
     Reflect.deleteProperty(document, 'execCommand')
   })
 
+  it('keeps the buttons hidden after Escape before the mount frame', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Escape')
+    runFrame()
+    await settle()
+
+    expect(shownGroups(view)).toHaveLength(0)
+    expect(
+      view.dom.querySelector<HTMLElement>('[data-role="col-drag-handle"]')
+        ?.dataset.show
+    ).toBe('false')
+  })
+
+  it('leaves the focus on a control in the editor that an add command focused', async () => {
+    const view = await createFocused()
+    setCaret(view, findText(view, '28'))
+    press(view, 'F10', { altKey: true, shiftKey: true })
+    await settle()
+    pressOn(document.activeElement!, 'Tab')
+    expect(label()).toBe('Add row')
+
+    // A control of the host in the editor, out of the table.
+    const control = document.createElement('button')
+    view.dom.parentElement!.append(control)
+    const focus = vi.spyOn(view, 'focus')
+    let done = false
+    view.setProps({
+      dispatchTransaction(tr) {
+        view.updateState(view.state.apply(tr))
+        if (done || !tr.docChanged) return
+        done = true
+        view.dom.append(control)
+        control.focus()
+      },
+    })
+    activate(document.activeElement)
+    expect(view.state.doc.child(0).childCount).toBe(4)
+    runFrame()
+    expect(focus).not.toHaveBeenCalled()
+    control.remove()
+  })
+
   it('takes the shortcuts from the keymap config', async () => {
     const editor = Editor.make()
       .config((ctx) => {

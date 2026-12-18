@@ -128,11 +128,16 @@ export const TableBlock = defineComponent<TableBlockProps>({
       onAlign,
     } = useOperation(refs, ctx, getPos)
 
+    // Whether the frame after the mount still shows the buttons of the
+    // selection. An open or a close from the keyboard before that frame
+    // decides what shows, so the frame then does nothing.
+    let recoverOnMount = true
     onMounted(() => {
       requestAnimationFrame(() => {
         // Workaround: keep the popover open on a click on the select
         // column or row button.
-        if (view.editable) recoveryStateBetweenUpdate(refs, view, node.value)
+        if (recoverOnMount && view.editable)
+          recoveryStateBetweenUpdate(refs, view, node.value)
       })
     })
 
@@ -200,6 +205,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
     /// act on it, then the button that adds one after it.
     const openTools: TableBlockTools['open'] = (type, index) => {
       const open = ++lastOpen
+      recoverOnMount = false
       lastType = type
       keyboardSelection.value = undefined
       const [rowIndex, colIndex] = index
