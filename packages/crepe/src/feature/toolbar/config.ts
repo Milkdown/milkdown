@@ -150,7 +150,7 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
       },
     })
   }
-  if (inSchema(ctx, linkSchema)) {
+  if (inSchema(ctx, linkSchema) && flags.includes(CrepeFeature.LinkTooltip)) {
     functionGroup.addItem('link', {
       icon: config?.linkIcon ?? linkIcon,
       label: config?.linkLabel ?? locale['format.link'],
