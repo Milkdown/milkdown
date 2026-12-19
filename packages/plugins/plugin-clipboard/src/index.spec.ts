@@ -145,9 +145,10 @@ describe('clipboardTextSerializer', () => {
     const view = editor.ctx.get(editorViewCtx)
     const { schema } = view.state
     const linkMark = schema.marks.link!.create({ href: 'https://milkdown.dev' })
-    const serialize = view.state.plugins
-      .map((plugin) => plugin.props.clipboardTextSerializer)
-      .find(Boolean)
+    const plugin = view.state.plugins.find(
+      (candidate) => candidate.props.clipboardTextSerializer
+    )
+    const serialize = plugin?.props.clipboardTextSerializer
 
     expect(serialize).toBeDefined()
 
@@ -157,20 +158,20 @@ describe('clipboardTextSerializer', () => {
       0,
       0
     )
-    expect(serialize!(inlineSlice, view)).toBe(
+    expect(serialize!.call(plugin!, inlineSlice, view)).toBe(
       '[Milkdown](https://milkdown.dev)'
     )
 
     // Unmarked single text node still returns plain text
     const plainSlice = new Slice(Fragment.from(schema.text('hello')), 0, 0)
-    expect(serialize!(plainSlice, view)).toBe('hello')
+    expect(serialize!.call(plugin!, plainSlice, view)).toBe('hello')
 
     // Block slice still uses the document serializer directly
     const blockDoc = schema.node('doc', null, [
       schema.node('paragraph', null, [schema.text('Milkdown', [linkMark])]),
     ])
     const blockSlice = new Slice(blockDoc.content, 0, 0)
-    expect(serialize!(blockSlice, view)).toBe(
+    expect(serialize!.call(plugin!, blockSlice, view)).toBe(
       editor.ctx.get(serializerCtx)(blockDoc)
     )
 
