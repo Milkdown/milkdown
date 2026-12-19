@@ -190,4 +190,63 @@ describe('insertImageInputRule', () => {
       title: '',
     })
   })
+
+  it('supports empty destinations and literal quotes in bare URLs', async () => {
+    const empty = await typeText('![alt]()')
+    expect(
+      empty.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
+    ).toEqual({
+      src: '',
+      alt: 'alt',
+      title: '',
+    })
+
+    const emptyAngle = await typeText('![alt](<>)')
+    expect(
+      emptyAngle.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
+    ).toEqual({
+      src: '',
+      alt: 'alt',
+      title: '',
+    })
+
+    const quoted = await typeText('![a](http://x/a"b)')
+    expect(
+      quoted.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
+    ).toEqual({
+      src: 'http://x/a"b',
+      alt: 'a',
+      title: '',
+    })
+  })
+
+  it('unescapes ASCII punctuation and requires whitespace before title in angle destinations', async () => {
+    const escaped = await typeText('![a](<https://example.com/a\\(b\\).png>)')
+    expect(
+      escaped.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
+    ).toEqual({
+      src: 'https://example.com/a(b).png',
+      alt: 'a',
+      title: '',
+    })
+
+    const noSpace = await typeText('![a](<https://example.com/a.png>"title")')
+    expect(
+      noSpace.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.type.name
+    ).not.toBe('image')
+  })
+
+  it('does not throw on multi-character text input ending with )', async () => {
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+    const { from } = view.state.selection
+
+    expect(() => {
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, from, 'ok)', () => view.state.tr.insertText('ok)'))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText('ok)'))
+    }).not.toThrow()
+    expect(view.state.doc.textContent).toBe('ok)')
+  })
 })

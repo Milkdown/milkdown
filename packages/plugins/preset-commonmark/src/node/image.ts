@@ -176,7 +176,7 @@ function parseImageDestinationAndTitle(
   rawInside: string
 ): { src: string; title: string } | null {
   const trimmed = rawInside.trim()
-  if (!trimmed) return null
+  if (!trimmed) return { src: '', title: '' }
 
   if (trimmed.startsWith('<')) {
     let close = -1
@@ -191,10 +191,12 @@ function parseImageDestinationAndTitle(
       }
       if (trimmed[i] === '<' || trimmed[i] === '\n') return null
     }
-    if (close < 2) return null
-    const src = trimmed.slice(1, close).replace(/\\([<>\\])/g, '$1')
-    const rest = trimmed.slice(close + 1).trim()
+    if (close < 1) return null
+    const src = trimmed.slice(1, close).replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    const afterDestination = trimmed.slice(close + 1)
+    const rest = afterDestination.trim()
     if (!rest) return { src, title: '' }
+    if (!/^\s/.test(afterDestination)) return null
     const titleMatch = /^"((?:\\.|[^"\\])*)"$/.exec(rest)
     if (!titleMatch) return null
     return { src, title: titleMatch[1]!.replace(/\\(["\\])/g, '$1') }
@@ -235,16 +237,23 @@ function parseTrailingImage(
 ): { index: number; alt: string; src: string; title: string } | null {
   if (isEscaped(text, text.length - 1)) return null
 
-  let depth = 0
-  let inQuote = false
-  let openParen = -1
-  for (let i = text.length - 1; i >= 0; i--) {
-    const ch = text[i]!
-    if (ch === '"' && !isEscaped(text, i)) {
-      inQuote = !inQuote
-      continue
+  // Skip an optional trailing `"title"` before scanning destination parentheses
+  // so literal quotes inside a bare URL do not hide the opening `(`.
+  let scanFrom = text.length - 2
+  while (scanFrom >= 0 && /\s/.test(text[scanFrom]!)) scanFrom--
+  if (scanFrom > 0 && text[scanFrom] === '"' && !isEscaped(text, scanFrom)) {
+    for (let i = scanFrom - 1; i > 0; i--) {
+      if (text[i] === '"' && !isEscaped(text, i)) {
+        if (/\s/.test(text[i - 1]!)) scanFrom = i - 1
+        break
+      }
     }
-    if (inQuote) continue
+  }
+
+  let depth = 1
+  let openParen = -1
+  for (let i = scanFrom; i >= 0; i--) {
+    const ch = text[i]!
     if (depth === 1 && ch === '>' && !isEscaped(text, i)) {
       const candidate = findAngleOpenParen(text, i)
       if (candidate >= 0) {
@@ -301,6 +310,14 @@ export const insertImageInputRule = $inputRule(
     new InputRule(
       /\)$/,
       (state, _match, start, end) => {
+        if (
+          start < 0 ||
+          start > end ||
+          end > state.doc.content.size ||
+          start > state.selection.from
+        )
+          return null
+
         const $start = state.doc.resolve(start)
         const blockStart = $start.start()
         const targetOffset = $start.parentOffset
