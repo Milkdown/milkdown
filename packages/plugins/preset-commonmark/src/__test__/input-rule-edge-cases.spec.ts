@@ -1,7 +1,7 @@
 import { Editor, editorViewCtx } from '@milkdown/core'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { commonmark } from '..'
+import { commonmark, hardbreakSchema } from '..'
 
 describe('commonmark input rule edge cases', () => {
   const editors: Editor[] = []
@@ -63,12 +63,29 @@ describe('commonmark input rule edge cases', () => {
       expect(textWithMark(b, 'strong')).toEqual([])
     })
 
-    it('rejects spaces adjacent to delimiters', async () => {
+    it('rejects spaces and soft breaks adjacent to delimiters', async () => {
       const a = await typeText('** foo **')
       expect(textWithMark(a, 'strong')).toEqual([])
 
       const b = await typeText('__ foo __')
       expect(textWithMark(b, 'strong')).toEqual([])
+
+      const c = await createEditor()
+      const view = c.ctx.get(editorViewCtx)
+      const br = hardbreakSchema.type(c.ctx).create({ isInline: true })
+      view.dispatch(
+        view.state.tr.replaceWith(1, 1, [
+          view.state.schema.text('**a'),
+          br,
+          view.state.schema.text('*'),
+        ])
+      )
+      const { from } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, from, '*', () => view.state.tr.insertText('*'))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText('*'))
+      expect(textWithMark(c, 'strong')).toEqual([])
     })
   })
 
