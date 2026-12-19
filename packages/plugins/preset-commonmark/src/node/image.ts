@@ -149,24 +149,218 @@ withMeta(updateImageCommand, {
   group: 'Image',
 })
 
+function isEscaped(text: string, pos: number): boolean {
+  let slashes = 0
+  for (let i = pos - 1; i >= 0 && text[i] === '\\'; i--) slashes++
+  return slashes % 2 === 1
+}
+
+function findAngleOpenParen(text: string, closeAngle: number): number {
+  let openAngle = -1
+  for (let i = closeAngle - 1; i >= 0; i--) {
+    const ch = text[i]!
+    if (ch === '\n' || (ch === '>' && !isEscaped(text, i))) return -1
+    if (ch === '<' && !isEscaped(text, i)) {
+      openAngle = i
+      break
+    }
+  }
+  if (openAngle < 1) return -1
+
+  let i = openAngle - 1
+  while (i >= 0 && /[ \t]/.test(text[i]!)) i--
+  return i >= 0 && text[i] === '(' && !isEscaped(text, i) ? i : -1
+}
+
+function parseImageDestinationAndTitle(
+  rawInside: string
+): { src: string; title: string } | null {
+  const trimmed = rawInside.trim()
+  if (!trimmed) return { src: '', title: '' }
+
+  if (trimmed.startsWith('<')) {
+    let close = -1
+    for (let i = 1; i < trimmed.length; i++) {
+      if (trimmed[i] === '\\') {
+        i++
+        continue
+      }
+      if (trimmed[i] === '>') {
+        close = i
+        break
+      }
+      if (trimmed[i] === '<' || trimmed[i] === '\n') return null
+    }
+    if (close < 1) return null
+    const src = trimmed.slice(1, close).replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    const afterDestination = trimmed.slice(close + 1)
+    const rest = afterDestination.trim()
+    if (!rest) return { src, title: '' }
+    if (!/^\s/.test(afterDestination)) return null
+    const titleMatch = /^"((?:\\.|[^"\\])*)"$/.exec(rest)
+    if (!titleMatch) return null
+    return { src, title: titleMatch[1]!.replace(/\\(["\\])/g, '$1') }
+  }
+
+  let srcPart = trimmed
+  let title = ''
+  if (trimmed.endsWith('"')) {
+    let openQuote = -1
+    for (let i = trimmed.length - 2; i >= 0; i--) {
+      if (trimmed[i] === '"' && !isEscaped(trimmed, i)) {
+        openQuote = i
+        break
+      }
+    }
+    if (openQuote > 0 && /\s/.test(trimmed[openQuote - 1]!)) {
+      srcPart = trimmed.slice(0, openQuote).trim()
+      title = trimmed.slice(openQuote + 1, -1).replace(/\\(["\\])/g, '$1')
+    }
+  }
+
+  if (!srcPart || /\s/.test(srcPart)) return null
+  let depth = 0
+  for (let i = 0; i < srcPart.length; i++) {
+    if (srcPart[i] === '\\') {
+      i++
+      continue
+    }
+    if (srcPart[i] === '(') depth++
+    else if (srcPart[i] === ')' && --depth < 0) return null
+  }
+  if (depth !== 0) return null
+  return { src: srcPart.replace(/\\([()\\])/g, '$1'), title }
+}
+
+function parseTrailingImage(
+  text: string
+): { index: number; alt: string; src: string; title: string } | null {
+  if (isEscaped(text, text.length - 1)) return null
+
+  // Skip an optional trailing `"title"` before scanning destination parentheses
+  // so literal quotes inside a bare URL do not hide the opening `(`.
+  let scanFrom = text.length - 2
+  while (scanFrom >= 0 && /\s/.test(text[scanFrom]!)) scanFrom--
+  if (scanFrom > 0 && text[scanFrom] === '"' && !isEscaped(text, scanFrom)) {
+    for (let i = scanFrom - 1; i > 0; i--) {
+      if (text[i] === '"' && !isEscaped(text, i)) {
+        if (/\s/.test(text[i - 1]!)) scanFrom = i - 1
+        break
+      }
+    }
+  }
+
+  let depth = 1
+  let openParen = -1
+  for (let i = scanFrom; i >= 0; i--) {
+    const ch = text[i]!
+    if (depth === 1 && ch === '>' && !isEscaped(text, i)) {
+      const candidate = findAngleOpenParen(text, i)
+      if (candidate >= 0) {
+        openParen = candidate
+        break
+      }
+    }
+    if (ch === ')' && !isEscaped(text, i)) depth++
+    else if (ch === '(' && !isEscaped(text, i) && --depth === 0) {
+      openParen = i
+      break
+    }
+  }
+  if (
+    openParen < 3 ||
+    text[openParen - 1] !== ']' ||
+    isEscaped(text, openParen - 1)
+  )
+    return null
+
+  let bracketDepth = 0
+  let openBracket = -1
+  for (let i = openParen - 1; i >= 0; i--) {
+    const ch = text[i]!
+    if (ch === ']' && !isEscaped(text, i)) bracketDepth++
+    else if (ch === '[' && !isEscaped(text, i) && --bracketDepth === 0) {
+      openBracket = i
+      break
+    }
+  }
+  if (
+    openBracket < 1 ||
+    text[openBracket - 1] !== '!' ||
+    isEscaped(text, openBracket - 1)
+  )
+    return null
+
+  const dest = parseImageDestinationAndTitle(
+    text.slice(openParen + 1, text.length - 1)
+  )
+  if (!dest) return null
+
+  const alt = text
+    .slice(openBracket + 1, openParen - 1)
+    .replace(/\\([[\]\\])/g, '$1')
+  return { index: openBracket - 1, alt, src: dest.src, title: dest.title }
+}
+
 /// This input rule will insert a image node.
 /// You can input `![alt](src "title")` to insert a image node.
 /// The `title` is optional.
 export const insertImageInputRule = $inputRule(
   (ctx) =>
     new InputRule(
-      /!\[(?<alt>.*?)]\((?<filename>.*?)\s*(?="|\))"?(?<title>[^"]+)?"?\)/,
-      (state, match, start, end) => {
-        const [matched, alt, src = '', title] = match
-        if (matched)
-          return state.tr.replaceWith(
-            start,
-            end,
-            imageSchema.type(ctx).create({ src, alt, title })
-          )
+      /\)$/,
+      (state, _match, start, end) => {
+        if (
+          start < 0 ||
+          start > end ||
+          end > state.doc.content.size ||
+          start > state.selection.from
+        )
+          return null
 
-        return null
-      }
+        const $start = state.doc.resolve(start)
+        const blockStart = $start.start()
+        const targetOffset = $start.parentOffset
+
+        // Collect only the trailing contiguous run of text nodes before `start`
+        // so string indices map 1:1 to document positions even when non-leaf
+        // inline nodes precede the image.
+        let runStart = blockStart
+        let runText = ''
+        $start.parent.forEach((child, offset) => {
+          if (offset >= targetOffset) return
+          if (!child.isText) {
+            runStart = blockStart + offset + child.nodeSize
+            runText = ''
+            return
+          }
+          const text = child.text ?? ''
+          runText += text.slice(0, Math.min(text.length, targetOffset - offset))
+        })
+
+        const parsed = parseTrailingImage(`${runText})`)
+        if (!parsed) return null
+
+        const matchStart = runStart + parsed.index
+        let hasCodeMark = false
+        state.doc.nodesBetween(matchStart, start, (node) => {
+          if (node.isInline && node.marks.some((mark) => mark.type.spec.code))
+            hasCodeMark = true
+          return !hasCodeMark
+        })
+        if (hasCodeMark) return null
+
+        return state.tr.replaceWith(
+          matchStart,
+          end,
+          imageSchema.type(ctx).create({
+            src: parsed.src,
+            alt: parsed.alt,
+            title: parsed.title,
+          })
+        )
+      },
+      { inCodeMark: false }
     )
 )
 
