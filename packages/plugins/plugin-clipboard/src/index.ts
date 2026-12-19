@@ -176,10 +176,16 @@ export const clipboard = $prose((ctx) => {
             '\n\n'
           )
 
-        const doc = schema.topNodeType.createAndFill(undefined, slice.content)
+        const isInline = Boolean(slice.content.firstChild?.isInline)
+        const paragraph = schema.nodes.paragraph
+        const content =
+          isInline && paragraph
+            ? paragraph.create(undefined, slice.content)
+            : slice.content
+        const doc = schema.topNodeType.createAndFill(undefined, content)
         if (!doc) return ''
         const value = serializer(doc)
-        return value
+        return isInline ? value.replace(/\n$/, '') : value
       },
     },
   })
