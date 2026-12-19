@@ -101,7 +101,7 @@ withMeta(codeBlockSchema.ctx, {
 /// ` ```javascript ` creates a code block with the javascript language.
 export const createCodeBlockInputRule = $inputRule((ctx) =>
   textblockTypeInputRule(
-    /^```(?<language>[a-z]*)?[\s\n]$/,
+    /^```(?<language>[^\s`]*)?[\s\n]$/,
     codeBlockSchema.type(ctx),
     (match) => ({
       language: match.groups?.language ?? '',

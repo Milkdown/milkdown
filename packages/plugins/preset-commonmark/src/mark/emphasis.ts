@@ -77,15 +77,19 @@ withMeta(toggleEmphasisCommand, {
 
 /// Input rule for use `*` to create emphasis mark.
 export const emphasisStarInputRule = $inputRule((ctx) => {
-  return markRule(/(?:^|[^*])\*([^*]+)\*$/, emphasisSchema.type(ctx), {
-    getAttr: () => ({
-      marker: '*',
-    }),
-    updateCaptured: ({ fullMatch, start }) =>
-      !fullMatch.startsWith('*')
-        ? { fullMatch: fullMatch.slice(1), start: start + 1 }
-        : {},
-  })
+  return markRule(
+    /(?:^|[^*])\*(?!\s|\uFFFC)([^*]+?)(?<!\s|\uFFFC)\*$/,
+    emphasisSchema.type(ctx),
+    {
+      getAttr: () => ({
+        marker: '*',
+      }),
+      updateCaptured: ({ fullMatch, start }) =>
+        !fullMatch.startsWith('*')
+          ? { fullMatch: fullMatch.slice(1), start: start + 1 }
+          : {},
+    }
+  )
 })
 
 withMeta(emphasisStarInputRule, {
