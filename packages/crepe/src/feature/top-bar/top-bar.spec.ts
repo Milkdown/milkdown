@@ -42,6 +42,35 @@ describe('top bar and readonly mode', () => {
   })
 })
 
+describe('top bar and optional features', () => {
+  function itemKeys(crepe: Crepe) {
+    return Array.from(topBarItems(crepe)).map((item) =>
+      item.getAttribute('data-top-bar-item')
+    )
+  }
+
+  test('show the link item when LinkTooltip is enabled', async () => {
+    const crepe = createWithTopBar()
+    await crepe.create()
+    await nextTick()
+
+    expect(itemKeys(crepe)).toContain('link')
+  })
+
+  test('omit the link item when LinkTooltip is disabled', async () => {
+    const crepe = createCrepe({
+      features: {
+        [CrepeFeature.TopBar]: true,
+        [CrepeFeature.LinkTooltip]: false,
+      },
+    })
+    await crepe.create()
+    await nextTick()
+
+    expect(itemKeys(crepe)).not.toContain('link')
+  })
+})
+
 describe('top bar and the format at the selection', () => {
   // The buttons in the order of the default groups.
   const BOLD = 0
