@@ -6,6 +6,7 @@ import {
   serializerCtx,
 } from '@milkdown/core'
 import { Fragment, Slice } from '@milkdown/prose/model'
+import { TextSelection } from '@milkdown/prose/state'
 import { describe, expect, it } from 'vitest'
 
 import { clipboard } from '.'
@@ -152,7 +153,28 @@ describe('clipboardTextSerializer', () => {
 
     expect(serialize).toBeDefined()
 
-    // Inline-only slice containing a single linked text node
+    const linkParagraph = schema.node('paragraph', null, [
+      schema.text('See '),
+      schema.text('Milkdown', [linkMark]),
+      schema.text(' docs'),
+    ])
+    view.dispatch(
+      view.state.tr.replaceWith(0, view.state.doc.content.size, linkParagraph)
+    )
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 5, 13))
+    )
+    expect(serialize!.call(plugin!, view.state.selection.content(), view)).toBe(
+      '[Milkdown](https://milkdown.dev)'
+    )
+
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4))
+    )
+    expect(serialize!.call(plugin!, view.state.selection.content(), view)).toBe(
+      'See'
+    )
+
     const inlineSlice = new Slice(
       Fragment.from(schema.text('Milkdown', [linkMark])),
       0,
@@ -162,11 +184,6 @@ describe('clipboardTextSerializer', () => {
       '[Milkdown](https://milkdown.dev)'
     )
 
-    // Unmarked single text node still returns plain text
-    const plainSlice = new Slice(Fragment.from(schema.text('hello')), 0, 0)
-    expect(serialize!.call(plugin!, plainSlice, view)).toBe('hello')
-
-    // Block slice still uses the document serializer directly
     const blockDoc = schema.node('doc', null, [
       schema.node('paragraph', null, [schema.text('Milkdown', [linkMark])]),
     ])
