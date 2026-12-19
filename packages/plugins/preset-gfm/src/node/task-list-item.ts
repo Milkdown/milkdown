@@ -114,7 +114,7 @@ withMeta(extendListItemSchemaForTask.ctx, {
 /// `[x] ` to wrap the block and set its checked status.
 export const wrapInTaskListInputRule = $inputRule(() => {
   return new InputRule(
-    /^\[(?<checked>\s|x)\]\s$/,
+    /^\[(?<checked>\s|[xX])\]\s$/,
     (state, match, start, end) => {
       const pos = state.doc.resolve(start)
       let depth = 0
@@ -126,7 +126,7 @@ export const wrapInTaskListInputRule = $inputRule(() => {
 
       if (!node || node.attrs.checked != null) return null
 
-      const checked = Boolean(match.groups?.checked === 'x')
+      const checked = match.groups?.checked?.toLowerCase() === 'x'
 
       const finPos = pos.before(depth)
       const tr = state.tr
