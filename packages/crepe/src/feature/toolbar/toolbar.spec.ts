@@ -112,6 +112,15 @@ describe('toolbar item labels', () => {
       )
     })
 
+    test('the link item is omitted when LinkTooltip is disabled', async () => {
+      const crepe = createCrepe({
+        features: { [CrepeFeature.LinkTooltip]: false },
+      })
+      await crepe.create()
+      const keys = itemsOf(undefined, crepe.editor.ctx).map((item) => item.key)
+      expect(keys).not.toContain('link')
+    })
+
     test('every item is labelled once latex and ai are present', async () => {
       const ctx = await ctxWithAI()
       const keys = itemsOf(undefined, ctx).map((item) => item.key)
