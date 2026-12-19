@@ -155,6 +155,23 @@ function isEscaped(text: string, pos: number): boolean {
   return slashes % 2 === 1
 }
 
+function findAngleOpenParen(text: string, closeAngle: number): number {
+  let openAngle = -1
+  for (let i = closeAngle - 1; i >= 0; i--) {
+    const ch = text[i]!
+    if (ch === '\n' || (ch === '>' && !isEscaped(text, i))) return -1
+    if (ch === '<' && !isEscaped(text, i)) {
+      openAngle = i
+      break
+    }
+  }
+  if (openAngle < 1) return -1
+
+  let i = openAngle - 1
+  while (i >= 0 && /[ \t]/.test(text[i]!)) i--
+  return i >= 0 && text[i] === '(' && !isEscaped(text, i) ? i : -1
+}
+
 function parseImageDestinationAndTitle(
   rawInside: string
 ): { src: string; title: string } | null {
@@ -216,7 +233,7 @@ function parseImageDestinationAndTitle(
 function parseTrailingImage(
   text: string
 ): { index: number; alt: string; src: string; title: string } | null {
-  if (!text.endsWith(')') || isEscaped(text, text.length - 1)) return null
+  if (isEscaped(text, text.length - 1)) return null
 
   let depth = 0
   let inQuote = false
@@ -228,6 +245,13 @@ function parseTrailingImage(
       continue
     }
     if (inQuote) continue
+    if (depth === 1 && ch === '>' && !isEscaped(text, i)) {
+      const candidate = findAngleOpenParen(text, i)
+      if (candidate >= 0) {
+        openParen = candidate
+        break
+      }
+    }
     if (ch === ')' && !isEscaped(text, i)) depth++
     else if (ch === '(' && !isEscaped(text, i) && --depth === 0) {
       openParen = i
@@ -274,27 +298,53 @@ function parseTrailingImage(
 /// The `title` is optional.
 export const insertImageInputRule = $inputRule(
   (ctx) =>
-    new InputRule(/\)$/, (state, _match, start, end) => {
-      const $start = state.doc.resolve(start)
-      if ($start.parent.type.spec.code) return null
-      if ($start.marks().some((mark) => mark.type.spec.code)) return null
+    new InputRule(
+      /\)$/,
+      (state, _match, start, end) => {
+        const $start = state.doc.resolve(start)
+        const blockStart = $start.start()
+        const targetOffset = $start.parentOffset
 
-      const blockStart = $start.start()
-      const lineText = `${state.doc.textBetween(blockStart, start, undefined, '\uFFFC')})`
-      const parsed = parseTrailingImage(lineText)
-      if (!parsed) return null
-
-      const matchStart = blockStart + parsed.index
-      return state.tr.replaceWith(
-        matchStart,
-        end,
-        imageSchema.type(ctx).create({
-          src: parsed.src,
-          alt: parsed.alt,
-          title: parsed.title,
+        // Collect only the trailing contiguous run of text nodes before `start`
+        // so string indices map 1:1 to document positions even when non-leaf
+        // inline nodes precede the image.
+        let runStart = blockStart
+        let runText = ''
+        $start.parent.forEach((child, offset) => {
+          if (offset >= targetOffset) return
+          if (!child.isText) {
+            runStart = blockStart + offset + child.nodeSize
+            runText = ''
+            return
+          }
+          const text = child.text ?? ''
+          runText += text.slice(0, Math.min(text.length, targetOffset - offset))
         })
-      )
-    })
+
+        const parsed = parseTrailingImage(`${runText})`)
+        if (!parsed) return null
+
+        const matchStart = runStart + parsed.index
+        let hasCodeMark = false
+        state.doc.nodesBetween(matchStart, start, (node) => {
+          if (node.isInline && node.marks.some((mark) => mark.type.spec.code))
+            hasCodeMark = true
+          return !hasCodeMark
+        })
+        if (hasCodeMark) return null
+
+        return state.tr.replaceWith(
+          matchStart,
+          end,
+          imageSchema.type(ctx).create({
+            src: parsed.src,
+            alt: parsed.alt,
+            title: parsed.title,
+          })
+        )
+      },
+      { inCodeMark: false }
+    )
 )
 
 withMeta(insertImageInputRule, {

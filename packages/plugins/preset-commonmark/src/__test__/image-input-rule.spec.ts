@@ -1,16 +1,34 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+
 import { Editor, editorViewCtx } from '@milkdown/core'
-import { getMarkdown } from '@milkdown/utils'
+import { $nodeSchema, getMarkdown } from '@milkdown/utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { commonmark, insertImageInputRule } from '..'
+import { commonmark, inlineCodeSchema, insertImageInputRule } from '..'
+
+const inlineBoxSchema = $nodeSchema('inline_box', () => ({
+  inline: true,
+  group: 'inline',
+  content: 'inline*',
+  toDOM: () => ['span', 0],
+  parseMarkdown: {
+    match: () => false,
+    runner: () => {},
+  },
+  toMarkdown: {
+    match: () => false,
+    runner: () => {},
+  },
+}))
 
 describe('insertImageInputRule', () => {
   const editors: Editor[] = []
 
-  async function createEditor() {
+  async function createEditor(...extra: (MilkdownPlugin | MilkdownPlugin[])[]) {
     const editor = Editor.make()
     editor.use(commonmark)
     editor.use(insertImageInputRule)
+    for (const plugin of extra) editor.use(plugin)
     editors.push(editor)
     await editor.create()
     return editor
@@ -20,8 +38,7 @@ describe('insertImageInputRule', () => {
     await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
   })
 
-  async function typeText(text: string) {
-    const editor = await createEditor()
+  function typeInto(editor: Editor, text: string) {
     const view = editor.ctx.get(editorViewCtx)
     const prefix = text.slice(0, -1)
     const last = text.slice(-1)
@@ -31,6 +48,11 @@ describe('insertImageInputRule', () => {
       f(view, from, from, last, () => view.state.tr.insertText(last))
     )
     if (!handled) view.dispatch(view.state.tr.insertText(last))
+  }
+
+  async function typeText(text: string) {
+    const editor = await createEditor()
+    typeInto(editor, text)
     return editor
   }
 
@@ -79,18 +101,27 @@ describe('insertImageInputRule', () => {
     )
   })
 
-  it('supports angle-bracket destinations with spaces', async () => {
-    const editor = await typeText(
+  it('supports angle-bracket destinations with spaces or parentheses', async () => {
+    const spaced = await typeText(
       '![pic](<https://example.com/my image.png> "caption")'
     )
-    const view = editor.ctx.get(editorViewCtx)
-
-    const image = view.state.doc.firstChild?.firstChild
-    expect(image?.type.name).toBe('image')
-    expect(image?.attrs).toEqual({
+    const spacedImg =
+      spaced.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild
+    expect(spacedImg?.type.name).toBe('image')
+    expect(spacedImg?.attrs).toEqual({
       src: 'https://example.com/my image.png',
       alt: 'pic',
       title: 'caption',
+    })
+
+    const paren = await typeText('![pic](<https://example.com/a)b.png>)')
+    const parenImg =
+      paren.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild
+    expect(parenImg?.type.name).toBe('image')
+    expect(parenImg?.attrs).toEqual({
+      src: 'https://example.com/a)b.png',
+      alt: 'pic',
+      title: '',
     })
   })
 
@@ -100,5 +131,63 @@ describe('insertImageInputRule', () => {
 
     const first = view.state.doc.firstChild?.firstChild
     expect(first?.type.name).not.toBe('image')
+  })
+
+  it('rejects a match that starts inside inline code while allowing earlier code spans', async () => {
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+    const codeMark = inlineCodeSchema.type(editor.ctx).create()
+
+    view.dispatch(
+      view.state.tr.replaceWith(
+        1,
+        1,
+        view.state.schema.text('![alt]', [codeMark])
+      )
+    )
+    typeInto(editor, '(https://example.com/a.png)')
+
+    const para = view.state.doc.firstChild!
+    expect(para.firstChild?.marks.some((m) => m.type.spec.code)).toBe(true)
+    expect(para.childCount).toBe(2)
+
+    const second = await createEditor()
+    const secondView = second.ctx.get(editorViewCtx)
+    const secondCode = inlineCodeSchema.type(second.ctx).create()
+    secondView.dispatch(
+      secondView.state.tr.replaceWith(
+        1,
+        1,
+        secondView.state.schema.text('tag', [secondCode])
+      )
+    )
+    typeInto(second, ' ![alt](https://example.com/a.png)')
+
+    const secondPara = secondView.state.doc.firstChild!
+    expect(secondPara.lastChild?.type.name).toBe('image')
+    expect(secondPara.lastChild?.attrs.src).toBe('https://example.com/a.png')
+  })
+
+  it('replaces the exact text range after a non-leaf inline node', async () => {
+    const editor = await createEditor(inlineBoxSchema)
+    const view = editor.ctx.get(editorViewCtx)
+    const { schema } = view.state
+    const box = inlineBoxSchema
+      .type(editor.ctx)
+      .create(null, schema.text('Ctrl'))
+
+    view.dispatch(view.state.tr.replaceWith(1, 1, box))
+    typeInto(editor, ' ![a](https://example.com/a.png)')
+
+    const para = view.state.doc.firstChild!
+    expect(para.child(0).type.name).toBe('inline_box')
+    expect(para.child(0).textContent).toBe('Ctrl')
+    expect(para.child(1).text).toBe(' ')
+    expect(para.child(2).type.name).toBe('image')
+    expect(para.child(2).attrs).toEqual({
+      src: 'https://example.com/a.png',
+      alt: 'a',
+      title: '',
+    })
   })
 })
