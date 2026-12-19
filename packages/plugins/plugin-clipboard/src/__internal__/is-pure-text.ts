@@ -11,5 +11,8 @@ export function isPureText(
   const child = content.content
   if (child) return isPureText(child as UnknownRecord[])
 
-  return content.type === 'text'
+  return (
+    content.type === 'text' &&
+    (!Array.isArray(content.marks) || content.marks.length === 0)
+  )
 }
