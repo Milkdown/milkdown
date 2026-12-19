@@ -263,7 +263,7 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
     })
 
   const insertGroup = groupBuilder.addGroup('insert', 'Insert')
-  if (has(linkSchema)) {
+  if (has(linkSchema) && flags.includes(CrepeFeature.LinkTooltip)) {
     insertGroup.addItem('link', {
       icon: config?.linkIcon ?? linkIcon,
       label: config?.linkLabel ?? locale['format.link'],
