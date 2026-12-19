@@ -50,6 +50,11 @@ describe('commonmark input rule edge cases', () => {
       expect(textWithMark(underEditor, 'strong')).toEqual(['foo*bar'])
     })
 
+    it('preserves soft line breaks inside strong spans', async () => {
+      const editor = await typeText('**a\nb**')
+      expect(textWithMark(editor, 'strong')).toEqual(['a\nb'])
+    })
+
     it('rejects mismatched delimiters', async () => {
       const a = await typeText('**foo__')
       expect(textWithMark(a, 'strong')).toEqual([])

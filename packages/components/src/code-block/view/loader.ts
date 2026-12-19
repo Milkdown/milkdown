@@ -6,14 +6,14 @@ export interface LanguageInfo {
 }
 
 export class LanguageLoader {
-  private readonly map: Record<string, LanguageDescription>
+  private readonly map: Map<string, LanguageDescription>
 
   constructor(private languages: LanguageDescription[]) {
-    this.map = {}
+    this.map = new Map()
 
     languages.forEach((language) => {
       language.alias.forEach((alias) => {
-        this.map[alias] = language
+        this.map.set(alias, language)
       })
     })
   }
@@ -28,8 +28,7 @@ export class LanguageLoader {
   }
 
   load(languageName: string): Promise<LanguageSupport | undefined> {
-    const languageMap = this.map
-    const language = languageMap[languageName.toLowerCase()]
+    const language = this.map.get(languageName.toLowerCase())
 
     if (!language) return Promise.resolve(undefined)
 

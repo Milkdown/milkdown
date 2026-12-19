@@ -95,7 +95,7 @@ export const strongInputRule = $inputRule((ctx) => {
   // and an intra-word case such as `a**b**c`. The closing delimiter
   // rejects the same characters, the same as the strike-through rule.
   return markRule(
-    /(?<![\w:/])(\*\*|__)(?!\s)((?:(?!\1).)+?)(?<!\s)\1(?![\w/])$/,
+    /(?<![\w:/])(\*\*|__)(?!\s)((?:(?!\1)[\s\S])+?)(?<!\s)\1(?![\w/])$/,
     strongSchema.type(ctx),
     {
       getAttr: (match) => {

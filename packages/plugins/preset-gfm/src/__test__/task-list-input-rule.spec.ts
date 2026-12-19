@@ -23,13 +23,11 @@ describe('wrapInTaskListInputRule', () => {
   async function typeInListItem(marker: string) {
     const editor = await createEditor()
     const view = editor.ctx.get(editorViewCtx)
-    // First create a bullet list item via `- `
     view.dispatch(view.state.tr.insertText('-'))
     let from = view.state.selection.from
     view.someProp('handleTextInput', (f) =>
       f(view, from, from, ' ', () => view.state.tr.insertText(' '))
     )
-    // Then type the task marker + space
     view.dispatch(view.state.tr.insertText(marker))
     from = view.state.selection.from
     const handled = view.someProp('handleTextInput', (f) =>
