@@ -1,7 +1,7 @@
 import { Editor, editorViewCtx } from '@milkdown/core'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { commonmark, hardbreakSchema } from '..'
+import { commonmark, imageSchema } from '..'
 
 describe('commonmark input rule edge cases', () => {
   const editors: Editor[] = []
@@ -35,7 +35,7 @@ describe('commonmark input rule edge cases', () => {
   function textWithMark(editor: Editor, markName: string) {
     const result: string[] = []
     editor.ctx.get(editorViewCtx).state.doc.descendants((node) => {
-      if (node.marks.some((mark) => mark.type.name === markName))
+      if (node.isText && node.marks.some((mark) => mark.type.name === markName))
         result.push(node.text ?? '')
     })
     return result
@@ -63,7 +63,7 @@ describe('commonmark input rule edge cases', () => {
       expect(textWithMark(b, 'strong')).toEqual([])
     })
 
-    it('rejects spaces and soft breaks adjacent to delimiters', async () => {
+    it('rejects spaces adjacent to delimiters while preserving inline leaf nodes', async () => {
       const a = await typeText('** foo **')
       expect(textWithMark(a, 'strong')).toEqual([])
 
@@ -72,12 +72,12 @@ describe('commonmark input rule edge cases', () => {
 
       const c = await createEditor()
       const view = c.ctx.get(editorViewCtx)
-      const br = hardbreakSchema.type(c.ctx).create({ isInline: true })
+      const img = imageSchema.type(c.ctx).create({ src: 'a.png', alt: 'a' })
       view.dispatch(
         view.state.tr.replaceWith(1, 1, [
-          view.state.schema.text('**a'),
-          br,
-          view.state.schema.text('*'),
+          view.state.schema.text('**'),
+          img,
+          view.state.schema.text('caption*'),
         ])
       )
       const { from } = view.state.selection
@@ -85,7 +85,7 @@ describe('commonmark input rule edge cases', () => {
         f(view, from, from, '*', () => view.state.tr.insertText('*'))
       )
       if (!handled) view.dispatch(view.state.tr.insertText('*'))
-      expect(textWithMark(c, 'strong')).toEqual([])
+      expect(textWithMark(c, 'strong')).toEqual(['caption'])
     })
   })
 
