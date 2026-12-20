@@ -1,14 +1,18 @@
 import type { Node, NodeType } from '@milkdown/prose/model'
 import type { Transaction } from '@milkdown/prose/state'
 
+// The largest number of characters that markdown reads as one label.
+const footnoteLabelMaxLength = 999
+
 // The name of the reference node. The schema of the reference is not
 // imported here, because it is a plugin and this file has no context.
 const footnoteReferenceId = 'footnote_reference'
 
 /// The characters of a footnote label, as a part of a regular expression.
-/// A label has no whitespace and no bracket. U+FFFC is the text of an
-/// inline node without content, so it is not a part of a label.
-export const footnoteLabelPattern = '[^\\s[\\]\\uFFFC]+'
+/// A label has no whitespace and no bracket, and markdown reads a label
+/// of 999 characters at most. U+FFFC is the text of an inline node
+/// without content, so it is not a part of a label.
+export const footnoteLabelPattern = `[^\\s[\\]\\uFFFC]{1,${footnoteLabelMaxLength}}`
 
 const footnoteLabel = new RegExp(`^${footnoteLabelPattern}$`)
 
@@ -72,11 +76,16 @@ export function isEmptyFootnoteDefinition(node: Node): boolean {
 ///
 /// The numbers are strings of digits, because a label can be a number
 /// that is too large for `Number`.
+///
+/// When that number is too long for a label, the result is the smallest
+/// number that is not in `labels`.
 export function nextNumericLabel(labels: Iterable<string>): string {
+  const numbers = new Set<string>()
   let max = '0'
   for (const label of labels) {
     if (!/^\d+$/.test(label)) continue
     const value = label.replace(/^0+(?=\d)/, '')
+    numbers.add(value)
     if (
       value.length > max.length ||
       (value.length === max.length && value > max)
@@ -86,10 +95,16 @@ export function nextNumericLabel(labels: Iterable<string>): string {
 
   // Add one: the digits 9 at the end become 0, and the digit before them
   // goes up.
-  const nines = /9*$/.exec(max)![0].length
+  let nines = 0
+  while (nines < max.length && max[max.length - 1 - nines] === '9') nines += 1
   const head = max.slice(0, max.length - nines)
   const last = head.length > 0 ? Number(head[head.length - 1]) + 1 : 1
-  return head.slice(0, -1) + String(last) + '0'.repeat(nines)
+  const next = head.slice(0, -1) + String(last) + '0'.repeat(nines)
+  if (next.length <= footnoteLabelMaxLength) return next
+
+  let free = 1
+  while (numbers.has(String(free))) free += 1
+  return String(free)
 }
 
 /// @internal

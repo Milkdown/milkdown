@@ -28,7 +28,7 @@ import {
 /// - When the selection is in a block that cannot have a reference, such
 ///   as a code block.
 /// - When the payload cannot be a label in markdown: a label has no
-///   whitespace and no bracket.
+///   whitespace and no bracket, and it has 1 to 999 characters.
 export const insertFootnoteCommand = $command(
   'InsertFootnote',
   (ctx) => (label?: string) => (state, dispatch) => {
@@ -42,12 +42,12 @@ export const insertFootnoteCommand = $command(
       !$to.parent.canReplaceWith(index, index, referenceType)
     )
       return false
-    if (label && !isFootnoteLabel(label)) return false
+    if (label != null && !isFootnoteLabel(label)) return false
 
     if (!dispatch) return true
 
     const name =
-      label || nextFootnoteLabel(state.doc, referenceType, definitionType)
+      label ?? nextFootnoteLabel(state.doc, referenceType, definitionType)
     const tr = state.tr.insert($to.pos, referenceType.create({ label: name }))
 
     if (findFootnoteDefinitions(tr.doc, definitionType, name).length > 0) {

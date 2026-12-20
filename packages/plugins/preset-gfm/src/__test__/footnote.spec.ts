@@ -166,6 +166,17 @@ describe('footnote labels', () => {
     }))
 })
 
+describe('a label that is too long for markdown', () => {
+  it('makes no reference', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, `[^${'a'.repeat(1000)}]`)
+
+      expect(references(view)).toEqual([])
+    }))
+})
+
 describe('footnote input rules in inline code', () => {
   it('makes no reference when the label is in inline code', () =>
     withEditor('Hello `[^1X`', (editor) => {
@@ -320,6 +331,8 @@ describe('insertFootnoteCommand', () => {
 
       expect(insert(editor, 'a b')).toBe(false)
       expect(insert(editor, 'a]b')).toBe(false)
+      expect(insert(editor, '')).toBe(false)
+      expect(insert(editor, 'a'.repeat(1000))).toBe(false)
       expect(shape(view)).toEqual(['paragraph'])
       expect(insert(editor, 'a^b')).toBe(true)
       expect(references(view)).toEqual(['a^b'])
@@ -342,6 +355,24 @@ describe('insertFootnoteCommand', () => {
         ])
       }
     ))
+
+  it('keeps a new label in the length that markdown reads', () => {
+    const nines = '9'.repeat(999)
+    return withEditor(
+      `a[^${nines}] b[^1]\n\n[^${nines}]: big\n\n[^1]: one\n`,
+      (editor) => {
+        const view = viewOf(editor)
+        // The markdown is read with the label of 999 characters.
+        expect(references(view)).toEqual([nines, '1'])
+
+        cursorToEndOf(view, 0)
+        insert(editor)
+        // The number after the largest one has 1000 characters, so the
+        // label is the smallest free number.
+        expect(references(view)).toEqual([nines, '1', '2'])
+      }
+    )
+  })
 
   it('makes the next label after a number that ends in 9', () =>
     withEditor('a[^099]\n\n[^099]: note\n', (editor) => {
