@@ -50,6 +50,16 @@ export function getPendingChanges(state: DiffState) {
 export const diffPlugin = $prose((ctx) => {
   const config = ctx.get(diffConfig.key)
 
+  // A review with no change has nothing to accept or reject, and it
+  // would only lock the editor. Do not start it.
+  const startReview = (doc: Node, newDoc: Node): DiffState | null => {
+    const changes = computeChanges(doc, newDoc, {
+      ignoreAttrs: config.ignoreAttrs,
+    })
+    if (changes.length === 0) return null
+    return { newDoc, changes, rejectedRanges: [], active: true }
+  }
+
   return new Plugin<DiffState | null>({
     key: diffPluginKey,
     state: {
@@ -58,17 +68,8 @@ export const diffPlugin = $prose((ctx) => {
         const action = tr.getMeta(diffPluginKey) as DiffAction | undefined
 
         if (!value) {
-          if (action?.type === 'start') {
-            const changes = computeChanges(newEditorState.doc, action.newDoc, {
-              ignoreAttrs: config.ignoreAttrs,
-            })
-            return {
-              newDoc: action.newDoc,
-              changes,
-              rejectedRanges: [],
-              active: true,
-            }
-          }
+          if (action?.type === 'start')
+            return startReview(newEditorState.doc, action.newDoc)
           return null
         }
 
@@ -85,17 +86,8 @@ export const diffPlugin = $prose((ctx) => {
 
         let result: DiffState
         switch (action.type) {
-          case 'start': {
-            const changes = computeChanges(newEditorState.doc, action.newDoc, {
-              ignoreAttrs: config.ignoreAttrs,
-            })
-            return {
-              newDoc: action.newDoc,
-              changes,
-              rejectedRanges: [],
-              active: true,
-            }
-          }
+          case 'start':
+            return startReview(newEditorState.doc, action.newDoc)
 
           case 'accept':
           case 'acceptRange':

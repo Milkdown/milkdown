@@ -462,9 +462,7 @@ test.describe('regression: trailing empty paragraph', () => {
 
     const markdown = await getMarkdown(page)
     expect(markdown.match(/New paragraph\./g)).toHaveLength(1)
-    expect(markdown.indexOf('<br />', markdown.indexOf('Body.'))).toBeLessThan(
-      markdown.indexOf('New paragraph.')
-    )
+    expect(markdown).toContain('Body.\n\n<br />\n\nNew paragraph.')
   })
 
   test('editor unlocks after accepting content that replaces a placeholder', async ({
@@ -482,5 +480,23 @@ test.describe('regression: trailing empty paragraph', () => {
 
     const markdown = await getMarkdown(page)
     expect(markdown).toContain('## Heading UNLOCKED')
+  })
+
+  test('does not start a review that only removes the placeholder', async ({
+    page,
+  }) => {
+    await applyDiff(page, 'Text.\n\n<br />\n', 'Text.\n')
+
+    const editor = page.locator('.editor')
+    await expect(editor.locator('.milkdown-diff-accept')).toHaveCount(0)
+
+    // No review is active, so typing works.
+    await editor.locator('p').first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' UNLOCKED')
+    await waitNextFrame(page)
+
+    const markdown = await getMarkdown(page)
+    expect(markdown).toContain('Text. UNLOCKED')
   })
 })
