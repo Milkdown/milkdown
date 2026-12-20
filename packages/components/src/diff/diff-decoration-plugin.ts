@@ -25,16 +25,11 @@ import {
 import {
   addBlockDeletionDecorations,
   collectTopLevelNodes,
-  coversOnlyTrailingEmptyParagraphs,
   hasBlockContent,
   isBlockSpanning,
   snapToBlockBoundary,
 } from './doc-utils'
-import {
-  anchorTrailingInsertsBeforeEmptyParagraph,
-  mergeBlockChanges,
-  splitCrossBoundaryChange,
-} from './merge-changes'
+import { mergeBlockChanges, splitCrossBoundaryChange } from './merge-changes'
 
 const diffDecorationKey = new PluginKey<DecorationSet>(
   'MILKDOWN_DIFF_DECORATION'
@@ -204,21 +199,11 @@ function buildDecorations(
     diffState.newDoc,
     customBlockTypes
   )
-  anchorTrailingInsertsBeforeEmptyParagraph(mergedChanges, doc)
 
   for (let i = 0; i < mergedChanges.length; i++) {
     const change = mergedChanges[i]!
     const isDeletion = change.fromA < change.toA
     const isInsertion = change.fromB < change.toB
-
-    // An editor such as Crepe always keeps an empty paragraph at the
-    // end, so a deletion that covers only those is not a real change.
-    if (
-      isDeletion &&
-      !isInsertion &&
-      coversOnlyTrailingEmptyParagraphs(doc, change.fromA, change.toA)
-    )
-      continue
 
     const deletionSpansBlocks =
       isDeletion && isBlockSpanning(doc, change.fromA, change.toA)

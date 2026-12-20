@@ -7,18 +7,27 @@ import { $prose } from '@milkdown/utils'
 
 import type { DiffAction, DiffState } from './types'
 
+import { settleTrailingPlaceholder } from './__internal__/trailing-placeholder'
 import { withMeta } from './__internal__/with-meta'
 import { diffConfig } from './diff-config'
 
 /// The plugin key for accessing diff state.
 export const diffPluginKey = new PluginKey<DiffState | null>('MILKDOWN_DIFF')
 
+function computeChanges(
+  doc: Node,
+  newDoc: Node,
+  options?: ComputeDocDiffOptions
+) {
+  return settleTrailingPlaceholder(doc, computeDocDiff(doc, newDoc, options))
+}
+
 function recomputeChanges(
   doc: Node,
   state: DiffState,
   options?: ComputeDocDiffOptions
 ): DiffState {
-  const changes = computeDocDiff(doc, state.newDoc, options)
+  const changes = computeChanges(doc, state.newDoc, options)
   return { ...state, changes }
 }
 
@@ -50,7 +59,7 @@ export const diffPlugin = $prose((ctx) => {
 
         if (!value) {
           if (action?.type === 'start') {
-            const changes = computeDocDiff(newEditorState.doc, action.newDoc, {
+            const changes = computeChanges(newEditorState.doc, action.newDoc, {
               ignoreAttrs: config.ignoreAttrs,
             })
             return {
@@ -77,7 +86,7 @@ export const diffPlugin = $prose((ctx) => {
         let result: DiffState
         switch (action.type) {
           case 'start': {
-            const changes = computeDocDiff(newEditorState.doc, action.newDoc, {
+            const changes = computeChanges(newEditorState.doc, action.newDoc, {
               ignoreAttrs: config.ignoreAttrs,
             })
             return {

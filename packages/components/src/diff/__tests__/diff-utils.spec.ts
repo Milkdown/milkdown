@@ -3,17 +3,8 @@ import type { Change } from '@milkdown/prose/changeset'
 import { Schema } from '@milkdown/prose/model'
 import { describe, expect, it } from 'vitest'
 
-import type { MergedChange } from '../merge-changes'
-
-import {
-  hasBlockContent,
-  isBlockSpanning,
-  trailingEmptyParagraphStart,
-} from '../doc-utils'
-import {
-  anchorTrailingInsertsBeforeEmptyParagraph,
-  mergeBlockChanges,
-} from '../merge-changes'
+import { hasBlockContent, isBlockSpanning } from '../doc-utils'
+import { mergeBlockChanges } from '../merge-changes'
 
 const schema = new Schema({
   nodes: {
@@ -284,98 +275,5 @@ describe('mergeBlockChanges — pure inserts/deletes at custom block boundary', 
     expect(merged[0]!.toA).toBeGreaterThanOrEqual(oldD.content.size - 1)
     expect(merged[0]!.fromB).toBeLessThanOrEqual(1)
     expect(merged[0]!.toB).toBeGreaterThanOrEqual(newD.content.size - 1)
-  })
-})
-
-describe('trailingEmptyParagraphStart', () => {
-  it('returns doc.content.size when there is no trailing empty paragraph', () => {
-    const d = doc(p(t('hello')), p(t('world')))
-    expect(trailingEmptyParagraphStart(d)).toBe(d.content.size)
-  })
-
-  it('returns the start of a single trailing empty paragraph', () => {
-    const d = doc(p(t('hello')), p())
-    const emptySize = d.child(1).nodeSize
-    expect(trailingEmptyParagraphStart(d)).toBe(d.content.size - emptySize)
-  })
-
-  it('returns the start of multiple trailing empty paragraphs', () => {
-    const d = doc(p(t('hello')), p(), p(), p())
-    const trailingSize =
-      d.child(1).nodeSize + d.child(2).nodeSize + d.child(3).nodeSize
-    expect(trailingEmptyParagraphStart(d)).toBe(d.content.size - trailingSize)
-  })
-
-  it('returns doc.content.size when last block is a non-empty paragraph', () => {
-    const d = doc(p(), p(t('hello')))
-    expect(trailingEmptyParagraphStart(d)).toBe(d.content.size)
-  })
-
-  it('stops at the first non-paragraph block walking backwards', () => {
-    // An empty paragraph after a table still counts as trailing. An
-    // empty paragraph before a table does not, so the backward walk
-    // stops at the table.
-    const tableNode = table(row(td(t('a'))))
-    const d = doc(p(), tableNode, p())
-    const lastEmptySize = d.child(2).nodeSize
-    expect(trailingEmptyParagraphStart(d)).toBe(d.content.size - lastEmptySize)
-  })
-})
-
-describe('anchorTrailingInsertsBeforeEmptyParagraph', () => {
-  const mc = (
-    fromA: number,
-    toA: number,
-    fromB: number,
-    toB: number
-  ): MergedChange => ({ fromA, toA, fromB, toB, isCustomBlock: false })
-
-  it('remaps a pure insert at doc end to before the trailing empty paragraph', () => {
-    // Reproduces the New Section regression: an insertion at the doc end
-    // must anchor *before* the trailing empty paragraph, otherwise the
-    // accept command splices the new content after the empty paragraph
-    // and the next recompute renders it as an orphaned block deletion.
-    const d = doc(p(t('hello')), p())
-    const trailingStart = trailingEmptyParagraphStart(d)
-    const changes: MergedChange[] = [mc(d.content.size, d.content.size, 0, 10)]
-    anchorTrailingInsertsBeforeEmptyParagraph(changes, d)
-    expect(changes[0]!.fromA).toBe(trailingStart)
-    expect(changes[0]!.toA).toBe(trailingStart)
-  })
-
-  it('leaves inserts before the trailing empty paragraph alone', () => {
-    const d = doc(p(t('hello')), p())
-    const changes: MergedChange[] = [mc(1, 1, 0, 10)]
-    anchorTrailingInsertsBeforeEmptyParagraph(changes, d)
-    expect(changes[0]!.fromA).toBe(1)
-    expect(changes[0]!.toA).toBe(1)
-  })
-
-  it('does not touch non-insert changes (deletions or replacements)', () => {
-    const d = doc(p(t('hello')), p())
-    const original = mc(d.content.size - 1, d.content.size, 0, 0)
-    const changes: MergedChange[] = [{ ...original }]
-    anchorTrailingInsertsBeforeEmptyParagraph(changes, d)
-    expect(changes[0]).toEqual(original)
-  })
-
-  it('is a no-op when the doc has no trailing empty paragraph', () => {
-    const d = doc(p(t('hello')), p(t('world')))
-    const original = mc(d.content.size, d.content.size, 0, 10)
-    const changes: MergedChange[] = [{ ...original }]
-    anchorTrailingInsertsBeforeEmptyParagraph(changes, d)
-    expect(changes[0]).toEqual(original)
-  })
-
-  it('remaps multiple inserts in the trailing empty region', () => {
-    const d = doc(p(t('hello')), p())
-    const trailingStart = trailingEmptyParagraphStart(d)
-    const changes: MergedChange[] = [
-      mc(d.content.size, d.content.size, 0, 5),
-      mc(d.content.size, d.content.size, 5, 20),
-    ]
-    anchorTrailingInsertsBeforeEmptyParagraph(changes, d)
-    expect(changes[0]!.fromA).toBe(trailingStart)
-    expect(changes[1]!.fromA).toBe(trailingStart)
   })
 })

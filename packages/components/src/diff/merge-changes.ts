@@ -5,7 +5,6 @@ import {
   getCustomBlockAncestor,
   getCustomBlockAt,
   getTopLevelBlockRange,
-  trailingEmptyParagraphStart,
 } from './doc-utils'
 
 /// Half-open interval overlap: do [a1, a2) and [b1, b2) share any position?
@@ -237,30 +236,6 @@ export function mergeBlockChanges(
   }
 
   return result
-}
-
-/// Move a pure insert that sits at or past the run of trailing empty
-/// paragraphs, so it anchors before the empty paragraph.
-///
-/// An editor such as Crepe always keeps an empty paragraph at the doc
-/// end. An insert at `fromA === doc.content.size` lands after that
-/// paragraph and pushes it out of the trailing slot. The next diff then
-/// reads the empty paragraph as content to delete, and flashes an empty
-/// removal widget.
-export function anchorTrailingInsertsBeforeEmptyParagraph(
-  changes: MergedChange[],
-  doc: Node
-): void {
-  const trailingStart = trailingEmptyParagraphStart(doc)
-  if (trailingStart === doc.content.size) return
-  for (const change of changes) {
-    const isPureInsert =
-      change.fromA === change.toA && change.fromB < change.toB
-    if (isPureInsert && change.fromA >= trailingStart) {
-      change.fromA = trailingStart
-      change.toA = trailingStart
-    }
-  }
 }
 
 /// Pick the top-level block range that encloses a custom block touched by
