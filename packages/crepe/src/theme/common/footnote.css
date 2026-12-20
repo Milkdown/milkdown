@@ -163,6 +163,26 @@
       &.footnote-missing {
         color: var(--crepe-color-error);
       }
+
+      /* The editor in the tooltip. */
+      .ProseMirror {
+        padding: 0;
+        outline: none;
+        font-size: inherit;
+        line-height: inherit;
+
+        & > * {
+          margin: 0;
+          padding-top: 0;
+          padding-bottom: 0;
+          font-size: inherit;
+          line-height: inherit;
+        }
+
+        & > * + * {
+          margin-top: 6px;
+        }
+      }
     }
 
     .footnote-actions {

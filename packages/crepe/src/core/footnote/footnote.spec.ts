@@ -149,7 +149,7 @@ describe('footnote tooltip', () => {
     select(0)
 
     const preview = tooltip()?.querySelector('.footnote-preview')
-    expect(preview?.querySelector('img')).toBeNull()
+    expect(preview?.querySelector('img[src]')).toBeNull()
     expect(preview?.textContent).toBe('see the alt text')
   })
 
@@ -200,6 +200,93 @@ describe('footnote tooltip', () => {
     expect(view.state.schema.nodes['footnote_definition']).toBeUndefined()
     // The footnotes are text.
     expect(crepe.getMarkdown()).toContain('a\\[^1]')
+  })
+})
+
+describe('footnote tooltip editor', () => {
+  const innerOf = (tooltip: HTMLElement | null) =>
+    tooltip?.querySelector<HTMLElement>('.footnote-preview .ProseMirror') ??
+    null
+
+  // The editor of the tooltip, by its DOM.
+  async function open() {
+    const context = await setup()
+    context.select(0)
+    const dom = innerOf(context.tooltip())!
+    return { ...context, dom }
+  }
+
+  // Type `text` in an editor, at its selection, as the keyboard does.
+  const typeIn = (dom: HTMLElement, text: string) => {
+    dom.focus()
+    const selection = dom.ownerDocument.getSelection()!
+    const range = dom.ownerDocument.createRange()
+    range.selectNodeContents(dom.querySelector('p')!)
+    range.collapse(false)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    dom.querySelector('p')!.append(text)
+    dom.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  test('is editable, and readonly with the document', async () => {
+    const { crepe, select, tooltip, dom } = await open()
+    expect(dom.getAttribute('contenteditable')).toBe('true')
+    expect(dom.getAttribute('aria-label')).toBe('Footnote text')
+
+    crepe.setReadonly(true)
+    select(0)
+    expect(innerOf(tooltip())?.getAttribute('contenteditable')).toBe('false')
+  })
+
+  test('shows a change of the definition in the document', async () => {
+    const { view, tooltip, dom } = await open()
+    let pos = 0
+    view.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'footnote_definition' && node.attrs.label === '1')
+        pos = offset
+    })
+    // After `first`, in the paragraph of the definition.
+    view.dispatch(view.state.tr.insertText(' and second', pos + 2 + 5))
+
+    expect(dom.textContent).toBe('first and second note')
+    // The same editor: it was not made again.
+    expect(innerOf(tooltip())).toBe(dom)
+    expect(tooltip()?.dataset.show).toBe('true')
+  })
+
+  test('goes away with its definition', async () => {
+    const { tooltip, removeDefinition } = await open()
+    removeDefinition('1')
+
+    expect(innerOf(tooltip())).toBeNull()
+    expect(tooltip()?.querySelector('.footnote-preview')?.textContent).toBe(
+      'This footnote has no text'
+    )
+  })
+
+  test('writes what is typed to the definition', async () => {
+    const { crepe, dom } = await open()
+    typeIn(dom, '!')
+    // The DOM observer of the editor reads the change after this turn.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first note!')
+  })
+
+  test('keeps its editor when the definition is before the reference', async () => {
+    const { crepe, tooltip, select } = await setup({
+      defaultValue: '[^1]: first note\n\ntext[^1]\n',
+    })
+    select(0)
+    const dom = innerOf(tooltip())!
+    typeIn(dom, '!')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(crepe.getMarkdown()).toBe('[^1]: first note!\n\ntext[^1]\n')
+    // The reference moved, and the tooltip is still on it.
+    expect(innerOf(tooltip())).toBe(dom)
+    expect(tooltip()?.dataset.show).toBe('true')
   })
 })
 

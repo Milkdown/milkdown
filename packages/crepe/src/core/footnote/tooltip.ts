@@ -9,19 +9,27 @@ import {
   footnoteKey,
   goToFootnoteDefinitionCommand,
 } from '@milkdown/kit/preset/gfm'
-import { DOMSerializer } from '@milkdown/kit/prose/model'
+import { baseKeymap, toggleMark } from '@milkdown/kit/prose/commands'
+import { redo, undo } from '@milkdown/kit/prose/history'
+import { keymap } from '@milkdown/kit/prose/keymap'
 import {
+  type Command,
+  EditorState,
   NodeSelection,
   Plugin,
   PluginKey,
   type PluginView,
+  type Transaction,
 } from '@milkdown/kit/prose/state'
+import { StepMap } from '@milkdown/kit/prose/transform'
+import { EditorView as ProseView } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
 
 import { arrowDownwardIcon, plusIcon, removeIcon } from '../../icons'
 import { withMeta } from '../../utils'
 import { useCrepeLocale } from '../slice'
 import {
+  type DefinitionAt,
   definitionsOf,
   iconButton,
   imageNames,
@@ -34,18 +42,34 @@ const referenceSelector = `sup[data-type="${referenceName}"]`
 /// The time that the pointer has to go from a reference to its tooltip.
 const hideDelay = 200
 
+/// The meta of a transaction of the inner editor that comes from the
+/// document, so that it is not sent back to the document.
+const fromDocument = 'fromDocument'
+
+/// The keys of the marks in the inner editor, by the name of the mark.
+const markKeys: Record<string, string> = {
+  strong: 'Mod-b',
+  emphasis: 'Mod-i',
+  inlineCode: 'Mod-e',
+}
+
 class FootnoteTooltipView implements PluginView {
   readonly #ctx: Ctx
   readonly #view: EditorView
   readonly #content: HTMLElement
   readonly #provider: TooltipProvider
 
-  /// The DOM of the reference that the pointer is on.
-  #hovered: Element | null = null
+  /// The DOM of the reference that the tooltip is shown for.
+  #reference: Element | null = null
   /// Whether the tooltip is shown for a selected reference. Then it stays
   /// when the pointer leaves.
   #pinned = false
   #hideTimer: ReturnType<typeof setTimeout> | null = null
+  /// The editor in the tooltip. It holds the content of the definition.
+  #inner: ProseView | null = null
+  /// What the tooltip was drawn for. It is drawn again only when this
+  /// changes, so that the inner editor keeps its selection and focus.
+  #drawn = ''
 
   constructor(ctx: Ctx, view: EditorView) {
     this.#ctx = ctx
@@ -64,6 +88,13 @@ class FootnoteTooltipView implements PluginView {
     view.dom.addEventListener('mouseout', this.#onMouseOut)
     this.#content.addEventListener('mouseenter', this.#keep)
     this.#content.addEventListener('mouseleave', this.#hideLater)
+    this.#content.addEventListener('focusout', this.#hideLater)
+  }
+
+  #definitionOf(label: string): DefinitionAt | undefined {
+    return definitionsOf(this.#view.state.doc).find(
+      ({ key }) => key === footnoteKey(label)
+    )
   }
 
   #referenceAt(pos: number | null): Node | null {
@@ -79,17 +110,19 @@ class FootnoteTooltipView implements PluginView {
     if (!dom || !this.#view.dom.contains(dom)) return
 
     this.#keep()
-    if (this.#pinned) return
+    // The tooltip does not go to another reference while a footnote is
+    // edited in it.
+    if (this.#pinned || this.#inner?.hasFocus()) return
     const at = this.#posOf(dom)
     if (at == null) return
-    this.#hovered = dom
+    this.#reference = dom
     this.#show(at)
   }
 
   /// The position of the reference that `dom` shows. It is `null` when
   /// the editor does not show a reference with `dom`.
-  #posOf(dom: Element): number | null {
-    if (!this.#view.dom.contains(dom)) return null
+  #posOf(dom: Element | null): number | null {
+    if (!dom || !this.#view.dom.contains(dom)) return null
     // For a node without content, the position is before or after it.
     const pos = this.#view.posAtDOM(dom, 0)
     return [pos, pos - 1].find((x) => this.#referenceAt(x)) ?? null
@@ -108,21 +141,116 @@ class FootnoteTooltipView implements PluginView {
   readonly #hideLater = () => {
     this.#keep()
     if (this.#pinned) return
-    this.#hideTimer = setTimeout(this.#hide, hideDelay)
+    this.#hideTimer = setTimeout(() => {
+      // The tooltip stays while the footnote is edited in it.
+      if (!this.#inner?.hasFocus()) this.#hide()
+    }, hideDelay)
   }
 
   readonly #hide = () => {
     this.#keep()
-    this.#hovered = null
+    this.#reference = null
     this.#pinned = false
+    this.#drawn = ''
+    this.#inner?.destroy()
+    this.#inner = null
     this.#provider.hide()
+  }
+
+  /// Make the editor of the tooltip. It has the schema of the document
+  /// and a small keymap of its own: the keys of the document run their
+  /// commands on the document, not on this editor.
+  #createInner(mount: HTMLElement, label: string, definition: DefinitionAt) {
+    const view = this.#view
+    const { schema } = view.state
+    const outer =
+      (command: Command): Command =>
+      () =>
+        command(view.state, view.dispatch)
+    const marks: Record<string, Command> = {}
+    for (const [name, key] of Object.entries(markKeys)) {
+      const type = schema.marks[name]
+      if (type) marks[key] = toggleMark(type)
+    }
+
+    const inner: ProseView = new ProseView(mount, {
+      state: EditorState.create({
+        doc: schema.topNodeType.create(null, definition.node.content),
+        plugins: [
+          keymap({
+            'Mod-z': outer(undo),
+            'Shift-Mod-z': outer(redo),
+            'Mod-y': outer(redo),
+            Escape: () => {
+              this.#hide()
+              view.focus()
+              return true
+            },
+            ...marks,
+          }),
+          keymap(baseKeymap),
+        ],
+      }),
+      editable: () => view.editable,
+      // The editor in the tooltip loads no image.
+      nodeViews: Object.fromEntries(
+        imageNames.map((name) => [
+          name,
+          (node: Node) => ({ dom: imagePlaceholder(node) }),
+        ])
+      ),
+      attributes: {
+        'aria-label': useCrepeLocale(this.#ctx)['footnote.content'],
+      },
+      dispatchTransaction: (tr: Transaction) => {
+        const { state, transactions } = inner.state.applyTransaction(tr)
+        inner.updateState(state)
+        if (tr.getMeta(fromDocument)) return
+
+        // The definition can be at another position now.
+        const target = this.#definitionOf(label)
+        if (!target) return
+        const offset = StepMap.offset(target.pos + 1)
+        const outerTr = view.state.tr
+        for (const transaction of transactions)
+          for (const step of transaction.steps) {
+            const mapped = step.map(offset)
+            if (mapped) outerTr.step(mapped)
+          }
+        if (outerTr.docChanged) view.dispatch(outerTr)
+      },
+    })
+    return inner
+  }
+
+  /// Give the inner editor the content of the definition, after a change
+  /// of the document that did not come from the inner editor.
+  #syncInner(definition: DefinitionAt) {
+    const inner = this.#inner
+    if (!inner) return
+    const next = definition.node.content
+    const current = inner.state.doc.content
+    const start = next.findDiffStart(current)
+    if (start == null) return
+
+    let { a: endNext, b: endCurrent } = next.findDiffEnd(current)!
+    const overlap = start - Math.min(endNext, endCurrent)
+    if (overlap > 0) {
+      endNext += overlap
+      endCurrent += overlap
+    }
+    inner.dispatch(
+      inner.state.tr
+        .replace(start, endCurrent, definition.node.slice(start, endNext))
+        .setMeta(fromDocument, true)
+    )
   }
 
   #show(pos: number) {
     const node = this.#referenceAt(pos)
     if (!node) return this.#hide()
 
-    this.#render(node, pos)
+    this.#render(node)
     this.#provider.show(
       {
         getBoundingClientRect: () => {
@@ -136,28 +264,29 @@ class FootnoteTooltipView implements PluginView {
     )
   }
 
-  #render(reference: Node, pos: number) {
+  #render(reference: Node) {
     const view = this.#view
     const locale = useCrepeLocale(this.#ctx)
     const commands = this.#ctx.get(commandsCtx)
     const label = String(reference.attrs.label)
-    const definition = definitionsOf(view.state.doc).find(
-      ({ key }) => key === footnoteKey(label)
-    )
+    const definition = this.#definitionOf(label)
+
+    // The same tooltip as before: only the content can be different.
+    // The position is not a part of it: it changes when the definition is
+    // before the reference and is edited in the tooltip.
+    const drawn = [label, !!definition, view.editable].join(':')
+    if (drawn === this.#drawn) {
+      if (definition) this.#syncInner(definition)
+      return
+    }
+    this.#drawn = drawn
+    this.#inner?.destroy()
+    this.#inner = null
 
     const preview = document.createElement('div')
     preview.className = 'footnote-preview'
     if (definition) {
-      const { schema } = view.state
-      const nodes = DOMSerializer.nodesFromSchema(schema)
-      for (const name of imageNames)
-        if (nodes[name]) nodes[name] = imagePlaceholder
-      preview.appendChild(
-        new DOMSerializer(
-          nodes,
-          DOMSerializer.marksFromSchema(schema)
-        ).serializeFragment(definition.node.content)
-      )
+      this.#inner = this.#createInner(preview, label, definition)
     } else {
       preview.classList.add('footnote-missing')
       preview.textContent = locale['footnote.missing']
@@ -165,9 +294,11 @@ class FootnoteTooltipView implements PluginView {
 
     const actions = document.createElement('div')
     actions.className = 'footnote-actions'
-    const run = (action: () => void) => () => {
+    const run = (action: (at: number | null) => void) => () => {
+      // The position of the reference now, before the tooltip forgets it.
+      const at = this.#posOf(this.#reference)
       this.#hide()
-      action()
+      action(at)
       view.focus()
     }
     if (definition) {
@@ -192,11 +323,11 @@ class FootnoteTooltipView implements PluginView {
         iconButton(
           removeIcon,
           locale['footnote.removeReference'],
-          run(() => {
+          run((at) => {
             // The document can change while the tooltip is shown.
-            const node = this.#referenceAt(pos)
-            if (node)
-              view.dispatch(view.state.tr.delete(pos, pos + node.nodeSize))
+            const node = this.#referenceAt(at)
+            if (node && at != null)
+              view.dispatch(view.state.tr.delete(at, at + node.nodeSize))
           })
         )
       )
@@ -214,17 +345,22 @@ class FootnoteTooltipView implements PluginView {
       // The pointer can have left a reference a moment before.
       this.#keep()
       this.#pinned = true
+      const dom = view.nodeDOM(selection.from)
+      this.#reference = dom instanceof Element ? dom : null
       this.#show(selection.from)
       return
     }
 
-    if (this.#pinned) return this.#hide()
-    if (!this.#hovered) return
-    // The tooltip of a hovered reference: draw it again, because its
-    // definition and its position can be different now. The position
-    // comes from its DOM, which the editor keeps while the reference is
+    // The tooltip of a reference that was selected stays while the
+    // footnote is edited in it.
+    if (this.#pinned && !this.#inner?.hasFocus()) return this.#hide()
+    this.#pinned = false
+    if (!this.#reference) return
+    // Draw the tooltip again, because the definition and the position of
+    // the reference can be different now. The position comes from the
+    // DOM of the reference, which the editor keeps while the reference is
     // in the document.
-    const at = this.#posOf(this.#hovered)
+    const at = this.#posOf(this.#reference)
     if (at == null) this.#hide()
     else this.#show(at)
   }
@@ -233,16 +369,22 @@ class FootnoteTooltipView implements PluginView {
     this.#keep()
     this.#view.dom.removeEventListener('mouseover', this.#onMouseOver)
     this.#view.dom.removeEventListener('mouseout', this.#onMouseOut)
+    this.#inner?.destroy()
     this.#provider.destroy()
     this.#content.remove()
   }
 }
 
 /// A tooltip on a footnote reference. It is shown when the pointer is on
-/// the reference and when the reference is selected. It shows the content
-/// of the definition, and has a button to go to the definition and a
-/// button to remove the reference. For a reference without a definition,
-/// it has a button to add the definition.
+/// the reference and when the reference is selected. It has a small
+/// editor with the content of the definition, a button to go to the
+/// definition and a button to remove the reference. For a reference
+/// without a definition, it has a button to add the definition.
+///
+/// The editor in the tooltip changes the definition in the document, and
+/// a change of the definition shows in the tooltip. It has the keys for
+/// bold, italic, inline code, undo and redo. Other formats are made at
+/// the definition in the document.
 export const footnoteTooltip = $prose(
   (ctx) =>
     new Plugin({
