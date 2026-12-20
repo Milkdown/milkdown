@@ -353,15 +353,15 @@ Footnotes are a part of the GFM support of Crepe. They have no feature flag. To 
 - Type `text[^1]` to make a reference. The editor adds an empty definition when the label has none.
 - Type `[^1]: ` at the start of a paragraph to make a definition.
 - Use the footnote item of the toolbar or of the top bar, or `Mod-Alt-f`, to insert a footnote after the selection.
-- To add one more reference to a footnote, put the cursor in the text, and use the button on the definition of the footnote. The label of the footnote is not necessary.
+- To add one more reference to a footnote, put the cursor in the text, and use the button on the definition of the footnote. Or type its label: `text[^1]`.
 
-A reference shows the number of its footnote, in the order of the first references. The label stays as it is in markdown.
+A reference and a definition show the label of the footnote, as it is in markdown. The editor does not change a label. So the numbers in the text are not always in order, for example after a footnote is inserted before another one.
 
 A reference has a tooltip, on hover and when it is selected. The tooltip has an editor with the text of the footnote, a button to go to the definition and a button to remove the reference. The editor has the keys for bold, italic, inline code, undo and redo. Make other formats at the definition. `Mod-Alt-ArrowDown` goes from a reference to its definition, and `Mod-Alt-ArrowUp` goes back.
 
 The editor removes no footnote on its own:
 
-- A reference without a definition shows `?`. Its tooltip has a button to add the definition. Markdown has no such reference: it is text when the markdown is read again.
+- A reference without a definition shows `?` after its label. Its tooltip has a button to add the definition. Markdown has no such reference: it is text when the markdown is read again.
 - A definition without a reference is dimmed and has a button to remove it.
 
 Pasted footnotes do not mix with the footnotes of the document: a pasted footnote whose label is taken gets a free label.
