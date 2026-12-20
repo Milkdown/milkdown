@@ -1,5 +1,41 @@
 # @milkdown/kit
 
+## 7.26.1
+
+### Patch Changes
+
+- 496f7f9: Milkdown patch version release.
+
+  ## Fix
+  - fix(plugin-diff): settle the trailing empty paragraph when the diff is computed (#2682)
+  - fix(plugin-clipboard): preserve marks when copying a single text node (#2676)
+  - fix(crepe): guard top bar link item on LinkTooltip feature (#2679)
+  - fix(crepe): guard toolbar link item on LinkTooltip feature (#2675)
+
+- Updated dependencies [496f7f9]
+  - @milkdown/components@7.26.1
+  - @milkdown/core@7.26.1
+  - @milkdown/ctx@7.26.1
+  - @milkdown/exception@7.26.1
+  - @milkdown/plugin-block@7.26.1
+  - @milkdown/plugin-clipboard@7.26.1
+  - @milkdown/plugin-cursor@7.26.1
+  - @milkdown/plugin-diff@7.26.1
+  - @milkdown/plugin-history@7.26.1
+  - @milkdown/plugin-indent@7.26.1
+  - @milkdown/plugin-listener@7.26.1
+  - @milkdown/plugin-mdx@7.26.1
+  - @milkdown/plugin-slash@7.26.1
+  - @milkdown/plugin-streaming@7.26.1
+  - @milkdown/plugin-tooltip@7.26.1
+  - @milkdown/plugin-trailing@7.26.1
+  - @milkdown/plugin-upload@7.26.1
+  - @milkdown/preset-commonmark@7.26.1
+  - @milkdown/preset-gfm@7.26.1
+  - @milkdown/prose@7.26.1
+  - @milkdown/transformer@7.26.1
+  - @milkdown/utils@7.26.1
+
 ## 7.26.0
 
 ### Minor Changes

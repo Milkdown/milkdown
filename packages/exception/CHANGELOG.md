@@ -1,5 +1,17 @@
 # @milkdown/exception
 
+## 7.26.1
+
+### Patch Changes
+
+- 496f7f9: Milkdown patch version release.
+
+  ## Fix
+  - fix(plugin-diff): settle the trailing empty paragraph when the diff is computed (#2682)
+  - fix(plugin-clipboard): preserve marks when copying a single text node (#2676)
+  - fix(crepe): guard top bar link item on LinkTooltip feature (#2679)
+  - fix(crepe): guard toolbar link item on LinkTooltip feature (#2675)
+
 ## 7.26.0
 
 ### Minor Changes
