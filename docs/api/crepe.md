@@ -353,7 +353,6 @@ Footnotes are a part of the GFM support of Crepe. They have no feature flag. To 
 - Type `text[^1]` to make a reference. The editor adds an empty definition when the label has none.
 - Type `[^1]: ` at the start of a paragraph to make a definition.
 - Use the footnote item of the toolbar or of the top bar, or `Mod-Alt-f`, to insert a footnote after the selection.
-- To add one more reference to a footnote, put the cursor in the text, and use the button on the definition of the footnote. Or type its label: `text[^1]`.
 
 A reference and a definition show the label of the footnote, as it is in markdown. The editor does not change a label. So the numbers in the text are not always in order, for example after a footnote is inserted before another one.
 
