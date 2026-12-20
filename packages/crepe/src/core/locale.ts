@@ -64,6 +64,7 @@ export const defaultLocale = Object.freeze({
   'footnote.removeDefinition': 'Remove unused footnote',
   'footnote.missing': 'This footnote has no text',
   'footnote.content': 'Footnote text',
+  'footnote.menu': 'Footnotes',
 
   'image.upload': 'Upload',
   'image.uploadFile': 'Upload file',

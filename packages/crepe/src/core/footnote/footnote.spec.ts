@@ -468,3 +468,103 @@ describe('footnote definition buttons', () => {
     expect(unused!.classList.contains('footnote-active')).toBe(false)
   })
 })
+
+describe('footnote menu', () => {
+  async function open(text: string) {
+    const context = await setup()
+    const { view, root } = context
+    const menu = () =>
+      root.querySelector<HTMLElement>('.milkdown-footnote-menu')
+    const options = () =>
+      [...(menu()?.querySelectorAll('li') ?? [])].map((option) => [
+        option.querySelector('.footnote-menu-label')?.textContent,
+        option.querySelector('.footnote-menu-text')?.textContent,
+        option.getAttribute('aria-selected'),
+      ])
+    const press = (key: string) =>
+      view.someProp('handleKeyDown', (f) =>
+        f(view, new KeyboardEvent('keydown', { key }))
+      ) ?? false
+    const type = (value: string) =>
+      view.dispatch(view.state.tr.insertText(value))
+    // After `a` and the first reference.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3))
+    )
+    if (text) type(text)
+    return { ...context, menu, options, press, type }
+  }
+
+  test('opens with the footnotes when `[^` is typed', async () => {
+    const { menu, options } = await open(' x[^')
+
+    expect(menu()?.dataset.show).toBe('true')
+    expect(options()).toEqual([
+      ['1', 'first note', 'true'],
+      ['2', 'second', 'false'],
+      ['3', 'unused', 'false'],
+    ])
+  })
+
+  test('filters by the label and by the content', async () => {
+    const { menu, options, type } = await open(' x[^')
+    type('sec')
+    expect(options()).toEqual([['2', 'second', 'true']])
+
+    type('x')
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('adds a reference to the chosen footnote', async () => {
+    const { crepe, menu, press } = await open(' x[^')
+    expect(press('ArrowDown')).toBe(true)
+    expect(press('ArrowDown')).toBe(true)
+    expect(press('Enter')).toBe(true)
+
+    expect(crepe.getMarkdown()).toContain('a[^1] x[^3] b[^2]')
+    expect(menu()?.dataset.show).toBe('false')
+    // No definition is added.
+    expect(crepe.getMarkdown().match(/^\[\^3\]:/gm)).toHaveLength(1)
+  })
+
+  test('adds a reference on a click', async () => {
+    const { crepe, menu } = await open(' x[^')
+    menu()?.querySelectorAll('li')[1]?.click()
+
+    expect(crepe.getMarkdown()).toContain('a[^1] x[^2] b[^2]')
+  })
+
+  test('stays closed after Escape', async () => {
+    const { menu, press, type } = await open(' x[^')
+    expect(press('Escape')).toBe(true)
+    expect(menu()?.dataset.show).toBe('false')
+
+    type('1')
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('leaves the keys to the editor when it is closed', async () => {
+    const { crepe, press } = await open(' x[^')
+    press('Escape')
+    // Enter splits the paragraph. It does not add a reference.
+    press('Enter')
+
+    expect(crepe.getMarkdown()).toContain('a[^1] x\\[^\n\n&#x20;b[^2]')
+  })
+
+  test('does not open at the start of a text block', async () => {
+    const { view, menu, type } = await open('')
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+    )
+    type('[^')
+
+    expect(menu()?.dataset.show).not.toBe('true')
+  })
+
+  test('is not there when the footnote format is excluded', async () => {
+    const { root } = await setup({ exclude: ['Footnote'] })
+
+    expect(root.querySelector('.milkdown-footnote-menu')).toBeNull()
+  })
+})
