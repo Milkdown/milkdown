@@ -14,6 +14,7 @@ import {
   goToPrevTableCellCommand,
   insertFootnoteCommand,
   removeUnreferencedFootnotesCommand,
+  renumberFootnotesCommand,
   insertTableCommand,
   moveColCommand,
   moveRowCommand,
@@ -51,4 +52,5 @@ export const commands = [
   goToFootnoteReferenceCommand,
   addFootnoteDefinitionCommand,
   removeUnreferencedFootnotesCommand,
+  renumberFootnotesCommand,
 ]

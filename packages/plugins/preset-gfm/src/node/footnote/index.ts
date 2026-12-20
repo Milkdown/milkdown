@@ -1,5 +1,6 @@
 export * from './command'
 export * from './definition'
 export * from './input'
+export * from './paste'
 export * from './reference'
 export { footnoteKey } from './utils'

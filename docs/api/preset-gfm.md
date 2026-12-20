@@ -136,6 +136,7 @@ A task is a list item with the `checked` attribute set to `true` or
 @footnoteReferenceInputRule
 @footnoteDefinitionInputRule
 @footnoteKeymap
+@footnotePasteRule
 
 ## Commands
 
@@ -144,6 +145,7 @@ A task is a list item with the `checked` attribute set to `true` or
 @goToFootnoteReferenceCommand
 @addFootnoteDefinitionCommand
 @removeUnreferencedFootnotesCommand
+@renumberFootnotesCommand
 
 ## Prosemirror Plugins
 

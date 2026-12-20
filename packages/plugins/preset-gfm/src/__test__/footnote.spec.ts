@@ -1,8 +1,9 @@
 import type { Editor } from '@milkdown/core'
 import type { EditorView } from '@milkdown/prose/view'
 
-import { commandsCtx, editorViewCtx } from '@milkdown/core'
+import { commandsCtx, editorViewCtx, parserCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
+import { Slice } from '@milkdown/prose/model'
 import { TextSelection } from '@milkdown/prose/state'
 import { getMarkdown, withoutGroups } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +17,7 @@ import {
   prosePlugins,
   remarkPlugins,
   removeUnreferencedFootnotesCommand,
+  renumberFootnotesCommand,
   schema,
 } from '..'
 import { roundTrip, withEditor } from './test-utils'
@@ -645,6 +647,97 @@ describe('footnote repair commands', () => {
       editor.ctx.get(commandsCtx).call(removeUnreferencedFootnotesCommand.key)
 
       expect(shape(view)).toEqual(['paragraph'])
+    }))
+})
+
+describe('renumberFootnotesCommand', () => {
+  it('sets each label to the number of its footnote', () =>
+    withEditor(
+      'x[^b] y[^a] z[^b]\n\n[^a]: first\n\n[^b]: second\n\n[^c]: third\n',
+      (editor) => {
+        const commands = editor.ctx.get(commandsCtx)
+
+        expect(commands.call(renumberFootnotesCommand.key)).toBe(true)
+        expect(editor.action(getMarkdown())).toBe(
+          'x[^1] y[^2] z[^1]\n\n[^2]: first\n\n[^1]: second\n\n[^3]: third\n'
+        )
+        expect(commands.call(renumberFootnotesCommand.key)).toBe(false)
+      }
+    ))
+
+  it('keeps two footnotes apart when their labels change places', () =>
+    withEditor('x[^2] y[^1]\n\n[^1]: one\n\n[^2]: two\n', (editor) => {
+      editor.ctx.get(commandsCtx).call(renumberFootnotesCommand.key)
+
+      expect(editor.action(getMarkdown())).toBe(
+        'x[^1] y[^2]\n\n[^2]: one\n\n[^1]: two\n'
+      )
+    }))
+})
+
+describe('footnote paste rule', () => {
+  // Paste `markdown` at the end of the document, through the paste rules.
+  function paste(editor: Editor, markdown: string) {
+    const view = viewOf(editor)
+    const pasted = editor.ctx.get(parserCtx)(markdown)
+    let slice = new Slice(pasted.content, 0, 0)
+    view.someProp('transformPasted', (f) => {
+      slice = f(slice, view, false)
+    })
+    const end = view.state.doc.content.size
+    view.dispatch(view.state.tr.replace(end, end, slice))
+  }
+
+  const doc = 'a[^1] b[^note]\n\n[^1]: one\n\n[^note]: text\n'
+
+  it('gives a pasted footnote a label that is not taken', () =>
+    withEditor(doc, (editor) => {
+      paste(editor, 'c[^1] d[^note]\n\n[^1]: other\n\n[^note]: other text\n')
+
+      expect(editor.action(getMarkdown())).toBe(
+        [
+          'a[^1] b[^note]',
+          '[^1]: one',
+          '[^note]: text',
+          'c[^2] d[^note-2]',
+          '[^2]: other',
+          '[^note-2]: other text',
+        ].join('\n\n') + '\n'
+      )
+    }))
+
+  it('leaves out a pasted definition that the document has', () =>
+    withEditor(doc, (editor) => {
+      paste(editor, 'c[^1]\n\n[^1]: one\n')
+
+      expect(shape(viewOf(editor))).toEqual([
+        'paragraph',
+        'def:1:one',
+        'def:note:text',
+        'paragraph',
+      ])
+      expect(references(viewOf(editor))).toEqual(['1', 'note', '1'])
+    }))
+
+  it('keeps a pasted footnote whose label is free', () =>
+    withEditor(doc, (editor) => {
+      paste(editor, 'c[^3]\n\n[^3]: three\n')
+
+      expect(references(viewOf(editor))).toEqual(['1', 'note', '3'])
+      expect(shape(viewOf(editor)).at(-1)).toBe('def:3:three')
+    }))
+
+  it('keeps a pasted reference without a pasted definition', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // The first paragraph, as it is after a cut.
+      const slice = view.state.doc.slice(0, view.state.doc.child(0).nodeSize)
+      let pasted = slice
+      view.someProp('transformPasted', (f) => {
+        pasted = f(pasted, view, false)
+      })
+
+      expect(pasted.eq(slice)).toBe(true)
     }))
 })
 

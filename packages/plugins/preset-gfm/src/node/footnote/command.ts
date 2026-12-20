@@ -331,3 +331,62 @@ withMeta(removeUnreferencedFootnotesCommand, {
   displayName: 'Command<removeUnreferencedFootnotesCommand>',
   group: 'Footnote',
 })
+
+/// A command that sets the label of each footnote to its number, so that
+/// the markdown has the labels `1`, `2`, `3` in the order of the first
+/// references. Run it before a save, for a host that wants this form.
+///
+/// - A footnote with a reference and a definition gets its number.
+/// - A definition without a reference, and then a reference without a
+///   definition, get the numbers after those, in document order.
+///
+/// The command does nothing, and returns `false`, when every label is its
+/// number already.
+export const renumberFootnotesCommand = $command(
+  'RenumberFootnotes',
+  (ctx) => () => (state, dispatch) => {
+    const referenceType = footnoteReferenceSchema.type(ctx)
+    const definitionType = footnoteDefinitionSchema.type(ctx)
+
+    const references: { pos: number; key: string; label: string }[] = []
+    const definitions: { pos: number; key: string; label: string }[] = []
+    state.doc.descendants((node, pos) => {
+      const found =
+        node.type === referenceType
+          ? references
+          : node.type === definitionType
+            ? definitions
+            : null
+      const label = String(node.attrs.label)
+      found?.push({ pos, key: footnoteKey(label), label })
+    })
+
+    const defined = new Set(definitions.map(({ key }) => key))
+    const labels = new Map<string, string>()
+    const take = (key: string) => {
+      if (!labels.has(key)) labels.set(key, String(labels.size + 1))
+    }
+    for (const { key } of references) if (defined.has(key)) take(key)
+    for (const { key } of definitions) take(key)
+    for (const { key } of references) take(key)
+
+    const changes = [...references, ...definitions].filter(
+      ({ key, label }) => labels.get(key) !== label
+    )
+    if (changes.length === 0) return false
+
+    if (dispatch) {
+      const tr = state.tr
+      // An attribute does not move a position.
+      for (const { pos, key } of changes)
+        tr.setNodeAttribute(pos, 'label', labels.get(key))
+      dispatch(tr)
+    }
+    return true
+  }
+)
+
+withMeta(renumberFootnotesCommand, {
+  displayName: 'Command<renumberFootnotesCommand>',
+  group: 'Footnote',
+})
