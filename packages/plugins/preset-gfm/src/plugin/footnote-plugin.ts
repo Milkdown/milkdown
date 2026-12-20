@@ -1,4 +1,4 @@
-import type { Node, NodeType } from '@milkdown/prose/model'
+import type { Node, NodeType, Schema } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 
 import { Plugin, PluginKey } from '@milkdown/prose/state'
@@ -30,8 +30,8 @@ const footnoteKeyOf = new PluginKey<PluginState>('MILKDOWN_FOOTNOTE')
 
 function build(
   doc: Node,
-  referenceType: NodeType,
-  definitionType: NodeType
+  referenceType: NodeType | undefined,
+  definitionType: NodeType | undefined
 ): PluginState {
   const references: { key: string; pos: number; size: number }[] = []
   const definitions: { key: string; pos: number; size: number }[] = []
@@ -96,19 +96,23 @@ export function getFootnoteState(
 ///   reference.
 ///
 /// Read the same data with [getFootnoteState](#getfootnotestate).
-export const footnotePlugin = $prose((ctx) => {
-  const init = (doc: Node) =>
+export const footnotePlugin = $prose(() => {
+  // The schema can be without the footnote nodes: the preset is made of
+  // parts, and an editor can use this plugin without them. The plugin
+  // then finds nothing.
+  const init = (doc: Node, schema: Schema) =>
     build(
       doc,
-      footnoteReferenceSchema.type(ctx),
-      footnoteDefinitionSchema.type(ctx)
+      schema.nodes[footnoteReferenceSchema.id],
+      schema.nodes[footnoteDefinitionSchema.id]
     )
 
   return new Plugin<PluginState>({
     key: footnoteKeyOf,
     state: {
-      init: (_config, state) => init(state.doc),
-      apply: (tr, value) => (tr.docChanged ? init(tr.doc) : value),
+      init: (_config, state) => init(state.doc, state.schema),
+      apply: (tr, value, _oldState, state) =>
+        tr.docChanged ? init(tr.doc, state.schema) : value,
     },
     props: {
       decorations: (state) => footnoteKeyOf.getState(state)?.decorations,

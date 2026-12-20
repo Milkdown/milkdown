@@ -2,11 +2,18 @@ import type { Editor } from '@milkdown/core'
 import type { EditorView } from '@milkdown/prose/view'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
+import { commonmark } from '@milkdown/preset-commonmark'
 import { TextSelection } from '@milkdown/prose/state'
-import { getMarkdown } from '@milkdown/utils'
+import { getMarkdown, withoutGroups } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
-import { getFootnoteState, insertFootnoteCommand } from '..'
+import {
+  getFootnoteState,
+  insertFootnoteCommand,
+  prosePlugins,
+  remarkPlugins,
+  schema,
+} from '..'
 import { roundTrip, withEditor } from './test-utils'
 
 const viewOf = (editor: Editor) => editor.ctx.get(editorViewCtx)
@@ -135,6 +142,56 @@ describe('footnote reference input rule', () => {
   )
 })
 
+describe('footnote labels', () => {
+  it('can have a caret', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, '[^a^b]')
+
+      expect(references(view)).toEqual(['a^b'])
+      expect(editor.action(getMarkdown())).toBe(
+        'Hello[^a^b]\n\n[^a^b]: <br />\n'
+      )
+    }))
+
+  it('are the same when markdown reads them as the same', () =>
+    withEditor('x[^SS]\n\n[^ß]: note\n', (editor) => {
+      const view = viewOf(editor)
+      const state = getFootnoteState(view.state)!
+
+      expect(references(view)).toHaveLength(1)
+      expect([...state.orphans]).toEqual([])
+      expect([...state.unreferenced]).toEqual([])
+    }))
+})
+
+describe('footnote input rules in inline code', () => {
+  it('makes no reference when the label is in inline code', () =>
+    withEditor('Hello `[^1X`', (editor) => {
+      const view = viewOf(editor)
+      // In the code, before the `X`. The text before the match is not
+      // code.
+      const pos = view.state.doc.child(0).content.size
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+      )
+      type(view, ']')
+
+      expect(references(view)).toEqual([])
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+
+  it('makes no definition from inline code', () =>
+    withEditor('`[^1]:`', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, ' ')
+
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+})
+
 describe('footnote definition input rule', () => {
   it('wraps the text block in a definition', () =>
     withEditor('', (editor) => {
@@ -256,6 +313,45 @@ describe('insertFootnoteCommand', () => {
       expect(view.state.selection.$from.parent.type.name).toBe('paragraph')
     }))
 
+  it('does nothing for a label that markdown cannot read again', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+
+      expect(insert(editor, 'a b')).toBe(false)
+      expect(insert(editor, 'a]b')).toBe(false)
+      expect(shape(view)).toEqual(['paragraph'])
+      expect(insert(editor, 'a^b')).toBe(true)
+      expect(references(view)).toEqual(['a^b'])
+    }))
+
+  it('makes new labels after a number that is too large for Number', () =>
+    withEditor(
+      'a[^9007199254740991]\n\n[^9007199254740991]: note\n',
+      (editor) => {
+        const view = viewOf(editor)
+        cursorToEndOf(view, 0)
+        insert(editor)
+        cursorToEndOf(view, 0)
+        insert(editor)
+
+        expect(references(view)).toEqual([
+          '9007199254740991',
+          '9007199254740992',
+          '9007199254740993',
+        ])
+      }
+    ))
+
+  it('makes the next label after a number that ends in 9', () =>
+    withEditor('a[^099]\n\n[^099]: note\n', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      insert(editor)
+
+      expect(references(view)).toContain('100')
+    }))
+
   it('does nothing in a code block', () =>
     withEditor('```\ncode\n```\n', (editor) => {
       const view = viewOf(editor)
@@ -317,6 +413,26 @@ describe('footnote plugin', () => {
         view.dom.querySelector('sup')?.getAttribute('data-footnote-orphan')
       ).toBe('true')
     }))
+})
+
+describe('the plugins of the preset without the footnote nodes', () => {
+  it('make an editor', () =>
+    withEditor(
+      'Hello',
+      (editor) => {
+        const view = viewOf(editor)
+
+        expect(view.state.schema.nodes['footnote_reference']).toBeUndefined()
+        expect(getFootnoteState(view.state)).toEqual({
+          orphans: new Set(),
+          unreferenced: new Set(),
+        })
+      },
+      commonmark,
+      withoutGroups(schema, 'Footnote'),
+      prosePlugins,
+      remarkPlugins
+    ))
 })
 
 describe('a reference without a definition', () => {

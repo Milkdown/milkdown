@@ -6,13 +6,29 @@ import type { Transaction } from '@milkdown/prose/state'
 const footnoteReferenceId = 'footnote_reference'
 
 /// The characters of a footnote label, as a part of a regular expression.
-/// A label has no whitespace and no bracket.
-export const footnoteLabelPattern = '[^\\s[\\]^]+'
+/// A label has no whitespace and no bracket. U+FFFC is the text of an
+/// inline node without content, so it is not a part of a label.
+export const footnoteLabelPattern = '[^\\s[\\]\\uFFFC]+'
+
+const footnoteLabel = new RegExp(`^${footnoteLabelPattern}$`)
+
+/// @internal
+/// Whether markdown can write `label` and read it again as the label of
+/// a footnote.
+export function isFootnoteLabel(label: unknown): label is string {
+  return typeof label === 'string' && footnoteLabel.test(label)
+}
 
 /// The key that connects a reference to its definition. Markdown compares
 /// the labels without their case.
+///
+/// The key is in lower case. It goes through upper case first, as
+/// markdown does, so that `ß` and `SS` have the same key.
 export function footnoteKey(label: unknown): string {
-  return String(label ?? '').toLowerCase()
+  return String(label ?? '')
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
 }
 
 /// @internal
@@ -51,6 +67,32 @@ export function isEmptyFootnoteDefinition(node: Node): boolean {
 }
 
 /// @internal
+/// The number after the largest number in `labels`, or `1`. A label that
+/// is not a number is ignored.
+///
+/// The numbers are strings of digits, because a label can be a number
+/// that is too large for `Number`.
+export function nextNumericLabel(labels: Iterable<string>): string {
+  let max = '0'
+  for (const label of labels) {
+    if (!/^\d+$/.test(label)) continue
+    const value = label.replace(/^0+(?=\d)/, '')
+    if (
+      value.length > max.length ||
+      (value.length === max.length && value > max)
+    )
+      max = value
+  }
+
+  // Add one: the digits 9 at the end become 0, and the digit before them
+  // goes up.
+  const nines = /9*$/.exec(max)![0].length
+  const head = max.slice(0, max.length - nines)
+  const last = head.length > 0 ? Number(head[head.length - 1]) + 1 : 1
+  return head.slice(0, -1) + String(last) + '0'.repeat(nines)
+}
+
+/// @internal
 /// The first numeric label that no reference and no definition has: the
 /// largest numeric label plus one.
 export function nextFootnoteLabel(
@@ -58,15 +100,12 @@ export function nextFootnoteLabel(
   referenceType: NodeType,
   definitionType: NodeType
 ): string {
-  let max = 0
+  const labels: string[] = []
   doc.descendants((node) => {
-    if (node.type !== referenceType && node.type !== definitionType) return
-    const label = String(node.attrs.label)
-    if (!/^\d+$/.test(label)) return
-    const value = Number(label)
-    if (Number.isSafeInteger(value)) max = Math.max(max, value)
+    if (node.type === referenceType || node.type === definitionType)
+      labels.push(String(node.attrs.label))
   })
-  return String(max + 1)
+  return nextNumericLabel(labels)
 }
 
 /// @internal

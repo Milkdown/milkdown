@@ -7,6 +7,7 @@ import { footnoteReferenceSchema } from './reference'
 import {
   appendFootnoteDefinition,
   findFootnoteDefinitions,
+  isFootnoteLabel,
   nextFootnoteLabel,
 } from './utils'
 
@@ -22,8 +23,12 @@ import {
 /// - When the label has a definition, the cursor goes after the new
 ///   reference.
 ///
-/// The command does nothing, and returns `false`, when the selection is
-/// in a block that cannot have a reference, such as a code block.
+/// The command does nothing, and returns `false`:
+///
+/// - When the selection is in a block that cannot have a reference, such
+///   as a code block.
+/// - When the payload cannot be a label in markdown: a label has no
+///   whitespace and no bracket.
 export const insertFootnoteCommand = $command(
   'InsertFootnote',
   (ctx) => (label?: string) => (state, dispatch) => {
@@ -37,6 +42,7 @@ export const insertFootnoteCommand = $command(
       !$to.parent.canReplaceWith(index, index, referenceType)
     )
       return false
+    if (label && !isFootnoteLabel(label)) return false
 
     if (!dispatch) return true
 

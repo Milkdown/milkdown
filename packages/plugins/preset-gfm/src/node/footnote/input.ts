@@ -37,7 +37,6 @@ export const footnoteReferenceInputRule = $inputRule(
 
         const $start = state.doc.resolve(start)
         if ($start.parentOffset === 0) return null
-        if ($start.marks().some((mark) => mark.type.spec.code)) return null
 
         const referenceType = footnoteReferenceSchema.type(ctx)
         const definitionType = footnoteDefinitionSchema.type(ctx)
@@ -53,7 +52,8 @@ export const footnoteReferenceInputRule = $inputRule(
         if (findFootnoteDefinitions(tr.doc, definitionType, label).length === 0)
           appendFootnoteDefinition(tr, definitionType, label)
         return tr
-      }
+      },
+      { inCodeMark: false }
     )
 )
 
@@ -68,6 +68,8 @@ withMeta(footnoteReferenceInputRule, {
 ///
 /// An empty definition with the same label is removed, such as the one
 /// that `footnoteReferenceInputRule` adds.
+///
+/// The rule does not run in inline code.
 export const footnoteDefinitionInputRule = $inputRule(
   (ctx) =>
     new InputRule(
@@ -93,7 +95,8 @@ export const footnoteDefinitionInputRule = $inputRule(
           .forEach(({ node, pos }) => tr.delete(pos, pos + node.nodeSize))
 
         return tr
-      }
+      },
+      { inCodeMark: false }
     )
 )
 
