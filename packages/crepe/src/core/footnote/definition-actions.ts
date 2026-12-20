@@ -47,7 +47,7 @@ export const footnoteDefinitionActions = $prose((ctx) => {
             )
 
           const label = String(node.attrs.label)
-          const referenced = footnotes.numbers.has(key)
+          const referenced = !footnotes.unreferenced.has(key)
           decorations.push(
             Decoration.widget(
               pos + 1,
