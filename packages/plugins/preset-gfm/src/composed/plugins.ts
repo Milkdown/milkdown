@@ -2,6 +2,7 @@ import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import {
   autoInsertSpanPlugin,
+  footnotePlugin,
   keepTableAlignPlugin,
   remarkGFMPlugin,
   tableEditingPlugin,
@@ -24,6 +25,7 @@ export const prosePlugins: readonly MilkdownPlugin[] = [
   keepTableAlignPlugin,
   autoInsertSpanPlugin,
   tableEditingPlugin,
+  footnotePlugin,
 ].flat()
 
 /// Every plugin of the preset that is not a node, a mark, an input rule,

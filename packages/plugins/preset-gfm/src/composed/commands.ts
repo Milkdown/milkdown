@@ -9,6 +9,7 @@ import {
   exitTable,
   goToNextTableCellCommand,
   goToPrevTableCellCommand,
+  insertFootnoteCommand,
   insertTableCommand,
   moveColCommand,
   moveRowCommand,
@@ -40,4 +41,6 @@ export const commands = [
   toggleStrikethroughCommand,
   toggleTaskListCommand,
   toggleTaskCheckedCommand,
+
+  insertFootnoteCommand,
 ]
