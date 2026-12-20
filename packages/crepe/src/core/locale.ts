@@ -57,6 +57,13 @@ export const defaultLocale = Object.freeze({
   'link.edit': 'Edit link',
   'link.remove': 'Remove link',
 
+  'footnote.goToDefinition': 'Go to footnote',
+  'footnote.goToReference': 'Back to text',
+  'footnote.addDefinition': 'Add footnote text',
+  'footnote.removeReference': 'Remove footnote',
+  'footnote.removeDefinition': 'Remove unused footnote',
+  'footnote.missing': 'This footnote has no text',
+
   'image.upload': 'Upload',
   'image.uploadFile': 'Upload file',
   'image.pasteLink': 'or paste link',

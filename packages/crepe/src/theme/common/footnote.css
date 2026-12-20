@@ -47,18 +47,60 @@
       }
     }
 
+    /* The buttons are placed against the content. */
     dd {
+      position: relative;
       flex: 1;
       min-width: 0;
       margin: 0;
+      padding-right: 32px;
     }
 
     /* A definition without a reference. */
     &[data-footnote-unreferenced] {
       dt,
-      dd > * {
+      dd > :not(.milkdown-footnote-actions) {
         opacity: 0.6;
       }
+    }
+
+    /* The buttons of a definition. A definition without a reference
+       shows its button at all times, because it is there to be removed. */
+    .milkdown-footnote-actions {
+      position: absolute;
+      top: 2px;
+      right: 0;
+      opacity: 0;
+      transition: opacity 0.2s;
+      font-size: 0;
+
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 3px;
+        line-height: 0;
+        cursor: pointer;
+        border-radius: 8px;
+        color: var(--crepe-color-outline);
+
+        &:hover {
+          background: var(--crepe-color-hover);
+        }
+
+        svg {
+          width: 18px;
+          height: 18px;
+        }
+      }
+    }
+
+    &:hover .milkdown-footnote-actions,
+    &.footnote-active .milkdown-footnote-actions,
+    &[data-footnote-unreferenced] .milkdown-footnote-actions {
+      opacity: 1;
     }
   }
 
@@ -69,5 +111,75 @@
     padding-top: 12px;
     border-top: 1px solid
       color-mix(in srgb, var(--crepe-color-outline), transparent 80%);
+  }
+
+  .milkdown-footnote-tooltip {
+    position: absolute;
+    z-index: var(--crepe-z-index-floating, 10);
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: min(360px, calc(100vw - 16px));
+    padding: 6px 6px 6px 12px;
+    background: var(--crepe-color-surface);
+    border-radius: 8px;
+    box-shadow: var(--crepe-shadow-1);
+
+    &[data-show='false'] {
+      display: none;
+    }
+
+    .footnote-preview {
+      flex: 1;
+      min-width: 120px;
+      max-height: 160px;
+      overflow: auto;
+      padding: 2px 0;
+      font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+      line-height: 20px;
+      color: var(--crepe-color-on-surface);
+
+      & > * {
+        margin: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+      }
+
+      & > * + * {
+        margin-top: 6px;
+      }
+
+      &.footnote-missing {
+        color: var(--crepe-color-error);
+      }
+    }
+
+    .footnote-actions {
+      display: flex;
+      flex-shrink: 0;
+      gap: 2px;
+
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 3px;
+        line-height: 0;
+        cursor: pointer;
+        border-radius: 8px;
+        color: var(--crepe-color-outline);
+
+        &:hover {
+          background: var(--crepe-color-hover);
+        }
+
+        svg {
+          width: 18px;
+          height: 18px;
+        }
+      }
+    }
   }
 }
