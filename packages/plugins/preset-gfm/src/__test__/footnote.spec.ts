@@ -245,6 +245,17 @@ describe('footnote definition input rule', () => {
 
       expect(shape(view)).toEqual(['paragraph', 'def:1:note'])
     }))
+
+  it('does not run on text that is not at the start of the block', () =>
+    // The rule sees the last 500 characters before the cursor. Here they
+    // are all of `[^label]:`, with text before them.
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, ` [^${'a'.repeat(496)}]: `)
+
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
 })
 
 describe('insertFootnoteCommand', () => {

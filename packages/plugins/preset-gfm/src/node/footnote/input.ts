@@ -78,6 +78,10 @@ export const footnoteDefinitionInputRule = $inputRule(
         const label = match[1]
         if (!label) return null
 
+        // The rule sees only the last characters before the cursor, so
+        // the start of its text is not always the start of the block.
+        if (state.doc.resolve(start).parentOffset !== 0) return null
+
         const definitionType = footnoteDefinitionSchema.type(ctx)
         const tr = state.tr.delete(start, end)
         const range = tr.doc.resolve(start).blockRange()
