@@ -108,8 +108,8 @@ describe('toolbar item labels', () => {
       const ctx = await ctxWithLatex()
       expect(itemByKey('footnote', undefined, ctx).label).toBe('Footnote')
       expect(
-        itemByKey('footnote', { footnoteLabel: 'Fußnote' }, ctx).label
-      ).toBe('Fußnote')
+        itemByKey('footnote', { footnoteLabel: 'Custom footnote' }, ctx).label
+      ).toBe('Custom footnote')
     })
 
     test('the footnote item inserts a footnote after the selection', async () => {

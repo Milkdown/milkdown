@@ -33,6 +33,9 @@
     dt {
       flex-shrink: 0;
       min-width: 28px;
+      /* A long label does not push the content out of the editor. */
+      max-width: 40%;
+      overflow-wrap: anywhere;
       padding: 4px 0;
       text-align: right;
       color: var(--crepe-color-primary);
