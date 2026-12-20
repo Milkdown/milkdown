@@ -1,7 +1,7 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
 
-import { commandsCtx } from '@milkdown/kit/core'
+import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { aiBuildContextError, aiProviderError } from '@milkdown/kit/exception'
 import { diffPluginKey } from '@milkdown/kit/plugin/diff'
 import {
@@ -143,12 +143,14 @@ async function runProvider(
     // Streaming is complete, so hand off to diff review when the config
     // asks for it. The ownership flag flips before the dispatch, so the
     // diff-actions panel reads `true` in the update cycle of the same
-    // transaction. A rejected dispatch reverts the flag, for example
-    // when host code already ended the streaming session. Otherwise the
+    // transaction. The flag reverts when no review starts. A rejected
+    // dispatch does this, for example when host code already ended the
+    // streaming session. An output with no change also does this,
+    // because plugin-diff does not start an empty review. Otherwise the
     // next diff review started by hand would count as AI-owned.
     // `clearActiveSession` keeps `diffOwnedByAI` on purpose, because the
     // panel clears it on the true to false edge of the diff, and that
-    // edge never fires when the dispatch never lands.
+    // edge never fires when no review starts.
     const config = ctx.get(aiProviderConfig.key)
     if (config.diffReviewOnEnd) {
       const cur = ctx.get(aiSessionCtx.key)
@@ -157,7 +159,10 @@ async function runProvider(
     const dispatched = commands.call(endStreamingCmd.key, {
       diffReview: config.diffReviewOnEnd,
     })
-    if (config.diffReviewOnEnd && !dispatched) {
+    const reviewStarted =
+      dispatched &&
+      !!diffPluginKey.getState(ctx.get(editorViewCtx).state)?.active
+    if (config.diffReviewOnEnd && !reviewStarted) {
       const cur = ctx.get(aiSessionCtx.key)
       ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: false })
     }
