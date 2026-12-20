@@ -8,15 +8,15 @@ import {
   commandsTimerCtx,
   createCmdKey,
 } from '@milkdown/core'
-import {
-  ambiguousCommandRun,
-  callCommandBeforeEditorView,
-} from '@milkdown/exception'
+import { callCommandBeforeEditorView } from '@milkdown/exception'
 
 import { addTimer } from './utils'
 
 /// @internal
 export type $Command<T> = MilkdownPlugin & {
+  /// @deprecated Use `callCommand(command.key, payload)` from
+  /// `@milkdown/utils`. `run` cannot select an editor when more than one
+  /// editor uses this plugin.
   run: (payload?: T) => boolean
   key: CmdKey<T>
 }
@@ -38,9 +38,9 @@ export type $Command<T> = MilkdownPlugin & {
 ///
 /// Additional property:
 /// - `key`: The key of the command.
-/// - `run`: The function to run the command. It runs the command in the only
-///   editor that uses this plugin. If more than one editor uses this plugin,
-///   it throws an error. Use `callCommand` to run the command in one editor.
+/// - `run`: Deprecated. The function to run the command. If more than one
+///   editor uses this plugin, it runs the command in the editor that loaded
+///   last. Use `callCommand` to run the command in a specified editor.
 ///
 /// You can use `callCommand` in `editor.action` to call the command.
 ///
@@ -124,12 +124,11 @@ export function $commandAsync<T, K extends string>(
 
 /// @internal
 /// The plugin object is shared by all editors that use it, so `run` cannot
-/// keep the ctx of one editor. It runs the command only when exactly one
-/// editor uses the plugin.
+/// keep the ctx of one editor. It runs the command in the live editor that
+/// loaded last.
 function createRun<T>(key: string, ctxs: Set<Ctx>) {
   return (payload?: T): boolean => {
-    if (ctxs.size > 1) throw ambiguousCommandRun(key, ctxs.size)
-    const [ctx] = ctxs
+    const ctx = [...ctxs].at(-1)
     if (!ctx) throw callCommandBeforeEditorView()
     return ctx.get(commandsCtx).call(key, payload)
   }

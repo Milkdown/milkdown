@@ -96,15 +96,15 @@ test('run throws when no editor uses the plugin', () => {
   }
 })
 
-test('run throws when more than one editor uses the plugin', async () => {
+test('run calls the command in the editor that loaded last', async () => {
   const { calls, commands } = makeCommands()
   await createEditor(commands)
-  await createEditor(commands)
+  const second = await createEditor(commands)
 
   for (const command of commands) {
-    expectErrorCode(() => command.run(), ErrorCode.ambiguousCommandRun)
+    expect(command.run()).toBe(true)
   }
-  expect(calls).toEqual([])
+  expect(calls).toEqual([second.ctx, second.ctx])
 })
 
 test('run uses the remaining editor after one editor is destroyed', async () => {
