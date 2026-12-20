@@ -153,6 +153,13 @@ export function callCommandBeforeEditorView() {
   )
 }
 
+export function ambiguousCommandRun(key: string, count: number) {
+  return new MilkdownError(
+    ErrorCode.ambiguousCommandRun,
+    `The "${key}" command is used by ${count} editors, so \`run\` cannot find the editor to run it in. Use \`editor.action(callCommand(command.key, payload))\` to run the command in one editor.`
+  )
+}
+
 export function missingRootElement() {
   return new MilkdownError(
     ErrorCode.missingRootElement,

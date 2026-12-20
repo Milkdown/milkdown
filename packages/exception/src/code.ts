@@ -14,6 +14,7 @@ export enum ErrorCode {
   missingNodeInSchema = 'missingNodeInSchema',
   missingMarkInSchema = 'missingMarkInSchema',
   lifecycleWaitTimeout = 'lifecycleWaitTimeout',
+  ambiguousCommandRun = 'ambiguousCommandRun',
 
   // collab plugin
   ctxNotBind = 'ctxNotBind',
