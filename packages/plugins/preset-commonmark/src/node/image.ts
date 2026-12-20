@@ -155,6 +155,10 @@ function isEscaped(text: string, pos: number): boolean {
   return slashes % 2 === 1
 }
 
+function unescapeAsciiPunctuation(text: string): string {
+  return text.replace(/\\([!-/:-@[-`{-~])/g, '$1')
+}
+
 function findAngleOpenParen(text: string, closeAngle: number): number {
   let openAngle = -1
   for (let i = closeAngle - 1; i >= 0; i--) {
@@ -192,19 +196,19 @@ function parseImageDestinationAndTitle(
       if (trimmed[i] === '<' || trimmed[i] === '\n') return null
     }
     if (close < 1) return null
-    const src = trimmed.slice(1, close).replace(/\\([!-/:-@[-`{-~])/g, '$1')
+    const src = unescapeAsciiPunctuation(trimmed.slice(1, close))
     const afterDestination = trimmed.slice(close + 1)
     const rest = afterDestination.trim()
     if (!rest) return { src, title: '' }
     if (!/^\s/.test(afterDestination)) return null
     const titleMatch = /^"((?:\\.|[^"\\])*)"$/.exec(rest)
     if (!titleMatch) return null
-    return { src, title: titleMatch[1]!.replace(/\\(["\\])/g, '$1') }
+    return { src, title: unescapeAsciiPunctuation(titleMatch[1]!) }
   }
 
   let srcPart = trimmed
   let title = ''
-  if (trimmed.endsWith('"')) {
+  if (trimmed.endsWith('"') && !isEscaped(trimmed, trimmed.length - 1)) {
     let openQuote = -1
     for (let i = trimmed.length - 2; i >= 0; i--) {
       if (trimmed[i] === '"' && !isEscaped(trimmed, i)) {
@@ -214,7 +218,7 @@ function parseImageDestinationAndTitle(
     }
     if (openQuote > 0 && /\s/.test(trimmed[openQuote - 1]!)) {
       srcPart = trimmed.slice(0, openQuote).trim()
-      title = trimmed.slice(openQuote + 1, -1).replace(/\\(["\\])/g, '$1')
+      title = unescapeAsciiPunctuation(trimmed.slice(openQuote + 1, -1))
     }
   }
 
@@ -229,7 +233,7 @@ function parseImageDestinationAndTitle(
     else if (srcPart[i] === ')' && --depth < 0) return null
   }
   if (depth !== 0) return null
-  return { src: srcPart.replace(/\\([()\\])/g, '$1'), title }
+  return { src: unescapeAsciiPunctuation(srcPart), title }
 }
 
 function parseTrailingImage(
@@ -296,9 +300,9 @@ function parseTrailingImage(
   )
   if (!dest) return null
 
-  const alt = text
-    .slice(openBracket + 1, openParen - 1)
-    .replace(/\\([[\]\\])/g, '$1')
+  const alt = unescapeAsciiPunctuation(
+    text.slice(openBracket + 1, openParen - 1)
+  )
   return { index: openBracket - 1, alt, src: dest.src, title: dest.title }
 }
 

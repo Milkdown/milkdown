@@ -220,15 +220,36 @@ describe('insertImageInputRule', () => {
     })
   })
 
-  it('unescapes ASCII punctuation and requires whitespace before title in angle destinations', async () => {
-    const escaped = await typeText('![a](<https://example.com/a\\(b\\).png>)')
+  it('unescapes ASCII punctuation consistently and rejects invalid title quotes', async () => {
+    const escaped = await typeText(
+      '![a\\!b](<https://example.com/a\\(b\\).png> "t\\!1")'
+    )
     expect(
       escaped.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
     ).toEqual({
       src: 'https://example.com/a(b).png',
-      alt: 'a',
-      title: '',
+      alt: 'a!b',
+      title: 't!1',
     })
+
+    const bareEscaped = await typeText(
+      '![a](https://example.com/a\\*b.png "hi\\!")'
+    )
+    expect(
+      bareEscaped.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
+    ).toEqual({
+      src: 'https://example.com/a*b.png',
+      alt: 'a',
+      title: 'hi!',
+    })
+
+    const escapedCloseQuote = await typeText(
+      '![a](https://example.com/a.png "foo\\")'
+    )
+    expect(
+      escapedCloseQuote.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild
+        ?.type.name
+    ).not.toBe('image')
 
     const noSpace = await typeText('![a](<https://example.com/a.png>"title")')
     expect(
