@@ -135,7 +135,11 @@ const cases: Record<CrepeFormat, Case> = {
     slash: ['table'],
     features: [CrepeFeature.Table],
   },
-  Footnote: { types: ['footnote_definition', 'footnote_reference'] },
+  Footnote: {
+    types: ['footnote_definition', 'footnote_reference'],
+    toolbar: ['footnote'],
+    topBar: ['footnote'],
+  },
 }
 
 const formats: readonly CrepeFormat[] = Object.keys(cases) as CrepeFormat[]
@@ -220,7 +224,14 @@ describe('the exclude option', () => {
   it('does not show a toolbar that has no item', async () => {
     const crepe = await createCrepe({
       defaultValue: 'some text',
-      exclude: ['Strong', 'Emphasis', 'Strikethrough', 'InlineCode', 'Link'],
+      exclude: [
+        'Strong',
+        'Emphasis',
+        'Strikethrough',
+        'InlineCode',
+        'Link',
+        'Footnote',
+      ],
       features: { [CrepeFeature.Latex]: false },
     })
     const view = crepe.editor.ctx.get(editorViewCtx)

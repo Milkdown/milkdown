@@ -1,0 +1,78 @@
+.milkdown {
+  /* The reference shows the number of the footnote, not its label. */
+  sup[data-type='footnote_reference'] {
+    font-size: 0;
+    cursor: default;
+
+    &::after {
+      font-size: 12px;
+      line-height: 1;
+      padding: 0 2px;
+      border-radius: 4px;
+      color: var(--crepe-color-primary);
+    }
+
+    &[data-footnote-number]::after {
+      content: attr(data-footnote-number);
+    }
+
+    &[data-footnote-orphan]::after {
+      content: '?';
+      color: var(--crepe-color-error);
+    }
+
+    &.ProseMirror-selectednode {
+      outline: none;
+
+      &::after {
+        background: var(--crepe-color-selected);
+      }
+    }
+  }
+
+  dl[data-type='footnote_definition'] {
+    position: relative;
+    margin: 4px 0;
+    padding-left: 40px;
+    font-size: 0.875em;
+
+    &::before {
+      position: absolute;
+      left: 0;
+      width: 28px;
+      padding: 4px 0;
+      text-align: right;
+      color: var(--crepe-color-primary);
+    }
+
+    &[data-footnote-number]::before {
+      content: attr(data-footnote-number) '.';
+    }
+
+    &[data-footnote-unreferenced] {
+      opacity: 0.6;
+
+      &::before {
+        content: '–';
+      }
+    }
+
+    /* The label is in markdown only. */
+    dt {
+      display: none;
+    }
+
+    dd {
+      margin: 0;
+    }
+  }
+
+  /* A line above the first definition of a group. */
+  :not(dl[data-type='footnote_definition'])
+    + dl[data-type='footnote_definition'] {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid
+      color-mix(in srgb, var(--crepe-color-outline), transparent 80%);
+  }
+}

@@ -104,6 +104,29 @@ describe('toolbar item labels', () => {
       )
     })
 
+    test('the footnote item is labelled, and overridable', async () => {
+      const ctx = await ctxWithLatex()
+      expect(itemByKey('footnote', undefined, ctx).label).toBe('Footnote')
+      expect(
+        itemByKey('footnote', { footnoteLabel: 'Fußnote' }, ctx).label
+      ).toBe('Fußnote')
+    })
+
+    test('the footnote item inserts a footnote after the selection', async () => {
+      const crepe = createCrepe({ defaultValue: 'Hello world' })
+      await crepe.create()
+      const { ctx } = crepe.editor
+      const view = ctx.get(editorViewCtx)
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 6))
+      )
+      itemsOf(undefined, ctx)
+        .find((item) => item.key === 'footnote')
+        ?.onRun?.(ctx)
+
+      expect(crepe.getMarkdown()).toBe('Hello[^1] world\n\n[^1]: <br />\n')
+    })
+
     test('the ai item is labelled, and overridable', async () => {
       const ctx = await ctxWithAI()
       expect(itemByKey('ai', undefined, ctx).label).toBe('Ask AI')
