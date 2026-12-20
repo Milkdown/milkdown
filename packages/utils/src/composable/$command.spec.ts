@@ -1,9 +1,9 @@
 import type { Ctx } from '@milkdown/ctx'
 
 import { Editor } from '@milkdown/core'
-import { ErrorCode, MilkdownError } from '@milkdown/exception'
 import { expect, test } from 'vitest'
 
+import { callCommand } from '../macro'
 import { $command, $commandAsync } from './$command'
 import { $nodeSchema } from './composed/$node-schema'
 
@@ -74,121 +74,33 @@ function createEditor(plugins: ReturnType<typeof makeCommands>['commands']) {
     .create()
 }
 
-function expectErrorCode(fn: () => unknown, code: ErrorCode) {
-  try {
-    fn()
-  } catch (error) {
-    expect(error).toBeInstanceOf(MilkdownError)
-    expect((error as MilkdownError).code).toBe(code)
-    return
+test('the key is set before an editor loads the plugin', () => {
+  const { commands } = makeCommands()
+  for (const command of commands) {
+    expect(command.key.name).toBe(
+      command === commands[0] ? 'SyncCommand' : 'AsyncCommand'
+    )
   }
-  throw new Error(`Expected error with code ${code}`)
-}
+})
 
-test('run calls the command in the only editor', async () => {
+test('an editor loads the plugin and calls the command', async () => {
   const { calls, commands } = makeCommands()
   const editor = await createEditor(commands)
 
   for (const command of commands) {
-    expect(command.run()).toBe(true)
+    expect(editor.action(callCommand(command.key))).toBe(true)
   }
   expect(calls).toEqual([editor.ctx, editor.ctx])
 })
 
-test('run throws when no editor uses the plugin', () => {
-  const { commands } = makeCommands()
-  for (const command of commands) {
-    expectErrorCode(() => command.run(), ErrorCode.callCommandBeforeEditorView)
-  }
-})
-
-test('run calls the command in the editor that loaded last', async () => {
-  const { calls, commands } = makeCommands()
-  await createEditor(commands)
-  const second = await createEditor(commands)
-
-  for (const command of commands) {
-    expect(command.run()).toBe(true)
-  }
-  expect(calls).toEqual([second.ctx, second.ctx])
-})
-
-test('run uses the remaining editor after one editor is destroyed', async () => {
+test('each editor calls the command in its own ctx', async () => {
   const { calls, commands } = makeCommands()
   const first = await createEditor(commands)
   const second = await createEditor(commands)
 
-  await second.destroy()
-
   for (const command of commands) {
-    expect(command.run()).toBe(true)
+    expect(first.action(callCommand(command.key))).toBe(true)
+    expect(second.action(callCommand(command.key))).toBe(true)
   }
-  expect(calls).toEqual([first.ctx, first.ctx])
-
-  await first.destroy()
-
-  for (const command of commands) {
-    expectErrorCode(() => command.run(), ErrorCode.callCommandBeforeEditorView)
-  }
-})
-
-test('run calls the command in an editor that loaded again', async () => {
-  const { calls, commands } = makeCommands()
-  const first = await createEditor(commands)
-  const second = await createEditor(commands)
-
-  await first.destroy()
-  await first.create()
-
-  for (const command of commands) {
-    expect(command.run()).toBe(true)
-  }
-  expect(calls).toEqual([first.ctx, first.ctx])
-
-  await first.destroy()
-
-  for (const command of commands) {
-    expect(command.run()).toBe(true)
-  }
-  expect(calls.slice(2)).toEqual([second.ctx, second.ctx])
-})
-
-test('run calls the command in an editor that loaded again after a second use', async () => {
-  const { calls, commands } = makeCommands()
-  const first = await createEditor(commands)
-  await createEditor(commands)
-
-  // A second `use` of a loaded plugin drops its cleanup, so the ctx of the
-  // first editor stays in the plugin when the editor is destroyed.
-  first.use([...commands])
-  await first.destroy()
-  await first.create()
-
-  for (const command of commands) {
-    expect(command.run()).toBe(true)
-  }
-  expect(calls).toEqual([first.ctx, first.ctx])
-})
-
-test('run does not use an editor that is destroyed after a second use', async () => {
-  const { calls, commands } = makeCommands()
-  const first = await createEditor(commands)
-  const second = await createEditor(commands)
-
-  // The second `use` drops the cleanup, so the destroy does not remove the
-  // ctx of the second editor from the plugin.
-  second.use([...commands])
-  await second.destroy()
-
-  for (const command of commands) {
-    expect(command.run()).toBe(true)
-  }
-  expect(calls).toEqual([first.ctx, first.ctx])
-
-  first.use([...commands])
-  await first.destroy()
-
-  for (const command of commands) {
-    expectErrorCode(() => command.run(), ErrorCode.callCommandBeforeEditorView)
-  }
+  expect(calls).toEqual([first.ctx, second.ctx, first.ctx, second.ctx])
 })
