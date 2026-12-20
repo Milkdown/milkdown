@@ -329,17 +329,14 @@ describe('AI streaming inline markdown', () => {
 
 describe('AI diff review handoff', () => {
   test('an output with no change starts no review and clears AI ownership', async () => {
+    // The output is the same as the selected text.
+    const provider = vi.fn(async function* () {
+      yield 'hello'
+    })
     const crepe = new Crepe({
       defaultValue: 'hello',
       features: { [CrepeFeature.AI]: true },
-      featureConfigs: {
-        [CrepeFeature.AI]: {
-          // The output is the same as the selected text.
-          provider: async function* () {
-            yield 'hello'
-          },
-        },
-      },
+      featureConfigs: { [CrepeFeature.AI]: { provider } },
     })
     await crepe.create()
     try {
@@ -356,6 +353,8 @@ describe('AI diff review handoff', () => {
 
       crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
       await flushStream()
+      // The handoff ran, so the checks below are not the default state.
+      expect(provider).toHaveBeenCalledOnce()
 
       const view = crepe.editor.ctx.get(editorViewCtx)
       expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
