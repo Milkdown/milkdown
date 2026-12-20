@@ -116,11 +116,12 @@ for how to use it.
 The ids and commands that GFM adds to
 [the reference of the commonmark preset](/preset-commonmark#reference):
 
-| Format        | Id               | Schema plugin         | State             | Command                                             |
-| ------------- | ---------------- | --------------------- | ----------------- | --------------------------------------------------- |
-| Strikethrough | `strike_through` | `strikethroughSchema` | `strikethrough`   | `toggleStrikethroughCommand`                        |
-| Task list     | `list_item`      | `listItemSchema`      | `list === 'task'` | `toggleTaskListCommand`, `toggleTaskCheckedCommand` |
-| Table         | `table`          | `tableSchema`         |                   | `insertTableCommand`                                |
+| Format        | Id                   | Schema plugin             | State             | Command                                             |
+| ------------- | -------------------- | ------------------------- | ----------------- | --------------------------------------------------- |
+| Strikethrough | `strike_through`     | `strikethroughSchema`     | `strikethrough`   | `toggleStrikethroughCommand`                        |
+| Task list     | `list_item`          | `listItemSchema`          | `list === 'task'` | `toggleTaskListCommand`, `toggleTaskCheckedCommand` |
+| Table         | `table`              | `tableSchema`             |                   | `insertTableCommand`                                |
+| Footnote      | `footnote_reference` | `footnoteReferenceSchema` |                   | `insertFootnoteCommand`                             |
 
 A task is a list item with the `checked` attribute set to `true` or
 `false`. It is `null` for the other list items.
@@ -131,6 +132,23 @@ A task is a list item with the `checked` attribute set to `true` or
 
 @footnoteDefinitionSchema
 @footnoteReferenceSchema
+
+@footnoteReferenceInputRule
+@footnoteDefinitionInputRule
+
+## Commands
+
+@insertFootnoteCommand
+
+## Prosemirror Plugins
+
+@footnotePlugin
+@getFootnoteState
+@FootnoteState
+@footnoteKey
+
+A reference without a definition is not a footnote in markdown. It is
+written as `[^label]`, and that is text when the markdown is read again.
 
 ---
 

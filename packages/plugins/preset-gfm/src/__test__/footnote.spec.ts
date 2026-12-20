@@ -1,0 +1,500 @@
+import type { Editor } from '@milkdown/core'
+import type { EditorView } from '@milkdown/prose/view'
+
+import { commandsCtx, editorViewCtx } from '@milkdown/core'
+import { commonmark } from '@milkdown/preset-commonmark'
+import { TextSelection } from '@milkdown/prose/state'
+import { getMarkdown, withoutGroups } from '@milkdown/utils'
+import { describe, expect, it } from 'vitest'
+
+import {
+  getFootnoteState,
+  insertFootnoteCommand,
+  prosePlugins,
+  remarkPlugins,
+  schema,
+} from '..'
+import { roundTrip, withEditor } from './test-utils'
+
+const viewOf = (editor: Editor) => editor.ctx.get(editorViewCtx)
+
+// Type `text` at the selection. The last character goes through the
+// input rules, as it does in a browser.
+function type(view: EditorView, text: string) {
+  const head = text.slice(0, -1)
+  const last = text.slice(-1)
+  if (head) view.dispatch(view.state.tr.insertText(head))
+  const { from } = view.state.selection
+  const handled = view.someProp('handleTextInput', (f) =>
+    f(view, from, from, last, () => view.state.tr.insertText(last))
+  )
+  if (!handled) view.dispatch(view.state.tr.insertText(last))
+}
+
+// Put the cursor at the end of the block with the index `index`.
+function cursorToEndOf(view: EditorView, index: number) {
+  let pos = 0
+  for (let i = 0; i < index; i++) pos += view.state.doc.child(i).nodeSize
+  const end = pos + view.state.doc.child(index).nodeSize - 1
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, end))
+  )
+}
+
+const shape = (view: EditorView) =>
+  view.state.doc.content.content.map((node) =>
+    node.type.name === 'footnote_definition'
+      ? `def:${node.attrs.label}:${node.textContent}`
+      : node.type.name
+  )
+
+const references = (view: EditorView) => {
+  const labels: string[] = []
+  view.state.doc.descendants((node) => {
+    if (node.type.name === 'footnote_reference') labels.push(node.attrs.label)
+  })
+  return labels
+}
+
+describe('footnote reference input rule', () => {
+  it('makes a reference and an empty definition', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, '[^note]')
+
+      expect(references(view)).toEqual(['note'])
+      expect(shape(view)).toEqual(['paragraph', 'def:note:'])
+      // The cursor stays after the reference.
+      expect(view.state.selection.$from.parent.type.name).toBe('paragraph')
+      expect(view.state.selection.$from.nodeBefore?.type.name).toBe(
+        'footnote_reference'
+      )
+      // An empty paragraph is `<br />` in markdown, in a definition too.
+      expect(editor.action(getMarkdown())).toBe(
+        'Hello[^note]\n\n[^note]: <br />\n'
+      )
+    }))
+
+  it('adds no definition when the label has one', () =>
+    withEditor('a[^1]\n\nb\n\n[^1]: note\n', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 1)
+      type(view, '[^1]')
+
+      expect(references(view)).toEqual(['1', '1'])
+      expect(shape(view)).toEqual(['paragraph', 'paragraph', 'def:1:note'])
+    }))
+
+  it('keeps the new definition with the other definitions', () =>
+    withEditor('a[^1]\n\n[^1]: note\n\nb\n', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 2)
+      type(view, '[^2]')
+
+      expect(shape(view)).toEqual([
+        'paragraph',
+        'def:1:note',
+        'def:2:',
+        'paragraph',
+      ])
+    }))
+
+  it('puts the new definition in the order of the references', () =>
+    withEditor(
+      'first\n\nsecond[^b]\n\nthird[^c]\n\n[^b]: b\n\n[^c]: c\n',
+      (editor) => {
+        const view = viewOf(editor)
+        // Before the two references: the new footnote is the first one.
+        cursorToEndOf(view, 0)
+        type(view, '[^a]')
+        expect(shape(view).slice(3)).toEqual(['def:a:', 'def:b:b', 'def:c:c'])
+
+        // Between them: the third of four.
+        cursorToEndOf(view, 1)
+        type(view, '[^d]')
+        expect(shape(view).slice(3)).toEqual([
+          'def:a:',
+          'def:b:b',
+          'def:d:',
+          'def:c:c',
+        ])
+      }
+    ))
+
+  it('keeps the text at the start of a text block', () =>
+    withEditor('', (editor) => {
+      const view = viewOf(editor)
+      type(view, '[^1]')
+
+      expect(references(view)).toEqual([])
+      expect(view.state.doc.textContent).toBe('[^1]')
+    }))
+
+  it.each(['[^]', '[^a b]', '[^a[b]'])('keeps %s as text', (text) =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, text)
+
+      expect(references(view)).toEqual([])
+    })
+  )
+})
+
+describe('footnote labels', () => {
+  it('can have a caret', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, '[^a^b]')
+
+      expect(references(view)).toEqual(['a^b'])
+      expect(editor.action(getMarkdown())).toBe(
+        'Hello[^a^b]\n\n[^a^b]: <br />\n'
+      )
+    }))
+
+  it('are the same when markdown reads them as the same', () =>
+    withEditor('x[^SS]\n\n[^ß]: note\n', (editor) => {
+      const view = viewOf(editor)
+      const state = getFootnoteState(view.state)!
+
+      expect(references(view)).toHaveLength(1)
+      expect([...state.orphans]).toEqual([])
+      expect([...state.unreferenced]).toEqual([])
+    }))
+})
+
+describe('a label that is too long for markdown', () => {
+  it('makes no reference', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, `[^${'a'.repeat(1000)}]`)
+
+      expect(references(view)).toEqual([])
+    }))
+})
+
+describe('footnote input rules in inline code', () => {
+  it('makes no reference when the label is in inline code', () =>
+    withEditor('Hello `[^1X`', (editor) => {
+      const view = viewOf(editor)
+      // In the code, before the `X`. The text before the match is not
+      // code.
+      const pos = view.state.doc.child(0).content.size
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+      )
+      type(view, ']')
+
+      expect(references(view)).toEqual([])
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+
+  it('makes no definition from inline code', () =>
+    withEditor('`[^1]:`', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, ' ')
+
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+})
+
+describe('footnote definition input rule', () => {
+  it('wraps the text block in a definition', () =>
+    withEditor('', (editor) => {
+      const view = viewOf(editor)
+      type(view, '[^1]: ')
+      type(view, 'note')
+
+      expect(shape(view)).toEqual(['def:1:note'])
+      expect(editor.action(getMarkdown())).toBe('[^1]: note\n')
+    }))
+
+  it('does not join the definition before it', () =>
+    withEditor('a[^1]\n\n[^1]: one\n\nb\n', (editor) => {
+      const view = viewOf(editor)
+      const { doc } = view.state
+      // The start of the last paragraph.
+      const pos = doc.content.size - doc.lastChild!.nodeSize + 1
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, pos)))
+      type(view, '[^2]: ')
+
+      expect(shape(view)).toEqual(['paragraph', 'def:1:one', 'def:2:b'])
+    }))
+
+  it('removes the empty definition with the same label', () =>
+    withEditor('Hello\n\nnote\n', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, '[^1]')
+      expect(shape(view)).toEqual(['paragraph', 'paragraph', 'def:1:'])
+
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(
+            view.state.doc,
+            view.state.doc.child(0).nodeSize + 1
+          )
+        )
+      )
+      type(view, '[^1]: ')
+
+      expect(shape(view)).toEqual(['paragraph', 'def:1:note'])
+    }))
+
+  it('does not run on text that is not at the start of the block', () =>
+    // The rule sees the last 500 characters before the cursor. Here they
+    // are all of `[^label]:`, with text before them.
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      type(view, ` [^${'a'.repeat(496)}]: `)
+
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+})
+
+describe('insertFootnoteCommand', () => {
+  const insert = (editor: Editor, label?: string) =>
+    editor.ctx.get(commandsCtx).call(insertFootnoteCommand.key, label)
+
+  it('inserts a reference and moves the cursor into a new definition', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+
+      expect(insert(editor)).toBe(true)
+      expect(references(view)).toEqual(['1'])
+      expect(shape(view)).toEqual(['paragraph', 'def:1:'])
+      expect(view.state.selection.$from.node(1).type.name).toBe(
+        'footnote_definition'
+      )
+
+      type(view, 'note')
+      expect(editor.action(getMarkdown())).toBe('Hello[^1]\n\n[^1]: note\n')
+    }))
+
+  it('keeps the selected text and inserts after it', () =>
+    withEditor('Hello world', (editor) => {
+      const view = viewOf(editor)
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 6))
+      )
+      insert(editor)
+
+      expect(editor.action(getMarkdown())).toBe(
+        'Hello[^1] world\n\n[^1]: <br />\n'
+      )
+    }))
+
+  it('uses the number after the largest numeric label', () =>
+    withEditor('a[^3] b[^x]\n\n[^3]: three\n\n[^x]: x\n', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      insert(editor)
+
+      expect(references(view)).toEqual(['3', 'x', '4'])
+      expect(shape(view)).toEqual([
+        'paragraph',
+        'def:3:three',
+        'def:x:x',
+        'def:4:',
+      ])
+    }))
+
+  it('puts the definition of a footnote before the first one before it', () =>
+    withEditor('Hello world', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      insert(editor)
+      type(view, 'old')
+      // After `Hello`, before the first reference.
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 6))
+      )
+      insert(editor)
+      type(view, 'new')
+
+      expect(editor.action(getMarkdown())).toBe(
+        'Hello[^2] world[^1]\n\n[^2]: new\n\n[^1]: old\n'
+      )
+    }))
+
+  it('keeps the cursor after the reference when the label has a definition', () =>
+    withEditor('a[^1]\n\n[^1]: note\n', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      insert(editor, '1')
+
+      expect(references(view)).toEqual(['1', '1'])
+      expect(shape(view)).toEqual(['paragraph', 'def:1:note'])
+      expect(view.state.selection.$from.parent.type.name).toBe('paragraph')
+    }))
+
+  it('does nothing for a label that markdown cannot read again', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+
+      expect(insert(editor, 'a b')).toBe(false)
+      expect(insert(editor, 'a]b')).toBe(false)
+      expect(insert(editor, '')).toBe(false)
+      expect(insert(editor, 'a'.repeat(1000))).toBe(false)
+      expect(shape(view)).toEqual(['paragraph'])
+      expect(insert(editor, 'a^b')).toBe(true)
+      expect(references(view)).toEqual(['a^b'])
+    }))
+
+  it('makes new labels after a number that is too large for Number', () =>
+    withEditor(
+      'a[^9007199254740991]\n\n[^9007199254740991]: note\n',
+      (editor) => {
+        const view = viewOf(editor)
+        cursorToEndOf(view, 0)
+        insert(editor)
+        cursorToEndOf(view, 0)
+        insert(editor)
+
+        expect(references(view)).toEqual([
+          '9007199254740991',
+          '9007199254740992',
+          '9007199254740993',
+        ])
+      }
+    ))
+
+  it('keeps a new label in the length that markdown reads', () => {
+    const nines = '9'.repeat(999)
+    return withEditor(
+      `a[^${nines}] b[^1]\n\n[^${nines}]: big\n\n[^1]: one\n`,
+      (editor) => {
+        const view = viewOf(editor)
+        // The markdown is read with the label of 999 characters.
+        expect(references(view)).toEqual([nines, '1'])
+
+        cursorToEndOf(view, 0)
+        insert(editor)
+        // The number after the largest one has 1000 characters, so the
+        // label is the smallest free number.
+        expect(references(view)).toEqual([nines, '1', '2'])
+      }
+    )
+  })
+
+  it('makes the next label after a number that ends in 9', () =>
+    withEditor('a[^099]\n\n[^099]: note\n', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      insert(editor)
+
+      expect(references(view)).toContain('100')
+    }))
+
+  it('does nothing in a code block', () =>
+    withEditor('```\ncode\n```\n', (editor) => {
+      const view = viewOf(editor)
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 2))
+      )
+
+      expect(insert(editor)).toBe(false)
+      expect(references(view)).toEqual([])
+    }))
+})
+
+describe('footnote plugin', () => {
+  const markdown = `x[^b] y[^A] z[^b]
+
+[^a]: first
+
+[^b]: second
+
+[^c]: third
+`
+
+  it('finds a definition without a reference', () =>
+    withEditor(markdown, (editor) => {
+      const state = getFootnoteState(viewOf(editor).state)!
+
+      expect([...state.unreferenced]).toEqual(['c'])
+      expect([...state.orphans]).toEqual([])
+    }))
+
+  it('marks the definition in the DOM and keeps the labels', () =>
+    withEditor(markdown, (editor) => {
+      const view = viewOf(editor)
+      const attr = (selector: string, name: string) =>
+        [...view.dom.querySelectorAll(selector)].map((el) =>
+          el.getAttribute(name)
+        )
+
+      expect(attr('sup', 'data-footnote-orphan')).toEqual([null, null, null])
+      expect(attr('dl', 'data-footnote-unreferenced')).toEqual([
+        null,
+        null,
+        'true',
+      ])
+      expect(editor.action(getMarkdown())).toBe(markdown)
+    }))
+
+  it('marks a reference whose definition is deleted', () =>
+    withEditor('a[^1]\n\n[^1]: note\n', (editor) => {
+      const view = viewOf(editor)
+      const { doc } = view.state
+      const from = doc.child(0).nodeSize
+      view.dispatch(view.state.tr.delete(from, doc.content.size))
+
+      const state = getFootnoteState(view.state)!
+      expect([...state.orphans]).toEqual(['1'])
+      expect([...state.unreferenced]).toEqual([])
+      expect(
+        view.dom.querySelector('sup')?.getAttribute('data-footnote-orphan')
+      ).toBe('true')
+    }))
+})
+
+describe('the plugins of the preset without the footnote nodes', () => {
+  it('make an editor', () =>
+    withEditor(
+      'Hello',
+      (editor) => {
+        const view = viewOf(editor)
+
+        expect(view.state.schema.nodes['footnote_reference']).toBeUndefined()
+        expect(getFootnoteState(view.state)).toEqual({
+          orphans: new Set(),
+          unreferenced: new Set(),
+        })
+      },
+      commonmark,
+      withoutGroups(schema, 'Footnote'),
+      prosePlugins,
+      remarkPlugins
+    ))
+})
+
+describe('a reference without a definition', () => {
+  // Markdown has no footnote reference without a definition: the same
+  // characters are text.
+  it('is text after a round trip', async () => {
+    const markdown = await withEditor('a[^1]\n\n[^1]: note\n', (editor) => {
+      const view = viewOf(editor)
+      const { doc } = view.state
+      view.dispatch(
+        view.state.tr.delete(doc.child(0).nodeSize, doc.content.size)
+      )
+      return editor.action(getMarkdown())
+    })
+    expect(markdown).toBe('a[^1]\n')
+
+    await withEditor(markdown, (editor) => {
+      expect(references(viewOf(editor))).toEqual([])
+      expect(viewOf(editor).state.doc.textContent).toBe('a[^1]')
+    })
+    expect(await roundTrip(markdown)).toBe('a\\[^1]\n')
+  })
+})
