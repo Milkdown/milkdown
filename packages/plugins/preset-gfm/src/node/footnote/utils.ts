@@ -1,6 +1,10 @@
 import type { Node, NodeType } from '@milkdown/prose/model'
 import type { Transaction } from '@milkdown/prose/state'
 
+// The name of the reference node. The schema of the reference is not
+// imported here, because it is a plugin and this file has no context.
+const footnoteReferenceId = 'footnote_reference'
+
 /// The characters of a footnote label, as a part of a regular expression.
 /// A label has no whitespace and no bracket.
 export const footnoteLabelPattern = '[^\\s[\\]^]+'
@@ -69,9 +73,17 @@ export function nextFootnoteLabel(
 /// Add an empty definition of `label` to the document of `tr`, and return
 /// its position.
 ///
-/// The definition goes after the last definition at the top level, so
-/// that the definitions stay together. Without one, it goes to the end of
-/// the document. An empty paragraph at the end stays the last block.
+/// The definitions at the top level stay together and in the order of
+/// their numbers, which is the order of the first references:
+///
+/// - The definition goes before the first definition at the top level
+///   whose footnote has its first reference after the one of `label`.
+/// - Without such a definition, it goes after the last definition at the
+///   top level.
+/// - Without a definition at the top level, it goes to the end of the
+///   document. An empty paragraph at the end stays the last block.
+///
+/// A definition that is in the document already does not move.
 export function appendFootnoteDefinition(
   tr: Transaction,
   type: NodeType,
@@ -80,12 +92,32 @@ export function appendFootnoteDefinition(
   const { doc } = tr
   let pos = doc.content.size
 
+  // The footnotes in the order of their first reference.
+  const order: string[] = []
+  const referenceType = type.schema.nodes[footnoteReferenceId]
+  doc.descendants((node) => {
+    if (node.type !== referenceType) return
+    const key = footnoteKey(node.attrs.label)
+    if (!order.includes(key)) order.push(key)
+  })
+  const rank = order.indexOf(footnoteKey(label))
+
+  let nextDefinitionStart: number | undefined
   let lastDefinitionEnd: number | undefined
   doc.forEach((node, offset) => {
-    if (node.type === type) lastDefinitionEnd = offset + node.nodeSize
+    if (node.type !== type) return
+    lastDefinitionEnd = offset + node.nodeSize
+    if (
+      nextDefinitionStart == null &&
+      rank >= 0 &&
+      order.indexOf(footnoteKey(node.attrs.label)) > rank
+    )
+      nextDefinitionStart = offset
   })
 
-  if (lastDefinitionEnd != null) {
+  if (nextDefinitionStart != null) {
+    pos = nextDefinitionStart
+  } else if (lastDefinitionEnd != null) {
     pos = lastDefinitionEnd
   } else {
     const last = doc.lastChild

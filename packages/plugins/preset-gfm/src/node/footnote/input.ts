@@ -16,9 +16,13 @@ import {
 /// For example, `text[^1]` makes a reference with the label `1`.
 ///
 /// When the label has no definition, the rule adds an empty one. The
-/// definition goes after the last definition at the top level of the
-/// document, or to the end of the document. The cursor stays after the
-/// reference.
+/// cursor stays after the reference.
+///
+/// The definitions at the top level of the document stay together and in
+/// the order of their numbers. So the new definition goes before the
+/// definition of the next footnote, or after the last definition. Without
+/// a definition at the top level, it goes to the end of the document. A
+/// definition that is in the document already does not move.
 ///
 /// The rule does not run at the start of a text block and in inline code.
 /// At the start of a text block, `[^1]` is the start of a definition:

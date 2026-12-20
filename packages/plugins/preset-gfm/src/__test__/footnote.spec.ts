@@ -93,6 +93,34 @@ describe('footnote reference input rule', () => {
       ])
     }))
 
+  it('puts the new definition in the order of the numbers', () =>
+    withEditor(
+      'first\n\nsecond[^b]\n\nthird[^c]\n\n[^b]: b\n\n[^c]: c\n',
+      (editor) => {
+        const view = viewOf(editor)
+        // Before the two references: the new footnote has the number 1.
+        cursorToEndOf(view, 0)
+        type(view, '[^a]')
+        expect(shape(view).slice(3)).toEqual(['def:a:', 'def:b:b', 'def:c:c'])
+
+        // Between them: the number 3 of 4.
+        cursorToEndOf(view, 1)
+        type(view, '[^d]')
+        expect(shape(view).slice(3)).toEqual([
+          'def:a:',
+          'def:b:b',
+          'def:d:',
+          'def:c:c',
+        ])
+        expect([...getFootnoteState(view.state)!.numbers]).toEqual([
+          ['a', 1],
+          ['b', 2],
+          ['d', 3],
+          ['c', 4],
+        ])
+      }
+    ))
+
   it('keeps the text at the start of a text block', () =>
     withEditor('', (editor) => {
       const view = viewOf(editor)
@@ -203,6 +231,24 @@ describe('insertFootnoteCommand', () => {
         'def:x:x',
         'def:4:',
       ])
+    }))
+
+  it('puts the definition of a footnote before the first one before it', () =>
+    withEditor('Hello world', (editor) => {
+      const view = viewOf(editor)
+      cursorToEndOf(view, 0)
+      insert(editor)
+      type(view, 'old')
+      // After `Hello`, before the first reference.
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 6))
+      )
+      insert(editor)
+      type(view, 'new')
+
+      expect(editor.action(getMarkdown())).toBe(
+        'Hello[^2] world[^1]\n\n[^2]: new\n\n[^1]: old\n'
+      )
     }))
 
   it('keeps the cursor after the reference when the label has a definition', () =>
