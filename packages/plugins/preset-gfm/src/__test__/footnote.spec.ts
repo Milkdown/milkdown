@@ -8,10 +8,14 @@ import { getMarkdown, withoutGroups } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
 import {
+  addFootnoteDefinitionCommand,
   getFootnoteState,
+  goToFootnoteDefinitionCommand,
+  goToFootnoteReferenceCommand,
   insertFootnoteCommand,
   prosePlugins,
   remarkPlugins,
+  removeUnreferencedFootnotesCommand,
   schema,
 } from '..'
 import { roundTrip, withEditor } from './test-utils'
@@ -403,6 +407,91 @@ describe('insertFootnoteCommand', () => {
 
       expect(insert(editor)).toBe(false)
       expect(references(view)).toEqual([])
+    }))
+})
+
+describe('footnote navigation commands', () => {
+  const markdown = 'a[^1] b[^1]\n\n[^1]: note\n\nend\n'
+
+  it('goes from a reference to the end of its definition', () =>
+    withEditor(markdown, (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+      // After the first reference.
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 3))
+      )
+
+      expect(commands.call(goToFootnoteDefinitionCommand.key)).toBe(true)
+      const { $from } = view.state.selection
+      expect($from.node(1).type.name).toBe('footnote_definition')
+      expect($from.parentOffset).toBe(4)
+    }))
+
+  it('goes from a definition to its first reference', () =>
+    withEditor(markdown, (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+      cursorToEndOf(view, 0)
+      commands.call(goToFootnoteDefinitionCommand.key)
+
+      expect(commands.call(goToFootnoteReferenceCommand.key)).toBe(true)
+      expect(view.state.selection.from).toBe(3)
+    }))
+
+  it('does nothing away from a footnote', () =>
+    withEditor(markdown, (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+      cursorToEndOf(view, 2)
+
+      expect(commands.call(goToFootnoteDefinitionCommand.key)).toBe(false)
+      expect(commands.call(goToFootnoteReferenceCommand.key)).toBe(false)
+      expect(commands.call(goToFootnoteDefinitionCommand.key, 'x')).toBe(false)
+    }))
+})
+
+describe('footnote repair commands', () => {
+  it('adds the definition that a reference does not have', () =>
+    withEditor('a[^1]\n\n[^1]: note\n', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+      const { doc } = view.state
+      view.dispatch(
+        view.state.tr.delete(doc.child(0).nodeSize, doc.content.size)
+      )
+      expect(commands.call(addFootnoteDefinitionCommand.key, '1')).toBe(true)
+
+      expect(shape(view)).toEqual(['paragraph', 'def:1:'])
+      expect(view.state.selection.$from.node(1).type.name).toBe(
+        'footnote_definition'
+      )
+      expect(commands.call(addFootnoteDefinitionCommand.key, '1')).toBe(false)
+    }))
+
+  it('removes the definitions without a reference', () =>
+    withEditor('a[^1]\n\n[^1]: one\n\n[^2]: two\n\n[^3]: three\n', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+
+      expect(commands.call(removeUnreferencedFootnotesCommand.key, '3')).toBe(
+        true
+      )
+      expect(shape(view)).toEqual(['paragraph', 'def:1:one', 'def:2:two'])
+      expect(commands.call(removeUnreferencedFootnotesCommand.key, '1')).toBe(
+        false
+      )
+      expect(commands.call(removeUnreferencedFootnotesCommand.key)).toBe(true)
+      expect(shape(view)).toEqual(['paragraph', 'def:1:one'])
+      expect(commands.call(removeUnreferencedFootnotesCommand.key)).toBe(false)
+    }))
+
+  it('keeps a block in a document of definitions only', () =>
+    withEditor('[^1]: one\n\n[^2]: two\n', (editor) => {
+      const view = viewOf(editor)
+      editor.ctx.get(commandsCtx).call(removeUnreferencedFootnotesCommand.key)
+
+      expect(shape(view)).toEqual(['paragraph'])
     }))
 })
 

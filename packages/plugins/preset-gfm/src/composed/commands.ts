@@ -8,8 +8,12 @@ import {
   deleteSelectedCellsCommand,
   exitTable,
   goToNextTableCellCommand,
+  addFootnoteDefinitionCommand,
+  goToFootnoteDefinitionCommand,
+  goToFootnoteReferenceCommand,
   goToPrevTableCellCommand,
   insertFootnoteCommand,
+  removeUnreferencedFootnotesCommand,
   insertTableCommand,
   moveColCommand,
   moveRowCommand,
@@ -43,4 +47,8 @@ export const commands = [
   toggleTaskCheckedCommand,
 
   insertFootnoteCommand,
+  goToFootnoteDefinitionCommand,
+  goToFootnoteReferenceCommand,
+  addFootnoteDefinitionCommand,
+  removeUnreferencedFootnotesCommand,
 ]

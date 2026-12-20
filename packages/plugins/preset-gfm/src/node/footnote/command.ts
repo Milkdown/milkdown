@@ -1,4 +1,12 @@
-import { Selection, TextSelection } from '@milkdown/prose/state'
+import type { NodeType } from '@milkdown/prose/model'
+
+import { findParentNodeType } from '@milkdown/prose'
+import {
+  type EditorState,
+  NodeSelection,
+  Selection,
+  TextSelection,
+} from '@milkdown/prose/state'
 import { $command } from '@milkdown/utils'
 
 import { withMeta } from '../../__internal__'
@@ -7,6 +15,8 @@ import { footnoteReferenceSchema } from './reference'
 import {
   appendFootnoteDefinition,
   findFootnoteDefinitions,
+  findFootnoteReferences,
+  footnoteKey,
   isFootnoteLabel,
   nextFootnoteLabel,
 } from './utils'
@@ -64,5 +74,194 @@ export const insertFootnoteCommand = $command(
 
 withMeta(insertFootnoteCommand, {
   displayName: 'Command<insertFootnoteCommand>',
+  group: 'Footnote',
+})
+
+// The label of the reference at the selection: the selected reference,
+// or the reference directly before the cursor.
+function referenceLabelAt(
+  state: EditorState,
+  type: NodeType
+): string | undefined {
+  const { selection } = state
+  const node =
+    selection instanceof NodeSelection
+      ? selection.node
+      : selection.empty
+        ? selection.$from.nodeBefore
+        : null
+  return node?.type === type ? String(node.attrs.label) : undefined
+}
+
+/// A command that moves the cursor to the end of the definition of a
+/// footnote.
+///
+/// The payload is the label of the footnote. Without a payload, it is the
+/// label of the selected reference, or of the reference directly before
+/// the cursor.
+///
+/// The command does nothing, and returns `false`, when there is no such
+/// reference or the label has no definition.
+export const goToFootnoteDefinitionCommand = $command(
+  'GoToFootnoteDefinition',
+  (ctx) => (label?: string) => (state, dispatch) => {
+    const name =
+      label ?? referenceLabelAt(state, footnoteReferenceSchema.type(ctx))
+    if (name == null) return false
+
+    const [definition] = findFootnoteDefinitions(
+      state.doc,
+      footnoteDefinitionSchema.type(ctx),
+      name
+    )
+    if (!definition) return false
+
+    const end = definition.pos + definition.node.nodeSize - 1
+    dispatch?.(
+      state.tr
+        .setSelection(Selection.near(state.doc.resolve(end), -1))
+        .scrollIntoView()
+    )
+    return true
+  }
+)
+
+withMeta(goToFootnoteDefinitionCommand, {
+  displayName: 'Command<goToFootnoteDefinitionCommand>',
+  group: 'Footnote',
+})
+
+/// A command that moves the cursor after the first reference to a
+/// footnote.
+///
+/// The payload is the label of the footnote. Without a payload, it is the
+/// label of the definition around the selection.
+///
+/// The command does nothing, and returns `false`, when the selection is
+/// in no definition or the label has no reference.
+export const goToFootnoteReferenceCommand = $command(
+  'GoToFootnoteReference',
+  (ctx) => (label?: string) => (state, dispatch) => {
+    const name =
+      label ??
+      findParentNodeType(
+        state.selection.$from,
+        footnoteDefinitionSchema.type(ctx)
+      )?.node.attrs.label
+    if (name == null) return false
+
+    const [reference] = findFootnoteReferences(
+      state.doc,
+      footnoteReferenceSchema.type(ctx),
+      String(name)
+    )
+    if (!reference) return false
+
+    const after = reference.pos + reference.node.nodeSize
+    dispatch?.(
+      state.tr
+        .setSelection(TextSelection.create(state.doc, after))
+        .scrollIntoView()
+    )
+    return true
+  }
+)
+
+withMeta(goToFootnoteReferenceCommand, {
+  displayName: 'Command<goToFootnoteReferenceCommand>',
+  group: 'Footnote',
+})
+
+/// A command that adds an empty definition for a reference that has none,
+/// and moves the cursor into the definition.
+///
+/// The payload is the label of the footnote. Without a payload, it is the
+/// label of the selected reference, or of the reference directly before
+/// the cursor.
+///
+/// The command does nothing, and returns `false`, when there is no such
+/// reference or the label has a definition.
+export const addFootnoteDefinitionCommand = $command(
+  'AddFootnoteDefinition',
+  (ctx) => (label?: string) => (state, dispatch) => {
+    const definitionType = footnoteDefinitionSchema.type(ctx)
+    const name =
+      label ?? referenceLabelAt(state, footnoteReferenceSchema.type(ctx))
+    if (!name) return false
+    if (findFootnoteDefinitions(state.doc, definitionType, name).length > 0)
+      return false
+
+    if (dispatch) {
+      const tr = state.tr
+      const pos = appendFootnoteDefinition(tr, definitionType, name)
+      tr.setSelection(Selection.near(tr.doc.resolve(pos + 1), 1))
+      dispatch(tr.scrollIntoView())
+    }
+    return true
+  }
+)
+
+withMeta(addFootnoteDefinitionCommand, {
+  displayName: 'Command<addFootnoteDefinitionCommand>',
+  group: 'Footnote',
+})
+
+/// A command that removes the definitions that have no reference.
+///
+/// The payload is the label of one footnote. Without a payload, the
+/// command removes every definition without a reference.
+///
+/// The command does nothing, and returns `false`, when there is no such
+/// definition. A document always keeps one block: when the definitions
+/// are all of its blocks, an empty paragraph takes their place.
+export const removeUnreferencedFootnotesCommand = $command(
+  'RemoveUnreferencedFootnotes',
+  (ctx) => (label?: string) => (state, dispatch) => {
+    const referenceType = footnoteReferenceSchema.type(ctx)
+    const definitionType = footnoteDefinitionSchema.type(ctx)
+
+    const referenced = new Set<string>()
+    const definitions: { pos: number; size: number; key: string }[] = []
+    state.doc.descendants((node, pos) => {
+      if (node.type === referenceType)
+        referenced.add(footnoteKey(node.attrs.label))
+      else if (node.type === definitionType)
+        definitions.push({
+          pos,
+          size: node.nodeSize,
+          key: footnoteKey(node.attrs.label),
+        })
+    })
+
+    const only = label == null ? null : footnoteKey(label)
+    const targets = definitions.filter(
+      ({ key }) => !referenced.has(key) && (only == null || key === only)
+    )
+    if (targets.length === 0) return false
+
+    if (dispatch) {
+      const tr = state.tr
+      // From the end, so that the positions before stay correct. A
+      // definition in a definition goes with its parent.
+      for (const { pos, size } of targets.reverse()) {
+        const from = tr.mapping.map(pos, 1)
+        const to = tr.mapping.map(pos + size, -1)
+        if (to <= from) continue
+        const { parent } = tr.doc.resolve(from)
+        const filler =
+          parent.childCount === 1
+            ? parent.type.contentMatch.defaultType?.createAndFill()
+            : null
+        if (filler) tr.replaceWith(from, to, filler)
+        else tr.delete(from, to)
+      }
+      dispatch(tr)
+    }
+    return true
+  }
+)
+
+withMeta(removeUnreferencedFootnotesCommand, {
+  displayName: 'Command<removeUnreferencedFootnotesCommand>',
   group: 'Footnote',
 })
