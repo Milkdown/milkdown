@@ -469,6 +469,15 @@ describe('footnote repair commands', () => {
       expect(commands.call(addFootnoteDefinitionCommand.key, '1')).toBe(false)
     }))
 
+  it('adds no definition for a label that markdown cannot read again', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+
+      expect(commands.call(addFootnoteDefinitionCommand.key, 'a b')).toBe(false)
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+
   it('removes the definitions without a reference', () =>
     withEditor('a[^1]\n\n[^1]: one\n\n[^2]: two\n\n[^3]: three\n', (editor) => {
       const view = viewOf(editor)

@@ -180,14 +180,15 @@ withMeta(goToFootnoteReferenceCommand, {
 /// the cursor.
 ///
 /// The command does nothing, and returns `false`, when there is no such
-/// reference or the label has a definition.
+/// reference, when the label has a definition, or when the label cannot
+/// be a label in markdown.
 export const addFootnoteDefinitionCommand = $command(
   'AddFootnoteDefinition',
   (ctx) => (label?: string) => (state, dispatch) => {
     const definitionType = footnoteDefinitionSchema.type(ctx)
     const name =
       label ?? referenceLabelAt(state, footnoteReferenceSchema.type(ctx))
-    if (!name) return false
+    if (!name || !isFootnoteLabel(name)) return false
     if (findFootnoteDefinitions(state.doc, definitionType, name).length > 0)
       return false
 
