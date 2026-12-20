@@ -6,7 +6,7 @@ import { $pasteRule } from '@milkdown/utils'
 import { withMeta } from '../../__internal__'
 import { footnoteDefinitionSchema } from './definition'
 import { footnoteReferenceSchema } from './reference'
-import { footnoteKey } from './utils'
+import { footnoteKey, nextNumericLabel } from './utils'
 
 // How deep a fragment can be open at its start or at its end.
 function openDepth(fragment: Fragment, atStart: boolean): number {
@@ -23,13 +23,7 @@ function openDepth(fragment: Fragment, atStart: boolean): number {
 // A label that is not taken. A number gives the next free number, and
 // another label gets a number at its end.
 function freeLabel(label: string, taken: Set<string>): string {
-  if (/^\d+$/.test(label)) {
-    let next = 1
-    for (const key of taken)
-      if (/^\d+$/.test(key) && Number.isSafeInteger(Number(key)))
-        next = Math.max(next, Number(key) + 1)
-    return String(next)
-  }
+  if (/^\d+$/.test(label)) return nextNumericLabel(taken)
   let index = 2
   while (taken.has(footnoteKey(`${label}-${index}`))) index += 1
   return `${label}-${index}`

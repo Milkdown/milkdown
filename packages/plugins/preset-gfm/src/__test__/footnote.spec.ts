@@ -706,6 +706,18 @@ describe('footnote paste rule', () => {
       )
     }))
 
+  it('gives a free label after a number that is too large for Number', () =>
+    withEditor(
+      'a[^9007199254740992] b[^1]\n\n[^9007199254740992]: big\n\n[^1]: one\n',
+      (editor) => {
+        paste(editor, 'c[^1]\n\n[^1]: other\n')
+
+        expect(editor.action(getMarkdown())).toContain(
+          'c[^9007199254740993]\n\n[^9007199254740993]: other\n'
+        )
+      }
+    ))
+
   it('leaves out a pasted definition that the document has', () =>
     withEditor(doc, (editor) => {
       paste(editor, 'c[^1]\n\n[^1]: one\n')
