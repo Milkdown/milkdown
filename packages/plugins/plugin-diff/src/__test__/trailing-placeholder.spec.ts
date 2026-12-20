@@ -81,6 +81,27 @@ describe('trailingEmptyBlockStart', () => {
     expect(trailingEmptyBlockStart(d)).toBe(d.content.size)
   })
 
+  it('does not count an empty default block with other attributes', () => {
+    const attrSchema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        paragraph: {
+          group: 'block',
+          content: 'inline*',
+          attrs: { id: { default: null } },
+        },
+        text: { group: 'inline' },
+      },
+    })
+    const d = attrSchema.node('doc', null, [
+      attrSchema.node('paragraph', null, [attrSchema.text('a')]),
+      attrSchema.node('paragraph', { id: 'meta' }),
+      attrSchema.node('paragraph'),
+    ])
+    // Only the last paragraph has default attributes.
+    expect(trailingEmptyBlockStart(d)).toBe(d.content.size - 2)
+  })
+
   it('does not count an empty block that is not the default type', () => {
     const d = doc(p(t('a')), h())
     expect(trailingEmptyBlockStart(d)).toBe(d.content.size)

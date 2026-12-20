@@ -10,10 +10,16 @@ export function trailingEmptyBlockStart(doc: Node): number {
   let start = doc.content.size
   for (let i = doc.childCount - 1; i >= 0; i--) {
     const child = doc.child(i)
-    // Only an empty textblock can be a placeholder. A leaf node also
-    // has no content, but its attributes can hold content.
-    const isEmptyTextblock = child.isTextblock && child.content.size === 0
-    if (child.type !== defaultType || !isEmptyTextblock) break
+    // A placeholder is an empty textblock of the default type with
+    // default attributes, the same as `defaultType.create()`. A leaf node
+    // or a block with other attributes can hold content in its
+    // attributes, so it is not a placeholder.
+    const isPlaceholder =
+      child.type === defaultType &&
+      child.isTextblock &&
+      child.content.size === 0 &&
+      child.hasMarkup(defaultType)
+    if (!isPlaceholder) break
     start -= child.nodeSize
   }
   return start
