@@ -1,69 +1,61 @@
 .milkdown {
-  /* The reference shows the number of the footnote, not its label. */
+  /* A reference shows its label, as it is in markdown. */
   sup[data-type='footnote_reference'] {
-    font-size: 0;
+    padding: 0 2px;
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--crepe-color-primary);
     cursor: default;
 
-    &::after {
-      font-size: 12px;
-      line-height: 1;
-      padding: 0 2px;
-      border-radius: 4px;
-      color: var(--crepe-color-primary);
-    }
-
-    &[data-footnote-number]::after {
-      content: attr(data-footnote-number);
-    }
-
-    &[data-footnote-orphan]::after {
-      content: '?';
+    /* A reference without a definition. */
+    &[data-footnote-orphan] {
       color: var(--crepe-color-error);
+
+      &::after {
+        content: '?';
+      }
     }
 
     &.ProseMirror-selectednode {
       outline: none;
-
-      &::after {
-        background: var(--crepe-color-selected);
-      }
+      background: var(--crepe-color-selected);
     }
   }
 
   dl[data-type='footnote_definition'] {
-    position: relative;
+    display: flex;
+    gap: 12px;
     margin: 4px 0;
-    padding-left: 40px;
     font-size: 0.875em;
 
-    &::before {
-      position: absolute;
-      left: 0;
-      width: 28px;
+    /* The label, as it is in markdown. It is not a part of the content. */
+    dt {
+      flex-shrink: 0;
+      min-width: 28px;
       padding: 4px 0;
       text-align: right;
       color: var(--crepe-color-primary);
-    }
+      user-select: none;
+      pointer-events: none;
 
-    &[data-footnote-number]::before {
-      content: attr(data-footnote-number) '.';
-    }
-
-    &[data-footnote-unreferenced] {
-      opacity: 0.6;
-
-      &::before {
-        content: '–';
+      &::after {
+        content: '.';
       }
     }
 
-    /* The label is in markdown only. */
-    dt {
-      display: none;
+    dd {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
     }
 
-    dd {
-      margin: 0;
+    /* A definition without a reference. */
+    &[data-footnote-unreferenced] {
+      dt,
+      dd > * {
+        opacity: 0.6;
+      }
     }
   }
 
