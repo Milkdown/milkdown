@@ -7,46 +7,52 @@ import { expect, test } from 'vitest'
 import { $command, $commandAsync } from './$command'
 import { $nodeSchema } from './composed/$node-schema'
 
-const docSchema = $nodeSchema('doc', () => ({
-  content: 'block*',
-  parseMarkdown: {
-    match: ({ type }) => type === 'root',
-    runner: (state, node, type) => {
-      state.injectRoot(node, type)
+// Each editor gets its own schema plugins. Only the command plugins are
+// shared between editors.
+function makeSchema() {
+  const docSchema = $nodeSchema('doc', () => ({
+    content: 'block*',
+    parseMarkdown: {
+      match: ({ type }) => type === 'root',
+      runner: (state, node, type) => {
+        state.injectRoot(node, type)
+      },
     },
-  },
-  toMarkdown: {
-    match: (node) => node.type.name === 'doc',
-    runner: () => {},
-  },
-}))
+    toMarkdown: {
+      match: (node) => node.type.name === 'doc',
+      runner: () => {},
+    },
+  }))
 
-const textSchema = $nodeSchema('text', () => ({
-  group: 'inline',
-  parseMarkdown: {
-    match: ({ type }) => type === 'text',
-    runner: () => {},
-  },
-  toMarkdown: {
-    match: (node) => node.type.name === 'text',
-    runner: () => {},
-  },
-}))
+  const textSchema = $nodeSchema('text', () => ({
+    group: 'inline',
+    parseMarkdown: {
+      match: ({ type }) => type === 'text',
+      runner: () => {},
+    },
+    toMarkdown: {
+      match: (node) => node.type.name === 'text',
+      runner: () => {},
+    },
+  }))
 
-const paragraphSchema = $nodeSchema('paragraph', () => ({
-  content: 'inline*',
-  group: 'block',
-  parseDOM: [{ tag: 'p' }],
-  toDOM: () => ['p', 0],
-  parseMarkdown: {
-    match: (node) => node.type === 'paragraph',
-    runner: () => {},
-  },
-  toMarkdown: {
-    match: (node) => node.type.name === 'paragraph',
-    runner: () => {},
-  },
-}))
+  const paragraphSchema = $nodeSchema('paragraph', () => ({
+    content: 'inline*',
+    group: 'block',
+    parseDOM: [{ tag: 'p' }],
+    toDOM: () => ['p', 0],
+    parseMarkdown: {
+      match: (node) => node.type === 'paragraph',
+      runner: () => {},
+    },
+    toMarkdown: {
+      match: (node) => node.type.name === 'paragraph',
+      runner: () => {},
+    },
+  }))
+
+  return [docSchema, textSchema, paragraphSchema].flat()
+}
 
 function makeCommands() {
   const calls: Ctx[] = []
@@ -63,7 +69,7 @@ function makeCommands() {
 
 function createEditor(plugins: ReturnType<typeof makeCommands>['commands']) {
   return Editor.make()
-    .use([docSchema, textSchema, paragraphSchema].flat())
+    .use(makeSchema())
     .use([...plugins])
     .create()
 }
@@ -124,4 +130,42 @@ test('run uses the remaining editor after one editor is destroyed', async () => 
   for (const command of commands) {
     expectErrorCode(() => command.run(), ErrorCode.callCommandBeforeEditorView)
   }
+})
+
+test('run calls the command in an editor that loaded again', async () => {
+  const { calls, commands } = makeCommands()
+  const first = await createEditor(commands)
+  const second = await createEditor(commands)
+
+  await first.destroy()
+  await first.create()
+
+  for (const command of commands) {
+    expect(command.run()).toBe(true)
+  }
+  expect(calls).toEqual([first.ctx, first.ctx])
+
+  await first.destroy()
+
+  for (const command of commands) {
+    expect(command.run()).toBe(true)
+  }
+  expect(calls.slice(2)).toEqual([second.ctx, second.ctx])
+})
+
+test('run calls the command in an editor that loaded again after a second use', async () => {
+  const { calls, commands } = makeCommands()
+  const first = await createEditor(commands)
+  await createEditor(commands)
+
+  // A second `use` of a loaded plugin drops its cleanup, so the ctx of the
+  // first editor stays in the plugin when the editor is destroyed.
+  first.use([...commands])
+  await first.destroy()
+  await first.create()
+
+  for (const command of commands) {
+    expect(command.run()).toBe(true)
+  }
+  expect(calls).toEqual([first.ctx, first.ctx])
 })

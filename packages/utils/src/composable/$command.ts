@@ -16,7 +16,8 @@ import { addTimer } from './utils'
 export type $Command<T> = MilkdownPlugin & {
   /// @deprecated Use `callCommand(command.key, payload)` from
   /// `@milkdown/utils`. `run` cannot select an editor when more than one
-  /// editor uses this plugin.
+  /// editor uses this plugin. It will be removed in the next major version.
+  /// See https://github.com/Milkdown/milkdown/issues/2694.
   run: (payload?: T) => boolean
   key: CmdKey<T>
 }
@@ -64,7 +65,7 @@ export function $command<T, K extends string>(
     await ctx.wait(CommandsReady)
     const command = cmd(ctx)
     ctx.get(commandsCtx).create(cmdKey, command)
-    ctxs.add(ctx)
+    addLast(ctxs, ctx)
 
     return () => {
       ctxs.delete(ctx)
@@ -108,7 +109,7 @@ export function $commandAsync<T, K extends string>(
       await ctx.wait(SchemaReady)
       const command = await cmd(ctx)
       ctx.get(commandsCtx).create(cmdKey, command)
-      ctxs.add(ctx)
+      addLast(ctxs, ctx)
       return () => {
         ctxs.delete(ctx)
         ctx.get(commandsCtx).remove(cmdKey)
@@ -120,6 +121,14 @@ export function $commandAsync<T, K extends string>(
   plugin.key = cmdKey
   plugin.run = createRun(key, ctxs)
   return plugin
+}
+
+/// @internal
+/// Put the ctx at the end of the set, also when the set already contains it.
+/// The last ctx in the set is the ctx of the editor that loaded last.
+function addLast(ctxs: Set<Ctx>, ctx: Ctx) {
+  ctxs.delete(ctx)
+  ctxs.add(ctx)
 }
 
 /// @internal
