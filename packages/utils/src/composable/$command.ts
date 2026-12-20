@@ -127,8 +127,19 @@ export function $commandAsync<T, K extends string>(
 /// Put the ctx at the end of the set, also when the set already contains it.
 /// The last ctx in the set is the ctx of the editor that loaded last.
 function addLast(ctxs: Set<Ctx>, ctx: Ctx) {
+  removeDestroyed(ctxs)
   ctxs.delete(ctx)
   ctxs.add(ctx)
+}
+
+/// @internal
+/// Remove each ctx of a destroyed editor. The cleanup of the plugin removes
+/// its ctx, but an editor can lose that cleanup. A destroyed editor does not
+/// have the commands slice.
+function removeDestroyed(ctxs: Set<Ctx>) {
+  ctxs.forEach((ctx) => {
+    if (!ctx.isInjected(commandsCtx)) ctxs.delete(ctx)
+  })
 }
 
 /// @internal
@@ -137,6 +148,7 @@ function addLast(ctxs: Set<Ctx>, ctx: Ctx) {
 /// loaded last.
 function createRun<T>(key: string, ctxs: Set<Ctx>) {
   return (payload?: T): boolean => {
+    removeDestroyed(ctxs)
     const ctx = [...ctxs].at(-1)
     if (!ctx) throw callCommandBeforeEditorView()
     return ctx.get(commandsCtx).call(key, payload)

@@ -169,3 +169,26 @@ test('run calls the command in an editor that loaded again after a second use', 
   }
   expect(calls).toEqual([first.ctx, first.ctx])
 })
+
+test('run does not use an editor that is destroyed after a second use', async () => {
+  const { calls, commands } = makeCommands()
+  const first = await createEditor(commands)
+  const second = await createEditor(commands)
+
+  // The second `use` drops the cleanup, so the destroy does not remove the
+  // ctx of the second editor from the plugin.
+  second.use([...commands])
+  await second.destroy()
+
+  for (const command of commands) {
+    expect(command.run()).toBe(true)
+  }
+  expect(calls).toEqual([first.ctx, first.ctx])
+
+  first.use([...commands])
+  await first.destroy()
+
+  for (const command of commands) {
+    expectErrorCode(() => command.run(), ErrorCode.callCommandBeforeEditorView)
+  }
+})
