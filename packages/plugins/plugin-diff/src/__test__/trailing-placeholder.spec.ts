@@ -63,6 +63,24 @@ describe('trailingEmptyBlockStart', () => {
     expect(trailingEmptyBlockStart(d)).toBe(3)
   })
 
+  it('does not count a leaf node of the default type', () => {
+    const leafSchema = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        embed: { group: 'block', attrs: { src: { default: '' } } },
+        paragraph: { group: 'block', content: 'inline*' },
+        text: { group: 'inline' },
+      },
+    })
+    const embed = leafSchema.node('embed', { src: 'a.png' })
+    const d = leafSchema.node('doc', null, [
+      leafSchema.node('paragraph', null, [leafSchema.text('a')]),
+      embed,
+    ])
+    expect(d.type.contentMatch.defaultType).toBe(embed.type)
+    expect(trailingEmptyBlockStart(d)).toBe(d.content.size)
+  })
+
   it('does not count an empty block that is not the default type', () => {
     const d = doc(p(t('a')), h())
     expect(trailingEmptyBlockStart(d)).toBe(d.content.size)

@@ -10,7 +10,10 @@ export function trailingEmptyBlockStart(doc: Node): number {
   let start = doc.content.size
   for (let i = doc.childCount - 1; i >= 0; i--) {
     const child = doc.child(i)
-    if (child.type !== defaultType || child.content.size > 0) break
+    // Only an empty textblock can be a placeholder. A leaf node also
+    // has no content, but its attributes can hold content.
+    const isEmptyTextblock = child.isTextblock && child.content.size === 0
+    if (child.type !== defaultType || !isEmptyTextblock) break
     start -= child.nodeSize
   }
   return start
