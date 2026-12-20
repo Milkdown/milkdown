@@ -15,10 +15,6 @@ import { footnoteKey } from '../node/footnote/utils'
 /// A key is a label in lower case, because markdown compares the labels
 /// without their case. Get the key of a label with `footnoteKey`.
 export interface FootnoteState {
-  /// The number of each footnote that has a reference and a definition,
-  /// by key. The numbers start at 1, in the order of the first reference
-  /// to each footnote.
-  numbers: ReadonlyMap<string, number>
   /// The keys of the references that have no definition.
   orphans: ReadonlySet<string>
   /// The keys of the definitions that have no reference.
@@ -54,37 +50,29 @@ function build(
   })
 
   const defined = new Set(definitions.map(({ key }) => key))
-  const numbers = new Map<string, number>()
-  const orphans = new Set<string>()
-  for (const { key } of references) {
-    if (!defined.has(key)) orphans.add(key)
-    else if (!numbers.has(key)) numbers.set(key, numbers.size + 1)
-  }
-  const unreferenced = new Set([...defined].filter((key) => !numbers.has(key)))
+  const referenced = new Set(references.map(({ key }) => key))
+  const orphans = new Set([...referenced].filter((key) => !defined.has(key)))
+  const unreferenced = new Set(
+    [...defined].filter((key) => !referenced.has(key))
+  )
 
   const decorations = [
-    ...references.map(({ key, pos, size }) =>
-      Decoration.node(
-        pos,
-        pos + size,
-        numbers.has(key)
-          ? { 'data-footnote-number': String(numbers.get(key)) }
-          : { 'data-footnote-orphan': 'true' }
-      )
-    ),
-    ...definitions.map(({ key, pos, size }) =>
-      Decoration.node(
-        pos,
-        pos + size,
-        numbers.has(key)
-          ? { 'data-footnote-number': String(numbers.get(key)) }
-          : { 'data-footnote-unreferenced': 'true' }
-      )
-    ),
+    ...references
+      .filter(({ key }) => orphans.has(key))
+      .map(({ pos, size }) =>
+        Decoration.node(pos, pos + size, { 'data-footnote-orphan': 'true' })
+      ),
+    ...definitions
+      .filter(({ key }) => unreferenced.has(key))
+      .map(({ pos, size }) =>
+        Decoration.node(pos, pos + size, {
+          'data-footnote-unreferenced': 'true',
+        })
+      ),
   ]
 
   return {
-    footnotes: { numbers, orphans, unreferenced },
+    footnotes: { orphans, unreferenced },
     decorations: DecorationSet.create(doc, decorations),
   }
 }
@@ -97,14 +85,12 @@ export function getFootnoteState(
   return footnoteKeyOf.getState(state)?.footnotes
 }
 
-/// A prosemirror plugin that numbers the footnotes. It does not change
-/// the document: a label stays as it is in markdown.
+/// A prosemirror plugin that finds the footnotes that are not complete.
+/// It does not change the document.
 ///
 /// The plugin sets these attributes on the DOM of a reference and of a
 /// definition, for the host to style:
 ///
-/// - `data-footnote-number`: the number of the footnote, when it has a
-///   reference and a definition.
 /// - `data-footnote-orphan="true"`: on a reference without a definition.
 /// - `data-footnote-unreferenced="true"`: on a definition without a
 ///   reference.

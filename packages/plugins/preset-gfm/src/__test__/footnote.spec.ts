@@ -93,17 +93,17 @@ describe('footnote reference input rule', () => {
       ])
     }))
 
-  it('puts the new definition in the order of the numbers', () =>
+  it('puts the new definition in the order of the references', () =>
     withEditor(
       'first\n\nsecond[^b]\n\nthird[^c]\n\n[^b]: b\n\n[^c]: c\n',
       (editor) => {
         const view = viewOf(editor)
-        // Before the two references: the new footnote has the number 1.
+        // Before the two references: the new footnote is the first one.
         cursorToEndOf(view, 0)
         type(view, '[^a]')
         expect(shape(view).slice(3)).toEqual(['def:a:', 'def:b:b', 'def:c:c'])
 
-        // Between them: the number 3 of 4.
+        // Between them: the third of four.
         cursorToEndOf(view, 1)
         type(view, '[^d]')
         expect(shape(view).slice(3)).toEqual([
@@ -111,12 +111,6 @@ describe('footnote reference input rule', () => {
           'def:b:b',
           'def:d:',
           'def:c:c',
-        ])
-        expect([...getFootnoteState(view.state)!.numbers]).toEqual([
-          ['a', 1],
-          ['b', 2],
-          ['d', 3],
-          ['c', 4],
         ])
       }
     ))
@@ -284,18 +278,15 @@ describe('footnote plugin', () => {
 [^c]: third
 `
 
-  it('numbers the footnotes in the order of their first reference', () =>
+  it('finds a definition without a reference', () =>
     withEditor(markdown, (editor) => {
       const state = getFootnoteState(viewOf(editor).state)!
 
-      expect([...state.numbers]).toEqual([
-        ['b', 1],
-        ['a', 2],
-      ])
       expect([...state.unreferenced]).toEqual(['c'])
+      expect([...state.orphans]).toEqual([])
     }))
 
-  it('writes the numbers to the DOM and keeps the labels', () =>
+  it('marks the definition in the DOM and keeps the labels', () =>
     withEditor(markdown, (editor) => {
       const view = viewOf(editor)
       const attr = (selector: string, name: string) =>
@@ -303,8 +294,7 @@ describe('footnote plugin', () => {
           el.getAttribute(name)
         )
 
-      expect(attr('sup', 'data-footnote-number')).toEqual(['1', '2', '1'])
-      expect(attr('dl', 'data-footnote-number')).toEqual(['2', '1', null])
+      expect(attr('sup', 'data-footnote-orphan')).toEqual([null, null, null])
       expect(attr('dl', 'data-footnote-unreferenced')).toEqual([
         null,
         null,
@@ -322,7 +312,7 @@ describe('footnote plugin', () => {
 
       const state = getFootnoteState(view.state)!
       expect([...state.orphans]).toEqual(['1'])
-      expect(state.numbers.size).toBe(0)
+      expect([...state.unreferenced]).toEqual([])
       expect(
         view.dom.querySelector('sup')?.getAttribute('data-footnote-orphan')
       ).toBe('true')

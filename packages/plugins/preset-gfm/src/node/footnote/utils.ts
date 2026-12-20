@@ -74,7 +74,7 @@ export function nextFootnoteLabel(
 /// its position.
 ///
 /// The definitions at the top level stay together and in the order of
-/// their numbers, which is the order of the first references:
+/// the first references to their footnotes:
 ///
 /// - The definition goes before the first definition at the top level
 ///   whose footnote has its first reference after the one of `label`.

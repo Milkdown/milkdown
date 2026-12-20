@@ -19,7 +19,7 @@ import {
 /// cursor stays after the reference.
 ///
 /// The definitions at the top level of the document stay together and in
-/// the order of their numbers. So the new definition goes before the
+/// the order of their first references. So the new definition goes before the
 /// definition of the next footnote, or after the last definition. Without
 /// a definition at the top level, it goes to the end of the document. A
 /// definition that is in the document already does not move.
