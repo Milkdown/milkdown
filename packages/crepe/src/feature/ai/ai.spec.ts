@@ -327,6 +327,52 @@ describe('AI streaming inline markdown', () => {
   })
 })
 
+describe('AI diff review handoff', () => {
+  test('an output with no change starts no review and clears AI ownership', async () => {
+    // The output is the same as the selected text.
+    const provider = vi.fn(async function* () {
+      yield 'hello'
+    })
+    const crepe = new Crepe({
+      defaultValue: 'hello',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider } },
+    })
+    await crepe.create()
+    try {
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx)
+        const doc = view.state.doc
+        const paragraph = doc.firstChild!
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(doc, 1, 1 + paragraph.content.size)
+          )
+        )
+      })
+
+      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      await flushStream()
+      // The handoff ran, so the checks below are not the default state.
+      expect(provider).toHaveBeenCalledOnce()
+
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(diffPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(crepe.editor.ctx.get(aiSessionCtx.key).diffOwnedByAI).toBe(false)
+
+      // A review that host code starts next is not AI-owned.
+      crepe.editor.action((ctx) => {
+        ctx.get(commandsCtx).call(startDiffReviewCmd.key, 'goodbye')
+      })
+      expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(false)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
 describe('AI onError', () => {
   test('provider error triggers onError with aiProviderError code', async () => {
     const onError = vi.fn()

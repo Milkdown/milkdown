@@ -435,3 +435,68 @@ test.describe('regression: sequential operations', () => {
     expect(markdown).not.toContain('Item A')
   })
 })
+
+test.describe('regression: trailing empty paragraph', () => {
+  // Click the first accept button until no change is left. Stop after a
+  // few clicks, so a review that never ends fails the test.
+  async function acceptByButtons(page: Page) {
+    const editor = page.locator('.editor')
+    const accept = editor.locator('.milkdown-diff-accept')
+    for (let i = 0; i < 5 && (await accept.count()) > 0; i++) {
+      await accept.first().click()
+      await waitNextFrame(page)
+    }
+    await expect(accept).toHaveCount(0)
+  }
+
+  test('accept adds a paragraph after a trailing empty line once', async ({
+    page,
+  }) => {
+    await applyDiff(
+      page,
+      'Intro.\n\n<br />\n\nBody.\n\n<br />\n',
+      'Intro.\n\n<br />\n\nBody.\n\n<br />\n\nNew paragraph.\n'
+    )
+
+    await acceptByButtons(page)
+
+    const markdown = await getMarkdown(page)
+    expect(markdown.match(/New paragraph\./g)).toHaveLength(1)
+    expect(markdown).toContain('Body.\n\n<br />\n\nNew paragraph.')
+  })
+
+  test('editor unlocks after accepting content that replaces a placeholder', async ({
+    page,
+  }) => {
+    await applyDiff(page, 'Text.\n\n<br />\n', 'Text.\n\n## Heading\n')
+
+    await acceptByButtons(page)
+
+    const editor = page.locator('.editor')
+    await editor.locator('h2').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' UNLOCKED')
+    await waitNextFrame(page)
+
+    const markdown = await getMarkdown(page)
+    expect(markdown).toContain('## Heading UNLOCKED')
+  })
+
+  test('does not start a review that only removes the placeholder', async ({
+    page,
+  }) => {
+    await applyDiff(page, 'Text.\n\n<br />\n', 'Text.\n')
+
+    const editor = page.locator('.editor')
+    await expect(editor.locator('.milkdown-diff-accept')).toHaveCount(0)
+
+    // No review is active, so typing works.
+    await editor.locator('p').first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' UNLOCKED')
+    await waitNextFrame(page)
+
+    const markdown = await getMarkdown(page)
+    expect(markdown).toContain('Text. UNLOCKED')
+  })
+})

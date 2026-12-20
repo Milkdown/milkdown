@@ -51,39 +51,6 @@ export function hasBlockContent(doc: Node, from: number, to: number): boolean {
   return found
 }
 
-/// Check if a range in a doc covers only trailing empty paragraphs at the end.
-export function coversOnlyTrailingEmptyParagraphs(
-  doc: Node,
-  from: number,
-  to: number
-): boolean {
-  if (to !== doc.content.size) return false
-
-  const $from = doc.resolve(from)
-  if ($from.depth !== 0) return false
-
-  for (let i = $from.index(0); i < doc.childCount; i++) {
-    const child = doc.child(i)
-    if (child.type.name !== 'paragraph' || child.content.size > 0) return false
-  }
-  return true
-}
-
-/// Return the top-level position where the run of trailing empty
-/// paragraphs begins. Return `doc.content.size` when the doc has no
-/// trailing empty paragraph. A Crepe-like editor always keeps an empty
-/// paragraph at the end. An insert that targets the doc end anchors
-/// here, so the empty paragraph stays last.
-export function trailingEmptyParagraphStart(doc: Node): number {
-  let start = doc.content.size
-  for (let i = doc.childCount - 1; i >= 0; i--) {
-    const child = doc.child(i)
-    if (child.type.name !== 'paragraph' || child.content.size > 0) break
-    start -= child.nodeSize
-  }
-  return start
-}
-
 /// Find a position between blocks for a block-level widget, not a
 /// position inside an inline-content node such as a paragraph or a
 /// heading. Walk up the tree to the first node that takes block
