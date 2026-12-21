@@ -5,7 +5,7 @@ import type { EditorView } from '@milkdown/prose/view'
 import { commandsCtx, editorViewCtx, parserCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { Fragment, Slice } from '@milkdown/prose/model'
-import { TextSelection } from '@milkdown/prose/state'
+import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { getMarkdown, withoutGroups } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
@@ -859,15 +859,55 @@ describe('footnote paste rule', () => {
       expect(transform(editor, slice).eq(slice)).toBe(true)
     }))
 
-  it('leaves out a definition that has no content left', () =>
+  it('keeps a definition whose only block is left out', () =>
     withEditor(doc, (editor) => {
-      const { paragraph, definition } = nodesOf(editor)
+      const { paragraph, reference, definition } = nodesOf(editor)
       pasteSlice(
         editor,
         new Slice(
           Fragment.from([
-            paragraph('c'),
+            paragraph('c', reference('x')),
             definition('x', definition('1', paragraph('one'))),
+          ]),
+          0,
+          0
+        )
+      )
+
+      const view = viewOf(editor)
+      expect(shape(view)).toEqual([
+        'paragraph',
+        'def:1:one',
+        'def:note:text',
+        'paragraph',
+        'def:x:',
+      ])
+      expect(references(view)).toEqual(['1', 'note', 'x'])
+      expect(() => view.state.doc.check()).not.toThrow()
+    }))
+
+  it('reads a definition that a parser left open at the end', () =>
+    withEditor(doc, (editor) => {
+      const pasted = editor.ctx.get(parserCtx)('c[^1]\n\n[^1]: other\n')
+      // The clipboard plugin gives a slice that is open as far as possible.
+      const slice = Slice.maxOpen(pasted.content)
+      expect(slice.openEnd).toBe(2)
+      pasteSlice(editor, slice)
+
+      expect(references(viewOf(editor))).toEqual(['1', 'note', '2'])
+      expect(shape(viewOf(editor)).at(-1)).toBe('def:2:other')
+    }))
+
+  it('keeps only the first pasted definition of a free label', () =>
+    withEditor(doc, (editor) => {
+      const { paragraph, reference, definition } = nodesOf(editor)
+      pasteSlice(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('x')),
+            definition('x', paragraph('first')),
+            definition('x', paragraph('second')),
           ]),
           0,
           0
@@ -879,7 +919,25 @@ describe('footnote paste rule', () => {
         'def:1:one',
         'def:note:text',
         'paragraph',
+        'def:x:first',
       ])
+    }))
+
+  it('keeps the footnote of a node that is dragged to another place', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // The first definition is dragged, and the selection is not on it.
+      const from = view.state.doc.child(0).nodeSize
+      const node = NodeSelection.create(view.state.doc, from)
+      const slice = node.content()
+      view.dragging = { slice, move: true, node } as EditorView['dragging']
+
+      expect(transform(editor, slice).eq(slice)).toBe(true)
+
+      // A drag that copies gives a second definition, which is left out.
+      view.dragging = { slice, move: false }
+      expect(transform(editor, slice).content.size).toBe(0)
+      view.dragging = null
     }))
 })
 
