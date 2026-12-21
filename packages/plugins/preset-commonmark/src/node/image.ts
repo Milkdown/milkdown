@@ -163,17 +163,24 @@ function parseTrailingImage(
   text: string
 ): { index: number; alt: string; src: string; title: string } | null {
   if (isEscaped(text, text.length - 1)) return null
+  const sep = text.lastIndexOf('](')
+  if (sep < 2) return null
 
   const remark = ctx.get(remarkCtx)
   for (
-    let i = text.lastIndexOf('![');
+    let i = text.lastIndexOf('![', sep - 2);
     i >= 0;
     i = i > 0 ? text.lastIndexOf('![', i - 1) : -1
   ) {
     if (isEscaped(text, i)) continue
 
     const candidate = text.slice(i)
-    const root = remark.parse(candidate)
+    let root: ReturnType<typeof remark.parse>
+    try {
+      root = remark.parse(candidate)
+    } catch {
+      continue
+    }
     if (root.children.length !== 1) continue
 
     const paragraph = root.children[0]
