@@ -346,3 +346,88 @@ describe('handlePaste of markdown as plain text', () => {
     ])
   })
 })
+
+describe('handlePaste with a paragraph of another name', () => {
+  it('joins pasted text to the block at the caret', async () => {
+    const editor = Editor.make()
+      .config((ctx) => {
+        ctx.set(defaultValueCtx, 'hello world')
+        ctx.set(nodesCtx, [
+          [
+            'doc',
+            {
+              content: 'line+',
+              parseMarkdown: {
+                match: ({ type }) => type === 'root',
+                runner: (state, node, type) => {
+                  state.injectRoot(node, type)
+                },
+              },
+              toMarkdown: {
+                match: (node) => node.type.name === 'doc',
+                runner: (state, node) => {
+                  state.openNode('root')
+                  state.next(node.content)
+                },
+              },
+            },
+          ],
+          [
+            'line',
+            {
+              content: 'text*',
+              parseDOM: [{ tag: 'p' }],
+              toDOM: () => ['p', 0],
+              parseMarkdown: {
+                match: ({ type }) => type === 'paragraph',
+                runner: (state, node, type) => {
+                  state.openNode(type).next(node.children).closeNode()
+                },
+              },
+              toMarkdown: {
+                match: (node) => node.type.name === 'line',
+                runner: (state, node) => {
+                  state.openNode('paragraph').next(node.content).closeNode()
+                },
+              },
+            },
+          ],
+          [
+            'text',
+            {
+              parseMarkdown: {
+                match: ({ type }) => type === 'text',
+                runner: (state, node) => {
+                  state.addText(node.value as string)
+                },
+              },
+              toMarkdown: {
+                match: (node) => node.type.name === 'text',
+                runner: (state, node) => {
+                  state.addNode('text', undefined, node.text as string)
+                },
+              },
+            },
+          ],
+        ])
+      })
+      .use(clipboard)
+    await editor.create()
+
+    const view = editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 7))
+    )
+    const event = {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/plain' ? 'pasted' : ''),
+      },
+    } as unknown as ClipboardEvent
+    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+
+    const { doc } = view.state
+    expect(doc.childCount).toBe(1)
+    expect(doc.textContent).toBe('hello pastedworld')
+    await editor.destroy()
+  })
+})

@@ -12,7 +12,7 @@ import {
   DOMSerializer,
   Fragment,
   type Node as ProsemirrorNode,
-  type NodeType,
+  type Schema,
   Slice,
 } from '@milkdown/prose/model'
 import { Plugin, PluginKey, TextSelection } from '@milkdown/prose/state'
@@ -46,7 +46,15 @@ function readVSCodeLanguage(clipboardData: DataTransfer): string | null {
 // the block then loses its type: a fenced code block becomes text in the
 // paragraph. A paragraph at an end stays open, so that pasted text joins
 // the text at the caret.
-function closeTypedEnds(slice: Slice, paragraph?: NodeType): Slice {
+//
+// A schema can give the paragraph another name. The default block of the
+// document is then taken as the paragraph. When that is no textblock
+// either, the Slice stays as it is.
+function closeTypedEnds(slice: Slice, schema: Schema): Slice {
+  const paragraph =
+    schema.nodes.paragraph ?? schema.topNodeType.contentMatch.defaultType
+  if (!paragraph?.isTextblock) return slice
+
   const { content } = slice
   const keepsType = (node: ProsemirrorNode | null) =>
     Boolean(node?.isTextblock) && node?.type !== paragraph
@@ -187,7 +195,7 @@ export const clipboard = $prose((ctx) => {
           )
           return dispatchPasteSlice(
             view,
-            closeTypedEnds(domParser.parseSlice(dom), paragraph)
+            closeTypedEnds(domParser.parseSlice(dom), schema)
           )
         }
 
