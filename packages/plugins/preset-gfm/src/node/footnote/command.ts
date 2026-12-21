@@ -118,12 +118,14 @@ export const goToFootnoteDefinitionCommand = $command(
     )
     if (!definition) return false
 
-    // The end of the last block that is not a definition in this one, so
-    // that the cursor stays in the content of this footnote.
+    // After the last block that is not a definition in this one, so that
+    // the cursor stays in the content of this footnote. The selection is
+    // then found backward: the end of the text of that block, or the
+    // block when it has no text.
     let end = definition.pos + definition.node.nodeSize - 1
     definition.node.forEach((child, offset) => {
       if (child.type !== definitionType)
-        end = definition.pos + 1 + offset + child.nodeSize - 1
+        end = definition.pos + 1 + offset + child.nodeSize
     })
     dispatch?.(
       state.tr
@@ -145,8 +147,9 @@ withMeta(goToFootnoteDefinitionCommand, {
 /// The payload is the label of the footnote. Without a payload, it is the
 /// label of the definition around the selection.
 ///
-/// The command does nothing, and returns `false`, when the selection is
-/// in no definition or the label has no reference.
+/// The command does nothing, and returns `false`, when the label has no
+/// reference. Without a payload, it also does so when the selection is
+/// in no definition. With a payload, the selection can be anywhere.
 export const goToFootnoteReferenceCommand = $command(
   'GoToFootnoteReference',
   (ctx) => (label?: string) => (state, dispatch) => {
@@ -235,37 +238,52 @@ export const removeUnreferencedFootnotesCommand = $command(
     const referenceType = footnoteReferenceSchema.type(ctx)
     const definitionType = footnoteDefinitionSchema.type(ctx)
 
-    const references: { pos: number; key: string }[] = []
     const definitions: { pos: number; size: number; key: string }[] = []
+    // The number of references to each footnote.
+    const counts = new Map<string, number>()
+    // The references that each footnote has directly in its definitions,
+    // and not in a definition in them. They go away with the definition.
+    const owned = new Map<string, string[]>()
+    // The definitions around the node that `descendants` is at.
+    const open: { end: number; key: string }[] = []
     state.doc.descendants((node, pos) => {
+      if (node.type !== referenceType && node.type !== definitionType) return
+      while (open.length > 0 && open[open.length - 1]!.end <= pos) open.pop()
       const key = footnoteKey(node.attrs.label)
-      if (node.type === referenceType) references.push({ pos, key })
-      else if (node.type === definitionType)
+      if (node.type === definitionType) {
         definitions.push({ pos, size: node.nodeSize, key })
+        open.push({ end: pos + node.nodeSize, key })
+        return
+      }
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+      const owner = open[open.length - 1]?.key
+      if (owner == null) return
+      const list = owned.get(owner)
+      if (list) list.push(key)
+      else owned.set(owner, [key])
     })
 
-    // A reference in a definition that goes away does not count. So the
-    // removal of one definition can make one more definition a target.
+    // A reference that goes away with its definition does not count. So
+    // the removal of one definition can make one more definition a
+    // target. A definition that stays keeps its references, also when it
+    // is in a definition that goes away.
     const only = label == null ? null : footnoteKey(label)
-    let targets: typeof definitions = []
-    for (;;) {
-      const referenced = new Set(
-        references
-          .filter(({ pos }) =>
-            targets.every((target) => {
-              return pos < target.pos || pos >= target.pos + target.size
-            })
-          )
-          .map(({ key }) => key)
-      )
-      const next = definitions.filter(
-        ({ key }) => !referenced.has(key) && (only == null || key === only)
-      )
-      if (next.length === targets.length) break
-      targets = next
+    const targetKeys = new Set<string>()
+    const queue = [...new Set(definitions.map(({ key }) => key))].filter(
+      (key) => !counts.get(key) && (only == null || key === only)
+    )
+    for (let key = queue.pop(); key != null; key = queue.pop()) {
+      if (targetKeys.has(key)) continue
+      targetKeys.add(key)
+      if (only != null) continue
+      for (const referenced of owned.get(key) ?? []) {
+        const count = (counts.get(referenced) ?? 0) - 1
+        counts.set(referenced, count)
+        if (count === 0) queue.push(referenced)
+      }
     }
-    const targetKeys = new Set(targets.map(({ key }) => key))
     const isTarget = (key: string) => targetKeys.has(key)
+    const targets = definitions.filter(({ key }) => isTarget(key))
     if (targets.length === 0) return false
 
     if (dispatch) {
