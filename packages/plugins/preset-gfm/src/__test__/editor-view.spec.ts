@@ -16,7 +16,7 @@ import {
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { Plugin } from '@milkdown/prose/state'
-import { $prose } from '@milkdown/utils'
+import { $ctx, $prose } from '@milkdown/utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const markdown = 'First paragraph\n\nSecond paragraph\n'
@@ -1001,6 +1001,103 @@ describe('editor whose plugin waits for the editor itself', () => {
     await creating
     expect(vi.getTimerCount()).toBe(0)
     vi.useRealTimers()
+
+    await editor.destroy()
+  })
+})
+
+describe('editor that uses a plugin again', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  const spyPlugin = () => {
+    const log: string[] = []
+    const plugin: MilkdownPlugin = () => {
+      log.push('prepare')
+      return async () => {
+        log.push('load')
+        return () => {
+          log.push('cleanup')
+        }
+      }
+    }
+    return { log, plugin }
+  }
+
+  it('runs the cleanup of the plugin when it is destroyed', async () => {
+    const { log, plugin } = spyPlugin()
+    const editor = await Editor.make().use(commonmark).use(plugin).create()
+
+    editor.use(plugin)
+    expect(log).toEqual(['prepare', 'load'])
+
+    await editor.destroy()
+    expect(log).toEqual(['prepare', 'load', 'cleanup'])
+  })
+
+  it('runs the cleanup of the plugin when the plugin is removed', async () => {
+    const { log, plugin } = spyPlugin()
+    const editor = await Editor.make().use(commonmark).use(plugin).create()
+
+    editor.use(plugin)
+    await editor.remove(plugin)
+    expect(log).toEqual(['prepare', 'load', 'cleanup'])
+
+    await editor.destroy()
+  })
+
+  it('loads the plugin one time when it is created again', async () => {
+    const { log, plugin } = spyPlugin()
+    const editor = await Editor.make().use(commonmark).use(plugin).create()
+
+    editor.use(plugin)
+    await editor.create()
+    expect(log).toEqual(['prepare', 'load', 'cleanup', 'prepare', 'load'])
+
+    await editor.destroy()
+  })
+
+  it('keeps the value of a slice of the plugin', async () => {
+    const slice = $ctx('default', 'usedAgainSlice')
+    const editor = await Editor.make().use(commonmark).use(slice).create()
+    editor.ctx.set(slice.key, 'configured')
+
+    editor.use(slice)
+    expect(editor.ctx.get(slice.key)).toBe('configured')
+
+    await editor.destroy()
+  })
+
+  it('prepares a plugin one time when it is used two times', async () => {
+    const { log, plugin } = spyPlugin()
+    const editor = await Editor.make().use(commonmark).create()
+
+    editor.use(plugin).use([plugin, plugin])
+    expect(log).toEqual(['prepare'])
+
+    await editor.create()
+    expect(log).toEqual(['prepare', 'prepare', 'load'])
+
+    await editor.destroy()
+    expect(log).toEqual(['prepare', 'prepare', 'load', 'cleanup'])
+  })
+
+  it('uses a plugin again after the plugin is removed', async () => {
+    const { log, plugin } = spyPlugin()
+    const editor = await Editor.make().use(commonmark).use(plugin).create()
+
+    await editor.remove(plugin)
+    editor.use(plugin)
+    await editor.create()
+    expect(log).toEqual([
+      'prepare',
+      'load',
+      'cleanup',
+      'prepare',
+      'prepare',
+      'load',
+    ])
 
     await editor.destroy()
   })

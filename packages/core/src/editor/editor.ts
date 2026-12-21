@@ -309,9 +309,15 @@ export class Editor {
   }
 
   /// Use a plugin or a list of plugins for the editor.
+  /// A plugin that the editor already prepared or loaded is not used again:
+  /// it keeps its state and its cleanup.
   readonly use = (plugins: MilkdownPlugin | readonly MilkdownPlugin[]) => {
-    const _plugins = [plugins].flat()
-    _plugins.flat().forEach((plugin) => {
+    // A record with a handler is prepared, is loading or is loaded. A new
+    // record in its place would lose the cleanup of the plugin.
+    const _plugins = [...new Set([plugins].flat())].filter(
+      (plugin) => !this.#usrPluginStore.get(plugin)?.handler
+    )
+    _plugins.forEach((plugin) => {
       this.#usrPluginStore.set(plugin, {
         ctx: undefined,
         handler: undefined,
