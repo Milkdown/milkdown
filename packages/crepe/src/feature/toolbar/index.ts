@@ -30,6 +30,7 @@ interface ToolbarConfig {
   linkIcon: string
   strikethroughIcon: string
   latexIcon: string
+  footnoteIcon: string
   aiIcon: string
   /// Accessible names for the built-in items, for localization. Each
   /// name defaults to its English label.
@@ -39,6 +40,7 @@ interface ToolbarConfig {
   linkLabel: string
   strikethroughLabel: string
   latexLabel: string
+  footnoteLabel: string
   aiLabel: string
   buildToolbar: (builder: GroupBuilder<ToolbarItem>) => void
 }

@@ -25,7 +25,9 @@ import {
 } from '@milkdown/kit/preset/commonmark'
 import {
   createTable,
+  footnoteReferenceSchema,
   getGfmFormat,
+  insertFootnoteCommand,
   strikethroughSchema,
   toggleStrikethroughCommand,
   toggleTaskListCommand,
@@ -44,6 +46,7 @@ import {
   codeBlockIcon,
   codeIcon,
   dividerIcon,
+  footnoteIcon,
   functionsIcon,
   imageIcon,
   italicIcon,
@@ -313,6 +316,18 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
           nodeType: createTable(ctx, 3, 3),
         })
         commands.call(selectTextNearPosCommand.key, { pos: from })
+      },
+    })
+  }
+
+  if (has(footnoteReferenceSchema)) {
+    insertGroup.addItem('footnote', {
+      icon: config?.footnoteIcon ?? footnoteIcon,
+      label: config?.footnoteLabel ?? locale['format.footnote'],
+      active: () => false,
+      onRun: (ctx) => {
+        const commands = ctx.get(commandsCtx)
+        commands.call(insertFootnoteCommand.key)
       },
     })
   }

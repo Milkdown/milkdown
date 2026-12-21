@@ -175,6 +175,7 @@ const defaultLocale = {
   'format.inlineCode': 'Inline code',
   'format.inlineMath': 'Inline math',
   'format.link': 'Link',
+  'format.footnote': 'Footnote',
 
   // The blocks, in the top bar and the slash menu.
   'block.paragraph': 'Paragraph',
@@ -741,6 +742,7 @@ interface ToolbarFeatureConfig {
   linkIcon?: string
   strikethroughIcon?: string
   latexIcon?: string
+  footnoteIcon?: string
   aiIcon?: string // Override only the toolbar's AI button (only renders when AI is enabled and a provider is configured)
   // Accessible names, for localization. Each defaults to its English label.
   boldLabel?: string
@@ -749,6 +751,7 @@ interface ToolbarFeatureConfig {
   linkLabel?: string
   strikethroughLabel?: string
   latexLabel?: string
+  footnoteLabel?: string
   aiLabel?: string
   buildToolbar?: (builder: GroupBuilder<ToolbarItem>) => void
 }
@@ -849,6 +852,7 @@ interface TopBarFeatureConfig {
   linkIcon?: string
   imageIcon?: string
   tableIcon?: string
+  footnoteIcon?: string
   codeBlockIcon?: string
   mathIcon?: string
   quoteIcon?: string
@@ -870,6 +874,7 @@ interface TopBarFeatureConfig {
   linkLabel?: string
   imageLabel?: string
   tableLabel?: string
+  footnoteLabel?: string
   codeBlockLabel?: string
   mathLabel?: string
   quoteLabel?: string

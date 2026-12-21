@@ -17,6 +17,7 @@ export const defaultLocale = Object.freeze({
   'format.inlineCode': 'Inline code',
   'format.inlineMath': 'Inline math',
   'format.link': 'Link',
+  'format.footnote': 'Footnote',
 
   // The blocks, in the top bar and the slash menu.
   'block.paragraph': 'Paragraph',

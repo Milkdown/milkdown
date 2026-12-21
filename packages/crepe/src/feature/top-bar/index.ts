@@ -25,6 +25,7 @@ interface TopBarConfig {
   linkIcon: string
   imageIcon: string
   tableIcon: string
+  footnoteIcon: string
   codeBlockIcon: string
   mathIcon: string
   quoteIcon: string
@@ -45,6 +46,7 @@ interface TopBarConfig {
   linkLabel: string
   imageLabel: string
   tableLabel: string
+  footnoteLabel: string
   codeBlockLabel: string
   mathLabel: string
   quoteLabel: string

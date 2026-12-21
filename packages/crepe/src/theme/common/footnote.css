@@ -1,0 +1,73 @@
+.milkdown {
+  /* A reference shows its label, as it is in markdown. */
+  sup[data-type='footnote_reference'] {
+    padding: 0 2px;
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--crepe-color-primary);
+    cursor: default;
+
+    /* A reference without a definition. */
+    &[data-footnote-orphan] {
+      color: var(--crepe-color-error);
+
+      &::after {
+        content: '?';
+      }
+    }
+
+    &.ProseMirror-selectednode {
+      outline: none;
+      background: var(--crepe-color-selected);
+    }
+  }
+
+  dl[data-type='footnote_definition'] {
+    display: flex;
+    gap: 12px;
+    margin: 4px 0;
+    font-size: 0.875em;
+
+    /* The label, as it is in markdown. It is not a part of the content. */
+    dt {
+      flex-shrink: 0;
+      min-width: 28px;
+      /* A long label does not push the content out of the editor. */
+      max-width: 40%;
+      overflow-wrap: anywhere;
+      padding: 4px 0;
+      text-align: right;
+      color: var(--crepe-color-primary);
+      user-select: none;
+      pointer-events: none;
+
+      &::after {
+        content: '.';
+      }
+    }
+
+    dd {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+    }
+
+    /* A definition without a reference. */
+    &[data-footnote-unreferenced] {
+      dt,
+      dd > * {
+        opacity: 0.6;
+      }
+    }
+  }
+
+  /* A line above the first definition of a group. */
+  :not(dl[data-type='footnote_definition'])
+    + dl[data-type='footnote_definition'] {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid
+      color-mix(in srgb, var(--crepe-color-outline), transparent 80%);
+  }
+}

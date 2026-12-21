@@ -16,7 +16,9 @@ import {
   toggleStrongCommand,
 } from '@milkdown/kit/preset/commonmark'
 import {
+  footnoteReferenceSchema,
   getGfmFormat,
+  insertFootnoteCommand,
   strikethroughKeymap,
   strikethroughSchema,
   toggleStrikethroughCommand,
@@ -32,6 +34,7 @@ import {
   aiIcon,
   boldIcon,
   codeIcon,
+  footnoteIcon,
   functionsIcon,
   italicIcon,
   linkIcon,
@@ -159,6 +162,18 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
       onRun: (ctx) => {
         const commands = ctx.get(commandsCtx)
         commands.call(toggleLinkCommand.key)
+      },
+    })
+  }
+
+  if (inSchema(ctx, footnoteReferenceSchema)) {
+    functionGroup.addItem('footnote', {
+      icon: config?.footnoteIcon ?? footnoteIcon,
+      label: config?.footnoteLabel ?? locale['format.footnote'],
+      active: () => false,
+      onRun: (ctx) => {
+        const commands = ctx.get(commandsCtx)
+        commands.call(insertFootnoteCommand.key)
       },
     })
   }
