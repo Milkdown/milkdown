@@ -3,6 +3,7 @@ import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 
 import {
   CommandsReady,
+  SchemaReady,
   commandsCtx,
   commandsTimerCtx,
   createCmdKey,
@@ -12,6 +13,10 @@ import { addTimer } from './utils'
 
 /// @internal
 export type $Command<T> = MilkdownPlugin & {
+  /// @deprecated Use `callCommand(command.key, payload)` from
+  /// `@milkdown/utils`. `run` cannot select an editor when more than one
+  /// editor uses this plugin. It will be removed in the next major version.
+  /// See https://github.com/Milkdown/milkdown/issues/2694.
   run: (payload?: T) => boolean
   key: CmdKey<T>
 }
@@ -33,7 +38,10 @@ export type $Command<T> = MilkdownPlugin & {
 ///
 /// Additional property:
 /// - `key`: The key of the command.
-/// - `run`: The function to run the command.
+/// - `run`: Deprecated. The function to run the command. It is set when an
+///   editor loads the plugin. If more than one editor uses this plugin, it
+///   runs the command in the editor that loaded last. Use `callCommand` to
+///   run the command in a specified editor.
 ///
 /// You can use `callCommand` in `editor.action` to call the command.
 ///
@@ -53,7 +61,6 @@ export function $command<T, K extends string>(
   const cmdKey = createCmdKey<T>(key)
 
   const plugin: MilkdownPlugin = (ctx) => async () => {
-    ;(<$Command<T>>plugin).key = cmdKey
     await ctx.wait(CommandsReady)
     const command = cmd(ctx)
     ctx.get(commandsCtx).create(cmdKey, command)
@@ -64,6 +71,8 @@ export function $command<T, K extends string>(
       ctx.get(commandsCtx).remove(cmdKey)
     }
   }
+  // The key is known before the plugin runs.
+  ;(<$Command<T>>plugin).key = cmdKey
 
   return <$Command<T>>plugin
 }
@@ -81,7 +90,8 @@ export function $command<T, K extends string>(
 ///
 /// Additional property:
 /// - `key`: The key of the command.
-/// - `run`: The function to run the command.
+/// - `run`: Deprecated. The function to run the command. It has the same
+///   behavior as `run` of `$command`.
 /// - `timer`: The timer which will be resolved when the command is ready.
 export function $commandAsync<T, K extends string>(
   key: K,
@@ -89,14 +99,14 @@ export function $commandAsync<T, K extends string>(
   timerName?: string
 ) {
   const cmdKey = createCmdKey<T>(key)
-  return addTimer<$Command<T>>(
+  const plugin = addTimer<$Command<T>>(
     async (ctx, plugin) => {
-      await ctx.wait(CommandsReady)
+      // The timer of this plugin is in `commandsTimerCtx`, so `CommandsReady`
+      // waits for it. Wait for the schema like the commands plugin does.
+      await ctx.wait(SchemaReady)
       const command = await cmd(ctx)
       ctx.get(commandsCtx).create(cmdKey, command)
-      ;(<$Command<T>>plugin).run = (payload?: T) =>
-        ctx.get(commandsCtx).call(key, payload)
-      ;(<$Command<T>>plugin).key = cmdKey
+      plugin.run = (payload?: T) => ctx.get(commandsCtx).call(key, payload)
       return () => {
         ctx.get(commandsCtx).remove(cmdKey)
       }
@@ -104,4 +114,7 @@ export function $commandAsync<T, K extends string>(
     commandsTimerCtx,
     timerName
   )
+  // The key is known before the plugin runs.
+  plugin.key = cmdKey
+  return plugin
 }
