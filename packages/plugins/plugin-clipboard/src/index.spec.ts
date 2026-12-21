@@ -205,12 +205,14 @@ describe('clipboardTextSerializer', () => {
 describe('handlePaste', () => {
   it('gives markdown that is pasted as plain text to the paste rules', async () => {
     const calls: boolean[] = []
+    const opens: number[] = []
     const rule = $prose(
       () =>
         new Plugin({
           props: {
             transformPasted: (slice, _view, plain) => {
               calls.push(plain)
+              opens.push(slice.openStart, slice.openEnd)
               const { schema } = slice.content.firstChild!.type
               const text = slice.content.textBetween(0, slice.content.size)
               return new Slice(
@@ -244,6 +246,8 @@ describe('handlePaste', () => {
 
     expect(handled).toBe(true)
     expect(calls).toEqual([true])
+    // The rule gets full blocks.
+    expect(opens).toEqual([0, 0])
     expect(view.state.doc.textContent).toBe('PASTED')
 
     await editor.destroy()

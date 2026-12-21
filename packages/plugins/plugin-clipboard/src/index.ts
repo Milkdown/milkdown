@@ -147,29 +147,38 @@ export const clipboard = $prose((ctx) => {
           return dispatchPasteSlice(view, preProcessedSlice)
         }
 
-        const domParser = DOMParser.fromSchema(schema)
-        let dom: Node
-        if (html.length === 0) {
-          const slice = parser(text)
-          if (!slice || typeof slice === 'string') return false
-
-          dom = DOMSerializer.fromSchema(schema).serializeFragment(
-            slice.content
-          )
-        } else {
-          const template = document.createElement('template')
-          template.innerHTML = html
-          dom = template.content.cloneNode(true)
-          template.remove()
+        // A Slice that is made here did not go through `transformPasted`,
+        // so the paste rules get it now.
+        const transformPasted = (slice: Slice, plain: boolean) => {
+          view.someProp('transformPasted', (transform) => {
+            slice = transform(slice, view, plain)
+          })
+          return slice
         }
 
-        // A Slice that is parsed here did not go through
-        // `transformPasted`, so the paste rules get it now.
-        let slice = domParser.parseSlice(dom)
-        view.someProp('transformPasted', (transform) => {
-          slice = transform(slice, view, html.length === 0)
-        })
-        return dispatchPasteSlice(view, slice)
+        const domParser = DOMParser.fromSchema(schema)
+        if (html.length === 0) {
+          const doc = parser(text)
+          if (!doc || typeof doc === 'string') return false
+
+          // The markdown gives full blocks, so the paste rules get a
+          // Slice that is not open. The DOM parser opens it after that.
+          const pasted = transformPasted(new Slice(doc.content, 0, 0), true)
+          const dom = DOMSerializer.fromSchema(schema).serializeFragment(
+            pasted.content
+          )
+          return dispatchPasteSlice(view, domParser.parseSlice(dom))
+        }
+
+        const template = document.createElement('template')
+        template.innerHTML = html
+        const dom = template.content.cloneNode(true)
+        template.remove()
+
+        return dispatchPasteSlice(
+          view,
+          transformPasted(domParser.parseSlice(dom), false)
+        )
       },
       clipboardTextSerializer: (slice) => {
         const serializer = ctx.get(serializerCtx)
