@@ -1,8 +1,14 @@
+import { commandsCtx } from '@milkdown/core'
 import { InputRule } from '@milkdown/prose/inputrules'
 import { findWrapping } from '@milkdown/prose/transform'
-import { $inputRule } from '@milkdown/utils'
+import { $inputRule, $useKeymap } from '@milkdown/utils'
 
 import { withMeta } from '../../__internal__'
+import {
+  goToFootnoteDefinitionCommand,
+  goToFootnoteReferenceCommand,
+  insertFootnoteCommand,
+} from './command'
 import { footnoteDefinitionSchema } from './definition'
 import { footnoteReferenceSchema } from './reference'
 import {
@@ -106,5 +112,46 @@ export const footnoteDefinitionInputRule = $inputRule(
 
 withMeta(footnoteDefinitionInputRule, {
   displayName: 'InputRule<footnoteDefinitionInputRule>',
+  group: 'Footnote',
+})
+
+/// Keymap for footnote commands.
+/// - `<Mod-Alt-f>`: Insert a footnote after the selection.
+/// - `<Mod-Alt-ArrowDown>`: Go from a reference to its definition.
+/// - `<Mod-Alt-ArrowUp>`: Go from a definition to its first reference.
+export const footnoteKeymap = $useKeymap('footnoteKeymap', {
+  InsertFootnote: {
+    shortcuts: 'Mod-Alt-f',
+    command: (ctx) => {
+      const commands = ctx.get(commandsCtx)
+
+      return () => commands.call(insertFootnoteCommand.key)
+    },
+  },
+  GoToFootnoteDefinition: {
+    shortcuts: 'Mod-Alt-ArrowDown',
+    command: (ctx) => {
+      const commands = ctx.get(commandsCtx)
+
+      return () => commands.call(goToFootnoteDefinitionCommand.key)
+    },
+  },
+  GoToFootnoteReference: {
+    shortcuts: 'Mod-Alt-ArrowUp',
+    command: (ctx) => {
+      const commands = ctx.get(commandsCtx)
+
+      return () => commands.call(goToFootnoteReferenceCommand.key)
+    },
+  },
+})
+
+withMeta(footnoteKeymap.ctx, {
+  displayName: 'KeymapCtx<footnote>',
+  group: 'Footnote',
+})
+
+withMeta(footnoteKeymap.shortcuts, {
+  displayName: 'Keymap<footnote>',
   group: 'Footnote',
 })

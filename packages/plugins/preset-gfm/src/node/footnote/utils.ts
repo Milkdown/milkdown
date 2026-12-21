@@ -187,3 +187,19 @@ export function appendFootnoteDefinition(
   tr.insert(pos, type.createAndFill({ label })!)
   return pos
 }
+
+/// @internal
+/// Find the references to `label`, in document order.
+export function findFootnoteReferences(
+  doc: Node,
+  type: NodeType,
+  label: string
+): FoundDefinition[] {
+  const key = footnoteKey(label)
+  const found: FoundDefinition[] = []
+  doc.descendants((node, pos) => {
+    if (node.type === type && footnoteKey(node.attrs.label) === key)
+      found.push({ node, pos })
+  })
+  return found
+}
