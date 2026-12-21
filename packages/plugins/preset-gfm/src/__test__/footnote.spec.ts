@@ -1,9 +1,11 @@
 import type { Editor } from '@milkdown/core'
+import type { Node } from '@milkdown/prose/model'
 import type { EditorView } from '@milkdown/prose/view'
 
-import { commandsCtx, editorViewCtx } from '@milkdown/core'
+import { commandsCtx, editorViewCtx, parserCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { TextSelection } from '@milkdown/prose/state'
+import { Fragment, Slice } from '@milkdown/prose/model'
+import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { getMarkdown, withoutGroups } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
@@ -16,6 +18,7 @@ import {
   prosePlugins,
   remarkPlugins,
   removeUnreferencedFootnotesCommand,
+  renumberFootnotesCommand,
   schema,
 } from '..'
 import { roundTrip, withEditor } from './test-utils'
@@ -645,6 +648,380 @@ describe('footnote repair commands', () => {
       editor.ctx.get(commandsCtx).call(removeUnreferencedFootnotesCommand.key)
 
       expect(shape(view)).toEqual(['paragraph'])
+    }))
+})
+
+describe('renumberFootnotesCommand', () => {
+  it('sets each label to the number of its footnote', () =>
+    withEditor(
+      'x[^b] y[^a] z[^b]\n\n[^a]: first\n\n[^b]: second\n\n[^c]: third\n',
+      (editor) => {
+        const commands = editor.ctx.get(commandsCtx)
+
+        expect(commands.call(renumberFootnotesCommand.key)).toBe(true)
+        expect(editor.action(getMarkdown())).toBe(
+          'x[^1] y[^2] z[^1]\n\n[^2]: first\n\n[^1]: second\n\n[^3]: third\n'
+        )
+        expect(commands.call(renumberFootnotesCommand.key)).toBe(false)
+      }
+    ))
+
+  it('keeps two footnotes apart when their labels change places', () =>
+    withEditor('x[^2] y[^1]\n\n[^1]: one\n\n[^2]: two\n', (editor) => {
+      editor.ctx.get(commandsCtx).call(renumberFootnotesCommand.key)
+
+      expect(editor.action(getMarkdown())).toBe(
+        'x[^1] y[^2]\n\n[^2]: one\n\n[^1]: two\n'
+      )
+    }))
+})
+
+describe('footnote paste rule', () => {
+  // Paste `markdown` at the end of the document, through the paste rules.
+  function paste(editor: Editor, markdown: string) {
+    const pasted = editor.ctx.get(parserCtx)(markdown)
+    pasteSlice(editor, new Slice(pasted.content, 0, 0))
+  }
+
+  function transform(editor: Editor, slice: Slice): Slice {
+    const view = viewOf(editor)
+    let result = slice
+    view.someProp('transformPasted', (f) => {
+      result = f(result, view, false)
+    })
+    return result
+  }
+
+  function pasteSlice(editor: Editor, slice: Slice) {
+    const view = viewOf(editor)
+    const end = view.state.doc.content.size
+    view.dispatch(view.state.tr.replace(end, end, transform(editor, slice)))
+  }
+
+  // Make the nodes of a slice from the schema of the editor.
+  function nodesOf(editor: Editor) {
+    const { schema } = viewOf(editor).state
+    const paragraph = (...content: (Node | string)[]) =>
+      schema.nodes['paragraph']!.create(
+        null,
+        content.map((item) =>
+          typeof item === 'string' ? schema.text(item) : item
+        )
+      )
+    const reference = (label: string) =>
+      schema.nodes['footnote_reference']!.create({ label })
+    const definition = (label: string, ...content: Node[]) =>
+      schema.nodes['footnote_definition']!.create({ label }, content)
+    return { paragraph, reference, definition }
+  }
+
+  const doc = 'a[^1] b[^note]\n\n[^1]: one\n\n[^note]: text\n'
+
+  it('gives a pasted footnote a label that is not taken', () =>
+    withEditor(doc, (editor) => {
+      paste(editor, 'c[^1] d[^note]\n\n[^1]: other\n\n[^note]: other text\n')
+
+      expect(editor.action(getMarkdown())).toBe(
+        [
+          'a[^1] b[^note]',
+          '[^1]: one',
+          '[^note]: text',
+          'c[^2] d[^note-2]',
+          '[^2]: other',
+          '[^note-2]: other text',
+        ].join('\n\n') + '\n'
+      )
+    }))
+
+  it('gives a free label after a number that is too large for Number', () =>
+    withEditor(
+      'a[^9007199254740992] b[^1]\n\n[^9007199254740992]: big\n\n[^1]: one\n',
+      (editor) => {
+        paste(editor, 'c[^1]\n\n[^1]: other\n')
+
+        expect(editor.action(getMarkdown())).toContain(
+          'c[^9007199254740993]\n\n[^9007199254740993]: other\n'
+        )
+      }
+    ))
+
+  it('leaves out a pasted definition that the document has', () =>
+    withEditor(doc, (editor) => {
+      paste(editor, 'c[^1]\n\n[^1]: one\n')
+
+      expect(shape(viewOf(editor))).toEqual([
+        'paragraph',
+        'def:1:one',
+        'def:note:text',
+        'paragraph',
+      ])
+      expect(references(viewOf(editor))).toEqual(['1', 'note', '1'])
+    }))
+
+  it('keeps a pasted footnote whose label is free', () =>
+    withEditor(doc, (editor) => {
+      paste(editor, 'c[^3]\n\n[^3]: three\n')
+
+      expect(references(viewOf(editor))).toEqual(['1', 'note', '3'])
+      expect(shape(viewOf(editor)).at(-1)).toBe('def:3:three')
+    }))
+
+  it('keeps a pasted reference without a pasted definition', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // The first paragraph, as it is after a cut.
+      const slice = view.state.doc.slice(0, view.state.doc.child(0).nodeSize)
+
+      expect(transform(editor, slice).eq(slice)).toBe(true)
+    }))
+
+  it('gives a number when the new label is too long', () => {
+    const long = 'a'.repeat(999)
+    return withEditor(`a[^${long}]\n\n[^${long}]: one\n`, (editor) => {
+      paste(editor, `c[^${long}]\n\n[^${long}]: other\n`)
+
+      expect(references(viewOf(editor))).toEqual([long, '1'])
+      expect(shape(viewOf(editor)).at(-1)).toBe('def:1:other')
+    })
+  })
+
+  it('keeps only the first of two pasted definitions with one label', () =>
+    withEditor(doc, (editor) => {
+      const { paragraph, reference, definition } = nodesOf(editor)
+      pasteSlice(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('1')),
+            definition('1', paragraph('other')),
+            definition('1', paragraph('third')),
+          ]),
+          0,
+          0
+        )
+      )
+
+      expect(shape(viewOf(editor))).toEqual([
+        'paragraph',
+        'def:1:one',
+        'def:note:text',
+        'paragraph',
+        'def:2:other',
+      ])
+      expect(references(viewOf(editor))).toEqual(['1', 'note', '2'])
+    }))
+
+  it('does not give the label of a pasted reference', () =>
+    withEditor(doc, (editor) => {
+      const { paragraph, reference, definition } = nodesOf(editor)
+      // The reference to `2` has no pasted definition.
+      pasteSlice(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('2'), reference('1')),
+            definition('1', paragraph('other')),
+          ]),
+          0,
+          0
+        )
+      )
+
+      expect(references(viewOf(editor))).toEqual(['1', 'note', '2', '3'])
+      expect(shape(viewOf(editor)).at(-1)).toBe('def:3:other')
+    }))
+
+  it('keeps a definition whose reference gets a new label', () =>
+    withEditor('x[^a] y[^b]\n\n[^a]: see[^b]\n\n[^b]: one\n', (editor) => {
+      paste(editor, 'z[^a]\n\n[^a]: see[^b]\n\n[^b]: other\n')
+
+      expect(editor.action(getMarkdown())).toBe(
+        [
+          'x[^a] y[^b]',
+          '[^a]: see[^b]',
+          '[^b]: one',
+          'z[^a-2]',
+          '[^a-2]: see[^b-2]',
+          '[^b-2]: other',
+        ].join('\n\n') + '\n'
+      )
+    }))
+
+  it('keeps text that is copied from a definition', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // The text of the first definition, with its parents open.
+      const from = view.state.doc.child(0).nodeSize + 2
+      const slice = view.state.doc.slice(from, from + 3, true)
+      expect(slice.openStart).toBe(2)
+      expect(slice.content.textBetween(0, slice.content.size)).toBe('one')
+
+      expect(transform(editor, slice).eq(slice)).toBe(true)
+    }))
+
+  it('keeps a definition whose only block is left out', () =>
+    withEditor(doc, (editor) => {
+      const { paragraph, reference, definition } = nodesOf(editor)
+      pasteSlice(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('x')),
+            definition('x', definition('1', paragraph('one'))),
+          ]),
+          0,
+          0
+        )
+      )
+
+      const view = viewOf(editor)
+      expect(shape(view)).toEqual([
+        'paragraph',
+        'def:1:one',
+        'def:note:text',
+        'paragraph',
+        'def:x:',
+      ])
+      expect(references(view)).toEqual(['1', 'note', 'x'])
+      expect(() => view.state.doc.check()).not.toThrow()
+    }))
+
+  it('keeps a definition that is open at one side', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // From the text of the first definition to the middle of the text
+      // of the second one.
+      const from = view.state.doc.child(0).nodeSize + 2
+      const slice = view.state.doc.slice(from, from + 3 + 4 + 2)
+      expect(slice.openStart).toBe(2)
+      expect(slice.openEnd).toBe(2)
+      expect(slice.content.childCount).toBe(2)
+      expect(slice.content.firstChild!.textContent).toBe('one')
+
+      expect(transform(editor, slice).eq(slice)).toBe(true)
+    }))
+
+  it('does not use a definition that the paste changes', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // The selection is the text of the first definition.
+      const from = view.state.doc.child(0).nodeSize + 2
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, from, from + 3)
+        )
+      )
+      const { paragraph, reference, definition } = nodesOf(editor)
+      const slice = transform(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('1')),
+            definition('1', paragraph('one')),
+          ]),
+          0,
+          0
+        )
+      )
+
+      expect(slice.content.childCount).toBe(2)
+      expect(slice.content.lastChild!.attrs.label).toBe('2')
+    }))
+
+  it('does not use a definition that has the caret in it', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      const from = view.state.doc.child(0).nodeSize + 2
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, from))
+      )
+      const { paragraph, reference, definition } = nodesOf(editor)
+      const slice = transform(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('1')),
+            definition('1', paragraph('one')),
+          ]),
+          0,
+          0
+        )
+      )
+
+      expect(slice.content.lastChild!.attrs.label).toBe('2')
+    }))
+
+  it('keeps a definition that has a definition with a new label in it', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      const { paragraph, reference, definition } = nodesOf(editor)
+      // The document gets a definition `x` with a definition `1` in it.
+      // The first definition of `1` in the document has other content.
+      const outer = () =>
+        definition('x', paragraph('out'), definition('1', paragraph('in')))
+      const end = view.state.doc.content.size
+      view.dispatch(view.state.tr.insert(end, outer()))
+
+      const slice = transform(
+        editor,
+        new Slice(
+          Fragment.from([paragraph('c', reference('1')), outer()]),
+          0,
+          0
+        )
+      )
+
+      const labels: string[] = []
+      slice.content.descendants((node) => {
+        labels.push(`${node.type.name}:${node.attrs.label ?? ''}`)
+      })
+      expect(labels.filter((label) => label.startsWith('footnote'))).toEqual([
+        'footnote_reference:2',
+        'footnote_definition:x-2',
+        'footnote_definition:2',
+      ])
+    }))
+
+  it('keeps only the first pasted definition of a free label', () =>
+    withEditor(doc, (editor) => {
+      const { paragraph, reference, definition } = nodesOf(editor)
+      pasteSlice(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('x')),
+            definition('x', paragraph('first')),
+            definition('x', paragraph('second')),
+          ]),
+          0,
+          0
+        )
+      )
+
+      expect(shape(viewOf(editor))).toEqual([
+        'paragraph',
+        'def:1:one',
+        'def:note:text',
+        'paragraph',
+        'def:x:first',
+      ])
+    }))
+
+  it('keeps the footnote of a node that is dragged to another place', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // The first definition is dragged, and the selection is not on it.
+      const from = view.state.doc.child(0).nodeSize
+      const node = NodeSelection.create(view.state.doc, from)
+      const slice = node.content()
+      view.dragging = { slice, move: true, node } as EditorView['dragging']
+
+      expect(transform(editor, slice).eq(slice)).toBe(true)
+
+      // A drag that copies gives a second definition, which is left out.
+      view.dragging = { slice, move: false }
+      expect(transform(editor, slice).content.size).toBe(0)
+      view.dragging = null
     }))
 })
 
