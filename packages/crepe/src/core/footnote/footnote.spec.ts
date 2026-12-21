@@ -20,7 +20,6 @@ async function setup(config?: CrepeConfig) {
     [...(scope?.querySelectorAll('button') ?? [])].map((button) => button.title)
   const click = (scope: Element | null, title: string) =>
     scope?.querySelector<HTMLElement>(`button[title="${title}"]`)?.click()
-  // Select the reference with the index `index`.
   const select = (index: number) => {
     const positions: number[] = []
     view.state.doc.descendants((node, pos) => {
@@ -135,22 +134,60 @@ describe('footnote tooltip', () => {
     expect(buttons(tooltip())).toEqual(['Go to footnote'])
 
     select(1)
+    expect(tooltip()?.dataset.show).toBe('true')
+    expect(tooltip()?.querySelector('.footnote-preview')?.textContent).toBe(
+      'This footnote has no text'
+    )
     expect(buttons(tooltip())).toEqual([])
   })
 
   test('is worded by the locale', async () => {
     const { tooltip, buttons, select } = await setup({
-      locale: { 'footnote.goToDefinition': 'Zur Fußnote' },
+      locale: { 'footnote.goToDefinition': 'Open note' },
     })
     select(0)
 
-    expect(buttons(tooltip())).toEqual(['Zur Fußnote', 'Remove footnote'])
+    expect(buttons(tooltip())).toEqual(['Open note', 'Remove footnote'])
+  })
+
+  test('stays on its reference when the document changes before it', async () => {
+    const { view, tooltip } = await setup()
+    view.dom
+      .querySelectorAll('sup[data-type="footnote_reference"]')[1]!
+      .dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    const preview = () =>
+      tooltip()?.querySelector('.footnote-preview')?.textContent
+    expect(preview()).toBe('second')
+
+    view.dispatch(view.state.tr.insertText('more ', 1))
+    expect(tooltip()?.dataset.show).toBe('true')
+    expect(preview()).toBe('second')
+  })
+
+  test('stays when its reference is selected after the pointer left', async () => {
+    const { view, tooltip, select } = await setup()
+    const reference = view.dom.querySelector(
+      'sup[data-type="footnote_reference"]'
+    )!
+    reference.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    reference.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    select(0)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+
+    expect(tooltip()?.dataset.show).toBe('true')
   })
 
   test('is not there when the footnote format is excluded', async () => {
-    const { tooltip } = await setup({ exclude: ['Footnote'] })
+    const { crepe, view, root, tooltip } = await setup({
+      exclude: ['Footnote'],
+    })
 
     expect(tooltip()).toBeNull()
+    expect(root.querySelector('.milkdown-footnote-actions')).toBeNull()
+    expect(view.state.schema.nodes['footnote_reference']).toBeUndefined()
+    expect(view.state.schema.nodes['footnote_definition']).toBeUndefined()
+    // The footnotes are text.
+    expect(crepe.getMarkdown()).toContain('a\\[^1]')
   })
 })
 

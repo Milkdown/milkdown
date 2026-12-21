@@ -37,6 +37,9 @@ export const footnoteDefinitionActions = $prose((ctx) => {
         const footnotes = getFootnoteState(state)
         if (!footnotes) return null
 
+        // A button is made again when its text is different, such as
+        // after a change of the locale.
+        const locale = useCrepeLocale(ctx)
         const { from, to } = state.selection
         const decorations: Decoration[] = []
         for (const { node, pos, key } of definitionsIn(state.doc)) {
@@ -48,42 +51,36 @@ export const footnoteDefinitionActions = $prose((ctx) => {
 
           const label = String(node.attrs.label)
           const referenced = !footnotes.unreferenced.has(key)
+          const title = referenced
+            ? locale['footnote.goToReference']
+            : locale['footnote.removeDefinition']
           decorations.push(
             Decoration.widget(
               pos + 1,
               (view) => {
-                const locale = useCrepeLocale(ctx)
                 const commands = ctx.get(commandsCtx)
                 const dom = document.createElement('div')
                 dom.className = 'milkdown-footnote-actions'
                 dom.contentEditable = 'false'
                 dom.appendChild(
                   referenced
-                    ? iconButton(
-                        arrowUpwardIcon,
-                        locale['footnote.goToReference'],
-                        () => {
-                          commands.call(goToFootnoteReferenceCommand.key, label)
-                          view.focus()
-                        }
-                      )
-                    : iconButton(
-                        removeIcon,
-                        locale['footnote.removeDefinition'],
-                        () => {
-                          if (!view.editable) return
-                          commands.call(
-                            removeUnreferencedFootnotesCommand.key,
-                            label
-                          )
-                          view.focus()
-                        }
-                      )
+                    ? iconButton(arrowUpwardIcon, title, () => {
+                        commands.call(goToFootnoteReferenceCommand.key, label)
+                        view.focus()
+                      })
+                    : iconButton(removeIcon, title, () => {
+                        if (!view.editable) return
+                        commands.call(
+                          removeUnreferencedFootnotesCommand.key,
+                          label
+                        )
+                        view.focus()
+                      })
                 )
                 return dom
               },
               {
-                key: `${referenced ? 'back' : 'remove'}:${key}`,
+                key: `${referenced ? 'back' : 'remove'}:${key}:${title}`,
                 side: -1,
                 ignoreSelection: true,
                 stopEvent: () => true,

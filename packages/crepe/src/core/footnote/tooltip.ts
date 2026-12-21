@@ -34,8 +34,8 @@ class FootnoteTooltipView implements PluginView {
   readonly #content: HTMLElement
   readonly #provider: TooltipProvider
 
-  /// The position of the reference that the tooltip is shown for.
-  #pos: number | null = null
+  /// The DOM of the reference that the pointer is on.
+  #hovered: Element | null = null
   /// Whether the tooltip is shown for a selected reference. Then it stays
   /// when the pointer leaves.
   #pinned = false
@@ -74,10 +74,19 @@ class FootnoteTooltipView implements PluginView {
 
     this.#keep()
     if (this.#pinned) return
+    const at = this.#posOf(dom)
+    if (at == null) return
+    this.#hovered = dom
+    this.#show(at)
+  }
+
+  /// The position of the reference that `dom` shows. It is `null` when
+  /// the editor does not show a reference with `dom`.
+  #posOf(dom: Element): number | null {
+    if (!this.#view.dom.contains(dom)) return null
     // For a node without content, the position is before or after it.
     const pos = this.#view.posAtDOM(dom, 0)
-    const at = [pos, pos - 1].find((x) => this.#referenceAt(x))
-    if (at != null) this.#show(at)
+    return [pos, pos - 1].find((x) => this.#referenceAt(x)) ?? null
   }
 
   readonly #onMouseOut = (event: MouseEvent) => {
@@ -98,7 +107,7 @@ class FootnoteTooltipView implements PluginView {
 
   readonly #hide = () => {
     this.#keep()
-    this.#pos = null
+    this.#hovered = null
     this.#pinned = false
     this.#provider.hide()
   }
@@ -107,7 +116,6 @@ class FootnoteTooltipView implements PluginView {
     const node = this.#referenceAt(pos)
     if (!node) return this.#hide()
 
-    this.#pos = pos
     this.#render(node, pos)
     this.#provider.show(
       {
@@ -192,15 +200,22 @@ class FootnoteTooltipView implements PluginView {
       selection instanceof NodeSelection &&
       selection.node.type.name === referenceName
     ) {
+      // The pointer can have left a reference a moment before.
+      this.#keep()
       this.#pinned = true
       this.#show(selection.from)
       return
     }
 
     if (this.#pinned) return this.#hide()
+    if (!this.#hovered) return
     // The tooltip of a hovered reference: draw it again, because its
-    // definition can be different now.
-    if (this.#pos != null) this.#show(this.#pos)
+    // definition and its position can be different now. The position
+    // comes from its DOM, which the editor keeps while the reference is
+    // in the document.
+    const at = this.#posOf(this.#hovered)
+    if (at == null) this.#hide()
+    else this.#show(at)
   }
 
   destroy = () => {

@@ -98,6 +98,7 @@
     }
 
     &:hover .milkdown-footnote-actions,
+    &:focus-within .milkdown-footnote-actions,
     &.footnote-active .milkdown-footnote-actions,
     &[data-footnote-unreferenced] .milkdown-footnote-actions {
       opacity: 1;
