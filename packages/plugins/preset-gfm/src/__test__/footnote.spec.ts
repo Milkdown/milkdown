@@ -485,6 +485,30 @@ describe('footnote navigation with a definition in a blockquote', () => {
     ))
 })
 
+describe('footnote navigation to a definition with only a definition', () => {
+  it('does nothing', () =>
+    withEditor('x[^a] y[^b]\n\n[^b]: inner\n', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+      // Markdown does not make this document: put the definition of `b`
+      // in a definition of `a`.
+      const { nodes } = view.state.schema
+      const from = view.state.doc.child(0).nodeSize
+      const inner = view.state.doc.child(1)
+      view.dispatch(
+        view.state.tr.replaceWith(
+          from,
+          from + inner.nodeSize,
+          nodes['footnote_definition']!.create({ label: 'a' }, inner)
+        )
+      )
+      const before = view.state.selection.from
+
+      expect(commands.call(goToFootnoteDefinitionCommand.key, 'a')).toBe(false)
+      expect(view.state.selection.from).toBe(before)
+    }))
+})
+
 describe('footnote navigation to a definition without text', () => {
   it('selects the last block of the definition', () =>
     withEditor('x[^a]\n\n[^a]: ---\n', (editor) => {

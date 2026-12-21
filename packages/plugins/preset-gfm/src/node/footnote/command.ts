@@ -101,8 +101,9 @@ function referenceLabelAt(
 /// the cursor.
 ///
 /// The command does nothing, and returns `false`, when the label has no
-/// definition. Without a payload, it also does so when there is no such
-/// reference. With a payload, the label needs no reference.
+/// definition, or when the definition has no content of its own. Without
+/// a payload, it also does so when there is no such reference. With a
+/// payload, the label needs no reference.
 export const goToFootnoteDefinitionCommand = $command(
   'GoToFootnoteDefinition',
   (ctx) => (label?: string) => (state, dispatch) => {
@@ -122,13 +123,15 @@ export const goToFootnoteDefinitionCommand = $command(
     // a definition in this one, so that the cursor stays in the content
     // of this footnote. The selection is then found backward: the end of
     // the text of that block, or the block when it has no text.
-    let end = definition.pos + definition.node.nodeSize - 1
+    let end: number | undefined
     definition.node.descendants((child, offset) => {
       if (child.type === definitionType) return false
       if (!child.isTextblock && !child.isLeaf) return true
       end = definition.pos + 1 + offset + child.nodeSize
       return false
     })
+    // The definition has only definitions in it.
+    if (end == null) return false
     dispatch?.(
       state.tr
         .setSelection(Selection.near(state.doc.resolve(end), -1))
