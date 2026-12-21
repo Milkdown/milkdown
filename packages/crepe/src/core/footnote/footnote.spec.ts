@@ -219,10 +219,11 @@ describe('footnote definition buttons', () => {
   })
 
   test('the remove button does nothing in a read-only document', async () => {
-    const { crepe, view, click } = await setup()
+    const { crepe, view, buttons, click } = await setup()
     crepe.setReadonly(true)
     const [, , unused] = definitions(view)
 
+    expect(buttons(unused!)).toEqual(['Remove unused footnote'])
     click(unused!, 'Remove unused footnote')
     expect(crepe.getMarkdown()).toBe(markdown)
   })
