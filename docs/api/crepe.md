@@ -221,6 +221,7 @@ const defaultLocale = {
   'footnote.removeReference': 'Remove footnote',
   'footnote.removeDefinition': 'Remove unused footnote',
   'footnote.missing': 'This footnote has no text',
+  'footnote.content': 'Footnote text',
 
   'image.upload': 'Upload',
   'image.uploadFile': 'Upload file',
@@ -344,6 +345,25 @@ So one builder can serve several fields that differ only in what they exclude.
 Markdown can still have the syntax of an excluded format: in the default value, in `setMarkdown` or in text that is pasted. It is kept as text, so nothing is lost. Without `Image`, `![alt](url)` is that text, and without `Heading`, `## Title` is a paragraph with the text `## Title`. With `preserveSource`, such markdown is written back as it was loaded, like any other block that did not change.
 
 HTML that is pasted is read by the schema, as ProseMirror does it. An element of an excluded format that holds text gives its text, so a pasted heading is a paragraph. An element with no text, such as an image, is dropped.
+
+### Footnotes
+
+Footnotes are a part of the GFM support of Crepe. They have no feature flag. To make an editor without them, exclude the `Footnote` format.
+
+- Type `text[^1]` to make a reference. The editor adds an empty definition when the label has none.
+- Type `[^1]: ` at the start of a paragraph to make a definition.
+- Use the footnote item of the toolbar or of the top bar, or `Mod-Alt-f`, to insert a footnote after the selection.
+
+A reference and a definition show the label of the footnote, as it is in markdown. The editor does not change a label. So the numbers in the text are not always in order, for example after a footnote is inserted before another one.
+
+A reference has a tooltip, on hover and when it is selected. The tooltip has an editor with the text of the footnote, a button to go to the definition and a button to remove the reference. The editor has the keys for bold, italic, inline code, undo and redo. Make other formats at the definition. `Mod-Alt-ArrowDown` goes from a reference to its definition, and `Mod-Alt-ArrowUp` goes back.
+
+The editor removes no footnote on its own:
+
+- A reference without a definition shows `?` after its label. Its tooltip has a button to add the definition. Markdown has no such reference: it is text when the markdown is read again.
+- A definition without a reference is dimmed and has a button to remove it.
+
+Pasted footnotes do not mix with the footnotes of the document: a pasted footnote whose label is taken gets a free label.
 
 ### Feature Configurations
 

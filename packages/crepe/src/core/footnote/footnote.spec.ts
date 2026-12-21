@@ -1,4 +1,5 @@
 import { editorViewCtx } from '@milkdown/kit/core'
+import { Fragment, Slice } from '@milkdown/kit/prose/model'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { describe, expect, test } from 'vitest'
 
@@ -149,7 +150,7 @@ describe('footnote tooltip', () => {
     select(0)
 
     const preview = tooltip()?.querySelector('.footnote-preview')
-    expect(preview?.querySelector('img')).toBeNull()
+    expect(preview?.querySelector('img[src]')).toBeNull()
     expect(preview?.textContent).toBe('see the alt text')
   })
 
@@ -200,6 +201,220 @@ describe('footnote tooltip', () => {
     expect(view.state.schema.nodes['footnote_definition']).toBeUndefined()
     // The footnotes are text.
     expect(crepe.getMarkdown()).toContain('a\\[^1]')
+  })
+})
+
+describe('footnote tooltip editor', () => {
+  const innerOf = (tooltip: HTMLElement | null) =>
+    tooltip?.querySelector<HTMLElement>('.footnote-preview .ProseMirror') ??
+    null
+
+  // The editor of the tooltip, by its DOM.
+  async function open() {
+    const context = await setup()
+    context.select(0)
+    const dom = innerOf(context.tooltip())!
+    return { ...context, dom }
+  }
+
+  // Type `text` in an editor, at its selection, as the keyboard does.
+  const typeIn = (dom: HTMLElement, text: string) => {
+    dom.focus()
+    const selection = dom.ownerDocument.getSelection()!
+    const range = dom.ownerDocument.createRange()
+    range.selectNodeContents(dom.querySelector('p')!)
+    range.collapse(false)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    dom.querySelector('p')!.append(text)
+    dom.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  // Paste `html` in an editor, at the end of its first paragraph.
+  const pasteHTML = (dom: HTMLElement, html: string) => {
+    dom.focus()
+    const selection = dom.ownerDocument.getSelection()!
+    const range = dom.ownerDocument.createRange()
+    range.selectNodeContents(dom.querySelector('p')!)
+    range.collapse(false)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    dom.ownerDocument.dispatchEvent(new Event('selectionchange'))
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        getData: (type: string) => (type === 'text/html' ? html : ''),
+      },
+    })
+    dom.dispatchEvent(event)
+  }
+
+  test('is editable, and readonly with the document', async () => {
+    const { crepe, select, tooltip, dom } = await open()
+    expect(dom.getAttribute('contenteditable')).toBe('true')
+    expect(dom.getAttribute('aria-label')).toBe('Footnote text')
+
+    crepe.setReadonly(true)
+    select(0)
+    expect(innerOf(tooltip())?.getAttribute('contenteditable')).toBe('false')
+  })
+
+  test('shows a change of the definition in the document', async () => {
+    const { view, tooltip, dom } = await open()
+    let pos = 0
+    view.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'footnote_definition' && node.attrs.label === '1')
+        pos = offset
+    })
+    // After `first`, in the paragraph of the definition.
+    view.dispatch(view.state.tr.insertText(' and second', pos + 2 + 5))
+
+    expect(dom.textContent).toBe('first and second note')
+    // The same editor: it was not made again.
+    expect(innerOf(tooltip())).toBe(dom)
+    expect(tooltip()?.dataset.show).toBe('true')
+  })
+
+  test('goes away with its definition', async () => {
+    const { tooltip, removeDefinition } = await open()
+    removeDefinition('1')
+
+    expect(innerOf(tooltip())).toBeNull()
+    expect(tooltip()?.querySelector('.footnote-preview')?.textContent).toBe(
+      'This footnote has no text'
+    )
+  })
+
+  test('writes what is typed to the definition', async () => {
+    const { crepe, dom } = await open()
+    typeIn(dom, '!')
+    // The DOM observer of the editor reads the change after this turn.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first note!')
+  })
+
+  test('shows the document again when the document refuses a change', async () => {
+    const { crepe, view, dom } = await open()
+    const dispatch = view.dispatch
+    // As a `filterTransaction` that refuses each change.
+    view.dispatch = () => {}
+    typeIn(dom, '!')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    view.dispatch = dispatch
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first note\n')
+    expect(dom.textContent).toBe('first note')
+  })
+
+  test('pastes the text of a definition, not the definition', async () => {
+    const { crepe, view, dom } = await open()
+    const html =
+      '<p>more</p><dl data-type="footnote_definition" data-label="2">' +
+      '<dt>2</dt><dd><p>pasted</p></dd></dl>'
+    pasteHTML(dom, html)
+
+    const labels: string[] = []
+    view.state.doc.descendants((node) => {
+      if (node.type.name === 'footnote_definition')
+        labels.push(node.attrs.label)
+    })
+    expect(labels).toEqual(['1', '2', '3'])
+    expect(crepe.getMarkdown()).toContain('pasted')
+    expect(() => view.state.doc.check()).not.toThrow()
+  })
+
+  test('keeps how open a pasted slice is, without the definition', async () => {
+    const { view, dom } = await open()
+    // A full paragraph, then a part of the paragraph of a definition:
+    // the slice is closed at its start, and open at its end.
+    pasteHTML(
+      dom,
+      '<p data-pm-slice="0 2 []">more</p>' +
+        '<dl data-type="footnote_definition" data-label="9">' +
+        '<dt>9</dt><dd><p>pasted</p></dd></dl>'
+    )
+
+    const blocks: string[] = []
+    view.state.doc.forEach((node) => {
+      if (node.type.name === 'footnote_definition' && node.attrs.label === '1')
+        node.forEach((child) => blocks.push(child.textContent))
+    })
+    expect(blocks).toEqual(['first note', 'more', 'pasted'])
+  })
+
+  test('stays while one of its buttons has the focus', async () => {
+    const context = await setup()
+    // The tooltip of a reference that the pointer is on: it is not pinned.
+    const reference = context.view.dom.querySelector('sup')!
+    reference.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    const tooltip = context.tooltip()!
+    expect(tooltip.dataset.show).toBe('true')
+
+    const dom = innerOf(tooltip)!
+    dom.focus()
+    const button = tooltip.querySelector('button')!
+    button.focus()
+    dom.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    expect(tooltip.dataset.show).toBe('true')
+  })
+
+  test('uses the HTML paste transform of the document', async () => {
+    const { crepe, view, dom } = await open()
+    view.setProps({
+      transformPastedHTML: (html) => html.replace('secret', 'public'),
+    })
+    pasteHTML(dom, '<p>a secret word</p>')
+
+    expect(crepe.getMarkdown()).toContain('a public word')
+    expect(crepe.getMarkdown()).not.toContain('secret')
+  })
+
+  test('uses the paste rules of the document', async () => {
+    const { crepe, view, dom } = await open()
+    const { schema } = view.state
+    view.setProps({
+      transformPasted: (slice) =>
+        new Slice(
+          Fragment.from(
+            schema.text(slice.content.textBetween(0, slice.content.size) + '!')
+          ),
+          0,
+          0
+        ),
+    })
+    pasteHTML(dom, '<p>word</p>')
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first noteword!')
+  })
+
+  test('keeps the text of a pasted definition that the document has', async () => {
+    const { crepe, dom } = await open()
+    // The definition `2` of the document, as a full node.
+    pasteHTML(
+      dom,
+      '<dl data-pm-slice="0 0 []" data-type="footnote_definition" ' +
+        'data-label="2"><dt>2</dt><dd><p>second</p></dd></dl>'
+    )
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first note\n\n    second')
+  })
+
+  test('keeps its editor when the definition is before the reference', async () => {
+    const { crepe, tooltip, select } = await setup({
+      defaultValue: '[^1]: first note\n\ntext[^1]\n',
+    })
+    select(0)
+    const dom = innerOf(tooltip())!
+    typeIn(dom, '!')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(crepe.getMarkdown()).toBe('[^1]: first note!\n\ntext[^1]\n')
+    // The reference moved, and the tooltip is still on it.
+    expect(innerOf(tooltip())).toBe(dom)
+    expect(tooltip()?.dataset.show).toBe('true')
   })
 })
 
