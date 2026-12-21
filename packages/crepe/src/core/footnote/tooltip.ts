@@ -237,9 +237,13 @@ class FootnoteTooltipView implements PluginView {
         })
         return html
       },
-      // A pasted definition would be a second definition in this one. Its
-      // text is kept, and the definition around it is not.
-      transformPasted: (slice: Slice) => {
+      // The paste rules of the document run first. Then a pasted
+      // definition would be a second definition in this one: its text is
+      // kept, and the definition around it is not.
+      transformPasted: (slice: Slice, _inner: ProseView, plain: boolean) => {
+        view.someProp('transformPasted', (transform) => {
+          slice = transform(slice, view, plain)
+        })
         const content = withoutDefinitions(slice.content)
         if (content.eq(slice.content)) return slice
         // Each side stays as open as it was, without the definitions.

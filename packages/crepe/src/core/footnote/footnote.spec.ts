@@ -1,4 +1,5 @@
 import { editorViewCtx } from '@milkdown/kit/core'
+import { Fragment, Slice } from '@milkdown/kit/prose/model'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { describe, expect, test } from 'vitest'
 
@@ -369,6 +370,24 @@ describe('footnote tooltip editor', () => {
 
     expect(crepe.getMarkdown()).toContain('a public word')
     expect(crepe.getMarkdown()).not.toContain('secret')
+  })
+
+  test('uses the paste rules of the document', async () => {
+    const { crepe, view, dom } = await open()
+    const { schema } = view.state
+    view.setProps({
+      transformPasted: (slice) =>
+        new Slice(
+          Fragment.from(
+            schema.text(slice.content.textBetween(0, slice.content.size) + '!')
+          ),
+          0,
+          0
+        ),
+    })
+    pasteHTML(dom, '<p>word</p>')
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first noteword!')
   })
 
   test('keeps its editor when the definition is before the reference', async () => {
