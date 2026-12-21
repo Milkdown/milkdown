@@ -118,14 +118,16 @@ export const goToFootnoteDefinitionCommand = $command(
     )
     if (!definition) return false
 
-    // After the last block that is not a definition in this one, so that
-    // the cursor stays in the content of this footnote. The selection is
-    // then found backward: the end of the text of that block, or the
-    // block when it has no text.
+    // After the last block with text, or without content, that is not in
+    // a definition in this one, so that the cursor stays in the content
+    // of this footnote. The selection is then found backward: the end of
+    // the text of that block, or the block when it has no text.
     let end = definition.pos + definition.node.nodeSize - 1
-    definition.node.forEach((child, offset) => {
-      if (child.type !== definitionType)
-        end = definition.pos + 1 + offset + child.nodeSize
+    definition.node.descendants((child, offset) => {
+      if (child.type === definitionType) return false
+      if (!child.isTextblock && !child.isLeaf) return true
+      end = definition.pos + 1 + offset + child.nodeSize
+      return false
     })
     dispatch?.(
       state.tr

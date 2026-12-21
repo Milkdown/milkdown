@@ -465,6 +465,26 @@ describe('footnote navigation with a definition in a definition', () => {
     }))
 })
 
+describe('footnote navigation with a definition in a blockquote', () => {
+  it('goes to the text of the outer definition', () =>
+    withEditor(
+      'x[^a] y[^b]\n\n[^a]: outer\n\n    > [^b]: inner\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const commands = editor.ctx.get(commandsCtx)
+        // The definition of `b` is in a blockquote in the definition of
+        // `a`.
+        expect(view.state.doc.child(1).lastChild?.type.name).toBe('blockquote')
+        expect(view.state.doc.child(1).lastChild?.firstChild?.type.name).toBe(
+          'footnote_definition'
+        )
+
+        expect(commands.call(goToFootnoteDefinitionCommand.key, 'a')).toBe(true)
+        expect(view.state.selection.$from.parent.textContent).toBe('outer')
+      }
+    ))
+})
+
 describe('footnote navigation to a definition without text', () => {
   it('selects the last block of the definition', () =>
     withEditor('x[^a]\n\n[^a]: ---\n', (editor) => {
@@ -551,6 +571,7 @@ describe('footnote repair commands', () => {
           'def:b:inner',
           'def:c:content',
         ])
+        expect(references(view)).toEqual(['b', 'c'])
       }
     ))
 
