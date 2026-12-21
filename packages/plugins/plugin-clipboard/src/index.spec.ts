@@ -1,10 +1,12 @@
 import {
+  defaultValueCtx,
   Editor,
   editorViewCtx,
   marksCtx,
   nodesCtx,
   serializerCtx,
 } from '@milkdown/core'
+import { commonmark } from '@milkdown/preset-commonmark'
 import { Fragment, Slice } from '@milkdown/prose/model'
 import { Plugin, TextSelection } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
@@ -251,5 +253,96 @@ describe('handlePaste', () => {
     expect(view.state.doc.textContent).toBe('PASTED')
 
     await editor.destroy()
+  })
+})
+
+describe('handlePaste of markdown as plain text', () => {
+  // Paste `text` as plain text into `markdown`, with the caret at `caret`
+  // in the text of the first paragraph. Gives each block as its type name
+  // and text.
+  async function paste(markdown: string, caret: number, text: string) {
+    const editor = Editor.make()
+      .config((ctx) => ctx.set(defaultValueCtx, markdown))
+      .use(commonmark)
+      .use(clipboard)
+    await editor.create()
+
+    const view = editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(
+        TextSelection.create(view.state.doc, 1 + caret)
+      )
+    )
+    const data: Record<string, string> = { 'text/plain': text }
+    const event = {
+      clipboardData: { getData: (type: string) => data[type] ?? '' },
+    } as unknown as ClipboardEvent
+    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+
+    const { doc } = view.state
+    const blocks: [string, string][] = []
+    doc.forEach((block) => blocks.push([block.type.name, block.textContent]))
+    await editor.destroy()
+    return blocks
+  }
+
+  const fence = '```js\nconst a = 1\n```'
+
+  it('keeps a fenced code block in the middle of a paragraph', async () => {
+    expect(await paste('hello world', 6, fence)).toEqual([
+      ['paragraph', 'hello '],
+      ['code_block', 'const a = 1'],
+      ['paragraph', 'world'],
+    ])
+  })
+
+  it('keeps a fenced code block at the end of a paragraph', async () => {
+    const blocks = await paste('hello', 5, fence)
+    expect(blocks.slice(0, 2)).toEqual([
+      ['paragraph', 'hello'],
+      ['code_block', 'const a = 1'],
+    ])
+  })
+
+  it('keeps the language of a fenced code block', async () => {
+    const editor = Editor.make()
+      .config((ctx) => ctx.set(defaultValueCtx, 'hello world'))
+      .use(commonmark)
+      .use(clipboard)
+    await editor.create()
+    const view = editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 7))
+    )
+    const event = {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/plain' ? fence : ''),
+      },
+    } as unknown as ClipboardEvent
+    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+    expect(view.state.doc.child(1).attrs.language).toBe('js')
+    await editor.destroy()
+  })
+
+  it('keeps a heading in the middle of a paragraph', async () => {
+    expect(await paste('hello world', 6, '# Title')).toEqual([
+      ['paragraph', 'hello '],
+      ['heading', 'Title'],
+      ['paragraph', 'world'],
+    ])
+  })
+
+  it('joins pasted text to the paragraph at the caret', async () => {
+    expect(await paste('hello world', 6, 'pasted *text*')).toEqual([
+      ['paragraph', 'hello pasted textworld'],
+    ])
+  })
+
+  it('joins a paragraph at the start and keeps a code block at the end', async () => {
+    expect(await paste('hello world', 6, `text\n\n${fence}`)).toEqual([
+      ['paragraph', 'hello text'],
+      ['code_block', 'const a = 1'],
+      ['paragraph', 'world'],
+    ])
   })
 })
