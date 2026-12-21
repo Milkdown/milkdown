@@ -342,6 +342,24 @@ describe('footnote tooltip editor', () => {
     expect(blocks).toEqual(['first note', 'more', 'pasted'])
   })
 
+  test('stays while one of its buttons has the focus', async () => {
+    const context = await setup()
+    // The tooltip of a reference that the pointer is on: it is not pinned.
+    const reference = context.view.dom.querySelector('sup')!
+    reference.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    const tooltip = context.tooltip()!
+    expect(tooltip.dataset.show).toBe('true')
+
+    const dom = innerOf(tooltip)!
+    dom.focus()
+    const button = tooltip.querySelector('button')!
+    button.focus()
+    dom.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    expect(tooltip.dataset.show).toBe('true')
+  })
+
   test('keeps its editor when the definition is before the reference', async () => {
     const { crepe, tooltip, select } = await setup({
       defaultValue: '[^1]: first note\n\ntext[^1]\n',

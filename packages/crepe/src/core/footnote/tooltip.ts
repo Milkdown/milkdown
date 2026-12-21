@@ -139,7 +139,7 @@ class FootnoteTooltipView implements PluginView {
     this.#keep()
     // The tooltip does not go to another reference while a footnote is
     // edited in it.
-    if (this.#pinned || this.#inner?.hasFocus()) return
+    if (this.#pinned || this.#hasFocus()) return
     const at = this.#posOf(dom)
     if (at == null) return
     this.#reference = dom
@@ -160,6 +160,16 @@ class FootnoteTooltipView implements PluginView {
     if (event.target.closest(referenceSelector)) this.#hideLater()
   }
 
+  /// The focus is in the tooltip: in its editor or on one of its buttons.
+  #hasFocus(): boolean {
+    const root = this.#content.getRootNode()
+    const active =
+      root instanceof Document || root instanceof ShadowRoot
+        ? root.activeElement
+        : null
+    return !!active && this.#content.contains(active)
+  }
+
   readonly #keep = () => {
     if (this.#hideTimer != null) clearTimeout(this.#hideTimer)
     this.#hideTimer = null
@@ -169,8 +179,8 @@ class FootnoteTooltipView implements PluginView {
     this.#keep()
     if (this.#pinned) return
     this.#hideTimer = setTimeout(() => {
-      // The tooltip stays while the footnote is edited in it.
-      if (!this.#inner?.hasFocus()) this.#hide()
+      // The tooltip stays while the focus is in it.
+      if (!this.#hasFocus()) this.#hide()
     }, hideDelay)
   }
 
@@ -397,7 +407,7 @@ class FootnoteTooltipView implements PluginView {
 
     // The tooltip of a reference that was selected stays while the
     // footnote is edited in it.
-    if (this.#pinned && !this.#inner?.hasFocus()) return this.#hide()
+    if (this.#pinned && !this.#hasFocus()) return this.#hide()
     this.#pinned = false
     if (!this.#reference) return
     // Draw the tooltip again, because the definition and the position of
