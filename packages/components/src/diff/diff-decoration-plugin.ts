@@ -35,6 +35,25 @@ const diffDecorationKey = new PluginKey<DecorationSet>(
   'MILKDOWN_DIFF_DECORATION'
 )
 
+// ProseMirror keeps the DOM of a widget whose key is the same, with the
+// change in the closure of its buttons. So the key names that change: its
+// ranges, in the document under review.
+const reviewIds = new WeakMap<Node, number>()
+let nextReviewId = 0
+
+function changeKey(
+  kind: 'added' | 'controls',
+  newDoc: Node,
+  change: { fromA: number; toA: number; fromB: number; toB: number }
+): string {
+  let reviewId = reviewIds.get(newDoc)
+  if (reviewId === undefined) {
+    reviewId = nextReviewId++
+    reviewIds.set(newDoc, reviewId)
+  }
+  return `${kind}-${reviewId}-${change.fromA}-${change.toA}-${change.fromB}-${change.toB}`
+}
+
 export const diffDecorationPlugin = $prose((ctx) => {
   return new Plugin<DecorationSet>({
     key: diffDecorationKey,
@@ -103,7 +122,6 @@ interface CrossBoundaryOptions {
   newDoc: Node
   segments: ChangeSegment[]
   change: MergedChange
-  changeIndex: number
   commands: CommandManager
   acceptLabel: string
   rejectLabel: string
@@ -117,7 +135,6 @@ function addCrossBoundaryDecorations({
   newDoc,
   segments,
   change,
-  changeIndex,
   commands,
   acceptLabel,
   rejectLabel,
@@ -150,7 +167,7 @@ function addCrossBoundaryDecorations({
       decorations.push(
         Decoration.widget(widgetPos, widget, {
           side: -1,
-          key: `added-${changeIndex}-${j}`,
+          key: `${changeKey('added', newDoc, change)}-${j}`,
         })
       )
     }
@@ -174,7 +191,7 @@ function addCrossBoundaryDecorations({
   decorations.push(
     Decoration.widget(controlsPos, controls, {
       side: -1,
-      key: `controls-${changeIndex}`,
+      key: changeKey('controls', newDoc, change),
     })
   )
 }
@@ -200,8 +217,7 @@ function buildDecorations(
     customBlockTypes
   )
 
-  for (let i = 0; i < mergedChanges.length; i++) {
-    const change = mergedChanges[i]!
+  for (const change of mergedChanges) {
     const isDeletion = change.fromA < change.toA
     const isInsertion = change.fromB < change.toB
 
@@ -238,7 +254,6 @@ function buildDecorations(
           newDoc: diffState.newDoc,
           segments,
           change,
-          changeIndex: i,
           commands,
           acceptLabel: config.acceptLabel,
           rejectLabel: config.rejectLabel,
@@ -273,7 +288,10 @@ function buildDecorations(
         isBlockLevel
       )
       decorations.push(
-        Decoration.widget(widgetPos, widget, { side: -1, key: `added-${i}` })
+        Decoration.widget(widgetPos, widget, {
+          side: -1,
+          key: changeKey('added', diffState.newDoc, change),
+        })
       )
     }
 
@@ -287,7 +305,7 @@ function buildDecorations(
     decorations.push(
       Decoration.widget(widgetPos, controls, {
         side: isBlockLevel ? -1 : 1,
-        key: `controls-${i}`,
+        key: changeKey('controls', diffState.newDoc, change),
       })
     )
   }
