@@ -1,9 +1,12 @@
+import type { Loader, TransformOptions } from 'esbuild'
+import type { Plugin } from 'rollup'
+
 import { formatMessages, transform } from 'esbuild'
 import { getTsconfig } from 'get-tsconfig'
 import { existsSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 
-const loaders = {
+const loaders: Record<string, Loader> = {
   '.js': 'js',
   '.jsx': 'jsx',
   '.ts': 'ts',
@@ -13,7 +16,7 @@ const extensions = Object.keys(loaders)
 
 // Find the source file for an import path. An import can omit the extension,
 // use `.js` for a `.ts` file, or point to a directory with an index file.
-function resolveFile(path) {
+function resolveFile(path: string): string | null {
   const base = path.replace(/\.[jt]sx?$/, '')
   for (const ext of extensions) {
     const file = `${base}${ext}`
@@ -28,21 +31,16 @@ function resolveFile(path) {
   return null
 }
 
-/**
- * Compile TypeScript and JSX with esbuild.
- * Each file uses the compiler options of its nearest `tsconfig.json`.
- *
- * @param {import('esbuild').TransformOptions} options
- * @returns {import('rollup').Plugin}
- */
-export function esbuild(options = {}) {
+// Compile TypeScript and JSX with esbuild. Each file uses the compiler
+// options of its nearest `tsconfig.json`.
+export function esbuild(options: TransformOptions = {}): Plugin {
   const tsconfigCache = new Map()
 
   return {
     name: 'esbuild',
 
     resolveId(id, importer) {
-      if (!importer || id[0] !== '.') return null
+      if (!importer || !id.startsWith('.')) return null
       return resolveFile(resolve(dirname(importer), id))
     },
 

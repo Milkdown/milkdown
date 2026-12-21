@@ -50,7 +50,6 @@
     "@vitejs/plugin-vue-jsx": "^5.0.0",
     "autoprefixer": "^10.2.5",
     "esbuild": "^0.28.0",
-    "get-tsconfig": "^4.14.7",
     "git-cz": "^4.7.6",
     "husky": "^9.0.10",
     "jsdom": "^31.0.0",

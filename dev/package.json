@@ -12,6 +12,10 @@
       "import": "./lib/vite.js",
       "types": "./lib/vite.d.ts"
     },
+    "./rollup": {
+      "import": "./lib/rollup.js",
+      "types": "./lib/rollup.d.ts"
+    },
     "./logger": {
       "import": "./lib/logger.js",
       "types": "./lib/logger.d.ts"
@@ -36,6 +40,8 @@
   "dependencies": {
     "@types/lodash-es": "^4.17.12",
     "chalk": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "get-tsconfig": "^4.14.7",
     "jsonc-parser": "^3.3.1",
     "lodash-es": "^4.17.21",
     "magic-string": "^1.4.5"
