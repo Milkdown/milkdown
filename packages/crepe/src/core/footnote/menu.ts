@@ -2,6 +2,7 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
+import { footnoteKey } from '@milkdown/kit/preset/gfm'
 import { posToDOMRect } from '@milkdown/kit/prose'
 import {
   type EditorState,
@@ -14,6 +15,11 @@ import { $prose } from '@milkdown/kit/utils'
 import { withMeta } from '../../utils'
 import { useCrepeLocale } from '../slice'
 import { definitionsOf, referenceName } from './shared'
+
+/// The state of the plugin: the start of the typed reference whose menu
+/// was closed with Escape. The menu does not open again for it. The
+/// position follows the changes of the document.
+const menuKey = new PluginKey<number | null>('CREPE_FOOTNOTE_MENU')
 
 /// The start of a reference that is typed: `[^` and a part of a label.
 /// An inline node without content is read as U+FFFC.
@@ -58,6 +64,8 @@ function itemsOf(state: EditorState, query: string): MenuItem[] {
   const seen = new Set<string>()
   const items: MenuItem[] = []
   const text = query.toLowerCase()
+  // A label is compared as markdown compares it, so `ß` finds `SS`.
+  const label = footnoteKey(query)
   for (const { node, key } of definitionsOf(state.doc)) {
     // The first definition of a label is the one that markdown uses.
     if (seen.has(key)) continue
@@ -66,7 +74,7 @@ function itemsOf(state: EditorState, query: string): MenuItem[] {
       label: String(node.attrs.label),
       text: node.textContent,
     }
-    if (key.includes(text) || item.text.toLowerCase().includes(text))
+    if (key.includes(label) || item.text.toLowerCase().includes(text))
       items.push(item)
   }
   return items
@@ -82,9 +90,8 @@ class FootnoteMenuView implements PluginView {
   #match: Match | null = null
   #items: MenuItem[] = []
   #index = 0
-  /// The start of the typed reference whose menu was closed with Escape.
-  /// The menu does not open again for it.
-  #dismissed: number | null = null
+  /// The id of the list. The ids of the options start with it.
+  readonly #id = `footnote-menu-${Math.random().toString(36).slice(2)}`
 
   constructor(ctx: Ctx, view: EditorView) {
     this.#ctx = ctx
@@ -93,6 +100,7 @@ class FootnoteMenuView implements PluginView {
     this.#content.className = 'milkdown-footnote-menu'
     this.#list = document.createElement('ul')
     this.#list.setAttribute('role', 'listbox')
+    this.#list.id = this.#id
     this.#content.appendChild(this.#list)
     this.#provider = new TooltipProvider({
       content: this.#content,
@@ -111,6 +119,8 @@ class FootnoteMenuView implements PluginView {
   #hide() {
     this.#match = null
     this.#items = []
+    this.#view.dom.removeAttribute('aria-controls')
+    this.#view.dom.removeAttribute('aria-activedescendant')
     this.#provider.hide()
   }
 
@@ -123,6 +133,7 @@ class FootnoteMenuView implements PluginView {
       ...this.#items.map((item, index) => {
         const option = document.createElement('li')
         option.setAttribute('role', 'option')
+        option.id = `${this.#id}-${index}`
         option.setAttribute('aria-selected', String(index === this.#index))
         if (index === this.#index) option.classList.add('active')
 
@@ -141,6 +152,12 @@ class FootnoteMenuView implements PluginView {
       })
     )
     this.#list.querySelector('.active')?.scrollIntoView?.({ block: 'nearest' })
+    // The editor keeps the focus, so it tells which option is active.
+    this.#view.dom.setAttribute('aria-controls', this.#id)
+    this.#view.dom.setAttribute(
+      'aria-activedescendant',
+      `${this.#id}-${this.#index}`
+    )
   }
 
   #select(index: number) {
@@ -161,6 +178,9 @@ class FootnoteMenuView implements PluginView {
   /// key.
   handleKeyDown(event: KeyboardEvent): boolean {
     if (!this.isOpen) return false
+    // A key with a modifier, such as `Shift-Enter`, is for the editor.
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)
+      return false
     const count = this.#items.length
     switch (event.key) {
       case 'ArrowDown':
@@ -176,7 +196,9 @@ class FootnoteMenuView implements PluginView {
         this.#select(this.#index)
         return true
       case 'Escape':
-        this.#dismissed = this.#match?.from ?? null
+        this.#view.dispatch(
+          this.#view.state.tr.setMeta(menuKey, this.#match?.from ?? null)
+        )
         this.#hide()
         return true
       default:
@@ -186,15 +208,14 @@ class FootnoteMenuView implements PluginView {
 
   update = (view: EditorView, prevState?: EditorState) => {
     const match = view.editable ? matchOf(view.state) : null
-    if (!match) {
-      this.#dismissed = null
-      return this.#hide()
-    }
-    if (match.from === this.#dismissed) return this.#hide()
+    if (!match) return this.#hide()
+    if (match.from === menuKey.getState(view.state)) return this.#hide()
     // The menu opens for text that is typed, not for text that the
     // cursor comes to.
     const typed = !!prevState && prevState.doc !== view.state.doc
     if (!this.isOpen && !typed) return
+    // The cursor went to another `[^` that is in the text.
+    if (!typed && match.from !== this.#match?.from) return this.#hide()
 
     const items = itemsOf(view.state, match.query)
     if (items.length === 0) return this.#hide()
@@ -231,8 +252,19 @@ class FootnoteMenuView implements PluginView {
 /// typed in full, as in `[^1]`, still makes a reference.
 export const footnoteMenu = $prose((ctx) => {
   let menu: FootnoteMenuView | null = null
-  return new Plugin({
-    key: new PluginKey('CREPE_FOOTNOTE_MENU'),
+  return new Plugin<number | null>({
+    key: menuKey,
+    state: {
+      init: () => null,
+      apply: (tr, dismissed) => {
+        const next: number | null | undefined = tr.getMeta(menuKey)
+        if (next !== undefined) return next
+        if (dismissed == null || !tr.docChanged) return dismissed
+        // The `[` moves with the text before it, and goes away with it.
+        const result = tr.mapping.mapResult(dismissed, 1)
+        return result.deleted ? null : result.pos
+      },
+    },
     props: {
       handleKeyDown: (_view, event) => menu?.handleKeyDown(event) ?? false,
     },

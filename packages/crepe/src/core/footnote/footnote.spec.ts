@@ -552,6 +552,76 @@ describe('footnote menu', () => {
     expect(crepe.getMarkdown()).toContain('a[^1] x\\[^\n\n&#x20;b[^2]')
   })
 
+  test('finds a label as markdown compares it', async () => {
+    const { view, root } = await setup({
+      defaultValue: 'a[^SS]\n\n[^SS]: note\n',
+    })
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3))
+    )
+    view.dispatch(view.state.tr.insertText(' x[^ß'))
+
+    const menu = root.querySelector<HTMLElement>('.milkdown-footnote-menu')
+    expect(menu?.dataset.show).toBe('true')
+    expect(menu?.querySelector('.footnote-menu-label')?.textContent).toBe('SS')
+  })
+
+  test('tells the editor which option is active', async () => {
+    const { view, menu, press } = await open(' x[^')
+    const active = () => view.dom.getAttribute('aria-activedescendant')
+    const selected = () => menu()?.querySelector('[aria-selected="true"]')?.id
+
+    expect(view.dom.getAttribute('aria-controls')).toBe(
+      menu()?.querySelector('ul')?.id
+    )
+    expect(active()).toBeTruthy()
+    expect(active()).toBe(selected())
+    press('ArrowDown')
+    expect(active()).toBe(selected())
+    expect(menu()?.querySelectorAll('li')[1]?.id).toBe(active())
+
+    press('Escape')
+    expect(view.dom.hasAttribute('aria-controls')).toBe(false)
+    expect(view.dom.hasAttribute('aria-activedescendant')).toBe(false)
+  })
+
+  test('leaves a key with a modifier to the editor', async () => {
+    const { view } = await open(' x[^')
+    const count = () => {
+      let references = 0
+      view.state.doc.descendants((node) => {
+        if (node.type.name === 'footnote_reference') references += 1
+      })
+      return references
+    }
+    for (const key of ['Enter', 'Tab'])
+      view.someProp('handleKeyDown', (f) =>
+        f(view, new KeyboardEvent('keydown', { key, shiftKey: true }))
+      )
+
+    expect(count()).toBe(2)
+  })
+
+  test('stays closed after Escape when the text before it changes', async () => {
+    const { view, menu, press } = await open(' x[^')
+    press('Escape')
+    // At the start of the document. The cursor stays after `[^`.
+    view.dispatch(view.state.tr.insertText('zz', 1))
+
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('closes when the cursor goes to another `[^`', async () => {
+    const { view, menu } = await open(' x[^ y[^')
+    expect(menu()?.dataset.show).toBe('true')
+    // After the first `[^`.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 7))
+    )
+
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
   test('does not open at the start of a text block', async () => {
     const { view, menu, type } = await open('')
     view.dispatch(
