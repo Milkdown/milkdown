@@ -1,3 +1,6 @@
+// Node loads this file as source, with type stripping, so a package can run
+// its rollup config before @milkdown/dev is built. Use only syntax that Node
+// can strip, and do not import other files of this package.
 import type { Loader, TransformOptions } from 'esbuild'
 import type { Plugin } from 'rollup'
 

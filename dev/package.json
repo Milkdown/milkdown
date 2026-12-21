@@ -13,8 +13,8 @@
       "types": "./lib/vite.d.ts"
     },
     "./rollup": {
-      "import": "./lib/rollup.js",
-      "types": "./lib/rollup.d.ts"
+      "import": "./src/rollup.ts",
+      "types": "./src/rollup.ts"
     },
     "./logger": {
       "import": "./lib/logger.js",
