@@ -1,8 +1,8 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
-import { Editor, editorViewCtx } from '@milkdown/core'
+import { Editor, editorViewCtx, remarkCtx } from '@milkdown/core'
 import { $nodeSchema, getMarkdown } from '@milkdown/utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { commonmark, inlineCodeSchema, insertImageInputRule } from '..'
 
@@ -297,6 +297,28 @@ describe('insertImageInputRule', () => {
       escapedBang.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.type
         .name
     ).not.toBe('image')
+  })
+
+  it('limits the number of parsed candidates', async () => {
+    const editor = await createEditor()
+    const parse = vi.spyOn(editor.ctx.get(remarkCtx), 'parse')
+
+    typeInto(editor, '!['.repeat(1000) + '](x y)')
+
+    expect(parse.mock.calls.length).toBe(10)
+    const view = editor.ctx.get(editorViewCtx)
+    expect(view.state.doc.firstChild?.firstChild?.type.name).not.toBe('image')
+  })
+
+  it('still finds an image after many unrelated `![` markers', async () => {
+    const editor = await typeText(
+      '![ '.repeat(50) + '![a](https://example.com/a.png)'
+    )
+    const view = editor.ctx.get(editorViewCtx)
+
+    const image = view.state.doc.firstChild?.lastChild
+    expect(image?.type.name).toBe('image')
+    expect(image?.attrs.src).toBe('https://example.com/a.png')
   })
 
   it('does not throw on multi-character text input ending with )', async () => {

@@ -158,6 +158,11 @@ function isEscaped(text: string, pos: number): boolean {
   return slashes % 2 === 1
 }
 
+// Each candidate is parsed from its `![` to the end of the text, so the cost
+// grows with the number of candidates. Limit the candidates to keep typing `)`
+// fast in a paragraph that contains many `![`.
+const MAX_IMAGE_CANDIDATES = 10
+
 function parseTrailingImage(
   ctx: Ctx,
   text: string
@@ -167,12 +172,14 @@ function parseTrailingImage(
   if (sep < 2) return null
 
   const remark = ctx.get(remarkCtx)
+  let attempts = 0
   for (
     let i = text.lastIndexOf('![', sep - 2);
-    i >= 0;
+    i >= 0 && attempts < MAX_IMAGE_CANDIDATES;
     i = i > 0 ? text.lastIndexOf('![', i - 1) : -1
   ) {
     if (isEscaped(text, i)) continue
+    attempts++
 
     const candidate = text.slice(i)
     let root: ReturnType<typeof remark.parse>
