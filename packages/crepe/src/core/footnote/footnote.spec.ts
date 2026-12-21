@@ -390,6 +390,18 @@ describe('footnote tooltip editor', () => {
     expect(crepe.getMarkdown()).toContain('[^1]: first noteword!')
   })
 
+  test('keeps the text of a pasted definition that the document has', async () => {
+    const { crepe, dom } = await open()
+    // The definition `2` of the document, as a full node.
+    pasteHTML(
+      dom,
+      '<dl data-pm-slice="0 0 []" data-type="footnote_definition" ' +
+        'data-label="2"><dt>2</dt><dd><p>second</p></dd></dl>'
+    )
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first note\n\n    second')
+  })
+
   test('keeps its editor when the definition is before the reference', async () => {
     const { crepe, tooltip, select } = await setup({
       defaultValue: '[^1]: first note\n\ntext[^1]\n',

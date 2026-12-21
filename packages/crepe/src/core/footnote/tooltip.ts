@@ -237,21 +237,24 @@ class FootnoteTooltipView implements PluginView {
         })
         return html
       },
-      // The paste rules of the document run first. Then a pasted
-      // definition would be a second definition in this one: its text is
-      // kept, and the definition around it is not.
+      // A pasted definition would be a second definition in this one:
+      // its text is kept, and the definition around it is not. That is
+      // done first, so that the paste rules of the document, which run
+      // after it, do not leave out a definition with its text.
       transformPasted: (slice: Slice, _inner: ProseView, plain: boolean) => {
-        view.someProp('transformPasted', (transform) => {
-          slice = transform(slice, view, plain)
-        })
         const content = withoutDefinitions(slice.content)
-        if (content.eq(slice.content)) return slice
         // Each side stays as open as it was, without the definitions.
-        return new Slice(
-          content,
-          slice.openStart - openDefinitions(slice, true),
-          slice.openEnd - openDefinitions(slice, false)
-        )
+        let pasted = content.eq(slice.content)
+          ? slice
+          : new Slice(
+              content,
+              slice.openStart - openDefinitions(slice, true),
+              slice.openEnd - openDefinitions(slice, false)
+            )
+        view.someProp('transformPasted', (transform) => {
+          pasted = transform(pasted, view, plain)
+        })
+        return pasted
       },
       // The editor in the tooltip loads no image.
       nodeViews: Object.fromEntries(
@@ -282,6 +285,8 @@ class FootnoteTooltipView implements PluginView {
         view.dispatch(outerTr)
         // The document can refuse the change, for example while a diff is
         // open. This editor then shows the content of the document again.
+        // The dispatch can also put another editor in the tooltip.
+        if (this.#inner !== inner) return
         const now = this.#definitionOf(label)
         if (now) this.#syncInner(now)
       },
