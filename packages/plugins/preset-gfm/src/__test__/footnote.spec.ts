@@ -928,6 +928,60 @@ describe('footnote paste rule', () => {
       expect(slice.content.lastChild!.attrs.label).toBe('2')
     }))
 
+  it('does not use a definition that has the caret in it', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      const from = view.state.doc.child(0).nodeSize + 2
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, from))
+      )
+      const { paragraph, reference, definition } = nodesOf(editor)
+      const slice = transform(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('1')),
+            definition('1', paragraph('one')),
+          ]),
+          0,
+          0
+        )
+      )
+
+      expect(slice.content.lastChild!.attrs.label).toBe('2')
+    }))
+
+  it('keeps a definition that has a definition with a new label in it', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      const { paragraph, reference, definition } = nodesOf(editor)
+      // The document gets a definition `x` with a definition `1` in it.
+      // The first definition of `1` in the document has other content.
+      const outer = () =>
+        definition('x', paragraph('out'), definition('1', paragraph('in')))
+      const end = view.state.doc.content.size
+      view.dispatch(view.state.tr.insert(end, outer()))
+
+      const slice = transform(
+        editor,
+        new Slice(
+          Fragment.from([paragraph('c', reference('1')), outer()]),
+          0,
+          0
+        )
+      )
+
+      const labels: string[] = []
+      slice.content.descendants((node) => {
+        labels.push(`${node.type.name}:${node.attrs.label ?? ''}`)
+      })
+      expect(labels.filter((label) => label.startsWith('footnote'))).toEqual([
+        'footnote_reference:2',
+        'footnote_definition:x-2',
+        'footnote_definition:2',
+      ])
+    }))
+
   it('keeps only the first pasted definition of a free label', () =>
     withEditor(doc, (editor) => {
       const { paragraph, reference, definition } = nodesOf(editor)

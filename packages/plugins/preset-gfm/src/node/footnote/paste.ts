@@ -159,14 +159,9 @@ export const footnotePasteRule = $pasteRule((ctx) => ({
       taken.add(key)
       if (node.type !== definitionType || existing.has(key)) return
       existing.set(key, node)
-      // The paste removes a part of this definition, so its content is
-      // not known.
-      if (
-        removed &&
-        removed.from < removed.to &&
-        pos < removed.to &&
-        pos + node.nodeSize > removed.from
-      )
+      // The paste changes this definition: it removes a part of it, or
+      // it puts content in it. So its content is not known.
+      if (removed && pos < removed.to && pos + node.nodeSize > removed.from)
         edited.add(key)
     })
 
@@ -181,13 +176,15 @@ export const footnotePasteRule = $pasteRule((ctx) => ({
       else conflicts.add(key)
     }
     // A definition with the same content is not the same footnote when
-    // it has a reference to a footnote that gets a new label.
+    // it has a reference to a footnote that gets a new label. It also
+    // stays when such a footnote is in it, because that footnote must not
+    // go away with it.
     for (let changed = true; changed;) {
       changed = false
       for (const key of same) {
         let refers = false
         pasted.get(key)!.descendants((node) => {
-          if (node.type === referenceType)
+          if (isFootnote(node, types))
             refers ||= conflicts.has(footnoteKey(node.attrs.label))
         })
         if (!refers) continue
