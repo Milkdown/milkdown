@@ -886,16 +886,46 @@ describe('footnote paste rule', () => {
       expect(() => view.state.doc.check()).not.toThrow()
     }))
 
-  it('reads a definition that a parser left open at the end', () =>
+  it('keeps a definition that is open at one side', () =>
     withEditor(doc, (editor) => {
-      const pasted = editor.ctx.get(parserCtx)('c[^1]\n\n[^1]: other\n')
-      // The clipboard plugin gives a slice that is open as far as possible.
-      const slice = Slice.maxOpen(pasted.content)
+      const view = viewOf(editor)
+      // From the text of the first definition to the middle of the text
+      // of the second one.
+      const from = view.state.doc.child(0).nodeSize + 2
+      const slice = view.state.doc.slice(from, from + 3 + 4 + 2)
+      expect(slice.openStart).toBe(2)
       expect(slice.openEnd).toBe(2)
-      pasteSlice(editor, slice)
+      expect(slice.content.childCount).toBe(2)
+      expect(slice.content.firstChild!.textContent).toBe('one')
 
-      expect(references(viewOf(editor))).toEqual(['1', 'note', '2'])
-      expect(shape(viewOf(editor)).at(-1)).toBe('def:2:other')
+      expect(transform(editor, slice).eq(slice)).toBe(true)
+    }))
+
+  it('does not use a definition that the paste changes', () =>
+    withEditor(doc, (editor) => {
+      const view = viewOf(editor)
+      // The selection is the text of the first definition.
+      const from = view.state.doc.child(0).nodeSize + 2
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, from, from + 3)
+        )
+      )
+      const { paragraph, reference, definition } = nodesOf(editor)
+      const slice = transform(
+        editor,
+        new Slice(
+          Fragment.from([
+            paragraph('c', reference('1')),
+            definition('1', paragraph('one')),
+          ]),
+          0,
+          0
+        )
+      )
+
+      expect(slice.content.childCount).toBe(2)
+      expect(slice.content.lastChild!.attrs.label).toBe('2')
     }))
 
   it('keeps only the first pasted definition of a free label', () =>

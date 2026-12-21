@@ -32,26 +32,22 @@ function freeLabel(label: string, taken: Set<string>): string {
   return isFootnoteLabel(next) ? next : nextNumericLabel(taken)
 }
 
-// The nodes that are open at the start and at the end of a slice. All
-// the content of the slice is in such a node, so the node is the place
-// that the content was copied from. It is not a node that was copied.
-//
-// A node that is open at only one side is not in the result. A parser
-// opens the last definition of pasted markdown in this way.
-function wrapperNodes(slice: Slice): Set<Node> {
-  const atStart = new Set<Node>()
+// The nodes that are open at the start or at the end of a slice. Such a
+// node is a part of the place that the content was copied from. It is not
+// a node that was copied in full.
+function openNodes(slice: Slice): Set<Node> {
+  const open = new Set<Node>()
   let node = slice.content.firstChild
   for (let depth = 0; node && depth < slice.openStart; depth++) {
-    atStart.add(node)
+    open.add(node)
     node = node.firstChild
   }
-  const wrappers = new Set<Node>()
   node = slice.content.lastChild
   for (let depth = 0; node && depth < slice.openEnd; depth++) {
-    if (atStart.has(node)) wrappers.add(node)
+    open.add(node)
     node = node.lastChild
   }
-  return wrappers
+  return open
 }
 
 // prosemirror-view keeps an optional `node` on `view.dragging`: the
@@ -133,9 +129,9 @@ export const footnotePasteRule = $pasteRule((ctx) => ({
     const definitionType = footnoteDefinitionSchema.type(ctx)
     const types = [referenceType, definitionType]
 
-    // A definition that is around all the content is not a pasted
-    // footnote: the content is text that was copied from a definition.
-    const open = wrapperNodes(slice)
+    // A definition that is open is not a pasted footnote: it is around
+    // text that was copied from a definition.
+    const open = openNodes(slice)
     const pasted = new Map<string, Node>()
     const referenced = new Set<string>()
     let repeated = false
@@ -154,14 +150,24 @@ export const footnotePasteRule = $pasteRule((ctx) => ({
     const removed = removedRange(view)
     const taken = new Set<string>([...pasted.keys(), ...referenced])
     const existing = new Map<string, Node>()
+    const edited = new Set<string>()
     view.state.doc.descendants((node, pos) => {
       if (!isFootnote(node, types)) return
       if (removed && pos >= removed.from && pos + node.nodeSize <= removed.to)
         return
       const key = footnoteKey(node.attrs.label)
       taken.add(key)
-      if (node.type === definitionType && !existing.has(key))
-        existing.set(key, node)
+      if (node.type !== definitionType || existing.has(key)) return
+      existing.set(key, node)
+      // The paste removes a part of this definition, so its content is
+      // not known.
+      if (
+        removed &&
+        removed.from < removed.to &&
+        pos < removed.to &&
+        pos + node.nodeSize > removed.from
+      )
+        edited.add(key)
     })
 
     // The pasted definitions that need a new label: the ones whose
@@ -171,7 +177,7 @@ export const footnotePasteRule = $pasteRule((ctx) => ({
     for (const [key, node] of pasted) {
       const other = existing.get(key)
       if (!other) continue
-      if (other.content.eq(node.content)) same.add(key)
+      if (!edited.has(key) && other.content.eq(node.content)) same.add(key)
       else conflicts.add(key)
     }
     // A definition with the same content is not the same footnote when
