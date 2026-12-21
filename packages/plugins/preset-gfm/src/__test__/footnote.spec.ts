@@ -478,6 +478,29 @@ describe('footnote repair commands', () => {
       expect(shape(view)).toEqual(['paragraph'])
     }))
 
+  it('adds no definition for a label without a reference', () =>
+    withEditor('Hello', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+
+      expect(commands.call(addFootnoteDefinitionCommand.key, '1')).toBe(false)
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+
+  it('keeps a definition with a reference that is in a removed definition', () =>
+    withEditor('x[^b]\n\n[^a]: outer\n\n    [^b]: inner\n', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+      // The definition of `b` is in the definition of `a`.
+      expect(shape(view)).toEqual(['paragraph', 'def:a:outerinner'])
+
+      expect(commands.call(removeUnreferencedFootnotesCommand.key, 'a')).toBe(
+        true
+      )
+      expect(shape(view)).toEqual(['paragraph', 'def:b:inner'])
+      expect(editor.action(getMarkdown())).toBe('x[^b]\n\n[^b]: inner\n')
+    }))
+
   it('removes the definitions without a reference', () =>
     withEditor('a[^1]\n\n[^1]: one\n\n[^2]: two\n\n[^3]: three\n', (editor) => {
       const view = viewOf(editor)

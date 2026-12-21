@@ -1,4 +1,4 @@
-import type { NodeType } from '@milkdown/prose/model'
+import type { Node, NodeType } from '@milkdown/prose/model'
 
 import { findParentNodeType } from '@milkdown/prose'
 import {
@@ -185,10 +185,12 @@ withMeta(goToFootnoteReferenceCommand, {
 export const addFootnoteDefinitionCommand = $command(
   'AddFootnoteDefinition',
   (ctx) => (label?: string) => (state, dispatch) => {
+    const referenceType = footnoteReferenceSchema.type(ctx)
     const definitionType = footnoteDefinitionSchema.type(ctx)
-    const name =
-      label ?? referenceLabelAt(state, footnoteReferenceSchema.type(ctx))
+    const name = label ?? referenceLabelAt(state, referenceType)
     if (!name || !isFootnoteLabel(name)) return false
+    if (findFootnoteReferences(state.doc, referenceType, name).length === 0)
+      return false
     if (findFootnoteDefinitions(state.doc, definitionType, name).length > 0)
       return false
 
@@ -215,6 +217,10 @@ withMeta(addFootnoteDefinitionCommand, {
 /// The command does nothing, and returns `false`, when there is no such
 /// definition. A document always keeps one block: when the definitions
 /// are all of its blocks, an empty paragraph takes their place.
+///
+/// A definition can be in another definition. When the command removes
+/// the outer one, an inner definition that it does not remove takes the
+/// place of the outer one.
 export const removeUnreferencedFootnotesCommand = $command(
   'RemoveUnreferencedFootnotes',
   (ctx) => (label?: string) => (state, dispatch) => {
@@ -235,19 +241,33 @@ export const removeUnreferencedFootnotesCommand = $command(
     })
 
     const only = label == null ? null : footnoteKey(label)
-    const targets = definitions.filter(
-      ({ key }) => !referenced.has(key) && (only == null || key === only)
-    )
+    const isTarget = (key: string) =>
+      !referenced.has(key) && (only == null || key === only)
+    const targets = definitions.filter(({ key }) => isTarget(key))
     if (targets.length === 0) return false
 
     if (dispatch) {
       const tr = state.tr
-      // From the end, so that the positions before stay correct. A
-      // definition in a definition goes with its parent.
+      // From the end, so that the positions before stay correct, and a
+      // definition in a definition is done before its parent.
       for (const { pos, size } of targets.reverse()) {
         const from = tr.mapping.map(pos, 1)
         const to = tr.mapping.map(pos + size, -1)
         if (to <= from) continue
+
+        // The definitions in this one that stay in the document.
+        const kept: Node[] = []
+        tr.doc.nodeAt(from)?.descendants((child) => {
+          if (child.type !== definitionType) return true
+          if (isTarget(footnoteKey(child.attrs.label))) return true
+          kept.push(child)
+          return false
+        })
+        if (kept.length > 0) {
+          tr.replaceWith(from, to, kept)
+          continue
+        }
+
         const { parent } = tr.doc.resolve(from)
         const filler =
           parent.childCount === 1
