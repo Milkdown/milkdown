@@ -100,8 +100,9 @@ function referenceLabelAt(
 /// label of the selected reference, or of the reference directly before
 /// the cursor.
 ///
-/// The command does nothing, and returns `false`, when there is no such
-/// reference or the label has no definition.
+/// The command does nothing, and returns `false`, when the label has no
+/// definition. Without a payload, it also does so when there is no such
+/// reference. With a payload, the label needs no reference.
 export const goToFootnoteDefinitionCommand = $command(
   'GoToFootnoteDefinition',
   (ctx) => (label?: string) => (state, dispatch) => {
@@ -109,14 +110,21 @@ export const goToFootnoteDefinitionCommand = $command(
       label ?? referenceLabelAt(state, footnoteReferenceSchema.type(ctx))
     if (name == null) return false
 
+    const definitionType = footnoteDefinitionSchema.type(ctx)
     const [definition] = findFootnoteDefinitions(
       state.doc,
-      footnoteDefinitionSchema.type(ctx),
+      definitionType,
       name
     )
     if (!definition) return false
 
-    const end = definition.pos + definition.node.nodeSize - 1
+    // The end of the last block that is not a definition in this one, so
+    // that the cursor stays in the content of this footnote.
+    let end = definition.pos + definition.node.nodeSize - 1
+    definition.node.forEach((child, offset) => {
+      if (child.type !== definitionType)
+        end = definition.pos + 1 + offset + child.nodeSize - 1
+    })
     dispatch?.(
       state.tr
         .setSelection(Selection.near(state.doc.resolve(end), -1))
@@ -227,23 +235,37 @@ export const removeUnreferencedFootnotesCommand = $command(
     const referenceType = footnoteReferenceSchema.type(ctx)
     const definitionType = footnoteDefinitionSchema.type(ctx)
 
-    const referenced = new Set<string>()
+    const references: { pos: number; key: string }[] = []
     const definitions: { pos: number; size: number; key: string }[] = []
     state.doc.descendants((node, pos) => {
-      if (node.type === referenceType)
-        referenced.add(footnoteKey(node.attrs.label))
+      const key = footnoteKey(node.attrs.label)
+      if (node.type === referenceType) references.push({ pos, key })
       else if (node.type === definitionType)
-        definitions.push({
-          pos,
-          size: node.nodeSize,
-          key: footnoteKey(node.attrs.label),
-        })
+        definitions.push({ pos, size: node.nodeSize, key })
     })
 
+    // A reference in a definition that goes away does not count. So the
+    // removal of one definition can make one more definition a target.
     const only = label == null ? null : footnoteKey(label)
-    const isTarget = (key: string) =>
-      !referenced.has(key) && (only == null || key === only)
-    const targets = definitions.filter(({ key }) => isTarget(key))
+    let targets: typeof definitions = []
+    for (;;) {
+      const referenced = new Set(
+        references
+          .filter(({ pos }) =>
+            targets.every((target) => {
+              return pos < target.pos || pos >= target.pos + target.size
+            })
+          )
+          .map(({ key }) => key)
+      )
+      const next = definitions.filter(
+        ({ key }) => !referenced.has(key) && (only == null || key === only)
+      )
+      if (next.length === targets.length) break
+      targets = next
+    }
+    const targetKeys = new Set(targets.map(({ key }) => key))
+    const isTarget = (key: string) => targetKeys.has(key)
     if (targets.length === 0) return false
 
     if (dispatch) {

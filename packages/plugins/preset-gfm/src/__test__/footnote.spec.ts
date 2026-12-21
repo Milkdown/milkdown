@@ -451,6 +451,20 @@ describe('footnote navigation commands', () => {
     }))
 })
 
+describe('footnote navigation with a definition in a definition', () => {
+  it('goes to the text of the outer definition', () =>
+    withEditor('x[^a] y[^b]\n\n[^a]: outer\n\n    [^b]: inner\n', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+
+      expect(commands.call(goToFootnoteDefinitionCommand.key, 'a')).toBe(true)
+      expect(view.state.selection.$from.parent.textContent).toBe('outer')
+
+      expect(commands.call(goToFootnoteReferenceCommand.key)).toBe(true)
+      expect(view.state.selection.$from.nodeBefore?.attrs.label).toBe('a')
+    }))
+})
+
 describe('footnote repair commands', () => {
   it('adds the definition that a reference does not have', () =>
     withEditor('a[^1]\n\n[^1]: note\n', (editor) => {
@@ -499,6 +513,27 @@ describe('footnote repair commands', () => {
       )
       expect(shape(view)).toEqual(['paragraph', 'def:b:inner'])
       expect(editor.action(getMarkdown())).toBe('x[^b]\n\n[^b]: inner\n')
+    }))
+
+  it('removes a definition whose only reference is in a removed definition', () =>
+    withEditor('x\n\n[^a]: outer[^b]\n\n    [^b]: inner\n', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+      expect(shape(view)).toEqual(['paragraph', 'def:a:outerinner'])
+
+      expect(commands.call(removeUnreferencedFootnotesCommand.key)).toBe(true)
+      expect(shape(view)).toEqual(['paragraph'])
+    }))
+
+  it('keeps that definition when only the outer label is removed', () =>
+    withEditor('x\n\n[^a]: outer[^b]\n\n    [^b]: inner\n', (editor) => {
+      const view = viewOf(editor)
+      const commands = editor.ctx.get(commandsCtx)
+
+      expect(commands.call(removeUnreferencedFootnotesCommand.key, 'a')).toBe(
+        true
+      )
+      expect(shape(view)).toEqual(['paragraph', 'def:b:inner'])
     }))
 
   it('removes the definitions without a reference', () =>
