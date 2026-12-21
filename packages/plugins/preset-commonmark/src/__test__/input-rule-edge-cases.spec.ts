@@ -21,14 +21,13 @@ describe('commonmark input rule edge cases', () => {
   async function typeText(text: string) {
     const editor = await createEditor()
     const view = editor.ctx.get(editorViewCtx)
-    const prefix = text.slice(0, -1)
-    const last = text.slice(-1)
-    if (prefix) view.dispatch(view.state.tr.insertText(prefix))
-    const { from } = view.state.selection
-    const handled = view.someProp('handleTextInput', (f) =>
-      f(view, from, from, last, () => view.state.tr.insertText(last))
-    )
-    if (!handled) view.dispatch(view.state.tr.insertText(last))
+    for (const char of text) {
+      const { from } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, from, char, () => view.state.tr.insertText(char))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText(char))
+    }
     return editor
   }
 
@@ -61,6 +60,25 @@ describe('commonmark input rule edge cases', () => {
 
       const b = await typeText('__foo**')
       expect(textWithMark(b, 'strong')).toEqual([])
+    })
+
+    it('does not absorb adjacent delimiter characters into strong content', async () => {
+      const tripleStar = await typeText('***foo**')
+      expect(tripleStar.ctx.get(editorViewCtx).state.doc.textContent).toBe(
+        '*foo'
+      )
+      expect(textWithMark(tripleStar, 'strong')).toEqual(['foo'])
+      expect(textWithMark(tripleStar, 'emphasis')).toEqual([])
+
+      const boldItalic = await typeText('***foo***')
+      expect(textWithMark(boldItalic, 'strong')).toEqual(['foo'])
+      expect(textWithMark(boldItalic, 'emphasis')).toEqual(['foo'])
+
+      const tripleUnder = await typeText('___foo__')
+      expect(tripleUnder.ctx.get(editorViewCtx).state.doc.textContent).toBe(
+        '___foo__'
+      )
+      expect(textWithMark(tripleUnder, 'strong')).toEqual([])
     })
 
     it('rejects spaces adjacent to delimiters while preserving inline leaf nodes', async () => {

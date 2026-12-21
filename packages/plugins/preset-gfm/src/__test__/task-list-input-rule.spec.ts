@@ -23,17 +23,13 @@ describe('wrapInTaskListInputRule', () => {
   async function typeInListItem(marker: string) {
     const editor = await createEditor()
     const view = editor.ctx.get(editorViewCtx)
-    view.dispatch(view.state.tr.insertText('-'))
-    let from = view.state.selection.from
-    view.someProp('handleTextInput', (f) =>
-      f(view, from, from, ' ', () => view.state.tr.insertText(' '))
-    )
-    view.dispatch(view.state.tr.insertText(marker))
-    from = view.state.selection.from
-    const handled = view.someProp('handleTextInput', (f) =>
-      f(view, from, from, ' ', () => view.state.tr.insertText(' '))
-    )
-    if (!handled) view.dispatch(view.state.tr.insertText(' '))
+    for (const char of `- ${marker} `) {
+      const { from } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, from, char, () => view.state.tr.insertText(char))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText(char))
+    }
     return view.state.doc
   }
 
