@@ -20,6 +20,11 @@
       "groupName": "prosemirror"
     },
     {
+      "matchDepNames": ["@playwright/test", "mcr.microsoft.com/playwright"],
+      "description": "The e2e container image must use the same version as @playwright/test",
+      "groupName": "playwright"
+    },
+    {
       "matchDepNames": ["builddocs"],
       "description": "builddocs 2.x is an incompatible rewrite (HTML output, no markdown/templates); stay on 1.x",
       "matchUpdateTypes": ["major"],
@@ -29,7 +34,12 @@
       "groupName": "all non-major dependencies",
       "groupSlug": "all-minor-patch",
       "matchUpdateTypes": ["minor", "patch"],
-      "matchPackageNames": ["!oxlint", "!prosemirror-*"]
+      "matchPackageNames": [
+        "!oxlint",
+        "!prosemirror-*",
+        "!@playwright/test",
+        "!mcr.microsoft.com/playwright"
+      ]
     }
   ],
   "commitMessagePrefix": "chore: ",
