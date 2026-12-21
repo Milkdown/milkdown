@@ -46,7 +46,10 @@ export function iconButton(
 }
 
 /// The names of the nodes that show an image.
-export const imageNames = ['image', 'image-block']
+export const imageNames: readonly string[] = Object.freeze([
+  'image',
+  'image-block',
+])
 
 /// What the tooltip shows in the place of an image: its text. The tooltip
 /// does not load an image, because the URL of an image can go through a
