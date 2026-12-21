@@ -98,7 +98,7 @@ jobs:
     needs: install-deps
     # The Playwright image ships the browsers and their system libraries, so the
     # shards do not download them from the apt mirrors. Keep the tag the same as
-    # the @playwright/test version in pnpm-lock.yaml.
+    # the exact @playwright/test version in e2e/package.json.
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble
       options: --user 1001

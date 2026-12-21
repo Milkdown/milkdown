@@ -417,7 +417,7 @@ importers:
         specifier: workspace:*
         version: link:../packages/utils
       '@playwright/test':
-        specifier: ^1.54.1
+        specifier: 1.66.0
         version: 1.66.0
       serve:
         specifier: ^14.2.3
