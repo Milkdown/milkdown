@@ -105,6 +105,11 @@
     }
   }
 
+  /* A document that is read-only has no button that changes it. */
+  .ProseMirror[contenteditable='false'] .footnote-remove {
+    display: none;
+  }
+
   /* A line above the first definition of a group. */
   :not(dl[data-type='footnote_definition'])
     + dl[data-type='footnote_definition'] {
@@ -128,6 +133,11 @@
 
     &[data-show='false'] {
       display: none;
+    }
+
+    .footnote-image {
+      font-style: italic;
+      color: var(--crepe-color-outline);
     }
 
     .footnote-preview {

@@ -44,3 +44,17 @@ export function iconButton(
   })
   return button
 }
+
+/// The names of the nodes that show an image.
+export const imageNames = ['image', 'image-block']
+
+/// What the tooltip shows in the place of an image: its text. The tooltip
+/// does not load an image, because the URL of an image can go through a
+/// proxy that the image feature has, and the tooltip does not have it.
+export function imagePlaceholder(node: Node): HTMLElement {
+  const dom = document.createElement('span')
+  dom.className = 'footnote-image'
+  const { alt, caption, src } = node.attrs
+  dom.textContent = String(alt || caption || src || '')
+  return dom
+}

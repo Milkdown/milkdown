@@ -141,6 +141,18 @@ describe('footnote tooltip', () => {
     expect(buttons(tooltip())).toEqual([])
   })
 
+  test('shows the text of an image and does not load the image', async () => {
+    const { tooltip, select } = await setup({
+      defaultValue:
+        'a[^1]\n\n[^1]: see ![the alt text](https://example.com/a.png)\n',
+    })
+    select(0)
+
+    const preview = tooltip()?.querySelector('.footnote-preview')
+    expect(preview?.querySelector('img')).toBeNull()
+    expect(preview?.textContent).toBe('see the alt text')
+  })
+
   test('is worded by the locale', async () => {
     const { tooltip, buttons, select } = await setup({
       locale: { 'footnote.goToDefinition': 'Open note' },
@@ -210,6 +222,10 @@ describe('footnote definition buttons', () => {
     const { crepe, view, buttons, click } = await setup()
     const [, , unused] = definitions(view)
     expect(buttons(unused!)).toEqual(['Remove unused footnote'])
+    // The styles hide a button with this class in a read-only document.
+    expect(
+      unused!.querySelector('.milkdown-footnote-actions')?.className
+    ).toContain('footnote-remove')
 
     click(unused!, 'Remove unused footnote')
     expect(crepe.getMarkdown()).toBe(

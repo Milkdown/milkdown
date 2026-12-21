@@ -60,7 +60,9 @@ export const footnoteDefinitionActions = $prose((ctx) => {
               (view) => {
                 const commands = ctx.get(commandsCtx)
                 const dom = document.createElement('div')
-                dom.className = 'milkdown-footnote-actions'
+                dom.className = referenced
+                  ? 'milkdown-footnote-actions'
+                  : 'milkdown-footnote-actions footnote-remove'
                 dom.contentEditable = 'false'
                 dom.appendChild(
                   referenced

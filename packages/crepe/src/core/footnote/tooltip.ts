@@ -21,7 +21,13 @@ import { $prose } from '@milkdown/kit/utils'
 import { arrowDownwardIcon, plusIcon, removeIcon } from '../../icons'
 import { withMeta } from '../../utils'
 import { useCrepeLocale } from '../slice'
-import { definitionsOf, iconButton, referenceName } from './shared'
+import {
+  definitionsOf,
+  iconButton,
+  imageNames,
+  imagePlaceholder,
+  referenceName,
+} from './shared'
 
 const referenceSelector = `sup[data-type="${referenceName}"]`
 
@@ -142,10 +148,15 @@ class FootnoteTooltipView implements PluginView {
     const preview = document.createElement('div')
     preview.className = 'footnote-preview'
     if (definition) {
+      const { schema } = view.state
+      const nodes = DOMSerializer.nodesFromSchema(schema)
+      for (const name of imageNames)
+        if (nodes[name]) nodes[name] = imagePlaceholder
       preview.appendChild(
-        DOMSerializer.fromSchema(view.state.schema).serializeFragment(
-          definition.node.content
-        )
+        new DOMSerializer(
+          nodes,
+          DOMSerializer.marksFromSchema(schema)
+        ).serializeFragment(definition.node.content)
       )
     } else {
       preview.classList.add('footnote-missing')
