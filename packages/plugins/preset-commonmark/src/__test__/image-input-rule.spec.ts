@@ -257,6 +257,48 @@ describe('insertImageInputRule', () => {
     ).not.toBe('image')
   })
 
+  it('supports CommonMark title delimiters, entities, formatted alt, and escaped markers', async () => {
+    const singleQuote = await typeText(
+      "![alt](https://example.com/a.png 'single')"
+    )
+    expect(
+      singleQuote.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
+    ).toEqual({
+      src: 'https://example.com/a.png',
+      alt: 'alt',
+      title: 'single',
+    })
+
+    const parenTitle = await typeText(
+      '![alt](https://example.com/a.png (paren))'
+    )
+    expect(
+      parenTitle.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.attrs
+    ).toEqual({
+      src: 'https://example.com/a.png',
+      alt: 'alt',
+      title: 'paren',
+    })
+
+    const entitiesAndFormat = await typeText(
+      '![*a* &amp; b](https://example.com/a.png "x &amp; y")'
+    )
+    expect(
+      entitiesAndFormat.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild
+        ?.attrs
+    ).toEqual({
+      src: 'https://example.com/a.png',
+      alt: 'a & b',
+      title: 'x & y',
+    })
+
+    const escapedBang = await typeText('\\![alt](https://example.com/a.png)')
+    expect(
+      escapedBang.ctx.get(editorViewCtx).state.doc.firstChild?.firstChild?.type
+        .name
+    ).not.toBe('image')
+  })
+
   it('does not throw on multi-character text input ending with )', async () => {
     const editor = await createEditor()
     const view = editor.ctx.get(editorViewCtx)
