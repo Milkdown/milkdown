@@ -41,6 +41,7 @@ import type { DefineFeature } from '../feature/shared'
 import { CrepeFeature } from '../feature'
 import { withMeta } from '../utils'
 import { focusSelection } from './focus-selection'
+import { footnoteView } from './footnote'
 import { type CrepeFormat, resolveExclude, withoutFormats } from './format'
 import { type CrepeLocale, LocaleCtx, resolveLocale } from './locale'
 import { CrepeCtx, FeaturesCtx, TabIndentCtx, useCrepeFeatures } from './slice'
@@ -390,6 +391,7 @@ export class CrepeBuilder {
       .use(clipboard)
       .use(upload)
       .use(withoutFormats(gfm, this.#exclude))
+      .use(withoutFormats(footnoteView, this.#exclude))
       .use(focusSelection)
     if (this.#exclude.size > 0)
       this.#editor.use(remarkUnsupportedPlugin.options)
