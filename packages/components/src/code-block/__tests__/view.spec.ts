@@ -394,3 +394,14 @@ describe('CodeMirrorNodeView subclass', () => {
     expect(nodeView.dom.querySelector('pre')).toBeNull()
   })
 })
+
+describe('LanguageLoader', () => {
+  it('ignores inherited Object.prototype property names', async () => {
+    const { LanguageLoader } = await import('../view/loader')
+    const loader = new LanguageLoader([])
+
+    await expect(loader.load('__proto__')).resolves.toBeUndefined()
+    await expect(loader.load('constructor')).resolves.toBeUndefined()
+    await expect(loader.load('toString')).resolves.toBeUndefined()
+  })
+})

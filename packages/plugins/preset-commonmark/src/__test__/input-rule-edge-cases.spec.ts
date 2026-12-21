@@ -1,0 +1,133 @@
+import { Editor, editorViewCtx } from '@milkdown/core'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { commonmark, imageSchema } from '..'
+
+describe('commonmark input rule edge cases', () => {
+  const editors: Editor[] = []
+
+  async function createEditor() {
+    const editor = Editor.make()
+    editor.use(commonmark)
+    editors.push(editor)
+    await editor.create()
+    return editor
+  }
+
+  afterEach(async () => {
+    await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+  })
+
+  async function typeText(text: string) {
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+    for (const char of text) {
+      const { from } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, from, char, () => view.state.tr.insertText(char))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText(char))
+    }
+    return editor
+  }
+
+  function textWithMark(editor: Editor, markName: string) {
+    const result: string[] = []
+    editor.ctx.get(editorViewCtx).state.doc.descendants((node) => {
+      if (node.isText && node.marks.some((mark) => mark.type.name === markName))
+        result.push(node.text ?? '')
+    })
+    return result
+  }
+
+  describe('strongInputRule', () => {
+    it('allows underscores inside ** and asterisks inside __', async () => {
+      const starEditor = await typeText('**foo_bar**')
+      expect(textWithMark(starEditor, 'strong')).toEqual(['foo_bar'])
+
+      const underEditor = await typeText('__foo*bar__')
+      expect(textWithMark(underEditor, 'strong')).toEqual(['foo*bar'])
+    })
+
+    it('preserves soft line breaks inside strong spans', async () => {
+      const editor = await typeText('**a\nb**')
+      expect(textWithMark(editor, 'strong')).toEqual(['a\nb'])
+    })
+
+    it('rejects mismatched delimiters', async () => {
+      const a = await typeText('**foo__')
+      expect(textWithMark(a, 'strong')).toEqual([])
+
+      const b = await typeText('__foo**')
+      expect(textWithMark(b, 'strong')).toEqual([])
+    })
+
+    it('does not absorb adjacent delimiter characters into strong content', async () => {
+      const tripleStar = await typeText('***foo**')
+      expect(tripleStar.ctx.get(editorViewCtx).state.doc.textContent).toBe(
+        '*foo'
+      )
+      expect(textWithMark(tripleStar, 'strong')).toEqual(['foo'])
+      expect(textWithMark(tripleStar, 'emphasis')).toEqual([])
+
+      const boldItalic = await typeText('***foo***')
+      expect(textWithMark(boldItalic, 'strong')).toEqual(['foo'])
+      expect(textWithMark(boldItalic, 'emphasis')).toEqual(['foo'])
+
+      const tripleUnder = await typeText('___foo__')
+      expect(tripleUnder.ctx.get(editorViewCtx).state.doc.textContent).toBe(
+        '___foo__'
+      )
+      expect(textWithMark(tripleUnder, 'strong')).toEqual([])
+    })
+
+    it('rejects spaces adjacent to delimiters while preserving inline leaf nodes', async () => {
+      const a = await typeText('** foo **')
+      expect(textWithMark(a, 'strong')).toEqual([])
+
+      const b = await typeText('__ foo __')
+      expect(textWithMark(b, 'strong')).toEqual([])
+
+      const c = await createEditor()
+      const view = c.ctx.get(editorViewCtx)
+      const img = imageSchema.type(c.ctx).create({ src: 'a.png', alt: 'a' })
+      view.dispatch(
+        view.state.tr.replaceWith(1, 1, [
+          view.state.schema.text('**'),
+          img,
+          view.state.schema.text('caption*'),
+        ])
+      )
+      const { from } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, from, '*', () => view.state.tr.insertText('*'))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText('*'))
+      expect(textWithMark(c, 'strong')).toEqual(['caption'])
+    })
+  })
+
+  describe('emphasisStarInputRule', () => {
+    it('does not trigger on spaced multiplication expressions', async () => {
+      const editor = await typeText('2 * 3 *')
+      expect(textWithMark(editor, 'emphasis')).toEqual([])
+    })
+
+    it('still triggers on valid *emphasis*', async () => {
+      const editor = await typeText('*hello world*')
+      expect(textWithMark(editor, 'emphasis')).toEqual(['hello world'])
+    })
+  })
+
+  describe('createCodeBlockInputRule', () => {
+    it.each(['c++', 'C#', 'objective-c', 'ts-node', 'f#', 'x86asm'])(
+      'preserves language name %s',
+      async (lang) => {
+        const editor = await typeText(`\`\`\`${lang} `)
+        const block = editor.ctx.get(editorViewCtx).state.doc.firstChild
+        expect(block?.type.name).toBe('code_block')
+        expect(block?.attrs.language).toBe(lang)
+      }
+    )
+  })
+})
