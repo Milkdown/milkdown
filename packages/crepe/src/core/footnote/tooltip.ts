@@ -1,5 +1,4 @@
 import type { Ctx } from '@milkdown/kit/ctx'
-import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { commandsCtx } from '@milkdown/kit/core'
@@ -12,6 +11,7 @@ import {
 import { baseKeymap, toggleMark } from '@milkdown/kit/prose/commands'
 import { redo, undo } from '@milkdown/kit/prose/history'
 import { keymap } from '@milkdown/kit/prose/keymap'
+import { Fragment, type Node, Slice } from '@milkdown/kit/prose/model'
 import {
   type Command,
   EditorState,
@@ -30,12 +30,26 @@ import { withMeta } from '../../utils'
 import { useCrepeLocale } from '../slice'
 import {
   type DefinitionAt,
+  definitionName,
   definitionsOf,
   iconButton,
   imageNames,
   imagePlaceholder,
   referenceName,
 } from './shared'
+
+// The content without its footnote definitions: the blocks of a definition
+// take its place.
+function withoutDefinitions(fragment: Fragment): Fragment {
+  const nodes: Node[] = []
+  fragment.forEach((node) => {
+    if (node.type.name === definitionName)
+      withoutDefinitions(node.content).forEach((child) => nodes.push(child))
+    else if (node.isLeaf || node.isText) nodes.push(node)
+    else nodes.push(node.copy(withoutDefinitions(node.content)))
+  })
+  return Fragment.fromArray(nodes)
+}
 
 const referenceSelector = `sup[data-type="${referenceName}"]`
 
@@ -192,6 +206,15 @@ class FootnoteTooltipView implements PluginView {
         ],
       }),
       editable: () => view.editable,
+      // A pasted definition would be a second definition in this one. Its
+      // text is kept, and the definition around it is not.
+      transformPasted: (slice: Slice) => {
+        const content = withoutDefinitions(slice.content)
+        if (content.eq(slice.content)) return slice
+        return slice.openStart > 0 || slice.openEnd > 0
+          ? Slice.maxOpen(content)
+          : new Slice(content, 0, 0)
+      },
       // The editor in the tooltip loads no image.
       nodeViews: Object.fromEntries(
         imageNames.map((name) => [
@@ -217,7 +240,12 @@ class FootnoteTooltipView implements PluginView {
             const mapped = step.map(offset)
             if (mapped) outerTr.step(mapped)
           }
-        if (outerTr.docChanged) view.dispatch(outerTr)
+        if (!outerTr.docChanged) return
+        view.dispatch(outerTr)
+        // The document can refuse the change, for example while a diff is
+        // open. This editor then shows the content of the document again.
+        const now = this.#definitionOf(label)
+        if (now) this.#syncInner(now)
       },
     })
     return inner

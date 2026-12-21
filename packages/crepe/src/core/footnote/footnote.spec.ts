@@ -274,6 +274,43 @@ describe('footnote tooltip editor', () => {
     expect(crepe.getMarkdown()).toContain('[^1]: first note!')
   })
 
+  test('shows the document again when the document refuses a change', async () => {
+    const { crepe, view, dom } = await open()
+    const dispatch = view.dispatch
+    // As a `filterTransaction` that refuses each change.
+    view.dispatch = () => {}
+    typeIn(dom, '!')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    view.dispatch = dispatch
+
+    expect(crepe.getMarkdown()).toContain('[^1]: first note\n')
+    expect(dom.textContent).toBe('first note')
+  })
+
+  test('pastes the text of a definition, not the definition', async () => {
+    const { crepe, view, dom } = await open()
+    const html =
+      '<p>more</p><dl data-type="footnote_definition" data-label="2">' +
+      '<dt>2</dt><dd><p>pasted</p></dd></dl>'
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        getData: (type: string) => (type === 'text/html' ? html : ''),
+      },
+    })
+    dom.focus()
+    dom.dispatchEvent(event)
+
+    const labels: string[] = []
+    view.state.doc.descendants((node) => {
+      if (node.type.name === 'footnote_definition')
+        labels.push(node.attrs.label)
+    })
+    expect(labels).toEqual(['1', '2', '3'])
+    expect(crepe.getMarkdown()).toContain('pasted')
+    expect(() => view.state.doc.check()).not.toThrow()
+  })
+
   test('keeps its editor when the definition is before the reference', async () => {
     const { crepe, tooltip, select } = await setup({
       defaultValue: '[^1]: first note\n\ntext[^1]\n',
