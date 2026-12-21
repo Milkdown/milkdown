@@ -644,7 +644,7 @@ describe('footnote menu', () => {
   test('does not open when a selection after the `[^` is deleted', async () => {
     const { view, menu } = await open(' x[^1 bc')
     const { from } = view.state.selection
-    // The menu closes: no footnote fits `1 bc`. Then ` bc` is selected.
+    // A space ends the text of a reference, so the menu is closed here.
     view.dispatch(
       view.state.tr.setSelection(
         TextSelection.create(view.state.doc, from - 3, from)
