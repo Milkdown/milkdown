@@ -229,6 +229,14 @@ class FootnoteTooltipView implements PluginView {
         ],
       }),
       editable: () => view.editable,
+      // The document can change or refuse pasted HTML before it is
+      // parsed. This editor follows the same rule.
+      transformPastedHTML: (html: string) => {
+        view.someProp('transformPastedHTML', (transform) => {
+          html = transform(html, view)
+        })
+        return html
+      },
       // A pasted definition would be a second definition in this one. Its
       // text is kept, and the definition around it is not.
       transformPasted: (slice: Slice) => {

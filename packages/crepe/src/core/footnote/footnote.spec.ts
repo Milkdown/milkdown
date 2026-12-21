@@ -360,6 +360,17 @@ describe('footnote tooltip editor', () => {
     expect(tooltip.dataset.show).toBe('true')
   })
 
+  test('uses the HTML paste transform of the document', async () => {
+    const { crepe, view, dom } = await open()
+    view.setProps({
+      transformPastedHTML: (html) => html.replace('secret', 'public'),
+    })
+    pasteHTML(dom, '<p>a secret word</p>')
+
+    expect(crepe.getMarkdown()).toContain('a public word')
+    expect(crepe.getMarkdown()).not.toContain('secret')
+  })
+
   test('keeps its editor when the definition is before the reference', async () => {
     const { crepe, tooltip, select } = await setup({
       defaultValue: '[^1]: first note\n\ntext[^1]\n',
