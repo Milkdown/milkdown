@@ -51,6 +51,19 @@ function withoutDefinitions(fragment: Fragment): Fragment {
   return Fragment.fromArray(nodes)
 }
 
+// How many of the nodes that are open at one side of a slice are footnote
+// definitions.
+function openDefinitions(slice: Slice, atStart: boolean): number {
+  let count = 0
+  let node = atStart ? slice.content.firstChild : slice.content.lastChild
+  const open = atStart ? slice.openStart : slice.openEnd
+  for (let depth = 0; node && depth < open; depth++) {
+    if (node.type.name === definitionName) count += 1
+    node = atStart ? node.firstChild : node.lastChild
+  }
+  return count
+}
+
 const referenceSelector = `sup[data-type="${referenceName}"]`
 
 /// The time that the pointer has to go from a reference to its tooltip.
@@ -211,9 +224,12 @@ class FootnoteTooltipView implements PluginView {
       transformPasted: (slice: Slice) => {
         const content = withoutDefinitions(slice.content)
         if (content.eq(slice.content)) return slice
-        return slice.openStart > 0 || slice.openEnd > 0
-          ? Slice.maxOpen(content)
-          : new Slice(content, 0, 0)
+        // Each side stays as open as it was, without the definitions.
+        return new Slice(
+          content,
+          slice.openStart - openDefinitions(slice, true),
+          slice.openEnd - openDefinitions(slice, false)
+        )
       },
       // The editor in the tooltip loads no image.
       nodeViews: Object.fromEntries(

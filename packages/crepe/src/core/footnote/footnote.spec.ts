@@ -229,6 +229,25 @@ describe('footnote tooltip editor', () => {
     dom.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
+  // Paste `html` in an editor, at the end of its first paragraph.
+  const pasteHTML = (dom: HTMLElement, html: string) => {
+    dom.focus()
+    const selection = dom.ownerDocument.getSelection()!
+    const range = dom.ownerDocument.createRange()
+    range.selectNodeContents(dom.querySelector('p')!)
+    range.collapse(false)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    dom.ownerDocument.dispatchEvent(new Event('selectionchange'))
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        getData: (type: string) => (type === 'text/html' ? html : ''),
+      },
+    })
+    dom.dispatchEvent(event)
+  }
+
   test('is editable, and readonly with the document', async () => {
     const { crepe, select, tooltip, dom } = await open()
     expect(dom.getAttribute('contenteditable')).toBe('true')
@@ -292,14 +311,7 @@ describe('footnote tooltip editor', () => {
     const html =
       '<p>more</p><dl data-type="footnote_definition" data-label="2">' +
       '<dt>2</dt><dd><p>pasted</p></dd></dl>'
-    const event = new Event('paste', { bubbles: true, cancelable: true })
-    Object.defineProperty(event, 'clipboardData', {
-      value: {
-        getData: (type: string) => (type === 'text/html' ? html : ''),
-      },
-    })
-    dom.focus()
-    dom.dispatchEvent(event)
+    pasteHTML(dom, html)
 
     const labels: string[] = []
     view.state.doc.descendants((node) => {
@@ -309,6 +321,25 @@ describe('footnote tooltip editor', () => {
     expect(labels).toEqual(['1', '2', '3'])
     expect(crepe.getMarkdown()).toContain('pasted')
     expect(() => view.state.doc.check()).not.toThrow()
+  })
+
+  test('keeps how open a pasted slice is, without the definition', async () => {
+    const { view, dom } = await open()
+    // A full paragraph, then a part of the paragraph of a definition:
+    // the slice is closed at its start, and open at its end.
+    pasteHTML(
+      dom,
+      '<p data-pm-slice="0 2 []">more</p>' +
+        '<dl data-type="footnote_definition" data-label="9">' +
+        '<dt>9</dt><dd><p>pasted</p></dd></dl>'
+    )
+
+    const blocks: string[] = []
+    view.state.doc.forEach((node) => {
+      if (node.type.name === 'footnote_definition' && node.attrs.label === '1')
+        node.forEach((child) => blocks.push(child.textContent))
+    })
+    expect(blocks).toEqual(['first note', 'more', 'pasted'])
   })
 
   test('keeps its editor when the definition is before the reference', async () => {
