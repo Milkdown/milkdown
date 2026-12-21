@@ -641,6 +641,20 @@ describe('footnote menu', () => {
     expect(menu()?.dataset.show).toBe('false')
   })
 
+  test('does not open when a selection after the `[^` is deleted', async () => {
+    const { view, menu } = await open(' x[^1 bc')
+    const { from } = view.state.selection
+    // The menu closes: no footnote fits `1 bc`. Then ` bc` is selected.
+    view.dispatch(
+      view.state.tr.setSelection(
+        TextSelection.create(view.state.doc, from - 3, from)
+      )
+    )
+    view.dispatch(view.state.tr.deleteSelection())
+
+    expect(menu()?.dataset.show).not.toBe('true')
+  })
+
   test('takes its attributes from the editor when it goes away', async () => {
     const { crepe, view } = await open(' x[^')
     const { dom } = view

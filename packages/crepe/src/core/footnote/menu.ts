@@ -41,6 +41,20 @@ interface Match {
   query: string
 }
 
+/// The text after `[^` before the start of the selection, also when the
+/// menu cannot open there. It is `null` when there is no `[^`.
+function queryOf(state: EditorState): string | null {
+  const { $from } = state.selection
+  if (!$from.parent.isTextblock) return null
+  const before = $from.parent.textBetween(
+    0,
+    $from.parentOffset,
+    undefined,
+    '\uFFFC'
+  )
+  return typedReference.exec(before)?.[1] ?? null
+}
+
 function matchOf(state: EditorState): Match | null {
   const { selection } = state
   if (!selection.empty) return null
@@ -215,7 +229,7 @@ class FootnoteMenuView implements PluginView {
     const changed = !!prevState && prevState.doc !== view.state.doc
     // A change in another part of the document is not typed text: the
     // text after `[^` is the same as before.
-    const typed = changed && matchOf(prevState)?.query !== match.query
+    const typed = changed && queryOf(prevState) !== match.query
     if (!this.isOpen && !typed) return
     // The cursor went to another `[^` that is in the text.
     if (!changed && match.from !== this.#match?.from) return this.#hide()
