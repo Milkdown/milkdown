@@ -1,3 +1,6 @@
+import type { Ctx } from '@milkdown/ctx'
+
+import { remarkCtx } from '@milkdown/core'
 import { expectDomTypeError } from '@milkdown/exception'
 import { findSelectedNodeOfType } from '@milkdown/prose'
 import { InputRule } from '@milkdown/prose/inputrules'
@@ -149,24 +152,125 @@ withMeta(updateImageCommand, {
   group: 'Image',
 })
 
+function isEscaped(text: string, pos: number): boolean {
+  let slashes = 0
+  for (let i = pos - 1; i >= 0 && text[i] === '\\'; i--) slashes++
+  return slashes % 2 === 1
+}
+
+// Each candidate is parsed from its `![` to the end of the text, so the cost
+// grows with the number of candidates. Limit the candidates to keep typing `)`
+// fast in a paragraph that contains many `![`.
+const MAX_IMAGE_CANDIDATES = 10
+
+function parseTrailingImage(
+  ctx: Ctx,
+  text: string
+): { index: number; alt: string; src: string; title: string } | null {
+  if (isEscaped(text, text.length - 1)) return null
+  const sep = text.lastIndexOf('](')
+  if (sep < 2) return null
+
+  const remark = ctx.get(remarkCtx)
+  let attempts = 0
+  for (
+    let i = text.lastIndexOf('![', sep - 2);
+    i >= 0 && attempts < MAX_IMAGE_CANDIDATES;
+    i = i > 0 ? text.lastIndexOf('![', i - 1) : -1
+  ) {
+    if (isEscaped(text, i)) continue
+    attempts++
+
+    const candidate = text.slice(i)
+    let root: ReturnType<typeof remark.parse>
+    try {
+      root = remark.parse(candidate)
+    } catch {
+      continue
+    }
+    if (root.children.length !== 1) continue
+
+    const paragraph = root.children[0]
+    if (paragraph?.type !== 'paragraph' || paragraph.children.length !== 1)
+      continue
+
+    const image = paragraph.children[0]
+    if (
+      image?.type !== 'image' ||
+      image.position?.end.offset !== candidate.length
+    )
+      continue
+
+    return {
+      index: i,
+      src: image.url,
+      alt: image.alt ?? '',
+      title: image.title ?? '',
+    }
+  }
+
+  return null
+}
+
 /// This input rule will insert a image node.
 /// You can input `![alt](src "title")` to insert a image node.
 /// The `title` is optional.
 export const insertImageInputRule = $inputRule(
   (ctx) =>
     new InputRule(
-      /!\[(?<alt>.*?)]\((?<filename>.*?)\s*(?="|\))"?(?<title>[^"]+)?"?\)/,
-      (state, match, start, end) => {
-        const [matched, alt, src = '', title] = match
-        if (matched)
-          return state.tr.replaceWith(
-            start,
-            end,
-            imageSchema.type(ctx).create({ src, alt, title })
-          )
+      /\)$/,
+      (state, _match, start, end) => {
+        if (
+          start < 0 ||
+          start > end ||
+          end > state.doc.content.size ||
+          start > state.selection.from
+        )
+          return null
 
-        return null
-      }
+        const $start = state.doc.resolve(start)
+        const blockStart = $start.start()
+        const targetOffset = $start.parentOffset
+
+        // Collect only the trailing contiguous run of text nodes before `start`
+        // so string indices map 1:1 to document positions even when non-leaf
+        // inline nodes precede the image.
+        let runStart = blockStart
+        let runText = ''
+        $start.parent.forEach((child, offset) => {
+          if (offset >= targetOffset) return
+          if (!child.isText) {
+            runStart = blockStart + offset + child.nodeSize
+            runText = ''
+            return
+          }
+          const text = child.text ?? ''
+          runText += text.slice(0, Math.min(text.length, targetOffset - offset))
+        })
+
+        const parsed = parseTrailingImage(ctx, `${runText})`)
+        if (!parsed) return null
+
+        const matchStart = runStart + parsed.index
+        let hasCodeMark = false
+        state.doc.nodesBetween(matchStart, start, (node) => {
+          if (node.isInline && node.marks.some((mark) => mark.type.spec.code))
+            hasCodeMark = true
+          return !hasCodeMark
+        })
+        if (hasCodeMark) return null
+
+        return state.tr.replaceWith(
+          matchStart,
+          end,
+          imageSchema.type(ctx).create({
+            src: parsed.src,
+            alt: parsed.alt,
+            title: parsed.title,
+          })
+        )
+      },
+      { inCodeMark: false }
     )
 )
 
