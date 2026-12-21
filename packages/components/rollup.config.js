@@ -4,8 +4,8 @@ import resolve from '@rollup/plugin-node-resolve'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import esbuild from 'rollup-plugin-esbuild'
 
+import { esbuild } from '../../scripts/rollup-esbuild.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 const external = [
