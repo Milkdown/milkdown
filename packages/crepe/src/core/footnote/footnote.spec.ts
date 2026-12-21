@@ -468,3 +468,227 @@ describe('footnote definition buttons', () => {
     expect(unused!.classList.contains('footnote-active')).toBe(false)
   })
 })
+
+describe('footnote menu', () => {
+  async function open(text: string) {
+    const context = await setup()
+    const { view, root } = context
+    const menu = () =>
+      root.querySelector<HTMLElement>('.milkdown-footnote-menu')
+    const options = () =>
+      [...(menu()?.querySelectorAll('li') ?? [])].map((option) => [
+        option.querySelector('.footnote-menu-label')?.textContent,
+        option.querySelector('.footnote-menu-text')?.textContent,
+        option.getAttribute('aria-selected'),
+      ])
+    const press = (key: string) =>
+      view.someProp('handleKeyDown', (f) =>
+        f(view, new KeyboardEvent('keydown', { key }))
+      ) ?? false
+    const type = (value: string) =>
+      view.dispatch(view.state.tr.insertText(value))
+    // After `a` and the first reference.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3))
+    )
+    if (text) type(text)
+    return { ...context, menu, options, press, type }
+  }
+
+  test('opens with the footnotes when `[^` is typed', async () => {
+    const { menu, options } = await open(' x[^')
+
+    expect(menu()?.dataset.show).toBe('true')
+    expect(options()).toEqual([
+      ['1', 'first note', 'true'],
+      ['2', 'second', 'false'],
+      ['3', 'unused', 'false'],
+    ])
+  })
+
+  test('filters by the label and by the content', async () => {
+    const { menu, options, type } = await open(' x[^')
+    type('sec')
+    expect(options()).toEqual([['2', 'second', 'true']])
+
+    type('x')
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('adds a reference to the chosen footnote', async () => {
+    const { crepe, menu, press } = await open(' x[^')
+    expect(press('ArrowDown')).toBe(true)
+    expect(press('ArrowDown')).toBe(true)
+    expect(press('Enter')).toBe(true)
+
+    expect(crepe.getMarkdown()).toContain('a[^1] x[^3] b[^2]')
+    expect(menu()?.dataset.show).toBe('false')
+    // No definition is added.
+    expect(crepe.getMarkdown().match(/^\[\^3\]:/gm)).toHaveLength(1)
+  })
+
+  test('adds a reference on a click', async () => {
+    const { crepe, menu } = await open(' x[^')
+    menu()?.querySelectorAll('li')[1]?.click()
+
+    expect(crepe.getMarkdown()).toContain('a[^1] x[^2] b[^2]')
+  })
+
+  test('stays closed after Escape', async () => {
+    const { menu, press, type } = await open(' x[^')
+    expect(press('Escape')).toBe(true)
+    expect(menu()?.dataset.show).toBe('false')
+
+    type('1')
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('leaves the keys to the editor when it is closed', async () => {
+    const { crepe, press } = await open(' x[^')
+    press('Escape')
+    // Enter splits the paragraph. It does not add a reference.
+    press('Enter')
+
+    expect(crepe.getMarkdown()).toContain('a[^1] x\\[^\n\n&#x20;b[^2]')
+  })
+
+  test('finds a label as markdown compares it', async () => {
+    const { view, root } = await setup({
+      defaultValue: 'a[^SS]\n\n[^SS]: note\n',
+    })
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3))
+    )
+    view.dispatch(view.state.tr.insertText(' x[^ß'))
+
+    const menu = root.querySelector<HTMLElement>('.milkdown-footnote-menu')
+    expect(menu?.dataset.show).toBe('true')
+    expect(menu?.querySelector('.footnote-menu-label')?.textContent).toBe('SS')
+  })
+
+  test('tells the editor which option is active', async () => {
+    const { view, menu, press } = await open(' x[^')
+    const active = () => view.dom.getAttribute('aria-activedescendant')
+    const selected = () => menu()?.querySelector('[aria-selected="true"]')?.id
+
+    expect(view.dom.getAttribute('aria-controls')).toBe(
+      menu()?.querySelector('ul')?.id
+    )
+    expect(active()).toBeTruthy()
+    expect(active()).toBe(selected())
+    press('ArrowDown')
+    expect(active()).toBe(selected())
+    expect(menu()?.querySelectorAll('li')[1]?.id).toBe(active())
+
+    press('Escape')
+    expect(view.dom.hasAttribute('aria-controls')).toBe(false)
+    expect(view.dom.hasAttribute('aria-activedescendant')).toBe(false)
+  })
+
+  test('leaves a key with a modifier to the editor', async () => {
+    const { view } = await open(' x[^')
+    const count = () => {
+      let references = 0
+      view.state.doc.descendants((node) => {
+        if (node.type.name === 'footnote_reference') references += 1
+      })
+      return references
+    }
+    for (const key of ['Enter', 'Tab'])
+      view.someProp('handleKeyDown', (f) =>
+        f(view, new KeyboardEvent('keydown', { key, shiftKey: true }))
+      )
+
+    expect(count()).toBe(2)
+  })
+
+  test('stays closed after Escape when the text before it changes', async () => {
+    const { view, menu, press } = await open(' x[^')
+    press('Escape')
+    // At the start of the document. The cursor stays after `[^`.
+    view.dispatch(view.state.tr.insertText('zz', 1))
+
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('opens again when the closed `[^` is typed again', async () => {
+    const { view, menu, press, type } = await open(' x[^')
+    press('Escape')
+    const { from } = view.state.selection
+    view.dispatch(view.state.tr.delete(from - 1, from))
+    expect(menu()?.dataset.show).toBe('false')
+
+    type('^')
+    expect(menu()?.dataset.show).toBe('true')
+  })
+
+  test('does not open for a change in another part of the document', async () => {
+    const { view, menu } = await open(' x[^')
+    // The menu closes, and the cursor comes back to the `[^`.
+    const { from } = view.state.selection
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+    )
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, from))
+    )
+    expect(menu()?.dataset.show).toBe('false')
+
+    // A change at the end of the document.
+    view.dispatch(
+      view.state.tr.insertText('z', view.state.doc.content.size - 1)
+    )
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('does not open when a selection after the `[^` is deleted', async () => {
+    const { view, menu } = await open(' x[^1 bc')
+    const { from } = view.state.selection
+    // A space ends the text of a reference, so the menu is closed here.
+    view.dispatch(
+      view.state.tr.setSelection(
+        TextSelection.create(view.state.doc, from - 3, from)
+      )
+    )
+    view.dispatch(view.state.tr.deleteSelection())
+
+    expect(menu()?.dataset.show).not.toBe('true')
+  })
+
+  test('takes its attributes from the editor when it goes away', async () => {
+    const { crepe, view } = await open(' x[^')
+    const { dom } = view
+    expect(dom.hasAttribute('aria-activedescendant')).toBe(true)
+    await crepe.destroy()
+
+    expect(dom.hasAttribute('aria-controls')).toBe(false)
+    expect(dom.hasAttribute('aria-activedescendant')).toBe(false)
+  })
+
+  test('closes when the cursor goes to another `[^`', async () => {
+    const { view, menu } = await open(' x[^ y[^')
+    expect(menu()?.dataset.show).toBe('true')
+    // After the first `[^`.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 7))
+    )
+
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('does not open at the start of a text block', async () => {
+    const { view, menu, type } = await open('')
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+    )
+    type('[^')
+
+    expect(menu()?.dataset.show).not.toBe('true')
+  })
+
+  test('is not there when the footnote format is excluded', async () => {
+    const { root } = await setup({ exclude: ['Footnote'] })
+
+    expect(root.querySelector('.milkdown-footnote-menu')).toBeNull()
+  })
+})
