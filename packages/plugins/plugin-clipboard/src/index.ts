@@ -163,7 +163,12 @@ export const clipboard = $prose((ctx) => {
           template.remove()
         }
 
-        const slice = domParser.parseSlice(dom)
+        // A Slice that is parsed here did not go through
+        // `transformPasted`, so the paste rules get it now.
+        let slice = domParser.parseSlice(dom)
+        view.someProp('transformPasted', (transform) => {
+          slice = transform(slice, view, html.length === 0)
+        })
         return dispatchPasteSlice(view, slice)
       },
       clipboardTextSerializer: (slice) => {
