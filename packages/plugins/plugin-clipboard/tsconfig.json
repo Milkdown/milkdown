@@ -11,6 +11,7 @@
     { "path": "../../core" },
     { "path": "../../ctx" },
     { "path": "../../prose" },
-    { "path": "../../utils" }
+    { "path": "../../utils" },
+    { "path": "../preset-commonmark" }
   ]
 }

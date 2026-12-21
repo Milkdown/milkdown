@@ -12,6 +12,7 @@ import {
   DOMSerializer,
   Fragment,
   type Node as ProsemirrorNode,
+  type Schema,
   Slice,
 } from '@milkdown/prose/model'
 import { Plugin, PluginKey, TextSelection } from '@milkdown/prose/state'
@@ -37,6 +38,30 @@ function readVSCodeLanguage(clipboardData: DataTransfer): string | null {
   } catch {
     return null
   }
+}
+
+// Close an end of a Slice that was parsed from markdown when the block at
+// that end is a textblock other than a paragraph, such as a code block or
+// a heading. An open end joins the block to the text around the caret, and
+// the block then loses its type: a fenced code block becomes text in the
+// paragraph. A paragraph at an end stays open, so that pasted text joins
+// the text at the caret.
+//
+// A schema can give the paragraph another name. The default block of the
+// document is then taken as the paragraph. When that is no textblock
+// either, the Slice stays as it is.
+function closeTypedEnds(slice: Slice, schema: Schema): Slice {
+  const paragraph =
+    schema.nodes.paragraph ?? schema.topNodeType.contentMatch.defaultType
+  if (!paragraph?.isTextblock) return slice
+
+  const { content } = slice
+  const keepsType = (node: ProsemirrorNode | null) =>
+    Boolean(node?.isTextblock) && node?.type !== paragraph
+  const openStart = keepsType(content.firstChild) ? 0 : slice.openStart
+  const openEnd = keepsType(content.lastChild) ? 0 : slice.openEnd
+  if (openStart === slice.openStart && openEnd === slice.openEnd) return slice
+  return new Slice(content, openStart, openEnd)
 }
 
 function dispatchPasteSlice(view: EditorView, slice: Slice): boolean {
@@ -162,12 +187,16 @@ export const clipboard = $prose((ctx) => {
           if (!doc || typeof doc === 'string') return false
 
           // The markdown gives full blocks, so the paste rules get a
-          // Slice that is not open. The DOM parser opens it after that.
+          // Slice that is not open. The DOM parser opens it after that,
+          // and the ends with a typed block are closed again.
           const pasted = transformPasted(new Slice(doc.content, 0, 0), true)
           const dom = DOMSerializer.fromSchema(schema).serializeFragment(
             pasted.content
           )
-          return dispatchPasteSlice(view, domParser.parseSlice(dom))
+          return dispatchPasteSlice(
+            view,
+            closeTypedEnds(domParser.parseSlice(dom), schema)
+          )
         }
 
         const template = document.createElement('template')
