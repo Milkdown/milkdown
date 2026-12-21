@@ -611,6 +611,46 @@ describe('footnote menu', () => {
     expect(menu()?.dataset.show).toBe('false')
   })
 
+  test('opens again when the closed `[^` is typed again', async () => {
+    const { view, menu, press, type } = await open(' x[^')
+    press('Escape')
+    const { from } = view.state.selection
+    view.dispatch(view.state.tr.delete(from - 1, from))
+    expect(menu()?.dataset.show).toBe('false')
+
+    type('^')
+    expect(menu()?.dataset.show).toBe('true')
+  })
+
+  test('does not open for a change in another part of the document', async () => {
+    const { view, menu } = await open(' x[^')
+    // The menu closes, and the cursor comes back to the `[^`.
+    const { from } = view.state.selection
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+    )
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, from))
+    )
+    expect(menu()?.dataset.show).toBe('false')
+
+    // A change at the end of the document.
+    view.dispatch(
+      view.state.tr.insertText('z', view.state.doc.content.size - 1)
+    )
+    expect(menu()?.dataset.show).toBe('false')
+  })
+
+  test('takes its attributes from the editor when it goes away', async () => {
+    const { crepe, view } = await open(' x[^')
+    const { dom } = view
+    expect(dom.hasAttribute('aria-activedescendant')).toBe(true)
+    await crepe.destroy()
+
+    expect(dom.hasAttribute('aria-controls')).toBe(false)
+    expect(dom.hasAttribute('aria-activedescendant')).toBe(false)
+  })
+
   test('closes when the cursor goes to another `[^`', async () => {
     const { view, menu } = await open(' x[^ y[^')
     expect(menu()?.dataset.show).toBe('true')

@@ -212,10 +212,13 @@ class FootnoteMenuView implements PluginView {
     if (match.from === menuKey.getState(view.state)) return this.#hide()
     // The menu opens for text that is typed, not for text that the
     // cursor comes to.
-    const typed = !!prevState && prevState.doc !== view.state.doc
+    const changed = !!prevState && prevState.doc !== view.state.doc
+    // A change in another part of the document is not typed text: the
+    // text after `[^` is the same as before.
+    const typed = changed && matchOf(prevState)?.query !== match.query
     if (!this.isOpen && !typed) return
     // The cursor went to another `[^` that is in the text.
-    if (!typed && match.from !== this.#match?.from) return this.#hide()
+    if (!changed && match.from !== this.#match?.from) return this.#hide()
 
     const items = itemsOf(view.state, match.query)
     if (items.length === 0) return this.#hide()
@@ -234,6 +237,8 @@ class FootnoteMenuView implements PluginView {
   }
 
   destroy = () => {
+    // The editor can stay when this view goes away.
+    this.#hide()
     this.#provider.destroy()
     this.#content.remove()
   }
@@ -262,7 +267,9 @@ export const footnoteMenu = $prose((ctx) => {
         if (dismissed == null || !tr.docChanged) return dismissed
         // The `[` moves with the text before it, and goes away with it.
         const result = tr.mapping.mapResult(dismissed, 1)
-        return result.deleted ? null : result.pos
+        if (result.deleted) return null
+        const end = Math.min(result.pos + 2, tr.doc.content.size)
+        return tr.doc.textBetween(result.pos, end) === '[^' ? result.pos : null
       },
     },
     props: {
