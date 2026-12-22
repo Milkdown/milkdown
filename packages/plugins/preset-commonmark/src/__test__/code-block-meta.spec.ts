@@ -1,7 +1,9 @@
-import { editorViewCtx } from '@milkdown/core'
+import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import { DOMParser, DOMSerializer } from '@milkdown/prose/model'
 import { describe, expect, it } from 'vitest'
 
+import { commonmark } from '..'
+import { updateCodeBlockLanguageCommand } from '../node/code-block'
 import { roundTrip, withEditor } from './test-utils'
 
 // The info string of a fence has the language and then, after a space, the
@@ -67,5 +69,47 @@ describe('the meta of a fenced code block', () => {
         expect(pre.hasAttribute('data-meta')).toBe(false)
       })
     )
+  })
+
+  // Markdown has no place for a meta without a language: the serializer
+  // writes the meta only after a language.
+  describe('without a language', () => {
+    it('is not read from the DOM', async () => {
+      await withEditor('', (editor) =>
+        editor.action((ctx) => {
+          const { schema } = ctx.get(editorViewCtx).state
+          const dom = document.createElement('div')
+          dom.innerHTML = '<pre data-meta="title=a.js"><code>x</code></pre>'
+          const parsed = DOMParser.fromSchema(schema).parse(dom)
+          const block = parsed.firstChild!
+          expect(block.type.name).toBe('code_block')
+          expect(block.attrs.meta).toBeNull()
+        })
+      )
+    })
+
+    it('is cleared with the language by the command', async () => {
+      await withEditor(
+        '```js title="a.js"\nx\n```\n',
+        (editor) =>
+          editor.action((ctx) => {
+            const commands = ctx.get(commandsCtx)
+            const view = ctx.get(editorViewCtx)
+            commands.call(updateCodeBlockLanguageCommand.key, {
+              pos: 0,
+              language: 'ts',
+            })
+            expect(view.state.doc.firstChild!.attrs.meta).toBe('title="a.js"')
+            commands.call(updateCodeBlockLanguageCommand.key, {
+              pos: 0,
+              language: '',
+            })
+            expect(view.state.doc.firstChild!.attrs.meta).toBeNull()
+          }),
+        // The preset does not register this command.
+        commonmark,
+        updateCodeBlockLanguageCommand
+      )
+    })
   })
 })

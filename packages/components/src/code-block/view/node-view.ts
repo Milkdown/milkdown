@@ -181,13 +181,13 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
   }
 
   setLanguage = (language: string) => {
-    this.view.dispatch(
-      this.view.state.tr.setNodeAttribute(
-        this.getPos() ?? 0,
-        'language',
-        language
-      )
-    )
+    const pos = this.getPos() ?? 0
+    const tr = this.view.state.tr.setNodeAttribute(pos, 'language', language)
+    // A block without a language has no meta: markdown has no place for
+    // it. The schema of `@milkdown/preset-commonmark` says the same.
+    if (!language && 'meta' in this.node.attrs)
+      tr.setNodeAttribute(pos, 'meta', null)
+    this.view.dispatch(tr)
   }
 
   getAllLanguages = () => {

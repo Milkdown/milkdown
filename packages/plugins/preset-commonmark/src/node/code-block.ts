@@ -38,7 +38,9 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
       },
       // The rest of the info string of a fence, after the language. For
       // example, `title="a.js"` in ` ```js title="a.js" `. It is `null`
-      // when there is nothing after the language.
+      // when there is nothing after the language. Markdown has no place
+      // for a meta without a language, so a block without a language has
+      // no meta: the commands that clear the language clear it too.
       meta: {
         default: null,
         validate: 'string|null',
@@ -51,9 +53,10 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
         getAttrs: (dom) => {
           if (!(dom instanceof HTMLElement)) throw expectDomTypeError(dom)
 
+          const language = dom.dataset.language
           return {
-            language: dom.dataset.language,
-            meta: dom.dataset.meta ?? null,
+            language,
+            meta: language ? (dom.dataset.meta ?? null) : null,
           }
         },
       },
@@ -156,7 +159,10 @@ export const updateCodeBlockLanguageCommand = $command(
     ) =>
     (state, dispatch) => {
       if (pos >= 0) {
-        dispatch?.(state.tr.setNodeAttribute(pos, 'language', language))
+        const tr = state.tr.setNodeAttribute(pos, 'language', language)
+        // A block without a language has no meta. See the schema.
+        if (!language) tr.setNodeAttribute(pos, 'meta', null)
+        dispatch?.(tr)
         return true
       }
 
