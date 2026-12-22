@@ -8,13 +8,13 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../../core" },
     { "path": "../../ctx" },
     { "path": "../preset-commonmark" },
+    { "path": "../../prose" },
     { "path": "../../transformer" },
     { "path": "../../utils" },
-    { "path": "../../core" },
     { "path": "../plugin-mdx" },
-    { "path": "../plugin-trailing" },
-    { "path": "../../prose" }
+    { "path": "../plugin-trailing" }
   ]
 }

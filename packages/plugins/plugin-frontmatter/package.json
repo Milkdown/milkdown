@@ -39,17 +39,17 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@milkdown/core": "workspace:*",
     "@milkdown/ctx": "workspace:*",
     "@milkdown/preset-commonmark": "workspace:*",
+    "@milkdown/prose": "workspace:*",
     "@milkdown/transformer": "workspace:*",
     "@milkdown/utils": "workspace:*",
     "micromark-extension-frontmatter": "^2.0.0",
     "remark-frontmatter": "^5.0.0"
   },
   "devDependencies": {
-    "@milkdown/core": "workspace:*",
     "@milkdown/plugin-mdx": "workspace:*",
-    "@milkdown/plugin-trailing": "workspace:*",
-    "@milkdown/prose": "workspace:*"
+    "@milkdown/plugin-trailing": "workspace:*"
   }
 }
