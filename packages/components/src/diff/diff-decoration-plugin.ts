@@ -401,10 +401,10 @@ function createControlsWidget({
 
   // A mousedown that reaches the editor focuses it, and the browser scrolls
   // to the caret. The button then moves away before the mouse goes up, and
-  // the click does not reach it.
+  // the click does not reach it. ProseMirror ignores an event when its
+  // default is prevented, so the event can still bubble to other listeners.
   const keepInPlace = (e: Event) => {
     e.preventDefault()
-    e.stopPropagation()
   }
 
   const acceptBtn = document.createElement('button')
