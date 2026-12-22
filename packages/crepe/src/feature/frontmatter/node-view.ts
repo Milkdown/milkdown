@@ -58,7 +58,9 @@ export interface FrontmatterViewOptions {
   memory: WeakMap<Node, FrontmatterViewMode>
   /// The type of each key whose value the user made empty in the table.
   /// The row keeps its field, and a new value is written with this type.
-  /// It is for the editor, and is not in the document.
+  /// It is for the editor, and is not in the document. A hint applies
+  /// only to a key with no value. The view keeps the last `HINT_LIMIT`
+  /// hints that it set.
   hints: Map<string, PropertyType>
   /// Called when the view is destroyed.
   onDestroy?: (view: FrontmatterView) => void
@@ -67,6 +69,22 @@ export interface FrontmatterViewOptions {
 // The format that the label does not show, and the one format that the
 // table reads.
 const YAML = 'yaml'
+
+// The types that a property with no value can keep as a hint.
+const HINTED = new Set<PropertyType>(['number', 'date', 'datetime'])
+
+// The count of hints to keep. A hint costs little when it is stale: it
+// applies only to a key with no value. The oldest hint goes first.
+const HINT_LIMIT = 100
+
+// The edits of whole properties. When one of them cannot be written,
+// the table stays, and shows why.
+const WHOLE = new Set<PropertyEdit['kind']>([
+  'addProperty',
+  'removeProperty',
+  'rename',
+  'changeType',
+])
 
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -206,18 +224,15 @@ export class FrontmatterView implements NodeView {
   }
 
   // The properties to show: a key with no value that the user made empty
-  // in a field of a type keeps that type.
+  // in a field of a type keeps that type. The hints of other keys stay,
+  // so that an undo or a redo that brings back an empty value finds its
+  // hint.
   #withHints(properties: Property[]): Property[] {
     const { hints } = this.#options
-    const keys = new Set(properties.map((property) => property.key))
-    for (const key of hints.keys()) if (!keys.has(key)) hints.delete(key)
     return properties.map((property) => {
       const hint = hints.get(property.key)
-      if (!hint) return property
-      if (property.type !== 'text' || property.value !== null) {
-        hints.delete(property.key)
+      if (!hint || property.type !== 'text' || property.value !== null)
         return property
-      }
       return { key: property.key, type: hint, value: '' } as Property
     })
   }
@@ -381,50 +396,80 @@ export class FrontmatterView implements NodeView {
     if (!this.view.editable) return 'stale'
     const node = this.#liveNode()
     if (!node) return 'stale'
-    const result = writeProperty(node.textContent, edit)
+    const text = node.textContent
+    const result = writeProperty(text, edit)
     switch (result.kind) {
-      case 'unchanged': {
-        // A field that is made empty keeps its type, also when the value
-        // is empty already.
-        const { hints } = this.#options
-        const before = hints.get(edit.key)
-        this.#hint(edit)
-        if (hints.get(edit.key) !== before) this.#read()
+      case 'unchanged':
+        // An empty value that changes its type changes only its hint. A
+        // field that is made empty keeps its type, also when the value is
+        // empty already.
+        if (this.#hint(edit, text) || edit.kind === 'changeType') this.#read()
         return 'done'
-      }
       case 'invalid':
+        return result.reason ?? 'invalid'
       case 'stale':
-        return result.kind
-      case 'write': {
-        // The hint is set before the write, because the table reads the
-        // text again in the write.
-        const restore = this.#keepHints()
-        this.#hint(edit)
-        if (!this.#options.setText(result.text)) {
-          restore()
-          break
-        }
-        if (this.#liveNode()?.textContent === result.text) return 'done'
-        // A plugin refused the change, such as during the review of a
-        // diff. The field then shows the value of the document.
-        restore()
         return 'stale'
-      }
+      case 'write':
+        if (!this.#options.setText(result.text)) break
+        // A plugin can refuse the change, such as during the review of a
+        // diff. The field then shows the value of the document. A change
+        // of a whole property has no such field: its row shows why.
+        if (this.#liveNode()?.textContent !== result.text)
+          return WHOLE.has(edit.kind) ? 'failed' : 'stale'
+        // The hint is set after the write, so the table reads again.
+        if (this.#hint(edit, result.text)) this.#read()
+        return 'done'
       case 'failed':
         break
     }
+    // The table shows why a change of a whole property is not written.
+    // A value that cannot be written shows the source.
+    if (WHOLE.has(edit.kind)) return 'failed'
     this.#reason = 'write'
     this.#fallBack()
     return 'failed'
   }
 
-  // A field of a type that the user makes empty keeps its type.
-  #hint(edit: PropertyEdit) {
+  // A property with no value keeps the type that the user gave it: a
+  // field that is made empty, a new property, or a new type that the
+  // value does not convert to. A new key gets the hint of the old one,
+  // and the old one keeps it for an undo. A new key loses a stale hint
+  // of its own when the old one has none. `text` is the text after the
+  // edit. It gives whether a hint changed.
+  #hint(edit: PropertyEdit, text: string): boolean {
     const { hints } = this.#options
-    const typed =
-      edit.kind === 'number' || edit.kind === 'date' || edit.kind === 'datetime'
-    if (typed && edit.text.trim() === '') hints.set(edit.key, edit.kind)
-    else hints.delete(edit.key)
+    const { key } = edit
+    const set = (name: string, type: PropertyType) => {
+      if (hints.get(name) === type) return false
+      // A new hint goes to the end, and the oldest one goes first.
+      hints.delete(name)
+      hints.set(name, type)
+      while (hints.size > HINT_LIMIT) hints.delete(hints.keys().next().value!)
+      return true
+    }
+    switch (edit.kind) {
+      case 'rename': {
+        const hint = hints.get(key)
+        return hint ? set(edit.name, hint) : hints.delete(edit.name)
+      }
+      case 'addProperty':
+      case 'changeType': {
+        const read = readProperties(text)
+        const property =
+          read.kind === 'properties'
+            ? read.properties.find((property) => property.key === key)
+            : undefined
+        const empty = property?.type === 'text' && property.value === null
+        if (empty && HINTED.has(edit.type)) return set(key, edit.type)
+        return hints.delete(key)
+      }
+      case 'number':
+      case 'date':
+      case 'datetime':
+        return edit.text.trim() === '' ? set(key, edit.kind) : false
+      default:
+        return false
+    }
   }
 
   // Give the function that puts the hints back as they are now, for a
@@ -450,12 +495,12 @@ export class FrontmatterView implements NodeView {
       const node = view.state.doc.firstChild
       if (node?.type !== this.#node.type || node.textContent !== text) return
       const result = writeProperty(text, edit)
-      if (result.kind === 'unchanged') this.#hint(edit)
+      if (result.kind === 'unchanged') this.#hint(edit, text)
       if (result.kind !== 'write') continue
       // The hint is set before the write, because the new view reads the
       // text in the write. A plugin can refuse the change.
       const restore = this.#keepHints()
-      this.#hint(edit)
+      this.#hint(edit, result.text)
       if (
         !this.#options.setText(result.text) ||
         view.state.doc.firstChild?.textContent !== result.text
@@ -489,18 +534,21 @@ export class FrontmatterView implements NodeView {
 
   /// Give the focus to the field of the last property, as the caret that
   /// comes into the frontmatter from the body. A table with no property
-  /// gives it to the toggle. It does nothing for the source.
+  /// gives it to the button that adds one. It does nothing for the
+  /// source.
   enter() {
     if (this.#mode !== 'properties' || !this.view.editable) return
     void nextTick(() => {
       if (this.#mode !== 'properties') return
       const rows = this.#propertiesHost.querySelectorAll(
-        '.frontmatter-property'
+        '.frontmatter-property[data-key]'
       )
       const target =
         rows[rows.length - 1]?.querySelector<HTMLElement>(
           '[data-primary]:not([disabled])'
-        ) ?? this.#toggle
+        ) ??
+        this.#propertiesHost.querySelector<HTMLElement>('.frontmatter-add') ??
+        this.#toggle
       target.focus()
     })
   }

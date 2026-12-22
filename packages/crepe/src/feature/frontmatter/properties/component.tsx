@@ -6,6 +6,7 @@ import {
   defineComponent,
   h,
   inject,
+  nextTick,
   onBeforeUnmount,
   onBeforeUpdate,
   onMounted,
@@ -19,27 +20,57 @@ import {
   type ShallowRef,
 } from 'vue'
 
-import type { ListItem, Property, PropertyEdit, PropertyType } from './model'
+import type {
+  InvalidReason,
+  ListItem,
+  Property,
+  PropertyEdit,
+  PropertyType,
+} from './model'
 
-import {
-  bulletListIcon,
-  calendarIcon,
-  checkBoxCheckedIcon,
-  clearIcon,
-  numberIcon,
-  scheduleIcon,
-  textIcon,
-} from '../../../icons'
+import { clearIcon, plusIcon, removeIcon } from '../../../icons'
 import { keepAlive } from '../../../utils/keep-alive'
+import { TYPE_ICONS, TypeMenu } from './type-menu'
 
 keepAlive(h)
 
-/// The texts of the table of properties.
+/// The texts of the table of properties. A `{key}` in a text is the key
+/// of the property.
 export interface PropertiesTexts {
   /// The name of the table.
   label: string
-  /// The text of a table with no property.
+  /// The text of a table with no property, in a read-only editor.
   empty: string
+  /// The text of the button that adds a property.
+  addProperty: string
+  /// The placeholder and the name of the field of the name of a property.
+  propertyName: string
+  /// The name of the button of the type of a property. `{type}` is the
+  /// name of its type.
+  typeOf: string
+  /// The name of the button of the type of a new property.
+  newType: string
+  /// The name of each type.
+  types: Record<PropertyType, string>
+  /// The name of the button that removes a property.
+  removeProperty: string
+  /// The description of the key, which the user can rename.
+  renameProperty: string
+  /// The message of a name that is empty.
+  emptyName: string
+  /// The message of a name that another property has.
+  duplicateName: string
+  /// The message of a name that is too long for YAML.
+  longName: string
+  /// The message of a change of a property that cannot be written
+  /// exactly.
+  writeFailed: string
+  /// The message of a datetime that cannot be in the frontmatter.
+  flowDatetime: string
+  /// What a screen reader says when a property is added.
+  added: string
+  /// What a screen reader says when a property is removed.
+  removed: string
   /// The message of a number field with text that is not a number.
   invalidNumber: string
   /// The message of a date field with a date that is not complete.
@@ -67,10 +98,14 @@ export type CommitResult =
   | 'done'
   /// The input does not fit the type.
   | 'invalid'
+  /// The change is not valid for this reason, such as a key that is
+  /// there already.
+  | InvalidReason
   /// The property changed after the field was drawn. The field shows the
   /// new value.
   | 'stale'
-  /// It could not be written. The view shows the source.
+  /// It could not be written. For a value, the view shows the source.
+  /// For a change of a whole property, the table stays and shows why.
   | 'failed'
 
 type Commit = (edit: PropertyEdit) => CommitResult
@@ -106,15 +141,6 @@ export function isHistoryKey(event: KeyboardEvent) {
   if (!mod || event.altKey) return false
   const key = event.key.toLowerCase()
   return key === 'z' || key === 'y'
-}
-
-const ICONS: Record<PropertyType, string> = {
-  text: textIcon,
-  number: numberIcon,
-  checkbox: checkBoxCheckedIcon,
-  date: calendarIcon,
-  datetime: scheduleIcon,
-  list: bulletListIcon,
 }
 
 const fill = (text: string, values: Record<string, string>) =>
@@ -184,7 +210,9 @@ const InputField = defineComponent({
       return p.value
     }
     const { draft, dirty, revert, sync } = useDraft(shown)
+    // The input does not fit the type, or the text cannot have it.
     const invalid = ref(false)
+    const refused = ref(false)
     // A browser gives an empty value for input that does not fit, such
     // as `1e` in a number field. Only the element tells them apart.
     const element = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
@@ -201,42 +229,49 @@ const InputField = defineComponent({
       }
       if (!dirty.value) {
         invalid.value = false
+        refused.value = false
         return
       }
       const { key, type } = property()
       const kind = type as 'text' | 'number' | 'date' | 'datetime'
       const result = props.onCommit({ kind, key, text: draft.value })
       invalid.value = result === 'invalid'
-      if (result !== 'invalid') sync()
+      refused.value = result === 'flow'
+      if (!invalid.value && !refused.value) sync()
     }
     useFlush(() => save())
 
     return () => {
       const p = property()
+      const error = invalid.value || refused.value
       const message = invalid.value
         ? p.type === 'number'
           ? props.texts.invalidNumber
           : props.texts.invalidDate
-        : props.changed
-          ? props.texts.changed
-          : ''
+        : refused.value
+          ? props.texts.flowDatetime
+          : props.changed
+            ? props.texts.changed
+            : ''
       const messageId = `${props.id}-message`
       const common = {
         id: props.id,
         ref: element,
         class: 'frontmatter-input',
+        'aria-labelledby': props.keyId,
         'data-primary': '',
         'data-dirty': dirty.value ? 'true' : undefined,
         disabled: !props.editable,
         value: draft.value,
         autocomplete: 'off',
-        'aria-invalid': invalid.value ? ('true' as const) : undefined,
+        'aria-invalid': error ? ('true' as const) : undefined,
         'aria-describedby': message ? messageId : undefined,
         onBlur: save,
       }
       const onInput = (event: Event) => {
         draft.value = (event.target as HTMLInputElement).value
         invalid.value = false
+        refused.value = false
       }
       let control
       if (p.type === 'text') {
@@ -282,6 +317,7 @@ const InputField = defineComponent({
                 const had = dirty.value || invalid.value
                 revert()
                 invalid.value = false
+                refused.value = false
                 return had
               },
               false
@@ -294,8 +330,8 @@ const InputField = defineComponent({
         message ? (
           <span
             id={messageId}
-            class={clsx('frontmatter-message', !invalid.value && 'changed')}
-            role={invalid.value ? 'alert' : 'status'}
+            class={clsx('frontmatter-message', !error && 'changed')}
+            role={error ? 'alert' : 'status'}
           >
             {message}
           </span>
@@ -315,6 +351,7 @@ const CheckboxField = defineComponent({
           id={props.id}
           type="checkbox"
           class="frontmatter-checkbox"
+          aria-labelledby={props.keyId}
           data-primary=""
           checked={p.value}
           disabled={!props.editable}
@@ -520,6 +557,118 @@ const FIELDS = {
   list: ListField,
 }
 
+// Why a name cannot be written: a reason of the model, or a change
+// that cannot be written exactly.
+type NameError = 'empty' | 'exists' | 'long' | 'failed'
+
+// How the field of a name is left: with Enter, with Tab to the next
+// control, with the focus that goes elsewhere, or with the table that
+// goes.
+type NameSave = 'enter' | 'tab' | 'blur' | 'flush'
+
+// The field of the name of a property: a new name, or a rename. It takes
+// the focus when it shows. Enter, Tab and blur save the name, and Escape
+// drops it. A name that cannot be written shows an error, and the field
+// keeps the name and the focus.
+const NameField = defineComponent({
+  props: {
+    id: { type: String, required: true },
+    texts: { type: Object as PropType<PropertiesTexts>, required: true },
+    initial: { type: String, default: '' },
+    /// A read-only editor keeps the name, and does not save it.
+    disabled: { type: Boolean, default: false },
+    /// Save the name. `next` is the element that takes the focus after a
+    /// blur. It gives why the name cannot be written, or `null`.
+    onSave: {
+      type: Function as PropType<
+        (name: string, how: NameSave, next: Element | null) => NameError | null
+      >,
+      required: true,
+    },
+    onCancel: { type: Function as PropType<() => void>, required: true },
+    /// Whether the focus that goes to `next` stays with the field, such
+    /// as on the type of a new property. Then the name is not saved.
+    stays: {
+      type: Function as PropType<(next: Element | null) => boolean>,
+      default: () => false,
+    },
+  },
+  setup(props) {
+    const name = ref(props.initial)
+    const error = ref<NameError | null>(null)
+    const input = ref<HTMLInputElement>()
+    onMounted(() => {
+      input.value?.focus()
+      input.value?.select()
+    })
+    const save = (how: NameSave, next: Element | null = null) => {
+      if (props.disabled) return
+      error.value = props.onSave(name.value, how, next)
+    }
+    useFlush(() => save('flush'))
+
+    return () => {
+      const { texts } = props
+      const messageId = `${props.id}-message`
+      const message = error.value
+        ? {
+            empty: texts.emptyName,
+            exists: texts.duplicateName,
+            long: texts.longName,
+            failed: texts.writeFailed,
+          }[error.value]
+        : ''
+      return [
+        <input
+          ref={input}
+          id={props.id}
+          type="text"
+          class="frontmatter-key-input"
+          value={name.value}
+          disabled={props.disabled}
+          placeholder={texts.propertyName}
+          aria-label={texts.propertyName}
+          aria-invalid={error.value ? 'true' : undefined}
+          aria-describedby={message ? messageId : undefined}
+          data-dirty={name.value !== props.initial ? 'true' : undefined}
+          autocomplete="off"
+          spellcheck={false}
+          onInput={(event: Event) => {
+            name.value = (event.target as HTMLInputElement).value
+            error.value = null
+          }}
+          onKeydown={(event: KeyboardEvent) => {
+            if (event.isComposing) return
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              save('enter')
+            } else if (event.key === 'Tab' && !event.shiftKey) {
+              // The table gives the focus to the next control after the
+              // name is saved: the row is drawn again.
+              event.preventDefault()
+              event.stopPropagation()
+              save('tab')
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              props.onCancel()
+            }
+          }}
+          onBlur={(event: FocusEvent) => {
+            const next = event.relatedTarget as Element | null
+            if (!props.stays(next)) save('blur', next)
+          }}
+        />,
+        message ? (
+          <span id={messageId} class="frontmatter-message" role="alert">
+            {message}
+          </span>
+        ) : null,
+      ]
+    }
+  },
+})
+
 // The elements that the keys move between, in a row.
 const FOCUSABLE =
   'input:not([disabled]), textarea:not([disabled]), button:not([disabled])'
@@ -541,8 +690,69 @@ function arrowLeaves(target: HTMLElement, down: boolean) {
   return false
 }
 
+// Where the focus goes after a change: a part of the row of a key, or of
+// the row at an index, else the button that adds a property.
+interface FocusTarget {
+  key?: string
+  index?: number
+  part: 'key' | 'value' | 'type' | 'remove'
+}
+
+const PARTS: Record<FocusTarget['part'], string> = {
+  key: '.frontmatter-key-name',
+  value: '[data-primary]:not([disabled])',
+  type: '.frontmatter-type',
+  remove: '.frontmatter-remove',
+}
+
+// The part of a row that an element is in.
+function partOf(element: Element): FocusTarget['part'] {
+  if (element.closest('.frontmatter-type-menu')) return 'type'
+  if (element.closest('.frontmatter-remove')) return 'remove'
+  if (element.closest('.frontmatter-key-name, .frontmatter-key-input'))
+    return 'key'
+  return 'value'
+}
+
+// The name error of the result of a commit of a name, or `null` when the
+// name is written or there is nothing to write.
+function nameError(result: CommitResult): NameError | null {
+  switch (result) {
+    case 'done':
+    case 'stale':
+      return null
+    case 'empty':
+    case 'exists':
+    case 'long':
+      return result
+    default:
+      return 'failed'
+  }
+}
+
+// A change of a row that cannot be written: its control, and why.
+interface RowError {
+  key: string
+  part: 'type' | 'remove'
+  reason: 'flow' | 'failed'
+}
+
 /// The table of the properties of a frontmatter. Each property is a row
-/// with an icon of its type, its key, and a field for its value.
+/// with a button of its type, its key and a field for its value, and a
+/// button that removes it. A button under the rows adds a property.
+///
+/// - The button of the type opens the menu of the types.
+/// - A click on the key, or `Enter` or `F2` on it, shows a field to
+///   rename it.
+/// - A new property is a row with a field for its name and a button of
+///   its type. `Enter` or `Tab` adds it with one change, and the focus
+///   goes to its value. A blur adds it too, and the focus stays where it
+///   goes. `Escape` or an empty name drops it.
+/// - A change that cannot be written shows why in its row. The table
+///   stays, and the text does not change.
+///
+/// A read-only table has none of these buttons. A field of a name keeps
+/// its text while the editor is read-only.
 export const PropertiesTable = defineComponent({
   props: {
     state: {
@@ -582,28 +792,223 @@ export const PropertiesTable = defineComponent({
     // field, so the focus and the text stay.
     const held = shallowReactive(new Map<string, Property>())
 
-    // A field that is drawn again, for a new type, takes the focus of the
-    // field that it replaces.
+    // The new property that has a row, with the type that it gets.
+    const adding = ref<{ type: PropertyType } | null>(null)
+    // The key that has a field to rename it.
+    const renaming = ref<string | null>(null)
+    // The change of a row that cannot be written.
+    const rowError = ref<RowError | null>(null)
+    // The keys that a rename changed, from the old key to the new one,
+    // until the table is drawn again.
+    const renames = new Map<string, string>()
+    // The text of the live region.
+    const announcement = ref('')
     const root = ref<HTMLElement>()
-    let focused: string | null = null
+    const newRow = ref<HTMLElement>()
+
+    // A field of a rename stays while its key is there. A new text clears
+    // the error of a row.
+    watch(
+      () => props.state.value,
+      ({ properties }) => {
+        rowError.value = null
+        if (
+          renaming.value != null &&
+          !properties.some((property) => property.key === renaming.value)
+        )
+          renaming.value = null
+      }
+    )
+
+    const isEditable = () => props.state.value.editable
+    const exists = (key: string) =>
+      props.state.value.properties.some((property) => property.key === key)
+
+    const announce = (text: string) => {
+      announcement.value = ''
+      void nextTick(() => {
+        announcement.value = text
+      })
+    }
+
+    const focusLater = (target: FocusTarget | null) => {
+      void nextTick(() => {
+        const table = root.value
+        if (!table) return
+        const rows = keyRows()
+        let row: HTMLElement | undefined
+        if (target?.key != null)
+          row = rows.find((row) => row.dataset.key === target.key)
+        else if (target?.index != null)
+          row = rows[target.index] ?? rows[target.index - 1]
+        const element =
+          (target && row?.querySelector<HTMLElement>(PARTS[target.part])) ??
+          table.querySelector<HTMLElement>('.frontmatter-add')
+        element?.focus()
+      })
+    }
+
+    // Only Enter and Tab move the focus. After a blur, it stays where the
+    // user put it.
+    const moves = (how: NameSave) => how === 'enter' || how === 'tab'
+
+    const startAdd = () => {
+      adding.value = { type: 'text' }
+    }
+
+    const cancelAdd = (focus: boolean) => {
+      adding.value = null
+      if (focus) focusLater(null)
+    }
+
+    const saveNew = (name: string, how: NameSave): NameError | null => {
+      const draft = adding.value
+      if (!draft || !isEditable()) return null
+      const key = name.trim()
+      if (key === '') {
+        cancelAdd(moves(how))
+        return null
+      }
+      if (exists(key)) return 'exists'
+      const result = props.onCommit({
+        kind: 'addProperty',
+        key,
+        type: draft.type,
+      })
+      const error = nameError(result)
+      if (error) return error
+      adding.value = null
+      if (result !== 'done' || how === 'flush') return null
+      announce(fill(props.texts.added, { key }))
+      if (moves(how)) focusLater({ key, part: 'value' })
+      return null
+    }
+
+    const startRename = (key: string) => {
+      rowError.value = null
+      renaming.value = key
+    }
+
+    const saveName = (
+      key: string,
+      name: string,
+      how: NameSave,
+      next: Element | null
+    ): NameError | null => {
+      if (renaming.value !== key || !isEditable()) return null
+      // A name with no edit is not a rename, also when the key has spaces
+      // at its ends.
+      const newName = name === key ? key : name.trim()
+      let target = key
+      if (newName === '') {
+        // Enter shows the error. Else the old name stays.
+        if (how === 'enter') return 'empty'
+      } else if (newName !== key) {
+        if (exists(newName)) return 'exists'
+        const result = props.onCommit({ kind: 'rename', key, name: newName })
+        const error = nameError(result)
+        if (error) return error
+        if (result === 'done') {
+          target = newName
+          renames.set(key, newName)
+          const hold = held.get(key)
+          held.delete(key)
+          if (hold) held.set(newName, { ...hold, key: newName })
+        }
+      }
+      renaming.value = null
+      if (how === 'enter') focusLater({ key: target, part: 'key' })
+      else if (how === 'tab') focusLater({ key: target, part: 'value' })
+      else if (target !== key && next && rowOf(key)?.contains(next))
+        // The row of a new key is drawn again before the focus gets to
+        // where the user put it in the row: it goes to that part again.
+        focusLater({ key: target, part: partOf(next) })
+      return null
+    }
+
+    const cancelRename = (key: string) => {
+      renaming.value = null
+      focusLater({ key, part: 'key' })
+    }
+
+    const remove = (key: string, index: number) => {
+      rowError.value = null
+      const result = props.onCommit({ kind: 'removeProperty', key })
+      if (result !== 'done') {
+        if (result === 'failed')
+          rowError.value = { key, part: 'remove', reason: 'failed' }
+        return
+      }
+      held.delete(key)
+      announce(fill(props.texts.removed, { key }))
+      focusLater({ index, part: 'key' })
+    }
+
+    const changeType = (key: string, type: PropertyType) => {
+      rowError.value = null
+      const result = props.onCommit({ kind: 'changeType', key, type })
+      if (result === 'failed' || result === 'flow')
+        rowError.value = { key, part: 'type', reason: result }
+      focusLater({ key, part: 'type' })
+    }
+
+    const chooseNewType = (type: PropertyType) => {
+      adding.value = { type }
+      void nextTick(() =>
+        newRow.value
+          ?.querySelector<HTMLElement>('.frontmatter-key-input')
+          ?.focus()
+      )
+    }
+
+    // A field that is drawn again, for a new type or a new key, takes the
+    // focus of the part that it replaces. When the row of the focus goes,
+    // the focus goes to the next row, or to the button that adds a
+    // property.
+    let focused: {
+      key: string
+      index: number
+      part: FocusTarget['part']
+    } | null = null
     const activeElement = () =>
       (root.value?.getRootNode() as Document | ShadowRoot | undefined)
         ?.activeElement ?? null
+    // The rows that have a key, in the DOM.
+    const keyRows = () =>
+      [
+        ...(root.value?.querySelectorAll<HTMLElement>(
+          '.frontmatter-property'
+        ) ?? []),
+      ].filter((row) => row.dataset.key != null)
+    const rowOf = (key: string) =>
+      keyRows().find((row) => row.dataset.key === key)
     onBeforeUpdate(() => {
       const active = activeElement()
+      const row = active?.closest<HTMLElement>('.frontmatter-property')
+      const key = row?.dataset.key
       focused =
-        active?.closest<HTMLElement>('.frontmatter-property')?.dataset.key ??
-        null
+        key == null
+          ? null
+          : { key, index: keyRows().indexOf(row!), part: partOf(active!) }
     })
     onUpdated(() => {
-      if (focused == null || !root.value) return
+      const target = focused
+      focused = null
+      const renamed = new Map(renames)
+      renames.clear()
+      if (target == null || !root.value) return
       const active = activeElement()
       if (active && root.value.contains(active)) return
-      const row = [
-        ...root.value.querySelectorAll<HTMLElement>('.frontmatter-property'),
-      ].find((row) => row.dataset.key === focused)
-      row?.querySelector<HTMLElement>('[data-primary]:not([disabled])')?.focus()
-      focused = null
+      const key = renamed.get(target.key) ?? target.key
+      const row = keyRows().find((row) => row.dataset.key === key)
+      if (row) {
+        const element =
+          row.querySelector<HTMLElement>(PARTS[target.part]) ??
+          row.querySelector<HTMLElement>(PARTS.value)
+        element?.focus()
+        return
+      }
+      if (isEditable()) focusLater({ index: target.index, part: 'key' })
     })
 
     const onKeydown = (event: KeyboardEvent) => {
@@ -650,6 +1055,95 @@ export const PropertiesTable = defineComponent({
       control.focus()
     }
 
+    // The key of a row. The fields of the value have the key as their
+    // name, by its id. In a rename, a hidden copy of the key keeps the id,
+    // so that the name of the value is not the field of the rename.
+    const renderKey = (key: string, keyId: string, editable: boolean) => {
+      const { texts } = props
+      if (renaming.value === key)
+        return [
+          <span id={keyId} class="frontmatter-key-label" hidden>
+            {key}
+          </span>,
+          <NameField
+            key="rename"
+            id={`${keyId}-input`}
+            texts={texts}
+            initial={key}
+            disabled={!editable}
+            onSave={(name: string, how: NameSave, next: Element | null) =>
+              saveName(key, name, how, next)
+            }
+            onCancel={() => cancelRename(key)}
+          />,
+        ]
+      if (!editable)
+        return (
+          <span id={keyId} class="frontmatter-key-name" title={key}>
+            {key}
+          </span>
+        )
+      const rename = fill(texts.renameProperty, { key })
+      return [
+        <button
+          id={keyId}
+          type="button"
+          class="frontmatter-key-name"
+          title={rename}
+          aria-describedby={`${keyId}-rename`}
+          onClick={() => startRename(key)}
+          onKeydown={(event: KeyboardEvent) => {
+            if (event.key !== 'F2') return
+            event.preventDefault()
+            startRename(key)
+          }}
+        >
+          {key}
+        </button>,
+        <span id={`${keyId}-rename`} hidden>
+          {rename}
+        </span>,
+      ]
+    }
+
+    const renderNew = (type: PropertyType, editable: boolean) => {
+      const { texts } = props
+      return (
+        <div
+          ref={newRow}
+          key="frontmatter-new"
+          class="frontmatter-property frontmatter-new"
+          data-type={type}
+        >
+          <div class="frontmatter-key">
+            {editable ? (
+              <TypeMenu
+                id={`${prefix}-new-types`}
+                type={type}
+                label={fill(texts.newType, { type: texts.types[type] })}
+                names={texts.types}
+                onSelect={chooseNewType}
+                onEscape={() => cancelAdd(true)}
+              />
+            ) : (
+              <Icon class="frontmatter-type-icon" icon={TYPE_ICONS[type]} />
+            )}
+            <NameField
+              id={`${prefix}-new`}
+              texts={texts}
+              disabled={!editable}
+              onSave={saveNew}
+              onCancel={() => cancelAdd(true)}
+              stays={(next: Element | null) =>
+                !!next && !!newRow.value?.contains(next)
+              }
+            />
+          </div>
+          <div class="frontmatter-value" />
+        </div>
+      )
+    }
+
     return () => {
       const { properties, editable } = props.state.value
       const { texts } = props
@@ -661,46 +1155,62 @@ export const PropertiesTable = defineComponent({
           aria-label={texts.label}
           onKeydown={onKeydown}
         >
-          {properties.length === 0 ? (
+          {properties.length === 0 && !editable ? (
             <p class="frontmatter-empty">{texts.empty}</p>
-          ) : (
-            properties.map((current, index) => {
-              const id = `${prefix}-${index}`
-              const keyId = `${id}-key`
-              const hold = held.get(current.key)
-              const property =
-                hold && hold.type !== current.type ? hold : current
-              const Field = FIELDS[property.type]
-              return (
-                <div
-                  key={property.key}
-                  class="frontmatter-property"
-                  data-key={property.key}
-                  data-type={property.type}
-                >
-                  <div class="frontmatter-key">
+          ) : null}
+          {properties.map((current, index) => {
+            const id = `${prefix}-${index}`
+            const keyId = `${id}-key`
+            const hold = held.get(current.key)
+            const property = hold && hold.type !== current.type ? hold : current
+            const { key, type } = property
+            const Field = FIELDS[type]
+            const error = rowError.value?.key === key ? rowError.value : null
+            const errorId = `${id}-error`
+            return (
+              <div
+                key={key}
+                class="frontmatter-property"
+                data-key={key}
+                data-type={type}
+              >
+                <div class="frontmatter-key">
+                  {editable ? (
+                    <TypeMenu
+                      id={`${id}-types`}
+                      describedby={error?.part === 'type' ? errorId : undefined}
+                      type={type}
+                      label={fill(texts.typeOf, {
+                        key,
+                        type: texts.types[type],
+                      })}
+                      names={texts.types}
+                      onSelect={(next: PropertyType) => changeType(key, next)}
+                    />
+                  ) : (
                     <Icon
                       class="frontmatter-type-icon"
-                      icon={ICONS[property.type]}
+                      icon={TYPE_ICONS[type]}
                     />
-                    <label
-                      id={keyId}
-                      for={
-                        property.type === 'list' && !editable ? undefined : id
-                      }
-                      title={property.key}
-                    >
-                      {property.key}
-                    </label>
-                  </div>
+                  )}
+                  {renderKey(key, keyId, editable)}
+                  {error ? (
+                    <span id={errorId} class="frontmatter-message" role="alert">
+                      {error.reason === 'flow'
+                        ? texts.flowDatetime
+                        : texts.writeFailed}
+                    </span>
+                  ) : null}
+                </div>
+                <div class="frontmatter-value">
                   <div
                     class={clsx(
-                      'frontmatter-value',
-                      property.type === 'checkbox' && 'checkbox'
+                      'frontmatter-field',
+                      type === 'checkbox' && 'checkbox'
                     )}
                   >
                     <Field
-                      key={property.type}
+                      key={type}
                       property={property}
                       id={id}
                       keyId={keyId}
@@ -714,10 +1224,34 @@ export const PropertiesTable = defineComponent({
                       }}
                     />
                   </div>
+                  {editable ? (
+                    <button
+                      type="button"
+                      class="frontmatter-remove"
+                      aria-label={fill(texts.removeProperty, { key })}
+                      aria-describedby={
+                        error?.part === 'remove' ? errorId : undefined
+                      }
+                      title={fill(texts.removeProperty, { key })}
+                      onClick={() => remove(key, index)}
+                    >
+                      <Icon icon={removeIcon} />
+                    </button>
+                  ) : null}
                 </div>
-              )
-            })
-          )}
+              </div>
+            )
+          })}
+          {adding.value ? renderNew(adding.value.type, editable) : null}
+          {editable && !adding.value ? (
+            <button type="button" class="frontmatter-add" onClick={startAdd}>
+              <Icon icon={plusIcon} />
+              <span class="frontmatter-add-label">{texts.addProperty}</span>
+            </button>
+          ) : null}
+          <span class="frontmatter-announce" role="status">
+            {announcement.value}
+          </span>
         </div>
       )
     }

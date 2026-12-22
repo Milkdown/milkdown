@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'vitest'
 
-import type { Property, PropertyEdit, SourceReason } from './model'
+import type {
+  Property,
+  PropertyEdit,
+  PropertyType,
+  SourceReason,
+} from './model'
 
 import { readProperties, writeProperty } from './model'
-import { typedInYaml11 } from './scalar'
+import { countMarkerLines, typedInYaml11 } from './scalar'
 
 function properties(text: string): Property[] {
   const result = readProperties(text)
@@ -475,7 +480,7 @@ describe('writeProperty', () => {
     })
 
     test('an empty number is null', () => {
-      expect(write('k: 1', edit(''))).toBe('k: null')
+      expect(write('k: 1', edit(''))).toBe('k:')
       expect(properties('k: null')[0]).toMatchObject({ type: 'text' })
     })
   })
@@ -508,7 +513,7 @@ describe('writeProperty', () => {
       expect(write('k: 2026-01-01', edit('2026-01-01'))).toBe('<unchanged>')
       expect(write('k: 2026-01-01', edit('2026-02-30'))).toBe('<invalid>')
       expect(write('k: 2026-01-01', edit('soon'))).toBe('<invalid>')
-      expect(write('k: 2026-01-01', edit(''))).toBe('k: null')
+      expect(write('k: 2026-01-01', edit(''))).toBe('k:')
     })
 
     test('writes a datetime with the separator and the seconds it had', () => {
@@ -593,8 +598,16 @@ describe('writeProperty', () => {
     test('adds an item, in the style of the list', () => {
       expect(write('k: [a, b] # x', add('c'))).toBe('k: [a, b, c] # x')
       expect(write('k: [a,b]', add('c'))).toBe('k: [a,b,c]')
-      expect(write('k: []', add('c'))).toBe('k: [c]')
-      expect(write('k: [ ]', add('c'))).toBe('k: [c]')
+      // The first item of an empty list makes a block list, unless the
+      // other lists are flow lists or a comment follows the list.
+      expect(write('k: []', add('c'))).toBe('k:\n  - c')
+      expect(write('k: [ ]\nz: 1', add('c'))).toBe('k:\n  - c\nz: 1')
+      expect(write('l:\n    - x\nk: []', add('c'))).toBe(
+        'l:\n    - x\nk:\n    - c'
+      )
+      expect(write('k: []\nl: [x]', add('c'))).toBe('k: [c]\nl: [x]')
+      expect(write('k: [] # x', add('c'))).toBe('k: [c] # x')
+      expect(write('{k: []}', add('c'))).toBe('{k: [c]}')
       expect(write('k: [\n  a,\n  b\n]', add('c'))).toBe(
         'k: [\n  a,\n  b,\n  c\n]'
       )
@@ -628,6 +641,8 @@ describe('writeProperty', () => {
       expect(write('k:\n  - a\nz: 1', remove(0))).toBe('k: []\nz: 1')
       // An empty item text removes the item.
       expect(write('k: [a, b]', item(0, ''))).toBe('k: [b]')
+      // The only item goes with the comma after it.
+      expect(write('k: [a,]', remove(0))).toBe('k: []')
     })
 
     test('keeps the comments when the only item of a block list goes', () => {
@@ -684,6 +699,506 @@ describe('writeProperty', () => {
   test('refuses an edit of a key that is not there', () => {
     expect(write('a: 1', { kind: 'text', key: 'b', text: 'x' })).toBe('<stale>')
   })
+})
+
+describe('whole properties', () => {
+  describe('addProperty', () => {
+    const add = (key: string, type: PropertyType = 'text'): PropertyEdit => ({
+      kind: 'addProperty',
+      key,
+      type,
+    })
+
+    test('adds a line with the empty value of each type', () => {
+      expect(write('a: 1', add('k'))).toBe('a: 1\nk:')
+      expect(write('a: 1', add('k', 'number'))).toBe('a: 1\nk:')
+      expect(write('a: 1', add('k', 'date'))).toBe('a: 1\nk:')
+      expect(write('a: 1', add('k', 'datetime'))).toBe('a: 1\nk:')
+      expect(write('a: 1', add('k', 'checkbox'))).toBe('a: 1\nk: false')
+      expect(write('a: 1', add('k', 'list'))).toBe('a: 1\nk: []')
+      expect(properties('a: 1\nk: []')[1]).toMatchObject({ type: 'list' })
+    })
+
+    test('keeps the end of the text, the line breaks and the indentation', () => {
+      expect(write('a: 1\n', add('k'))).toBe('a: 1\nk:\n')
+      expect(write('a: 1\r\nb: 2', add('k'))).toBe('a: 1\r\nb: 2\r\nk:')
+      expect(write('  a: 1\n  b: 2\n', add('k'))).toBe('  a: 1\n  b: 2\n  k:\n')
+    })
+
+    test('goes after the last property, before the comments at the end', () => {
+      expect(write('a: 1 # c\n\n# end\n', add('k'))).toBe(
+        'a: 1 # c\nk:\n\n# end\n'
+      )
+      // An indented comment after a list is in the list.
+      expect(write('a:\n  - x\n  # in\n# end', add('k'))).toBe(
+        'a:\n  - x\n  # in\nk:\n# end'
+      )
+      expect(write('a: |\n  x\n  y', add('k'))).toBe('a: |\n  x\n  y\nk:')
+      expect(write('a: |+\n  x\n\n', add('k'))).toBe('a: |+\n  x\n\nk:\n')
+    })
+
+    test('adds to an empty text, or after comments with a blank line', () => {
+      expect(write('', add('k', 'list'))).toBe('k: []')
+      expect(write('\n', add('k'))).toBe('k:\n')
+      expect(write('# c', add('k'))).toBe('# c\n\nk:')
+      expect(write('# c\r\n', add('k'))).toBe('# c\r\n\r\nk:\r\n')
+    })
+
+    test('adds to a flow map', () => {
+      expect(write('{a: 1}', add('k'))).toBe('{a: 1, k}')
+      expect(write('{a: 1,b: 2}', add('k', 'checkbox'))).toBe(
+        '{a: 1,b: 2,k: false}'
+      )
+      expect(write('{}', add('k', 'list'))).toBe('{k: []}')
+      expect(write('{a: 1}', add('a,b'))).toBe('{a: 1, "a,b"}')
+    })
+
+    test.each([
+      ['a: b', '"a: b"'],
+      ['#x', '"#x"'],
+      [' lead', '" lead"'],
+      ['trail ', '"trail "'],
+      ['true', '"true"'],
+      ['1', '"1"'],
+      ['null', '"null"'],
+      ['yes', '"yes"'],
+      ['- x', '"- x"'],
+      ['\u6807\u9898', '\u6807\u9898'],
+      ['🎉 emoji', '🎉 emoji'],
+      ["it's", "it's"],
+      ['a"b', 'a"b'],
+    ])('quotes the key %j when it needs quotes', (key, source) => {
+      expect(write('a: 1', add(key))).toBe(`a: 1\n${source}:`)
+      expect(properties(`a: 1\n${source}:`)[1]!.key).toBe(key)
+    })
+
+    test('quotes a key with the quote that the keys use the most', () => {
+      expect(write("'a': 1", add('true'))).toBe("'a': 1\n'true':")
+      expect(write("a: 'x'", add('true'))).toBe("a: 'x'\n'true':")
+      expect(write('"a": \'x\'', add('true'))).toBe('"a": \'x\'\n"true":')
+    })
+
+    test('refuses an empty key and a key that is there', () => {
+      expect(writeProperty('a: 1', add(''))).toEqual({
+        kind: 'invalid',
+        reason: 'empty',
+      })
+      expect(writeProperty('a: 1', add('a'))).toEqual({
+        kind: 'invalid',
+        reason: 'exists',
+      })
+    })
+  })
+
+  describe('removeProperty', () => {
+    const remove = (key: string): PropertyEdit => ({
+      kind: 'removeProperty',
+      key,
+    })
+
+    test('removes the lines of the key and the value', () => {
+      expect(write('a: 1\nk: 2\nb: 3', remove('k'))).toBe('a: 1\nb: 3')
+      expect(write('a: 1\nk: 2', remove('k'))).toBe('a: 1')
+      expect(write('a: 1\nk: 2\n', remove('k'))).toBe('a: 1\n')
+      expect(write('k: 2\nb: 3', remove('k'))).toBe('b: 3')
+      expect(write('a: 1\r\nk: 2\r\nb: 3', remove('k'))).toBe('a: 1\r\nb: 3')
+    })
+
+    test('removes a value with lines', () => {
+      expect(write('k: |\n  x\n  y\nb: 1', remove('k'))).toBe('b: 1')
+      expect(write('k:\n  - x # c\n  # in\n  - y\nb: 1', remove('k'))).toBe(
+        'b: 1'
+      )
+      expect(write('k: [x,\n  y] # c\nb: 1', remove('k'))).toBe('b: 1')
+      expect(write('k: plain\n  more\nb: 1', remove('k'))).toBe('b: 1')
+    })
+
+    test('removes the comments that belong to the key', () => {
+      // The comment at the end of the line, and the comment lines
+      // directly above the key.
+      expect(
+        write('a: 1\n# about k\n# more\nk: 2 # c\nb: 3', remove('k'))
+      ).toBe('a: 1\nb: 3')
+      // A blank line keeps a comment apart.
+      expect(write('a: 1\n# about a\n\nk: 2\nb: 3', remove('k'))).toBe(
+        'a: 1\n# about a\n\nb: 3'
+      )
+      // The comment above the next key stays with it.
+      expect(write('k: 2\n# about b\nb: 3', remove('k'))).toBe(
+        '# about b\nb: 3'
+      )
+      // An indented comment after a list is in the list.
+      expect(write('k:\n  - x\n  # in\nb: 3', remove('k'))).toBe('b: 3')
+      // A comment block on the first line of the text belongs to the
+      // text, not to the first key.
+      expect(write('# top\nk: 2\nb: 3', remove('k'))).toBe('# top\nb: 3')
+      expect(write('a: 1\n# about k\nk: 2', remove('k'))).toBe('a: 1')
+    })
+
+    test('keeps one group of blank lines, but not at the ends of the text', () => {
+      expect(write('a: 1\n\nk: 2\n\nb: 3', remove('k'))).toBe('a: 1\n\nb: 3')
+      expect(write('k: 1\n\nb: 2', remove('k'))).toBe('b: 2')
+      expect(write('title: a\n\n# about b\nb: 1', remove('title'))).toBe(
+        '# about b\nb: 1'
+      )
+      expect(write('a: 1\n\nk: 2', remove('k'))).toBe('a: 1')
+      expect(write('a: 1\n\nk: 2\n', remove('k'))).toBe('a: 1\n')
+      expect(write('a: 1\n\n# c\nk: 2\n\n', remove('k'))).toBe('a: 1\n\n')
+    })
+
+    test('keeps the value of a block before it', () => {
+      expect(write('a: |+\n  x\n\nk: 2', remove('k'))).toBe('a: |+\n  x\n\n')
+      expect(write('a: |\n  x\nk: 2', remove('k'))).toBe('a: |\n  x')
+    })
+
+    test('leaves an empty text, or the comments of no key', () => {
+      expect(write('k: 1', remove('k'))).toBe('')
+      expect(write('k: 1\n', remove('k'))).toBe('')
+      expect(write('# top\n\nk: 1\n', remove('k'))).toBe('# top\n')
+      expect(properties('# top\n')).toEqual([])
+    })
+
+    test('removes a pair of a flow map', () => {
+      expect(write('{a: 1, k: 2, b: 3}', remove('k'))).toBe('{a: 1, b: 3}')
+      expect(write('{a: 1, k: 2}', remove('k'))).toBe('{a: 1}')
+      expect(write('{k: 2}', remove('k'))).toBe('{}')
+      expect(write('{a: 1, k}', remove('k'))).toBe('{a: 1}')
+      // The comma before the last pair cannot go without the comment.
+      expect(write('{a: 1, # c\n k: 2}', remove('k'))).toBe('<failed>')
+    })
+
+    test('removes the only pair of a flow map with the comma after it', () => {
+      expect(write('{k: 1,}', remove('k'))).toBe('{}')
+      expect(write('{ k: 1 , }', remove('k'))).toBe('{  }')
+      expect(write('{k,}', remove('k'))).toBe('{}')
+      expect(write('{ # a\n k: 1, # b\n}', remove('k'))).toBe('{ # a\n  # b\n}')
+    })
+
+    test('refuses a key that is not there', () => {
+      expect(write('a: 1', remove('k'))).toBe('<stale>')
+    })
+  })
+
+  describe('rename', () => {
+    const rename = (name: string, key = 'k'): PropertyEdit => ({
+      kind: 'rename',
+      key,
+      name,
+    })
+
+    test('changes only the source of the key', () => {
+      expect(write('# c\nk:   1 # n\nb: 2', rename('title'))).toBe(
+        '# c\ntitle:   1 # n\nb: 2'
+      )
+      expect(write('k:\n  - x\n', rename('tags'))).toBe('tags:\n  - x\n')
+      expect(write('{a: 1, k}', rename('b c'))).toBe('{a: 1, b c}')
+    })
+
+    test('keeps the quotes of the key when they can hold the name', () => {
+      expect(write('"k": 1', rename('b'))).toBe('"b": 1')
+      expect(write("'k': 1", rename("it's"))).toBe("'it''s': 1")
+      expect(write('k: 1', rename('true'))).toBe('"true": 1')
+      expect(write('k: 1', rename('a: b'))).toBe('"a: b": 1')
+      expect(write('{k: 1}', rename('a,b'))).toBe('{"a,b": 1}')
+    })
+
+    test('writes nothing for the same name, and refuses a key that is there', () => {
+      expect(write('k: 1', rename('k'))).toBe('<unchanged>')
+      expect(writeProperty('k: 1\nb: 2', rename('b'))).toEqual({
+        kind: 'invalid',
+        reason: 'exists',
+      })
+      expect(writeProperty('k: 1', rename(''))).toEqual({
+        kind: 'invalid',
+        reason: 'empty',
+      })
+      expect(write('k: 1', rename('x', 'none'))).toBe('<stale>')
+    })
+  })
+
+  describe('changeType', () => {
+    const to = (type: PropertyType, key = 'k'): PropertyEdit => ({
+      kind: 'changeType',
+      key,
+      type,
+    })
+
+    test('converts a value when it converts cleanly', () => {
+      expect(write('k: "12" # c', to('number'))).toBe('k: 12 # c')
+      expect(write('k: 12 # c', to('text'))).toBe('k: "12" # c')
+      expect(write('k: 0x1F', to('text'))).toBe('k: "0x1F"')
+      expect(write('k: 1.0', to('text'))).toBe('k: "1.0"')
+      expect(write('k: [0x1F]', to('text'))).toBe('k: "0x1F"')
+      expect(write('k: True', to('text'))).toBe('k: "True"')
+      expect(write('k: 2026-01-15 09:30', to('text'))).toBe(
+        'k: "2026-01-15 09:30"'
+      )
+      expect(write("k: 'true'", to('checkbox'))).toBe('k: true')
+      expect(write('k: true', to('text'))).toBe('k: "true"')
+      expect(write('k: "2026-01-15"', to('date'))).toBe('k: 2026-01-15')
+      expect(write('k: 2026-01-15', to('text'))).toBe('k: "2026-01-15"')
+      expect(write('k: 2026-01-15', to('datetime'))).toBe('k: 2026-01-15T00:00')
+      expect(write('k: 2026-01-15 10:30', to('date'))).toBe('k: 2026-01-15')
+      expect(write('k: "2026-01-15 10:30"', to('datetime'))).toBe(
+        'k: 2026-01-15T10:30'
+      )
+    })
+
+    test('uses the empty value when the value does not convert', () => {
+      expect(write('k: abc', to('number'))).toBe('k:')
+      expect(write('k: abc', to('checkbox'))).toBe('k: false')
+      expect(write('k: yes', to('checkbox'))).toBe('k: false')
+      expect(write('k: 12 # c', to('date'))).toBe('k: # c')
+      expect(write('k: true', to('number'))).toBe('k:')
+      // A flow map has no empty value with a colon.
+      expect(write('{k: abc}', to('number'))).toBe('{k: null}')
+      expect(write('k: | # c\n  x\nb: 1', to('number'))).toBe('k: # c\nb: 1')
+      // An empty value stays empty: the table keeps the type.
+      expect(write('k:', to('number'))).toBe('<unchanged>')
+      expect(write('k: ~', to('date'))).toBe('<unchanged>')
+      expect(write('k:', to('checkbox'))).toBe('k: false')
+    })
+
+    test('makes a list of a value, as a block list', () => {
+      expect(write('k: hello # c\nb: 1', to('list'))).toBe(
+        'k: # c\n  - hello\nb: 1'
+      )
+      expect(write('k: 12', to('list'))).toBe('k:\n  - 12')
+      expect(write('k: True', to('list'))).toBe('k:\n  - True')
+      expect(write('k: "a, b"', to('list'))).toBe('k:\n  - "a, b"')
+      expect(write("k: 'x'", to('list'))).toBe("k:\n  - 'x'")
+      // A text with lines gives an item for each line.
+      expect(write('k: |\n  x\n\n  z\nb: 1', to('list'))).toBe(
+        'k:\n  - x\n  - z\nb: 1'
+      )
+      expect(write('k: | # c\n  x\nb: 1', to('list'))).toBe(
+        'k: # c\n  - x\nb: 1'
+      )
+      // An empty value gives an empty list.
+      expect(write('k:\nb: 1', to('list'))).toBe('k: []\nb: 1')
+      expect(write('k: ~ # c', to('list'))).toBe('k: [] # c')
+    })
+
+    test('keeps a comment between the key and the value', () => {
+      const text = 'k:\n  # keep\n  12\nz: 1'
+      expect(write(text, to('list'))).toBe('<failed>')
+      expect(write(text, { kind: 'number', key: 'k', text: '' })).toBe(
+        'k:\n  # keep\n  null\nz: 1'
+      )
+      expect(write(text, to('text'))).toBe('k:\n  # keep\n  "12"\nz: 1')
+    })
+
+    test('makes a flow list when the other lists are flow lists', () => {
+      expect(write('k: x\nl: [a]', to('list'))).toBe('k: [x]\nl: [a]')
+      expect(write('l:\n    - a\nk: x', to('list'))).toBe(
+        'l:\n    - a\nk:\n    - x'
+      )
+      expect(write('{k: x, b}', to('list'))).toBe('{k: [x], b}')
+      expect(write('{a: 1, k}', to('list'))).toBe('{a: 1, k: []}')
+    })
+
+    test('makes a value of a list', () => {
+      expect(write('k: [a, b] # c', to('text'))).toBe('k: a, b # c')
+      expect(write('k: # c\n  - a\n  - b\nz: 1', to('text'))).toBe(
+        'k: a, b # c\nz: 1'
+      )
+      expect(write('k: [5]', to('number'))).toBe('k: 5')
+      expect(write('k: [5, 6] # c', to('number'))).toBe('k: # c')
+      expect(write('k: # c\n  - a\n  - b\nz: 1', to('number'))).toBe(
+        'k: # c\nz: 1'
+      )
+      expect(write('k:\n  - true\n', to('checkbox'))).toBe('k: true\n')
+      expect(write('k: [2026-01-15]', to('date'))).toBe('k: 2026-01-15')
+      expect(write('k: []', to('text'))).toBe('k:')
+      expect(write('k: [a]', to('text'))).toBe('k: a')
+    })
+
+    test('keeps a list with a comment that a value cannot keep', () => {
+      expect(write('k:\n  - a\n  # keep\n  - b\nz: 1', to('text'))).toBe(
+        '<failed>'
+      )
+      expect(write('k:\n  - a # c\n  - b\nz: 1', to('text'))).toBe('<failed>')
+      expect(write('k:\n  - a\n  - b # c\nz: 1', to('text'))).toBe('<failed>')
+      expect(write('k:\n  # c\n  - a\nz: 1', to('text'))).toBe('<failed>')
+      expect(write('k:\n  - 5 # c\nz: 1', to('number'))).toBe('<failed>')
+      expect(write('k:\n  - a # c\nz: 1', to('number'))).toBe('<failed>')
+      expect(write('k: [a, # c\n  b]', to('text'))).toBe('<failed>')
+      // A comment after the lines of the list is not in the change.
+      expect(write('k:\n  - a\n  # c\nz: 1', to('text'))).toBe(
+        'k: a\n  # c\nz: 1'
+      )
+    })
+
+    test('makes a value of a list with a `#` that is not a comment', () => {
+      expect(write('k:\n  - a#b\n  - c\nz: 1', to('text'))).toBe(
+        'k: a#b, c\nz: 1'
+      )
+      expect(write('k: # c\n  - "a # b"\nz: 1', to('text'))).toBe(
+        'k: "a # b" # c\nz: 1'
+      )
+      expect(write('k: ["a # b", c#d]', to('text'))).toBe('k: "a # b, c#d"')
+    })
+
+    test('writes nothing for the same type', () => {
+      expect(write('k: x', to('text'))).toBe('<unchanged>')
+      expect(write('k: [x]', to('list'))).toBe('<unchanged>')
+      expect(write('k: x', to('text', 'none'))).toBe('<stale>')
+    })
+  })
+})
+
+describe('whole properties: edge cases', () => {
+  const add = (key: string, type: PropertyType = 'text'): PropertyEdit => ({
+    kind: 'addProperty',
+    key,
+    type,
+  })
+  const remove = (key: string): PropertyEdit => ({
+    kind: 'removeProperty',
+    key,
+  })
+  const rename = (name: string, key = 'k'): PropertyEdit => ({
+    kind: 'rename',
+    key,
+    name,
+  })
+  const to = (type: PropertyType, key = 'k'): PropertyEdit => ({
+    kind: 'changeType',
+    key,
+    type,
+  })
+  const TYPES: PropertyType[] = [
+    'text',
+    'number',
+    'checkbox',
+    'date',
+    'datetime',
+    'list',
+  ]
+
+  // Texts that start or end with blank lines, are empty, or have only
+  // blank lines. Each operation must end on them.
+  const EDGES = [
+    '',
+    '\n',
+    '\n\n',
+    ' \n',
+    '\r\n\r\n',
+    '\nk: 1',
+    '\n\nk: 1',
+    '\n# c\nk: 1',
+    'k: 1\n\n',
+    '\n\nk: 1\n\n',
+    '\r\nk: 1\r\n\r\n',
+    '# c\n\n',
+  ]
+
+  test.each(EDGES)('ends each operation on %j', (text) => {
+    const has = properties(text).some((property) => property.key === 'k')
+    for (const type of TYPES)
+      expect(writeProperty(text, add('m', type)).kind).toBe('write')
+    expect(writeProperty(text, remove('k')).kind).toBe(has ? 'write' : 'stale')
+    expect(writeProperty(text, rename('r')).kind).toBe(has ? 'write' : 'stale')
+    for (const type of TYPES) {
+      const kind = writeProperty(text, to(type)).kind
+      expect(['write', 'unchanged', has ? 'write' : 'stale']).toContain(kind)
+    }
+  })
+
+  test('adds and removes on texts with blank lines at the start', () => {
+    expect(write('\n# c\nk: 1', add('m'))).toBe('\n# c\nk: 1\nm:')
+    expect(write('\n# c\nk: 1', remove('k'))).toBe('')
+    expect(write('\n\nk: 1', remove('k'))).toBe('')
+    expect(write('\n\nk: 1\nb: 2', remove('k'))).toBe('\n\nb: 2')
+  })
+
+  test('quotes a key that starts with --- or ...', () => {
+    expect(write('a: 1', rename('---', 'a'))).toBe('"---": 1')
+    expect(write('a: 1', add('...', 'checkbox'))).toBe('a: 1\n"...": false')
+    expect(write('a: 1', add('---x'))).toBe('a: 1\n"---x":')
+    expect(write('a: 1', add('--x'))).toBe('a: 1\n--x:')
+  })
+
+  test('quotes a text with a colon in a flow context', () => {
+    expect(write('{a: 1}', add('a:b'))).toBe('{a: 1, "a:b"}')
+    expect(write('{k: 1}', rename('a:b'))).toBe('{"a:b": 1}')
+    expect(write('{k: x}', { kind: 'text', key: 'k', text: 'b:c' })).toBe(
+      '{k: "b:c"}'
+    )
+    expect(write('k: [x]', { kind: 'addItem', key: 'k', text: 'a:b' })).toBe(
+      'k: [x, "a:b"]'
+    )
+    // In a block map, a plain text with a colon is fine.
+    expect(write('a: 1', add('a:b'))).toBe('a: 1\na:b:')
+  })
+
+  test('makes a block list for items with a colon', () => {
+    expect(write('k: 2026-01-15T09:30\nl: [a]', to('list'))).toBe(
+      'k:\n  - 2026-01-15T09:30\nl: [a]'
+    )
+    expect(write('{k: 2026-01-15T09:30}', to('list'))).toBe(
+      '{k: ["2026-01-15T09:30"]}'
+    )
+  })
+
+  test('refuses a datetime in a flow map', () => {
+    expect(writeProperty('{k: 2026-01-01}', to('datetime'))).toEqual({
+      kind: 'invalid',
+      reason: 'flow',
+    })
+    expect(
+      writeProperty('{k: x}', {
+        kind: 'datetime',
+        key: 'k',
+        text: '2026-01-01T10:00',
+      })
+    ).toEqual({ kind: 'invalid', reason: 'flow' })
+    expect(write('{k: 2026-01-01}', to('date', 'k'))).toBe('<unchanged>')
+  })
+
+  test('removes a property after a block that keeps its line breaks', () => {
+    expect(write('a: |+\n  x\nk: 1\n\n# end', remove('k'))).toBe(
+      'a: |+\n  x\n# end'
+    )
+    expect(properties('a: |+\n  x\n# end')[0]).toMatchObject({ value: 'x\n' })
+  })
+
+  test('refuses a key that is too long', () => {
+    const long = 'x'.repeat(1025)
+    expect(writeProperty('a: 1', add(long))).toEqual({
+      kind: 'invalid',
+      reason: 'long',
+    })
+    expect(writeProperty('k: 1', rename(long))).toEqual({
+      kind: 'invalid',
+      reason: 'long',
+    })
+    expect(write('a: 1', add('x'.repeat(1024)))).toBe(
+      `a: 1\n${'x'.repeat(1024)}:`
+    )
+  })
+
+  test('drops the quotes that a rename added, and keeps the ones of the user', () => {
+    const quoted = write('ok: 1', rename('yes', 'ok'))
+    expect(quoted).toBe('"yes": 1')
+    expect(write(quoted, rename('ok', 'yes'))).toBe('ok: 1')
+    expect(write('"a: b": 1', rename('c', 'a: b'))).toBe('c: 1')
+    expect(write("'ok': 1", rename('fine', 'ok'))).toBe("'fine': 1")
+    for (const name of ['true', 'a: b', '#x', '---', '1', 'it is'])
+      expect(write(write('k: 1', rename(name)), rename('k', name))).toBe('k: 1')
+  })
+
+  test('keeps the line break of an empty flow map with lines', () => {
+    const added = write('{\n}', add('x'))
+    expect(added).toBe('{x\n}')
+    expect(write(added, remove('x'))).toBe('{\n}')
+    expect(write('{ }', add('x'))).toBe('{x}')
+  })
+})
+
+test('countMarkerLines', () => {
+  expect(countMarkerLines('a: 1\n---\n...: 2\n  ---')).toBe(2)
+  expect(countMarkerLines('a: "---"')).toBe(0)
 })
 
 test('typedInYaml11', () => {

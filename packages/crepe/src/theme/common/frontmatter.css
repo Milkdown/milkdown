@@ -114,12 +114,14 @@
         display: contents;
       }
 
-      /* The key stays on the first line of a value with many lines. */
+      /* The key stays on the first line of a value with many lines. A
+         handle to move the row can go at its start. */
       .frontmatter-key {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         align-self: start;
-        gap: 6px;
+        column-gap: 2px;
         min-width: 0;
         min-height: 28px;
         color: var(--crepe-color-on-surface-variant);
@@ -127,6 +129,7 @@
         .frontmatter-type-icon {
           display: inline-flex;
           flex-shrink: 0;
+          padding: 4px;
 
           svg {
             width: 16px;
@@ -135,17 +138,170 @@
           }
         }
 
-        label {
-          min-width: 0;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-          cursor: default;
+        .frontmatter-message {
+          flex-basis: 100%;
+          padding-left: 30px;
+        }
+      }
+
+      /* The buttons of a row look like text until the pointer or the
+         focus is on them. */
+      .frontmatter-type,
+      .frontmatter-key-name,
+      .frontmatter-remove,
+      .frontmatter-add {
+        margin: 0;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        font-family: inherit;
+        font-size: inherit;
+        line-height: 20px;
+        cursor: pointer;
+
+        &:hover {
+          background: var(--crepe-color-hover);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--crepe-color-primary);
+          outline-offset: -2px;
+        }
+
+        svg {
+          width: 16px;
+          height: 16px;
+          fill: var(--crepe-color-outline);
+        }
+      }
+
+      .frontmatter-type-menu {
+        display: inline-flex;
+        flex-shrink: 0;
+      }
+
+      .frontmatter-type {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+
+        &.active {
+          background: var(--crepe-color-selected);
+        }
+      }
+
+      /* A long key stays on the line of its type, after the 24px icon
+         and the gap, and ends with an ellipsis. The title shows all of
+         it. */
+      .frontmatter-key-name {
+        min-width: 0;
+        max-width: calc(100% - 26px);
+        padding: 2px 4px;
+        overflow: hidden;
+        text-align: start;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: text;
+      }
+
+      span.frontmatter-key-name {
+        cursor: default;
+      }
+
+      .frontmatter-key-input {
+        box-sizing: border-box;
+        flex: 1;
+        min-width: 6em;
+        margin: 0;
+        padding: 1px 4px;
+        border: 1px solid var(--crepe-color-primary);
+        border-radius: 4px;
+        background: var(--crepe-color-background);
+        color: var(--crepe-color-on-surface);
+        -webkit-text-fill-color: currentColor;
+        font-family: inherit;
+        font-size: inherit;
+        line-height: 20px;
+        outline: none;
+
+        &::placeholder {
+          color: var(--crepe-color-outline);
+        }
+
+        &[aria-invalid='true'] {
+          border-color: var(--crepe-color-error);
+        }
+      }
+
+      .frontmatter-type-list {
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        min-width: 160px;
+        padding: 4px;
+        border-radius: 8px;
+        background: var(--crepe-color-surface);
+        box-shadow: var(
+          --crepe-shadow-1,
+          0 1px 3px rgba(0, 0, 0, 0.2),
+          0 4px 12px rgba(0, 0, 0, 0.12)
+        );
+        font-family: var(--crepe-font-default);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+      }
+
+      .frontmatter-type-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding: 6px 8px;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--crepe-color-on-surface);
+        font: inherit;
+        line-height: 20px;
+        text-align: start;
+        cursor: pointer;
+
+        svg {
+          width: 16px;
+          height: 16px;
+          fill: var(--crepe-color-outline);
+        }
+
+        &:hover,
+        &:focus {
+          background: var(--crepe-color-hover);
+          outline: none;
+        }
+
+        &[aria-checked='true'] {
+          color: var(--crepe-color-primary);
+
+          svg {
+            fill: var(--crepe-color-primary);
+          }
         }
       }
 
       .frontmatter-value {
         display: flex;
+        align-items: flex-start;
+        min-width: 0;
+      }
+
+      .frontmatter-field {
+        display: flex;
+        flex: 1;
         flex-direction: column;
         justify-content: center;
         min-width: 0;
@@ -154,6 +310,59 @@
         &.checkbox {
           align-items: flex-start;
         }
+      }
+
+      /* The remove button shows on the row under the pointer or with the
+         focus, and always on a screen with no pointer that hovers. */
+      .frontmatter-remove {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 24px;
+        height: 24px;
+        margin: 2px 0 0 4px;
+        padding: 0;
+        opacity: 0;
+
+        &:focus-visible {
+          opacity: 1;
+        }
+      }
+
+      .frontmatter-property:hover .frontmatter-remove,
+      .frontmatter-property:focus-within .frontmatter-remove {
+        opacity: 1;
+      }
+
+      @media (hover: none) {
+        .frontmatter-remove {
+          opacity: 1;
+        }
+      }
+
+      .frontmatter-add {
+        display: inline-flex;
+        grid-column: 1 / -1;
+        justify-self: start;
+        align-items: center;
+        gap: 6px;
+        margin-top: 2px;
+        padding: 4px 8px 4px 4px;
+        color: var(--crepe-color-outline);
+      }
+
+      /* Seen by a screen reader only. */
+      .frontmatter-announce {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
       }
 
       .frontmatter-input {

@@ -150,6 +150,7 @@ export const defaultLocale = Object.freeze({
 
   // The table of the properties of a frontmatter, and its source view.
   'frontmatter.source': 'Source',
+  // The text of a table with no property in a read-only editor.
   'frontmatter.empty': 'No properties',
   'frontmatter.invalidNumber': 'Enter a number.',
   'frontmatter.invalidDate': 'Enter a complete date.',
@@ -162,6 +163,40 @@ export const defaultLocale = Object.freeze({
   // elsewhere to another type.
   'frontmatter.changed':
     'This value changed elsewhere. Press Enter to keep your text, or Escape to see the new value.',
+  'frontmatter.addProperty': 'Add property',
+  // The placeholder and the name of the field of the name of a property.
+  'frontmatter.propertyName': 'Property name',
+  // The name of the button of the type of a property. `{key}` is its
+  // key, and `{type}` is the name of its type.
+  'frontmatter.typeOf': 'Type of {key}: {type}',
+  // The name of the button of the type of a new property.
+  'frontmatter.newType': 'Type: {type}',
+  // The names of the types, in the menu of the types.
+  'frontmatter.type.text': 'Text',
+  'frontmatter.type.number': 'Number',
+  'frontmatter.type.checkbox': 'Checkbox',
+  'frontmatter.type.date': 'Date',
+  'frontmatter.type.datetime': 'Date and time',
+  'frontmatter.type.list': 'List',
+  // `{key}` is the key of the property.
+  'frontmatter.removeProperty': 'Remove {key}',
+  // The description of a key, which a click renames.
+  'frontmatter.renameProperty': 'Rename {key}',
+  'frontmatter.emptyName': 'Enter a name.',
+  'frontmatter.duplicateName': 'A property has this name already.',
+  // A name of more than 1024 characters, which YAML does not allow.
+  'frontmatter.longName': 'This name is too long.',
+  // A change of a property that the table cannot write exactly. The
+  // table stays, and the text does not change.
+  'frontmatter.writeFailed':
+    'This change cannot be written exactly. Edit the source to make it.',
+  // A datetime in a flow map, such as `{a: 1}`, which YAML 1.1 readers
+  // cannot read.
+  'frontmatter.flowDatetime':
+    'A date and time cannot be in this frontmatter. Edit the source to make it.',
+  // What a screen reader says after a property is added or removed.
+  'frontmatter.added': 'Added {key}.',
+  'frontmatter.removed': 'Removed {key}.',
   // Why the source shows instead of the table.
   'frontmatter.reason.syntax': 'The YAML has an error.',
   'frontmatter.reason.duplicate': 'A key is in the YAML more than once.',

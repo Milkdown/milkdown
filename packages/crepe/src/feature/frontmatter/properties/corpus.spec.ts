@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest'
-import { isMap, isScalar, isSeq, parseDocument, type Pair } from 'yaml'
+import { isMap, isScalar, isSeq, parseDocument, visit, type Pair } from 'yaml'
 
-import type { ListItem, Property, PropertyEdit } from './model'
+import type { ListItem, Property, PropertyEdit, PropertyType } from './model'
 
 import { readProperties, writeProperty } from './model'
+import { typedInYaml11 } from './scalar'
 
 // Frontmatters as the tools that use them write them. Each one is a
 // text between the fences.
@@ -257,7 +258,11 @@ function lineEnd(text: string, pos: number) {
 
 // The part of the text that holds the value of a key, found apart from
 // the writer. A write may change only this part.
-function valueRegion(text: string, key: string): [number, number] {
+function valueRegion(
+  text: string,
+  key: string,
+  empty: boolean
+): [number, number] {
   const doc = parseDocument(text, { keepSourceTokens: true })
   const map = doc.contents
   if (!isMap(map)) throw new Error('no map')
@@ -269,9 +274,15 @@ function valueRegion(text: string, key: string): [number, number] {
   if (node == null) return [keyEnd, keyEnd]
   if (isScalar(node)) {
     const range = node.range!
+    // An empty value of a block map goes from the colon on, as `key:`.
+    if (empty && !map.flow) return [text.indexOf(':', keyEnd) + 1, range[1]]
     return [range[0], range[1]]
   }
   if (!isSeq(node)) throw new Error('not a list')
+  // The first item of an empty flow list can make a block list, from the
+  // colon to the end of the line.
+  if (node.flow && node.items.length === 0)
+    return [text.indexOf(':', keyEnd) + 1, lineEnd(text, node.range![1])]
   if (node.flow) return [node.range![0], node.range![1]]
   // A block list: from the colon of the key to the end of the line of the
   // last item, with the line breaks around its lines.
@@ -308,7 +319,12 @@ function runCorpus(): { cases: number; failures: Case[] } {
         }
         const next = result.text
         // The bytes out of the region of the value stay.
-        const [from, to] = valueRegion(text, property.key)
+        const empty =
+          (edit.kind === 'number' ||
+            edit.kind === 'date' ||
+            edit.kind === 'datetime') &&
+          edit.text.trim() === ''
+        const [from, to] = valueRegion(text, property.key, empty)
         if (
           next.slice(0, from) !== text.slice(0, from) ||
           next.slice(next.length - (text.length - to)) !== text.slice(to)
@@ -365,8 +381,570 @@ describe('the corpus', () => {
     expect(cases).toBeGreaterThan(400)
     const failures = found.map(
       ({ name, edit, result }) =>
-        `${name} ${edit.kind} ${JSON.stringify('text' in edit ? edit.text : 'index' in edit ? edit.index : edit.checked)}: ${result}`
+        `${name} ${edit.kind} ${JSON.stringify('text' in edit ? edit.text : 'index' in edit ? edit.index : 'checked' in edit ? edit.checked : '')}: ${result}`
     )
+    expect(failures).toEqual([])
+  })
+})
+
+// The changes of whole properties: add, remove, rename and a change of
+// the type. The bounds of each change are found apart from the writer.
+
+const TYPES: PropertyType[] = [
+  'text',
+  'number',
+  'checkbox',
+  'date',
+  'datetime',
+  'list',
+]
+const names = [
+  'renamed',
+  'new key',
+  'a: b',
+  '#x',
+  ' lead',
+  'trail ',
+  'true',
+  '1',
+  'null',
+  'yes',
+  '\u6807\u9898',
+  '🎉 emoji',
+  "it's",
+  'a,b',
+  '---',
+  '...',
+  'a:b',
+]
+
+interface KeySpan {
+  key: string
+  keyRange: [number, number]
+  // The end of the source of the value, or of the key with no value.
+  end: number
+}
+
+function pairsOf(text: string): { flow: boolean; pairs: KeySpan[] } {
+  const doc = parseDocument(text, { keepSourceTokens: true })
+  const map = doc.contents
+  if (map == null) return { flow: false, pairs: [] }
+  if (!isMap(map)) throw new Error('no map')
+  return {
+    flow: !!map.flow,
+    pairs: (map.items as Pair[]).map((pair) => {
+      const key = pair.key as { value: string; range: number[] }
+      const value = pair.value as { range: number[] } | null
+      return {
+        key: key.value,
+        keyRange: [key.range[0]!, key.range[1]!],
+        end: value?.range[1] ?? key.range[1]!,
+      }
+    }),
+  }
+}
+
+const isCommentLine = (line: string) => line.trimStart().startsWith('#')
+
+// The end of what belongs to a property of a block map: the end of the
+// line of its value, and the more indented comment lines after it.
+function ownEnd(text: string, pair: KeySpan) {
+  let end = text[pair.end - 1] === '\n' ? pair.end - 1 : lineEnd(text, pair.end)
+  if (text[end - 1] === '\r') end--
+  const lines = text.slice(end).split('\n').slice(1)
+  let pos = end
+  for (const line of lines) {
+    const next = pos + 1 + line.length
+    if (line.trim() === '') {
+      pos = next
+      continue
+    }
+    if (!isCommentLine(line) || !/^\s/.test(line)) break
+    pos = next
+    end = line.endsWith('\r') ? next - 1 : next
+  }
+  return end
+}
+
+// The start of what belongs to a property of a block map: its line, and
+// the comment lines directly above it with no indentation. A comment
+// block on the first line of the text belongs to the text.
+function ownStart(text: string, pair: KeySpan) {
+  const keyLine = text.lastIndexOf('\n', pair.keyRange[0] - 1) + 1
+  let start = keyLine
+  while (start > 0) {
+    const prev = text.lastIndexOf('\n', start - 2) + 1
+    const line = text.slice(prev, start - 1).replace(/\r$/, '')
+    if (!isCommentLine(line) || /^\s/.test(line)) break
+    start = prev
+  }
+  return start === 0 ? keyLine : start
+}
+
+// The text after a property of a block map goes, by the rules of the
+// lines, found on whole lines apart from the writer.
+function expectedRemoval(text: string, pair: KeySpan) {
+  // Each line with its line break.
+  const lines = text.split(/(?<=\n)/)
+  const starts: number[] = []
+  let pos = 0
+  for (const line of lines) {
+    starts.push(pos)
+    pos += line.length
+  }
+  const lineOf = (at: number) => {
+    let index = 0
+    while (index + 1 < starts.length && starts[index + 1]! <= at) index++
+    return index
+  }
+  const blank = (i: number) => lines[i]!.trim() === ''
+  const first = lineOf(ownStart(text, pair))
+  const last = lineOf(Math.max(pair.keyRange[0], ownEnd(text, pair) - 1))
+  let before = first
+  while (before > 0 && blank(before - 1)) before--
+  let after = last + 1
+  while (after < lines.length && blank(after)) after++
+  const nothingBefore = lines.slice(0, first).every((_, i) => blank(i))
+  const nothingAfter = after === lines.length
+  const keep = (from: number, to: number) =>
+    [...lines.slice(0, from), ...lines.slice(to)].join('')
+  if (nothingBefore && nothingAfter) return ''
+  if (nothingAfter) {
+    const result = keep(before, last + 1)
+    // The last line has no line break: the one before it goes.
+    if (lines[last]!.endsWith('\n') || before === 0) return result
+    return result.replace(/\r?\n$/, '')
+  }
+  if (nothingBefore || (before < first && after > last + 1))
+    return keep(first, after)
+  return keep(first, last + 1)
+}
+
+// Whether two values of a YAML reader are the same. A date is apart from
+// a string with the same text.
+function sameJs(a: unknown, b: unknown) {
+  const text = (value: unknown) =>
+    JSON.stringify(value, function (this: Record<string, unknown>, key) {
+      const raw = this[key]
+      if (raw instanceof Date) return `date:${raw.toISOString()}`
+      if (typeof raw === 'string') return `string:${raw}`
+      return raw
+    })
+  return text(a) === text(b)
+}
+
+// The keys and values of a text as a YAML 1.1 reader, such as Psych,
+// reads them, or `null` when it cannot read the text.
+function read11(text: string): Map<unknown, unknown> | null {
+  const doc = parseDocument(text, { version: '1.1', uniqueKeys: false })
+  if (doc.errors.length > 0) return null
+  const js: unknown = doc.toJS({ mapAsMap: true })
+  return js instanceof Map ? js : new Map()
+}
+
+// Whether a YAML 1.1 reader gives a value of the type of a property.
+// A datetime with no seconds is a string in YAML 1.1.
+function agrees11(value: unknown, property: Property): boolean {
+  const scalar = (item: ListItem, v: unknown) =>
+    item.kind === 'string'
+      ? v === item.text
+      : item.kind === 'number'
+        ? typeof v === 'number'
+        : item.kind === 'boolean'
+          ? typeof v === 'boolean'
+          : v === null
+  switch (property.type) {
+    case 'text':
+      return value === property.value
+    case 'number':
+      return typeof value === 'number'
+    case 'checkbox':
+      return value === property.value
+    case 'date':
+      return value instanceof Date
+    case 'datetime':
+      return value instanceof Date || value === property.value
+    case 'list':
+      return (
+        Array.isArray(value) &&
+        value.length === property.value.length &&
+        property.value.every((item, i) => scalar(item, value[i]))
+      )
+  }
+}
+
+// The count of plain scalars with a `:` in a flow collection. YAML 1.1
+// readers do not read them.
+function plainColonsInFlow(text: string) {
+  let count = 0
+  visit(parseDocument(text, { keepSourceTokens: true }), {
+    Scalar(_, node, path) {
+      const inFlow = path.some((n) => (isMap(n) || isSeq(n)) && n.flow)
+      if (node.type === 'PLAIN' && String(node.source).includes(':') && inFlow)
+        count++
+    },
+  })
+  return count
+}
+
+const markerLines = (text: string) =>
+  text.split('\n').filter((line) => /^(?:---|\.\.\.)/.test(line)).length
+
+const emptyOf = (key: string, type: PropertyType): Property =>
+  type === 'checkbox'
+    ? { key, type, value: false }
+    : type === 'list'
+      ? { key, type, value: [] }
+      : { key, type: 'text', value: null, text: '', multiline: false }
+
+// A value edit that sets a value for each type.
+const valueEdit = (key: string, type: PropertyType): PropertyEdit => {
+  switch (type) {
+    case 'text':
+      return { kind: 'text', key, text: 'value' }
+    case 'number':
+      return { kind: 'number', key, text: '5' }
+    case 'checkbox':
+      return { kind: 'checkbox', key, checked: true }
+    case 'date':
+      return { kind: 'date', key, text: '2027-01-02' }
+    case 'datetime':
+      return { kind: 'datetime', key, text: '2027-01-02T03:04' }
+    case 'list':
+      return { kind: 'addItem', key, text: 'item' }
+  }
+}
+
+function propertiesOf(text: string) {
+  const read = readProperties(text)
+  if (read.kind !== 'properties') throw new Error(read.reason)
+  return read.properties
+}
+
+function runStructure() {
+  const failures: string[] = []
+  let cases = 0
+  for (const [name, text] of Object.entries({
+    ...corpus,
+    empty: '',
+    comments_only: '# only a comment\n',
+    empty_flow: '{}',
+    empty_flow_lines: '{\n}',
+    blank_ends: '\n\ntitle: a\n\n# about b\nb: 1\n\n',
+    indented: [
+      '# Notes for the page',
+      'title: Hello',
+      '  # more about title',
+      '# above count',
+      'count: 1   # end',
+      '    # deep',
+      'tags:',
+      '  - a',
+      '  # in list',
+      '  - b',
+      '',
+      '# about last',
+      'last: x',
+      '  # after last',
+    ].join('\n'),
+  })) {
+    const properties = propertiesOf(text)
+    const { flow, pairs } = pairsOf(text)
+    const before11 = read11(text)!
+    // `target` is the key of the property that the change gives, and
+    // `was` its key before. `exact` is the whole text to expect.
+    const check = (
+      label: string,
+      edit: PropertyEdit,
+      bounds: [number, number],
+      expected: Property[],
+      options: {
+        compare?: (a: Property, b: Property, i: number) => boolean
+        unchanged?: boolean
+        refused?: boolean
+        failed?: boolean
+        target?: string
+        was?: string
+        exact?: string
+      } = {}
+    ): string | null => {
+      const { compare = same, unchanged = false } = options
+      cases++
+      const fail = (why: string) => {
+        failures.push(`${name} ${label}: ${why}`)
+        return null
+      }
+      const result = writeProperty(text, edit)
+      if (options.failed)
+        return result.kind === 'failed'
+          ? null
+          : fail(`not failed: ${result.kind}`)
+      if (result.kind === 'unchanged' && unchanged) return null
+      if (options.refused && result.kind === 'invalid') {
+        if (result.reason !== 'flow') return fail(`invalid: ${result.reason}`)
+        return null
+      }
+      if (result.kind !== 'write') return fail(result.kind)
+      const next = result.text
+      const { from, to } = result
+      // The result tells the range that changed. Check that it does.
+      if (
+        next.slice(0, from) !== text.slice(0, from) ||
+        next.slice(next.length - (text.length - to)) !== text.slice(to)
+      )
+        return fail('changed out of its range')
+      if (from < bounds[0] || to > bounds[1])
+        return fail(`changed out of [${bounds}]: [${from}, ${to}]`)
+      const read = readProperties(next)
+      if (read.kind !== 'properties') return fail(`source: ${read.reason}`)
+      if (
+        read.properties.length !== expected.length ||
+        !read.properties.every((p, i) => compare(p, expected[i]!, i))
+      )
+        return fail(`reads back wrong: ${JSON.stringify(next)}`)
+      // The line breaks stay the ones of the text.
+      if (text.includes('\r\n') && /[^\r]\n/.test(next))
+        return fail('line breaks')
+      if (options.exact != null && next !== options.exact)
+        return fail(
+          `not the expected text: ${JSON.stringify(next)}, expected ${JSON.stringify(options.exact)}`
+        )
+      // No new line ends the frontmatter for some tools.
+      if (markerLines(next) > markerLines(text))
+        return fail(`a line starts with --- or ...: ${JSON.stringify(next)}`)
+      if (plainColonsInFlow(next) > plainColonsInFlow(text))
+        return fail(`a plain : in a flow context: ${JSON.stringify(next)}`)
+      // A YAML 1.1 reader reads the other values as before, and the value
+      // of the change with its type. A key that it read as another type
+      // before, such as `n`, is not checked.
+      const after11 = read11(next)
+      if (!after11) return fail(`YAML 1.1 cannot read ${JSON.stringify(next)}`)
+      if (after11.size - before11.size !== expected.length - properties.length)
+        return fail(`YAML 1.1 keys: ${JSON.stringify(next)}`)
+      for (const property of read.properties) {
+        const { key } = property
+        const target = key === options.target
+        // The key of the property in the text before, if it was there.
+        const old = target
+          ? (options.was ??
+            (properties.some((p) => p.key === key) ? key : null))
+          : key
+        const known = old != null && before11.has(old)
+        if (!known && (!target || old === key)) continue
+        if (!after11.has(key))
+          return fail(`YAML 1.1 key ${JSON.stringify(key)}`)
+        const value = after11.get(key)
+        const ok =
+          !target || (options.was != null && known)
+            ? sameJs(value, before11.get(old))
+            : agrees11(value, property)
+        if (!ok)
+          return fail(
+            `YAML 1.1 reads ${JSON.stringify(key)} as ${String(value)}: ${JSON.stringify(next)}`
+          )
+      }
+      return next
+    }
+
+    // Add a property of each type.
+    const last = pairs.at(-1)
+    for (const type of TYPES)
+      for (const key of ['added', ...names]) {
+        const at = flow
+          ? last
+            ? last.end
+            : text.indexOf('{') + 1
+          : last
+            ? ownEnd(text, last)
+            : text.trimEnd().length
+        const edit: PropertyEdit = { kind: 'addProperty', key, type }
+        const next = check(
+          `add ${type} ${JSON.stringify(key)}`,
+          edit,
+          [at, at],
+          [...properties, emptyOf(key, type)],
+          { target: key }
+        )
+        if (next == null) continue
+        // A plain key is a string in YAML 1.1 too.
+        const inserted = next.slice(at, at + next.length - text.length)
+        if (inserted.trimStart().startsWith(key) && typedInYaml11(key))
+          failures.push(`${name} add ${key}: a plain key that YAML 1.1 types`)
+        const again = writeProperty(next, edit)
+        if (again.kind !== 'invalid')
+          failures.push(`${name} add ${key} again: ${again.kind}`)
+      }
+
+    pairs.forEach((pair, index) => {
+      const property = properties[index]!
+      const { key } = property
+      const next = pairs[index + 1]
+      const prev = pairs[index - 1]
+
+      // Remove it.
+      const bounds: [number, number] = flow
+        ? [prev ? prev.end : 0, next ? next.keyRange[0] : text.length]
+        : [
+            prev ? ownEnd(text, prev) : 0,
+            next ? ownStart(text, next) : text.length,
+          ]
+      const removed = check(
+        `remove ${key}`,
+        { kind: 'removeProperty', key },
+        bounds,
+        properties.filter((_, i) => i !== index),
+        { exact: flow ? undefined : expectedRemoval(text, pair) }
+      )
+      if (removed != null) {
+        const again = writeProperty(removed, { kind: 'removeProperty', key })
+        if (again.kind !== 'stale')
+          failures.push(`${name} remove ${key} again: ${again.kind}`)
+      }
+
+      // Rename it. Only the source of the key changes.
+      for (const newName of names) {
+        if (properties.some((p) => p.key === newName)) continue
+        const edit: PropertyEdit = { kind: 'rename', key, name: newName }
+        const renamed = check(
+          `rename ${key} ${JSON.stringify(newName)}`,
+          edit,
+          pair.keyRange,
+          properties.map((p, i) => (i === index ? { ...p, key: newName } : p)),
+          { target: newName, was: key }
+        )
+        if (renamed == null) continue
+        const source = renamed.slice(
+          pair.keyRange[0],
+          pair.keyRange[1] + renamed.length - text.length
+        )
+        if (source === newName && typedInYaml11(newName))
+          failures.push(
+            `${name} rename ${newName}: a plain key that YAML 1.1 types`
+          )
+        const again = writeProperty(renamed, edit)
+        if (again.kind !== 'stale')
+          failures.push(`${name} rename ${newName} again: ${again.kind}`)
+        const same = writeProperty(renamed, {
+          kind: 'rename',
+          key: newName,
+          name: newName,
+        })
+        if (same.kind !== 'unchanged')
+          failures.push(`${name} rename ${newName} to itself: ${same.kind}`)
+      }
+
+      // Change its type. A value that does not convert is empty: `null`
+      // for a number, a date and a datetime.
+      for (const type of TYPES) {
+        if (type === property.type) continue
+        const edit: PropertyEdit = { kind: 'changeType', key, type }
+        // A block scalar ends after its last line break.
+        const end = flow ? pair.end : Math.max(ownEnd(text, pair), pair.end)
+        // A value has no place for the comments in the lines of a list.
+        const comments =
+          property.type === 'list' &&
+          /(?:^|\s)#/m.test(
+            text.slice(lineEnd(text, pair.keyRange[1]), lineEnd(text, pair.end))
+          )
+        const changed = check(
+          `type ${key} ${type}`,
+          edit,
+          [pair.keyRange[1], end],
+          properties,
+          {
+            compare: (p, b, i) => {
+              if (i !== index) return same(p, b)
+              if (p.key !== key) return false
+              return (
+                p.type === type ||
+                (p.type === 'text' &&
+                  p.value === null &&
+                  ['number', 'date', 'datetime'].includes(type))
+              )
+            },
+            // An empty value stays empty as a number, a date or a datetime.
+            unchanged:
+              property.type === 'text' &&
+              property.value === null &&
+              ['number', 'date', 'datetime'].includes(type),
+            // A flow map cannot have a datetime.
+            refused: flow && type === 'datetime',
+            failed: comments,
+            target: key,
+          }
+        )
+        if (changed == null) {
+          // The value can be the same already, such as `null` as a number.
+          continue
+        }
+        const read = propertiesOf(changed)[index]!
+        if (read.type === 'number') {
+          const source = changed
+            .slice(pair.keyRange[1])
+            .split('\n')[0]!
+            .replace(/^[:\s]+/, '')
+            .replace(/\s*(#.*)?\r?$/, '')
+          if (!YAML_11_NUMBER.test(source))
+            failures.push(`${name} type ${key} number: ${source}`)
+        }
+        const again = writeProperty(changed, edit)
+        if (again.kind !== 'unchanged')
+          failures.push(`${name} type ${key} ${type} again: ${again.kind}`)
+      }
+    })
+
+    // A sequence of changes on a new property gives the text back.
+    for (const type of TYPES) {
+      // A flow map cannot have a datetime: the value stays empty.
+      const refuse = flow && type === 'datetime'
+      if (refuse) {
+        cases++
+        const added = writeProperty(text, {
+          kind: 'addProperty',
+          key: 'seq',
+          type,
+        })
+        const refused =
+          added.kind === 'write'
+            ? writeProperty(added.text, valueEdit('seq', type))
+            : added
+        if (refused.kind !== 'invalid')
+          failures.push(`${name} datetime in a flow map: ${refused.kind}`)
+      }
+      const value = refuse ? [] : [valueEdit('seq', type)]
+      const steps: PropertyEdit[] = [
+        { kind: 'addProperty', key: 'seq', type },
+        ...value,
+        { kind: 'rename', key: 'seq', name: 'renamed seq' },
+        {
+          kind: 'changeType',
+          key: 'renamed seq',
+          type: type === 'text' ? 'list' : 'text',
+        },
+        { kind: 'removeProperty', key: 'renamed seq' },
+      ]
+      let current = text
+      for (const step of steps) {
+        const result = writeProperty(current, step)
+        // An empty value that becomes a text is no change.
+        if (result.kind === 'unchanged' && refuse) continue
+        if (result.kind !== 'write') {
+          failures.push(`${name} sequence ${type} ${step.kind}: ${result.kind}`)
+          break
+        }
+        current = result.text
+      }
+      if (current !== text)
+        failures.push(`${name} sequence ${type}: ${JSON.stringify(current)}`)
+    }
+  }
+  return { cases, failures }
+}
+
+describe('the corpus: whole properties', () => {
+  test('adds, removes, renames and changes types exactly', () => {
+    const { cases, failures } = runStructure()
+    expect(cases).toBeGreaterThan(2000)
     expect(failures).toEqual([])
   })
 })
