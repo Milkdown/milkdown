@@ -90,6 +90,45 @@ describe('renderTemplate', () => {
     expect(markdown).not.toContain('\u00a0')
   })
 
+  it('shows a Function type without a call signature by its name', () => {
+    const fn = { type: 'Function' }
+    const items = {
+      handler: variable('handler', fn),
+      register: variable('register', {
+        type: 'Function',
+        signatures: [
+          {
+            type: 'function',
+            params: [
+              { kind: 'parameter', id: 'register^cb', name: 'cb', ...fn },
+              {
+                kind: 'parameter',
+                id: 'register^rest',
+                name: 'rest',
+                type: 'Array',
+                typeArgs: [fn],
+              },
+            ],
+          },
+        ],
+      }),
+      Store: {
+        kind: 'class',
+        id: 'Store',
+        type: 'class',
+        instanceProperties: {
+          onChange: variable('Store.onChange', { ...fn, optional: true }),
+        },
+      } satisfies Item,
+    }
+    const markdown = renderTemplate('@handler\n@register\n@Store', items)
+    expect(markdown).toContain(' #### handler `: Function`')
+    expect(markdown).toContain(
+      ' #### register `(cb: Function, rest: Function[])`'
+    )
+    expect(markdown).toContain(' * **`onChange`**`?: Function`')
+  })
+
   it('turns the JSDoc tags of a description into text', () => {
     const items = {
       oldCtx: variable('oldCtx', {

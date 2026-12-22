@@ -20,6 +20,11 @@ type Definable = Described & {
 // The members with a `#` name are private, so they are not part of the API.
 const isPublic = (name: string) => !name.startsWith('#')
 
+// getdocs-ts gives a `Function` type its call signatures. A reference to the
+// global `Function` interface has none, so it is not shown as a function.
+const isCallable = (type: BindingType) =>
+  type.type === 'Function' && (type.signatures?.length ?? 0) > 0
+
 // An inline object type that is longer than this is shown as `{…}`. Such a
 // type is often a large object, such as the texts of a locale.
 const maxLiteralLength = 120
@@ -84,7 +89,7 @@ const typeParens = (type: BindingType) => {
     type.type === 'union' ||
     type.type === 'intersection' ||
     type.type === 'conditional' ||
-    type.type === 'Function'
+    isCallable(type)
   const inner = renderType(type)
   return need ? '(' + inner + ')' : inner
 }
@@ -99,7 +104,7 @@ function renderType(type: BindingType): string {
 
   switch (type.type) {
     case 'Function':
-      return 'fn' + fnType(type.signatures![0]!)
+      return isCallable(type) ? 'fn' + fnType(type.signatures![0]!) : 'Function'
     case 'Array':
       return typeParens(args[0]!) + '[]'
     case 'ReadonlyArray':
@@ -183,19 +188,16 @@ function define({
 }: DefineInput): string {
   const sigs = item.signatures ?? []
   const id = item.id ?? ''
+  const callable = isCallable(item)
   const isFn =
     !isStatic &&
     !abstract &&
-    item.type === 'Function' &&
+    callable &&
     !item.optional &&
     sigs[0]!.type !== 'constructor' &&
     id.indexOf('.') < 0
   const isVar =
-    !isStatic &&
-    !abstract &&
-    item.type !== 'Function' &&
-    !item.optional &&
-    id.indexOf('.') < 0
+    !isStatic && !abstract && !callable && !item.optional && id.indexOf('.') < 0
 
   let out = ''
   if (isFn) {
@@ -212,7 +214,7 @@ function define({
     out += spaces(depth) + ' * '
     if (abstract) out += '`abstract `'
     if (isStatic) out += '`static `'
-    if (item.type === 'Function' && !item.optional) {
+    if (callable && !item.optional) {
       if (sigs[0]!.type === 'constructor') out += '`new `'
       out += '**`' + name + '`**`' + fnType(sigs[0]!) + '`'
     } else {
