@@ -207,6 +207,7 @@
     "prosemirror-virtual-cursor": "^0.4.2",
     "remark-math": "^6.0.0",
     "unist-util-visit": "^5.0.0",
-    "vue": "^3.5.20"
+    "vue": "^3.5.20",
+    "yaml": "^2.9.1"
   }
 }

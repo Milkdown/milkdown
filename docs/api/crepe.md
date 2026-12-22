@@ -306,6 +306,34 @@ const defaultLocale = {
   'mdx.esm': 'import / export',
   'mdx.expression': 'Expression',
   'mdx.invalid': 'Invalid MDX',
+
+  // The table of the properties of a frontmatter, and its source view.
+  'frontmatter.source': 'Source',
+  'frontmatter.empty': 'No properties',
+  'frontmatter.invalidNumber': 'Enter a number.',
+  'frontmatter.invalidDate': 'Enter a complete date.',
+  'frontmatter.addItem': 'Add item',
+  // `{item}` is the text of the item.
+  'frontmatter.removeItem': 'Remove {item}',
+  // `{index}` is the number of the item, from 1.
+  'frontmatter.listItem': 'Item {index}',
+  // A field that has text that is not written, of a value that changed
+  // elsewhere to another type.
+  'frontmatter.changed':
+    'This value changed elsewhere. Press Enter to keep your text, or Escape to see the new value.',
+  // Why the source shows instead of the table.
+  'frontmatter.reason.syntax': 'The YAML has an error.',
+  'frontmatter.reason.duplicate': 'A key is in the YAML more than once.',
+  'frontmatter.reason.documents': 'The YAML has more than one document.',
+  'frontmatter.reason.root': 'The YAML is not a map of keys and values.',
+  'frontmatter.reason.key': 'A key is not plain text.',
+  'frontmatter.reason.nested': 'A value has keys of its own.',
+  'frontmatter.reason.sequence': 'A list has lists or maps in it.',
+  'frontmatter.reason.anchor': 'The YAML has an anchor.',
+  'frontmatter.reason.alias': 'The YAML has an alias.',
+  'frontmatter.reason.tag': 'The YAML has a tag.',
+  'frontmatter.reason.value': 'A value cannot show in the table.',
+  'frontmatter.reason.write': 'A change could not be written exactly.',
 }
 ```
 
@@ -1304,30 +1332,78 @@ interface FrontmatterFeatureConfig {
   // The formats that the editor reads. The first one is the format of a
   // new frontmatter. Default: ['yaml']
   formats?: Array<'yaml' | 'toml'>
-  // The label above the editor of the frontmatter.
+  // The label above the frontmatter, and the name of its table.
   // Default: the 'block.frontmatter' text of the locale, 'Frontmatter'
   label?: string
+  // The view that a YAML frontmatter shows first: 'properties' (a table)
+  // or 'source'. Default: 'properties'
+  defaultView?: 'properties' | 'source'
 }
 
 const crepe = new Crepe({
   featureConfigs: {
     [Crepe.Feature.Frontmatter]: {
       formats: ['yaml', 'toml'],
+      defaultView: 'source',
     },
   },
 })
 ```
 
-The frontmatter is a block at the start of the document. The editor keeps its text as it is and does not parse it. Read it with `getFrontmatter` and change it with `setFrontmatterCommand`, both from `@milkdown/kit/plugin/frontmatter`.
+The frontmatter is a block at the start of the document. The document keeps its text as it is. Read it with `getFrontmatter` and change it with `setFrontmatterCommand`, both from `@milkdown/kit/plugin/frontmatter`.
 
 - To add one, type `---` in the first paragraph of a document that has no frontmatter, or use the "Frontmatter" item of the slash menu. The item is not there when the document has a frontmatter. It is one step of the history, and it removes the empty block of the slash.
-- When the CodeMirror feature is on, which it is by default, the frontmatter is edited in CodeMirror, with the extensions and the theme of the code blocks. It is highlighted with the language of its format from the `languages` of the CodeMirror feature, such as YAML. A label above it says what it is, and shows the format when it is not YAML. When the CodeMirror feature is off, the frontmatter is a text block.
-- The keys work as in a code block. The arrow keys move the caret in and out. `Backspace` at the start of the first block of the body moves the caret to the end of the frontmatter, and in an empty frontmatter it removes it. Right after you type `---`, `Backspace` gives the `---` back.
 - The frontmatter has no block handle: it cannot move.
+
+##### The table and the source
+
+A YAML frontmatter has two views. The **table** shows one row for each property: an icon of its type, its key and a field for its value. The **source** shows the text. The button at the right of the header switches between them. The editor keeps the view of each frontmatter while it is open; the view is not in the document. A TOML frontmatter has only the source, and no button.
+
+The table shows these types:
+
+| Type     | YAML                                                 | Field                                                 |
+| -------- | ---------------------------------------------------- | ----------------------------------------------------- |
+| Text     | a string, `null` or an empty value, a block scalar   | a text box. `Shift-Enter` makes a line                |
+| Number   | an integer or a float                                | a number field                                        |
+| Checkbox | `true` or `false`                                    | a checkbox                                            |
+| Date     | a plain `2026-01-15`                                 | a date field                                          |
+| Datetime | a plain `2026-01-15T09:30`. With a time zone, a text | a date and time field                                 |
+| List     | a list of strings, numbers, booleans or nulls        | an item for each value, a remove button, an add field |
+
+The table cannot show some YAML. Then the frontmatter shows the source, and the header tells why: an error in the YAML, a key that is there more than once, more than one document, a root that is not a map, a key that is not text, a value that is a map, a list with lists or maps in it, an anchor, an alias, a tag, or a value that has no field, such as `.inf` or an item of a list with lines. The button is disabled until the text can show as a table again. When it can, the table shows again, but not while the source has the focus: the view does not change under your caret. It changes when the focus leaves the source, or at once for a change from elsewhere, such as `setMarkdown`, an undo or a collaborator. A source that you chose with the button stays. An empty frontmatter is an empty table.
+
+In this version, the table changes the values of the properties that are there. To add, remove or rename a property, use the source.
+
+- A text field, a number field and a date field write on `Enter` and when they lose the focus. `Escape` drops what you typed. A checkbox, and the add and remove of an item, write at once. An item with no text is removed.
+- A value that does not fit its type, such as a date that is not complete, shows an error and is not written.
+- Each change is one step of the history. `Mod-z` and `Mod-Shift-z` in the table undo and redo the changes of the editor, unless the field has text that is not written yet: then they undo the typing in the field.
+- A field writes the type that it shows. When you make a number, a date or a datetime field empty, the value is `null`, and the field keeps its type and the focus until the editor is closed: a new value in it is written with that type.
+- A change of the text from elsewhere, such as an undo or a collaborator, shows in the table at once. A field that you edit keeps the focus and what you typed. When the value changed to another type, the field says so: `Enter` writes your text with the type of the field, and `Escape` shows the new value.
+- Text that is not written yet is not lost when the views are drawn again, such as after `setLocale`: it is written once, after that.
+- In a read-only editor, the fields are disabled, and keep text that is not written yet. It is written when the editor is editable again. The button still shows the source.
+
+A change in the table changes only the bytes of that value. The key, the spaces, the comments, the other values and the end of the lines stay as they are. The editor reads the YAML again after each change, and writes nothing if the result is not the change that you made. In that case it shows the source, with the reason.
+
+- A text reads back as exactly what you typed. It keeps its quotes, or its block style (`|` or `>`) when the new text fits it. A text that YAML reads as another type, such as `true`, `1.0`, `2026-01-15` or `yes`, gets quotes. A text with one line break at its end gets double quotes, as `"text\n"`. New quotes are the ones that the frontmatter uses most, else double quotes. The comment of a block header stays after a value with quotes.
+- A number is written in a form that YAML 1.1 readers also read as a number. An integer is in decimal, with no `+` and no leading zero, also when it was hexadecimal or octal. Integers of any size stay exact. A float is in decimal, as `1000` for `1e3` and `0.5` for `.5`, or with a `.` and a signed exponent when it is very large or very small, as `1.0e+21`.
+- A datetime keeps its separator, and its seconds when it has them.
+- An empty number, date or datetime is written as `null`. An empty text is written as `""`.
+- A new item of a list is written in the style of the list, a flow `[a, b]` or a block of `-` lines. An item keeps its type: an item that was a number stays a number if the new text is one. When the last item of a block list goes, the list becomes `[]` after the key, and the comments stay.
+
+The table reads YAML 1.2, as most tools do today. A YAML 1.1 reader, such as Psych in Jekyll, reads some values in another way. In the table, `yes`, `no`, `on` and `off` are text, `010` is the number 10 (not 8), `12:30` is text (not 750), and a datetime with no seconds, such as `2026-01-15 10:30`, is a datetime that YAML 1.1 reads as text. When you edit such a text in the table, it is written in quotes, so that all readers read it as text.
+
+The source is edited in CodeMirror when the CodeMirror feature is on, which it is by default, with the extensions and the theme of the code blocks. It is highlighted with the language of its format from the `languages` of the CodeMirror feature, such as YAML. The header shows the format when it is not YAML. When the CodeMirror feature is off, the source is a text block.
+
+The keys work as in a code block. The arrow keys move the caret in and out: `ArrowUp` at the start of the body goes to the last row of the table, and `ArrowDown` or `Tab` from the last row go back to the body. `ArrowUp` and `ArrowDown` move between the rows, except in a number or date field, and in a text with lines when the caret is not on its first or last line. `Backspace` at the start of the first block of the body moves the caret to the last row of the table, or to the end of the source. In an empty source it removes the frontmatter. Right after you type `---`, `Backspace` gives the `---` back.
+
+The table reads the YAML with the [`yaml`](https://eemeli.org/yaml/) package. Only this feature imports it, so a `CrepeBuilder` without the feature does not bundle it. It adds about 30 KB to a bundle, minified and gzipped.
+
+##### With the other features
+
 - When the caret is in the frontmatter, the items of the top bar are disabled, and the heading selector shows "Frontmatter". The toolbar and the slash menu do not show there.
 - A document with a frontmatter and an empty body is empty for the placeholder in `doc` mode.
 
-With `CrepeBuilder`, add the feature with `frontmatter` from `@milkdown/crepe/feature/frontmatter`, and its styles with `@milkdown/crepe/theme/common/frontmatter.css`. Add the CodeMirror feature too to get the code editor.
+With `CrepeBuilder`, add the feature with `frontmatter` from `@milkdown/crepe/feature/frontmatter`, and its styles with `@milkdown/crepe/theme/common/frontmatter.css`. Add the CodeMirror feature too to edit the source in CodeMirror.
 
 #### AI Feature
 

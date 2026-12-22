@@ -496,6 +496,32 @@ I'm just a poor boy, I need no sympathy, because I'm easy come, easy go, little 
 
 `
 
+/// A document whose frontmatter has a value of each type of the table of
+/// properties, and comments that a change of the table keeps.
+export const frontmatterContent = `---
+# Shown in the header of the page.
+title: Properties of a frontmatter
+author: 'Milkdown'   # the team
+date: 2026-01-15
+updated: 2026-01-20T09:30:00
+draft: false
+rating: 4.5
+tags: [editor, markdown, yaml]
+aliases:
+  - Frontmatter demo
+  - Metadata
+summary: |
+  A text with
+  two lines.
+---
+
+# Frontmatter
+
+The block above is the frontmatter of the document, shown as a table of properties. Change a value: only the bytes of that value change in the markdown below, and the comments stay.
+
+Use the button at the right of its header to show the YAML source.
+`
+
 export const wikiContent = `
 # Pink Floyd
 
