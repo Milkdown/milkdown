@@ -49,7 +49,9 @@
     "remark-frontmatter": "^5.0.0"
   },
   "devDependencies": {
+    "@milkdown/plugin-clipboard": "workspace:*",
     "@milkdown/plugin-mdx": "workspace:*",
-    "@milkdown/plugin-trailing": "workspace:*"
+    "@milkdown/plugin-trailing": "workspace:*",
+    "@milkdown/preset-gfm": "workspace:*"
   }
 }

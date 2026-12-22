@@ -1,8 +1,12 @@
 import type { Ctx } from '@milkdown/ctx'
+import type { InputRule } from '@milkdown/prose/inputrules'
 
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { getMarkdown } from '@milkdown/utils'
+import { history, redo, undo } from '@milkdown/prose/history'
+import { TextSelection } from '@milkdown/prose/state'
+import { $prose, getMarkdown } from '@milkdown/utils'
+import { vi } from 'vitest'
 
 import { frontmatter } from '..'
 
@@ -55,3 +59,89 @@ export function load(markdown: string, options?: Options) {
     options
   )
 }
+
+/// The history of ProseMirror, as a plugin of the editor.
+export const historyPlugin = $prose(() => history())
+
+/// Take back the last change.
+export const undoIn = (editor: Editor) => {
+  const view = viewOf(editor)
+  return undo(view.state, view.dispatch)
+}
+
+/// Do the last change again.
+export const redoIn = (editor: Editor) => {
+  const view = viewOf(editor)
+  return redo(view.state, view.dispatch)
+}
+
+/// The selection of the editor, in the notation of `Selection.toJSON`.
+export const selectionOf = (editor: Editor) =>
+  viewOf(editor).state.selection.toJSON()
+
+/// Put a text selection from `from` to `to`, or a cursor at `from`.
+export function select(editor: Editor, from: number, to = from) {
+  const view = viewOf(editor)
+  const { doc } = view.state
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, from, to)))
+}
+
+/// Type `text` one character at a time, the way the view gets it from
+/// the browser: the input rules see each character first.
+export function type(editor: Editor, text: string) {
+  const view = viewOf(editor)
+  for (const char of text) {
+    const { from, to } = view.state.selection
+    const insert = () => view.state.tr.insertText(char, from, to)
+    const handled = view.someProp('handleTextInput', (f) =>
+      f(view, from, to, char, insert)
+    )
+    if (!handled) view.dispatch(insert())
+  }
+}
+
+/// Press `key` as the keymaps get it. It returns whether a handler took
+/// the key.
+export function press(editor: Editor, key: string, init?: KeyboardEventInit) {
+  const view = viewOf(editor)
+  const event = new KeyboardEvent('keydown', { key, ...init })
+  return Boolean(view.someProp('handleKeyDown', (f) => f(view, event)))
+}
+
+function dataTransfer(data: Record<string, string>) {
+  return { getData: (type: string) => data[type] ?? '', files: [] }
+}
+
+/// Paste `data`, a map of MIME types to text, with a paste event on the
+/// editor. ProseMirror reads it, calls `transformPasted` and the
+/// `handlePaste` props, and pastes it as without the clipboard plugin.
+export function paste(editor: Editor, data: Record<string, string>) {
+  const view = viewOf(editor)
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: dataTransfer(data) })
+  view.dom.dispatchEvent(event)
+}
+
+/// Drop `data` at `pos` with a drop event on the editor. JSDOM has no
+/// layout, so the view gets `pos` as the place of the mouse.
+export function drop(
+  editor: Editor,
+  data: Record<string, string>,
+  pos: number
+) {
+  const view = viewOf(editor)
+  const spy = vi
+    .spyOn(view, 'posAtCoords')
+    .mockReturnValue({ pos, inside: -1, affinity: 0 })
+  try {
+    const event = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer(data) })
+    view.dom.dispatchEvent(event)
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+/// The text of the pattern of an input rule.
+export const patternOf = (rule: InputRule) =>
+  (rule as unknown as { match: RegExp }).match.source

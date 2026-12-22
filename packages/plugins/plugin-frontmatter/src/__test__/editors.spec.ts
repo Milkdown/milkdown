@@ -1,11 +1,19 @@
 import type { Ctx } from '@milkdown/ctx'
+import type { InputRule } from '@milkdown/prose/inputrules'
 
-import { defaultValueCtx, Editor, schemaCtx } from '@milkdown/core'
+import {
+  defaultValueCtx,
+  Editor,
+  editorStateOptionsCtx,
+  inputRulesCtx,
+  schemaCtx,
+} from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
+import { TextSelection } from '@milkdown/prose/state'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { frontmatter, remarkFrontmatterPlugin } from '..'
-import { docOf, markdownOf } from './test-utils'
+import { docOf, markdownOf, patternOf, type, viewOf } from './test-utils'
 
 const markdown = '---\na: 1\n---\n\n+++\nb = 2\n+++\n'
 
@@ -80,5 +88,61 @@ describe('two editors on one page', () => {
     expect(editor.ctx.get(schemaCtx).topNodeType.spec.content).toBe(
       'frontmatter? block+'
     )
+  })
+})
+
+describe('the editing plugins', () => {
+  it('leave no trace when they are removed', async () => {
+    const editor = await create([commonmark, frontmatter])
+    // The keys of the ProseMirror plugins of the package.
+    const keysOf = (editor: Editor) =>
+      viewOf(editor)
+        .state.plugins.map(
+          (plugin) => (plugin as unknown as { key: string }).key
+        )
+        .filter((key) => key.includes('FRONTMATTER'))
+    expect(keysOf(editor)).toHaveLength(2)
+    const ruleCount = (rules: InputRule[]) =>
+      rules.filter((rule) => patternOf(rule) === '^(?:---)$').length
+    expect(ruleCount(editor.ctx.get(inputRulesCtx))).toBe(1)
+    // A document that starts with a frontmatter gets a first selection
+    // in the body.
+    const withMatter = viewOf(editor).state.doc
+    expect(withMatter.firstChild?.type.name).toBe('frontmatter')
+    const optionsFor = () =>
+      editor.ctx.get(editorStateOptionsCtx)({
+        schema: withMatter.type.schema,
+        doc: withMatter,
+      })
+    expect(optionsFor().selection?.from).toBe(7)
+
+    await editor.remove(frontmatter)
+    await editor.create()
+    expect(ruleCount(editor.ctx.get(inputRulesCtx))).toBe(0)
+    // `---` at the start makes a thematic break again.
+    const view = viewOf(editor)
+    const tr = view.state.tr.delete(0, view.state.doc.content.size)
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, 1)))
+    expect(docOf(editor)).toBe('doc(paragraph)')
+    type(editor, '---')
+    expect(docOf(editor)).toBe('doc(hr)')
+
+    // No state option of the plugin is left.
+    expect(optionsFor().selection).toBeUndefined()
+    // No ProseMirror plugin of the package is left.
+    expect(keysOf(editor)).toEqual([])
+  })
+
+  it('run only in the editor that uses them', async () => {
+    const plain = await create([commonmark], (ctx) =>
+      ctx.set(defaultValueCtx, '')
+    )
+    const withMatter = await create([commonmark, frontmatter], (ctx) =>
+      ctx.set(defaultValueCtx, '')
+    )
+    type(plain, '---')
+    type(withMatter, '---')
+    expect(docOf(plain)).toBe('doc(hr)')
+    expect(docOf(withMatter)).toBe('doc(frontmatter, paragraph)')
   })
 })

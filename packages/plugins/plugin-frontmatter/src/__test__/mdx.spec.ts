@@ -4,7 +4,19 @@ import { commonmark } from '@milkdown/preset-commonmark'
 import { describe, expect, it } from 'vitest'
 
 import { frontmatter, remarkFrontmatterPlugin } from '..'
-import { docOf, load, markdownOf, viewOf, withEditor } from './test-utils'
+import {
+  docOf,
+  load,
+  markdownOf,
+  press,
+  select,
+  selectionOf,
+  type,
+  viewOf,
+  withEditor,
+} from './test-utils'
+
+const cursor = (pos: number) => ({ type: 'text', anchor: pos, head: pos })
 
 describe.each([
   ['mdx before frontmatter', [commonmark, mdx, frontmatter]],
@@ -136,5 +148,43 @@ describe.each([
       doc: 'doc(frontmatter("x: 1"), mdx_invalid("a <br> b"), code_block("foo: 1"), paragraph("c"))',
       markdown: '---\nx: 1\n---\n\na <br> b\n\n```yaml\nfoo: 1\n```\n\nc\n',
     })
+  })
+
+  it('works with the caret and select plugins of MDX', async () => {
+    await withEditor(
+      '---\na: 1\n---\n\n<Kbd>x</Kbd> body\n',
+      (editor) => {
+        // The first selection is at the start of the body.
+        expect(selectionOf(editor)).toEqual(cursor(7))
+        // Backspace there moves the cursor into the frontmatter.
+        expect(press(editor, 'Backspace')).toBe(true)
+        expect(selectionOf(editor)).toEqual(cursor(5))
+        // The arrow keys stay with the caret plugin of MDX.
+        select(editor, 9)
+        press(editor, 'ArrowLeft')
+        expect(docOf(editor)).toBe(
+          'doc(frontmatter("a: 1"), paragraph(mdx_jsx_text("x"), " body"))'
+        )
+        // A delete across the end of the frontmatter keeps the JSX.
+        select(editor, 3, 11)
+        press(editor, 'Backspace')
+        expect(docOf(editor)).toBe('doc(frontmatter("a:"), paragraph("body"))')
+        expect(markdownOf(editor)).toBe('---\na:\n---\n\nbody\n')
+      },
+      options
+    )
+  })
+
+  it('makes a frontmatter from --- with MDX', async () => {
+    await withEditor(
+      '',
+      (editor) => {
+        type(editor, '---')
+        expect(docOf(editor)).toBe('doc(frontmatter, paragraph)')
+        type(editor, 'a: <b>')
+        expect(markdownOf(editor)).toBe('---\na: <b>\n---\n')
+      },
+      options
+    )
   })
 })

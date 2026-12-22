@@ -24,6 +24,11 @@ function fenceOf(matter: Matter, side: 'open' | 'close'): string {
     : pick(matter.fence as Info | string)
 }
 
+/// The text of the opening fence of `matter`, such as `---` for YAML.
+export function openingFenceOf(matter: Matter): string {
+  return fenceOf(matter, 'open')
+}
+
 const LINE_ENDING = /\r\n|\r|\n/
 const SPACES = /^[ \t]*$/
 // The parser cannot match these characters in a fence. It changes a
