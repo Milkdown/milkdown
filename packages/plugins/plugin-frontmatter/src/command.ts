@@ -101,6 +101,8 @@ export interface SetFrontmatterPayload {
 ///     early.
 ///   - The text ends with a CR, or has a U+0000.
 ///
+///   `findFrontmatterIssues` finds these parts of a text.
+///
 /// When the frontmatter has the same text and format already, the
 /// command dispatches nothing and returns `true`. The document is then
 /// as the payload asks. This is also true for a text that the checks

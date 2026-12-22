@@ -388,6 +388,14 @@ const defaultLocale = {
   'frontmatter.reason.tag': 'The YAML has a tag.',
   'frontmatter.reason.value': 'A value cannot show in the table.',
   'frontmatter.reason.write': 'A change could not be written exactly.',
+  // A part of the source that the editor cannot keep when it writes the
+  // document. The source marks a line that ends the frontmatter.
+  'frontmatter.issue.fence':
+    'A marked line ends the frontmatter. The text after it becomes part of the document.',
+  'frontmatter.issue.cr':
+    'The text ends with a lone carriage return. It is lost when the document is written.',
+  'frontmatter.issue.nul':
+    'The text has a U+0000 character. It changes to U+FFFD when the document is written.',
 }
 ```
 
@@ -1483,6 +1491,17 @@ The changes of whole properties follow these rules:
 The table reads YAML 1.2, as most tools do today. A YAML 1.1 reader, such as Psych in Jekyll, reads some values in another way. In the table, `yes`, `no`, `on` and `off` are text, `010` is the number 10 (not 8), `12:30` is text (not 750), and a datetime with no seconds, such as `2026-01-15 10:30`, is a datetime that YAML 1.1 reads as text. When you edit such a text in the table, it is written in quotes, so that all readers read it as text.
 
 The source is edited in CodeMirror when the CodeMirror feature is on, which it is by default, with the extensions and the theme of the code blocks. It is highlighted with the language of its format from the `languages` of the CodeMirror feature, such as YAML. The header shows the format when it is not YAML. When the CodeMirror feature is off, the source is a text block.
+
+##### A line that ends the frontmatter
+
+The markdown has no escape for the text of a frontmatter. A line of the source that is the closing fence of its format, such as `---` for YAML or `+++` for TOML, with only spaces or tabs after it, ends the frontmatter when the document is read again. The text after that line becomes part of the body. So when you type or paste such a line in the source, the source marks it: the line has a red wavy underline and a red background, and in CodeMirror its number is red. The header shows a warning: "A marked line ends the frontmatter. The text after it becomes part of the document." The editor does not stop you, and does not change the text: remove the line, or add a character to it, such as `----`.
+
+The header also warns about the two other parts of a text that the editor cannot keep: a lone carriage return at the end of the text, which is lost, and a U+0000 character, which becomes U+FFFD. The check is the one of `setFrontmatterCommand`: `findFrontmatterIssues` of `@milkdown/kit/plugin/frontmatter`. The table and the commands never write such a text.
+
+- The warning and the marks change while you type, also in a read-only editor and after a change from elsewhere. They change no text and add no step to the history. When the warning makes the table go while it has the focus, such as after an undo in the table or a change from a collaborator, the focus goes to the source as for a reason: that moves the selection of the editor, and changes nothing else.
+- The table cannot write such a text, so a YAML frontmatter with a warning shows the source, as for a reason, and the button is disabled. The warning takes the place of the reason: a `---` line in YAML also makes a YAML of more than one document, and the header does not say that too. When the text is correct again, the reason shows if there is one, and the table shows again when it can, by the rules above.
+- The warning is a status (`role="status"`), so a screen reader says it. In CodeMirror, it also describes the text box of the source (`aria-describedby`).
+- In the text block that shows the source without the CodeMirror feature, the marks do not change during a composition of an input method: they move with the text. When the composition ends, the marks show the text again.
 
 The keys work as in a code block. The arrow keys move the caret in and out: `ArrowUp` at the start of the body goes to the last row of the table, and `ArrowDown` from the last row or `Tab` from the "Add property" button go back to the body. `Tab` goes through the handle, the type, the key, the value and the remove button of each row. `ArrowUp` and `ArrowDown` move between the rows, except in a number or date field, and in a text with lines when the caret is not on its first or last line. `Backspace` at the start of the first block of the body moves the caret to the last row of the table, or to the end of the source. In an empty source it removes the frontmatter. Right after you type `---`, `Backspace` gives the `---` back.
 

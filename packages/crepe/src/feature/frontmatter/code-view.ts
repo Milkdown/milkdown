@@ -4,8 +4,19 @@ import type { KeyBinding } from '@codemirror/view'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
-import { Compartment, StateEffect } from '@codemirror/state'
-import { EditorView as CodeMirror } from '@codemirror/view'
+import {
+  Compartment,
+  EditorState,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+} from '@codemirror/state'
+import {
+  EditorView as CodeMirror,
+  Decoration,
+  GutterMarker,
+  gutterLineClass,
+} from '@codemirror/view'
 import {
   CodeMirrorNodeView,
   type CodeMirrorExtensionsWatcher,
@@ -23,7 +34,21 @@ export interface FrontmatterCodeViewOptions {
   /// The label of the frontmatter. It is the accessible name of the text
   /// box, with the format when it is not YAML.
   label: string
+  /// The offsets in a text of the lines that end the frontmatter early.
+  /// See `findFrontmatterIssues`.
+  fenceOffsets: (format: string, text: string) => number[]
+  /// The id of the element that describes the text box, such as the
+  /// warning of the header.
+  describedBy?: string
 }
+
+// The mark of a line that ends the frontmatter, in the gutters.
+class FenceGutterMarker extends GutterMarker {
+  override elementClass = 'frontmatter-fence-gutter'
+}
+
+const fenceGutterMarker = new FenceGutterMarker()
+const fenceLineDecoration = Decoration.line({ class: 'frontmatter-fence-line' })
 
 // The format that the name does not tell. It is the usual one.
 const DEFAULT_FORMAT = 'yaml'
@@ -37,8 +62,12 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
     format: string
   ) => Promise<LanguageSupport | null>
   private readonly label: string
+  private readonly fenceOffsets: (format: string, text: string) => number[]
+  private readonly describedBy: string | undefined
   // The accessible name of the text box of CodeMirror.
   private readonly nameConf = new Compartment()
+  // The marks of the lines that end the frontmatter, for the format.
+  private readonly fenceConf = new Compartment()
   private format: string
 
   constructor(
@@ -47,9 +76,21 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
     getPos: () => number | undefined,
     options: FrontmatterCodeViewOptions
   ) {
-    super(node, view, getPos, options.extensions, options.watchExtensions)
+    // The changes of CodeMirror go into the node by their offsets. With
+    // only `\n` as a line break, a `\r` is a character of its line, and
+    // the offsets are the ones of the text of the node.
+    // The extensions that a watcher gives later need it too.
+    const raw = (extensions: Extension[]) => [
+      EditorState.lineSeparator.of('\n'),
+      ...extensions,
+    ]
+    super(node, view, getPos, raw(options.extensions), (onChange) =>
+      options.watchExtensions((extensions) => onChange(raw(extensions)))
+    )
     this.loadLanguage = options.loadLanguage
     this.label = options.label
+    this.fenceOffsets = options.fenceOffsets
+    this.describedBy = options.describedBy
     this.format = String(node.attrs.format)
     // Only the text box of CodeMirror has the name, in `afterInit`. The
     // label of the header is for the eyes only.
@@ -73,14 +114,51 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
   }
 
   private nameExtension() {
-    return CodeMirror.contentAttributes.of({ 'aria-label': this.name })
+    const attributes: Record<string, string> = { 'aria-label': this.name }
+    if (this.describedBy) attributes['aria-describedby'] = this.describedBy
+    return CodeMirror.contentAttributes.of(attributes)
+  }
+
+  // Mark each line that ends the frontmatter: the line, and its number
+  // in the gutter. The marks come from the text of CodeMirror, so they
+  // follow each change at once. They change nothing in the text.
+  private fenceExtension() {
+    const { format, fenceOffsets } = this
+    const marks = (state: EditorState) => {
+      const lines = new RangeSetBuilder<Decoration>()
+      const gutter = new RangeSetBuilder<GutterMarker>()
+      const { doc } = state
+      // The text of CodeMirror can break its lines at other line endings
+      // than the check, such as with `EditorState.lineSeparator`. So the
+      // mark goes on the line of CodeMirror that has the fence. The
+      // offsets are in the text, so they are always in the document.
+      let last = -1
+      for (const offset of fenceOffsets(format, doc.toString())) {
+        if (offset > doc.length) continue
+        const { from } = doc.lineAt(offset)
+        if (from <= last) continue
+        last = from
+        lines.add(from, from, fenceLineDecoration)
+        gutter.add(from, from, fenceGutterMarker)
+      }
+      return { lines: lines.finish(), gutter: gutter.finish() }
+    }
+    return StateField.define({
+      create: marks,
+      update: (value, tr) => (tr.docChanged ? marks(tr.state) : value),
+      provide: (field) => [
+        CodeMirror.decorations.from(field, (value) => value.lines),
+        gutterLineClass.from(field, (value) => value.gutter),
+      ],
+    })
   }
 
   protected override afterInit() {
     this.cm.dispatch({
-      effects: StateEffect.appendConfig.of(
-        this.nameConf.of(this.nameExtension())
-      ),
+      effects: StateEffect.appendConfig.of([
+        this.nameConf.of(this.nameExtension()),
+        this.fenceConf.of(this.fenceExtension()),
+      ]),
     })
     this.applyLanguage()
   }
@@ -108,6 +186,7 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
       effects: [
         this.languageConf.reconfigure([]),
         this.nameConf.reconfigure(this.nameExtension()),
+        this.fenceConf.reconfigure(this.fenceExtension()),
       ],
     })
     this.applyLanguage()
