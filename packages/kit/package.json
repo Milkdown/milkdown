@@ -60,6 +60,7 @@
     "./plugin/diff": "./src/plugin/diff.ts",
     "./plugin/streaming": "./src/plugin/streaming.ts",
     "./plugin/mdx": "./src/plugin/mdx.ts",
+    "./plugin/frontmatter": "./src/plugin/frontmatter.ts",
     "./component": "./src/component/index.ts",
     "./component/code-block": "./src/component/code-block.ts",
     "./component/image-block": "./src/component/image-block.ts",
@@ -199,6 +200,9 @@
         ],
         "plugin/mdx": [
           "lib/plugin/mdx.d.ts"
+        ],
+        "plugin/frontmatter": [
+          "lib/plugin/frontmatter.d.ts"
         ],
         "component/diff": [
           "lib/component/diff.d.ts"
@@ -349,6 +353,10 @@
         "types": "./lib/plugin/mdx.d.ts",
         "import": "./lib/plugin/mdx.js"
       },
+      "./plugin/frontmatter": {
+        "types": "./lib/plugin/frontmatter.d.ts",
+        "import": "./lib/plugin/frontmatter.js"
+      },
       "./component": {
         "types": "./lib/component/index.d.ts",
         "import": "./lib/component/index.js"
@@ -395,6 +403,7 @@
     "@milkdown/plugin-clipboard": "workspace:*",
     "@milkdown/plugin-cursor": "workspace:*",
     "@milkdown/plugin-diff": "workspace:*",
+    "@milkdown/plugin-frontmatter": "workspace:*",
     "@milkdown/plugin-history": "workspace:*",
     "@milkdown/plugin-indent": "workspace:*",
     "@milkdown/plugin-listener": "workspace:*",

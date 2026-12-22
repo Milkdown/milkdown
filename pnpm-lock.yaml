@@ -661,6 +661,9 @@ importers:
       '@milkdown/plugin-diff':
         specifier: workspace:*
         version: link:../plugins/plugin-diff
+      '@milkdown/plugin-frontmatter':
+        specifier: workspace:*
+        version: link:../plugins/plugin-frontmatter
       '@milkdown/plugin-history':
         specifier: workspace:*
         version: link:../plugins/plugin-history
