@@ -34,6 +34,7 @@ import {
   sinkListItemCommand,
   splitListItemCommand,
   turnIntoTextCommand,
+  updateCodeBlockLanguageCommand,
   updateImageCommand,
   wrapInBlockquoteCommand,
   wrapInBulletListCommand,
@@ -48,6 +49,7 @@ export const commands: MilkdownPlugin[] = [
   wrapInHeadingCommand,
   downgradeHeadingCommand,
   createCodeBlockCommand,
+  updateCodeBlockLanguageCommand,
   insertHardbreakCommand,
   insertHrCommand,
 
