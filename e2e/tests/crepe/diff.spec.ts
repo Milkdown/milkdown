@@ -500,3 +500,31 @@ test.describe('regression: trailing empty paragraph', () => {
     expect(markdown).toContain('Text. UNLOCKED')
   })
 })
+
+test.describe('regression: a review started again with a new document', () => {
+  test('shows and accepts the new text of a change at the same place', async ({
+    page,
+  }) => {
+    await applyDiff(page, '# Title', '# Title\n\nDraft line.')
+    // A new version of the same change while the review is open, as when
+    // an AI rewrites a draft it already proposed.
+    await page.evaluate(
+      (md: string) => window.__applyDiff__(md),
+      '# Title\n\nThe full section, longer than the draft line.'
+    )
+    await waitNextFrame(page)
+
+    const editor = page.locator('.editor')
+    const added = editor.locator('.milkdown-diff-added')
+    await expect(added).toContainText('The full section')
+    await expect(added).not.toContainText('Draft line')
+
+    await editor.locator('.milkdown-diff-accept').first().click()
+    await waitNextFrame(page)
+
+    await expect(editor.locator('.milkdown-diff-accept')).toHaveCount(0)
+    const markdown = await getMarkdown(page)
+    expect(markdown).toContain('The full section, longer than the draft line.')
+    expect(markdown).not.toContain('Draft line')
+  })
+})
