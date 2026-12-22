@@ -1,9 +1,11 @@
 import { imageBlockConfig } from '@milkdown/kit/component/image-block'
 import { editorViewCtx, schemaCtx } from '@milkdown/kit/core'
 import { defaultUploader, uploadConfig } from '@milkdown/kit/plugin/upload'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { createCrepe } from '../../__test__/create-crepe'
 import { Crepe } from '../../core'
+import { CrepeFeature } from '../index'
 
 describe('image block Markdown', () => {
   it.each(['A red barn', '', '2024', '1e+21', '1.00'])(
@@ -85,5 +87,73 @@ describe('image block Markdown', () => {
     } finally {
       await reopened.destroy()
     }
+  })
+})
+
+describe('pasting an image file', () => {
+  // jsdom has no ClipboardEvent and no DragEvent, and the upload plugin
+  // checks for both.
+  class TestClipboardEvent extends Event {
+    clipboardData: DataTransfer | null = null
+  }
+  globalThis.ClipboardEvent ??=
+    TestClipboardEvent as unknown as typeof ClipboardEvent
+  globalThis.DragEvent ??= class extends Event {} as unknown as typeof DragEvent
+
+  // Paste an image file and give back whether a plugin took the paste.
+  function pasteImage(crepe: Crepe) {
+    const file = new File(['image'], 'photo.png', { type: 'image/png' })
+    const files = { length: 1, item: () => file } as unknown as FileList
+    const event = new ClipboardEvent('paste')
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files, getData: () => '' },
+    })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    return Boolean(
+      view.someProp('handlePaste', (handle) =>
+        handle(view, event, view.state.doc.slice(0, 0))
+      )
+    )
+  }
+
+  it('uploads the file into an image block', async () => {
+    const crepe = createCrepe()
+    crepe.editor.config((ctx) => {
+      ctx.update(imageBlockConfig.key, (config) => ({
+        ...config,
+        onUpload: async () => 'a.png',
+      }))
+    })
+    await crepe.create()
+
+    expect(pasteImage(crepe)).toBe(true)
+    await vi.waitFor(() => {
+      expect(crepe.getMarkdown()).toContain('](a.png)')
+    })
+  })
+
+  it('leaves the file to the editor without the ImageBlock feature', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.ImageBlock]: false },
+    })
+    await crepe.create()
+    const before = crepe.getMarkdown()
+
+    expect(pasteImage(crepe)).toBe(false)
+    expect(crepe.getMarkdown()).toBe(before)
+    expect(crepe.getMarkdown()).not.toContain('blob:')
+  })
+
+  it('keeps the upload config without the ImageBlock feature', async () => {
+    const crepe = createCrepe({
+      features: { [CrepeFeature.ImageBlock]: false },
+    })
+    crepe.editor.config((ctx) => {
+      ctx.update(uploadConfig.key, (config) => ({
+        ...config,
+        uploader: async () => [],
+      }))
+    })
+    await expect(crepe.create()).resolves.toBeDefined()
   })
 })

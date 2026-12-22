@@ -6,6 +6,7 @@ import {
   imageInlineComponent,
   inlineImageConfig,
 } from '@milkdown/kit/component/image-inline'
+import { uploadPlugin } from '@milkdown/kit/plugin/upload'
 
 import type { CrepeLocale } from '../../core/locale'
 import type { DefineFeature } from '../shared'
@@ -104,6 +105,9 @@ export const imageBlock: DefineFeature<ImageBlockFeatureConfig> = (
     })
     .use(imageBlockComponent)
     .use(imageInlineComponent)
+    // It takes over a pasted or dropped image file. See the upload config
+    // of the builder.
+    .use(uploadPlugin)
 }
 
 imageBlock.requires = ['Image']

@@ -22,7 +22,7 @@ import {
   type ListenerManager,
 } from '@milkdown/kit/plugin/listener'
 import { trailing } from '@milkdown/kit/plugin/trailing'
-import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
+import { uploadConfig } from '@milkdown/kit/plugin/upload'
 import {
   commonmark,
   listItemKeymap,
@@ -346,21 +346,19 @@ export class CrepeBuilder {
             },
           }))
         }
+        // Only the ImageBlock feature uses the upload plugin, which takes
+        // over a pasted or dropped file. Without the feature, a file is
+        // left to the editor. The config is always there, so that a host
+        // can set its own uploader in both cases.
         ctx.update(uploadConfig.key, (prev) => ({
           ...prev,
           uploader: async (files, schema, ctx) => {
             const features = useCrepeFeatures(ctx).get()
-            const hasImageBlock = features.includes(CrepeFeature.ImageBlock)
-            const nodeType = hasImageBlock
-              ? schema.nodes['image-block']
-              : schema.nodes['image']
+            const nodeType = schema.nodes['image-block']
+            if (!features.includes(CrepeFeature.ImageBlock) || !nodeType)
+              return []
 
-            if (!nodeType) return []
-
-            const onUpload = hasImageBlock
-              ? ctx.get(imageBlockConfig.key).onUpload
-              : undefined
-
+            const { onUpload } = ctx.get(imageBlockConfig.key)
             const images: File[] = []
             for (let i = 0; i < files.length; i++) {
               const file = files.item(i)
@@ -368,12 +366,9 @@ export class CrepeBuilder {
             }
 
             const nodes = await Promise.all(
-              images.map(async (file) => {
-                const src = onUpload
-                  ? await onUpload(file)
-                  : URL.createObjectURL(file)
-                return nodeType.createAndFill({ src })!
-              })
+              images.map(async (file) =>
+                nodeType.createAndFill({ src: await onUpload(file) })!
+              )
             )
 
             return nodes
@@ -389,7 +384,7 @@ export class CrepeBuilder {
       .use(tabIndent ? indent : indentConfig)
       .use(trailing)
       .use(clipboard)
-      .use(upload)
+      .use(uploadConfig)
       .use(withoutFormats(gfm, this.#exclude))
       .use(withoutFormats(footnoteView, this.#exclude))
       .use(focusSelection)
