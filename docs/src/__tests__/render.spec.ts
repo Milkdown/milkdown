@@ -158,6 +158,20 @@ describe('renderTemplate', () => {
     expect(markdown).not.toContain('#cache')
   })
 
+  it('puts the base of a class in a code span', () => {
+    const items = {
+      ParserState: {
+        kind: 'class',
+        id: 'ParserState',
+        type: 'class',
+        extends: { type: 'Stack', typeArgs: [{ type: 'Node' }] },
+      } satisfies Item,
+    }
+    expect(renderTemplate('@ParserState', items)).toContain(
+      '#### class ParserState extends `Stack<Node>`'
+    )
+  })
+
   it('shows a long inline object type as {…}', () => {
     const properties: Record<string, Item> = {}
     for (let i = 0; i < 20; i++)

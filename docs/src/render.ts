@@ -276,7 +276,8 @@ function renderClass(item: Item, name: string): string {
   if (item.abstract) out += 'abstract '
   out += (item.kind === 'typealias' ? 'type' : item.kind) + ' ' + name
   if (item.typeParams) out += '`' + typeParams(item) + '`'
-  if (item.extends) out += ' extends ' + renderType(item.extends)
+  // In a code span, the type arguments of the base are not read as HTML.
+  if (item.extends) out += ' extends `' + renderType(item.extends) + '`'
   out += '␤␤'
   for (const impl of item.implements ?? [])
     out +=
