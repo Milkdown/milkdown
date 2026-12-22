@@ -1,17 +1,18 @@
 import { Logger } from '@milkdown/dev/logger'
 import { Workspace } from '@milkdown/dev/workspace'
-import { build } from 'builddocs'
 import { ensureDirSync } from 'fs-extra/esm'
 import { readdirSync } from 'node:fs'
-import { writeFile, copyFile } from 'node:fs/promises'
+import { writeFile, copyFile, readFile } from 'node:fs/promises'
 import { resolve, parse } from 'node:path'
 import { URL, fileURLToPath } from 'node:url'
+
+import { gather } from './getdocs'
+import { checkTemplate, renderAll, renderTemplate } from './render'
 
 const logger = new Logger('docs')
 const workspace = new Workspace()
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
-const templatesDir = resolve(__dirname, '..', 'templates')
 const apiDir = resolve(__dirname, '..', 'api')
 const apiOutDir = resolve(__dirname, '..', 'lib')
 
@@ -41,14 +42,14 @@ const write = readdirSync(apiDir)
       const root = packageInfo.path.join('src', 'index.ts')
       logger.log(`Building module: @milkdown/${name}...`)
       try {
-        await Promise.resolve()
-        const markdown = build({
-          name,
-          filename: root.value,
-          main,
-          format: 'markdown',
-          templates: templatesDir,
-        })
+        const items = gather({ filename: root.value })
+        const template = await readFile(main, 'utf-8')
+        const problems = checkTemplate(template, items)
+        problems.forEach((problem) => logger.error(problem))
+        const markdown =
+          problems.length > 0
+            ? renderAll(items)
+            : renderTemplate(template, items)
         await writeFile(out, markdown)
         logger.info(`Build module: @milkdown/${name} finished.`)
         return true
