@@ -339,6 +339,7 @@ An inline element such as `<Kbd>Ctrl</Kbd>` has content that can be edited, so t
 An element whose view has no `contentDOM` shows no content, so there is no place for the caret in it. The plugin leaves the arrow keys at such an element to the editor.
 
 @mdxCaretPlugin
+@mdxSelectPlugin
 
 ## Remark Plugins
 

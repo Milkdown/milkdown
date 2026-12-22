@@ -7,7 +7,7 @@ import { resolve, parse } from 'node:path'
 import { URL, fileURLToPath } from 'node:url'
 
 import { gather } from './getdocs'
-import { checkTemplate, renderAll, renderTemplate } from './render'
+import { checkTemplate, renderTemplate } from './render'
 
 const logger = new Logger('docs')
 const workspace = new Workspace()
@@ -44,13 +44,15 @@ const write = readdirSync(apiDir)
       try {
         const items = gather({ filename: root.value })
         const template = await readFile(main, 'utf-8')
+        // Each export must have one place in the template. If not, the page
+        // is not complete, so we stop the build.
         const problems = checkTemplate(template, items)
-        problems.forEach((problem) => logger.error(problem))
-        const markdown =
-          problems.length > 0
-            ? renderAll(items)
-            : renderTemplate(template, items)
-        await writeFile(out, markdown)
+        if (problems.length > 0) {
+          logger.error(`Build module: @milkdown/${name} failed.`)
+          problems.forEach((problem) => logger.error(`  ${problem}`))
+          return false
+        }
+        await writeFile(out, renderTemplate(template, items))
         logger.info(`Build module: @milkdown/${name} finished.`)
         return true
       } catch (error) {

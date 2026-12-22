@@ -162,4 +162,3 @@ written as `[^label]`, and that is text when the markdown is read again.
 # Others
 
 @remarkGFMPlugin
-@markInputRules
