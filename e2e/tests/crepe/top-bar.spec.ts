@@ -77,3 +77,35 @@ test('types at the selection of the state after Tab from the top bar', async ({
   await waitNextFrame(page)
   expect((await getMarkdown(page)).trim()).toBe('firstX\n\nsecond')
 })
+
+test('keeps the selection after a top bar command that changes only the document', async ({
+  page,
+}) => {
+  await setMarkdown(page, 'first\n\nsecond')
+  await focusEditor(page)
+  // Select `second`.
+  await page.evaluate(() => {
+    const view = window.__view__
+    const TextSelection = view.state.selection.constructor as unknown as {
+      create: (doc: unknown, from: number, to: number) => never
+    }
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 8, 14))
+    )
+  })
+  await waitNextFrame(page)
+
+  const bold = page.locator('[data-top-bar-item="bold"]')
+  await bold.focus()
+  // The command makes `second` bold and keeps the selection where it is.
+  await page.keyboard.press('Enter')
+  await waitNextFrame(page)
+  expect((await getMarkdown(page)).trim()).toBe('first\n\n**second**')
+
+  await page.locator('[data-top-bar-item="hr"]').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.editor')).toBeFocused()
+  await page.keyboard.type('X')
+  await waitNextFrame(page)
+  expect((await getMarkdown(page)).trim()).toBe('first\n\n**X**')
+})
