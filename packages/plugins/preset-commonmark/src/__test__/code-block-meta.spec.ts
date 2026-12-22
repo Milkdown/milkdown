@@ -2,7 +2,6 @@ import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import { DOMParser, DOMSerializer } from '@milkdown/prose/model'
 import { describe, expect, it } from 'vitest'
 
-import { commonmark } from '..'
 import { updateCodeBlockLanguageCommand } from '../node/code-block'
 import { roundTrip, withEditor } from './test-utils'
 
@@ -89,26 +88,21 @@ describe('the meta of a fenced code block', () => {
     })
 
     it('is cleared with the language by the command', async () => {
-      await withEditor(
-        '```js title="a.js"\nx\n```\n',
-        (editor) =>
-          editor.action((ctx) => {
-            const commands = ctx.get(commandsCtx)
-            const view = ctx.get(editorViewCtx)
-            commands.call(updateCodeBlockLanguageCommand.key, {
-              pos: 0,
-              language: 'ts',
-            })
-            expect(view.state.doc.firstChild!.attrs.meta).toBe('title="a.js"')
-            commands.call(updateCodeBlockLanguageCommand.key, {
-              pos: 0,
-              language: '',
-            })
-            expect(view.state.doc.firstChild!.attrs.meta).toBeNull()
-          }),
-        // The preset does not register this command.
-        commonmark,
-        updateCodeBlockLanguageCommand
+      await withEditor('```js title="a.js"\nx\n```\n', (editor) =>
+        editor.action((ctx) => {
+          const commands = ctx.get(commandsCtx)
+          const view = ctx.get(editorViewCtx)
+          commands.call(updateCodeBlockLanguageCommand.key, {
+            pos: 0,
+            language: 'ts',
+          })
+          expect(view.state.doc.firstChild!.attrs.meta).toBe('title="a.js"')
+          commands.call(updateCodeBlockLanguageCommand.key, {
+            pos: 0,
+            language: '',
+          })
+          expect(view.state.doc.firstChild!.attrs.meta).toBeNull()
+        })
       )
     })
   })
