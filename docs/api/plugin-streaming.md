@@ -75,6 +75,8 @@ editor.action((ctx) => {
 })
 ```
 
+A collapsed insert point between top-level blocks moves forward past each block that no other block can go before. For example, with `@milkdown/plugin-frontmatter`, `insertAt: 0` in a document that starts with a frontmatter inserts after the frontmatter.
+
 ### Insert Behavior by Context
 
 The insert strategy depends on where the cursor is when streaming starts:
@@ -87,6 +89,8 @@ The insert strategy depends on where the cursor is when streaming starts:
 | Code block                       | All content inserted as plain text, newlines preserved                             |
 | Table cell                       | All content inserted as plain text, newlines collapsed to spaces                   |
 | Between blocks (depth 0)         | Full markdown parse, inserted as block nodes                                       |
+
+The parser reads the buffer as a whole document. Some blocks are valid only at the start of a document, such as a frontmatter of `@milkdown/plugin-frontmatter`. When the parsed blocks cannot go at the insert point, the plugin parses the buffer again after a blank line. The buffer then gets the meaning that it has at that place, as when you load the whole document. For example, the fences of a frontmatter in the middle of a document become a thematic break and the underline of a heading.
 
 ## Replace Selection
 

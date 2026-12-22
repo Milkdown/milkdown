@@ -61,6 +61,11 @@ export interface StartStreamingOptions {
   ///   replacing the selected range. When the selection is collapsed
   ///   this behaves identically to `'cursor'`.
   /// - `number`: absolute position in the document.
+  ///
+  /// A collapsed insert point between the children of the doc moves
+  /// forward past each child that no block can go before, such as a node
+  /// that must be the first child of the doc. `insertAt: 0` in a document
+  /// that starts with a frontmatter thus inserts after the frontmatter.
   insertAt?: 'cursor' | 'selection' | number
 }
 

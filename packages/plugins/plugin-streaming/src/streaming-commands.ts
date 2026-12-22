@@ -1,3 +1,5 @@
+import type { ContentMatch, Node } from '@milkdown/prose/model'
+
 import { commandsCtx } from '@milkdown/core'
 import { startDiffReviewFromDocCmd } from '@milkdown/plugin-diff'
 import { Slice } from '@milkdown/prose/model'
@@ -14,6 +16,44 @@ import { withMeta } from './__internal__/with-meta'
 import { performFlush } from './flush'
 import { streamingConfig } from './streaming-config'
 import { streamingPluginKey } from './streaming-plugin'
+
+/// Whether one or more nodes can go at the child `index` of `doc`,
+/// before the children from there on. It follows the content expression
+/// of the doc from the match at `index`: each state that some sequence of
+/// nodes gives, until one of them takes the children that follow.
+function canInsertAt(doc: Node, index: number): boolean {
+  const start = doc.contentMatchAt(index)
+  const seen = new Set<ContentMatch>()
+  const queue: ContentMatch[] = []
+  const visit = (match: ContentMatch) => {
+    for (let i = 0; i < match.edgeCount; i++) {
+      const { next } = match.edge(i)
+      if (seen.has(next)) continue
+      seen.add(next)
+      queue.push(next)
+    }
+  }
+  visit(start)
+  for (let match = queue.shift(); match; match = queue.shift()) {
+    if (match.matchFragment(doc.content, index)?.validEnd) return true
+    visit(match)
+  }
+  return false
+}
+
+/// Move a collapsed insert point between the children of the doc forward
+/// past each child that no block can go before, such as a node that must
+/// be the first child of the doc. An insert point in a textblock or other
+/// node stays as it is.
+export function skipLeadingChildren(doc: Node, pos: number): number {
+  const $pos = doc.resolve(pos)
+  if ($pos.depth !== 0) return pos
+  for (let index = $pos.index(); index < doc.childCount; index++) {
+    if (canInsertAt(doc, index)) break
+    pos += doc.child(index).nodeSize
+  }
+  return pos
+}
 
 /// Start a streaming session. The command captures the current doc and
 /// locks editing. Pass `{ insertAt: 'cursor' }` or `{ insertAt: <pos> }`
@@ -74,6 +114,9 @@ export const startStreamingCmd = $command('StartStreaming', () => {
             insertEndPos = resolved.after(resolved.depth)
           }
         }
+
+        if (insertEndPos == null || insertEndPos === insertPos)
+          insertPos = skipLeadingChildren(state.doc, insertPos)
       }
 
       const tr = state.tr.setMeta(streamingPluginKey, {
