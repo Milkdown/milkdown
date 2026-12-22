@@ -1,11 +1,12 @@
 import type { ComputeDocDiffOptions } from '@milkdown/prose'
 import type { Node } from '@milkdown/prose/model'
+import type { Mappable } from '@milkdown/prose/transform'
 
 import { computeDocDiff } from '@milkdown/prose'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
-import type { DiffAction, DiffState } from './types'
+import type { DiffAction, DiffState, RejectedRange } from './types'
 
 import { settleTrailingPlaceholder } from './__internal__/trailing-placeholder'
 import { withMeta } from './__internal__/with-meta'
@@ -31,13 +32,37 @@ function recomputeChanges(
   return { ...state, changes }
 }
 
-/// Check if a change overlaps with any rejected range in newDoc.
+/// Check if a change overlaps with any rejected range, in the new document
+/// or in the current one. A change that only deletes content is empty in the
+/// new document, so only the current one can show the overlap.
 export function isChangeRejected(
-  change: { fromB: number; toB: number },
-  rejectedRanges: Array<{ fromB: number; toB: number }>
+  change: RejectedRange,
+  rejectedRanges: readonly RejectedRange[]
 ): boolean {
   return rejectedRanges.some(
-    (r) => change.fromB < r.toB && change.toB > r.fromB
+    (r) =>
+      (change.fromB < r.toB && change.toB > r.fromB) ||
+      (change.fromA != null &&
+        change.toA != null &&
+        r.fromA != null &&
+        r.toA != null &&
+        Math.max(change.fromA, r.fromA) < Math.min(change.toA, r.toA))
+  )
+}
+
+/// Move the rejected ranges to their place after an accepted change.
+function mapRejectedRanges(
+  rejectedRanges: readonly RejectedRange[],
+  mapping: Mappable
+): RejectedRange[] {
+  return rejectedRanges.map((range) =>
+    range.fromA == null || range.toA == null
+      ? range
+      : {
+          ...range,
+          fromA: mapping.map(range.fromA, 1),
+          toA: mapping.map(range.toA, -1),
+        }
   )
 }
 
@@ -80,6 +105,10 @@ export const diffPlugin = $prose((ctx) => {
           state = recomputeChanges(newEditorState.doc, state, {
             ignoreAttrs: config.ignoreAttrs,
           })
+          state.rejectedRanges = mapRejectedRanges(
+            state.rejectedRanges,
+            tr.mapping
+          )
         }
 
         if (!action) return state
@@ -100,7 +129,12 @@ export const diffPlugin = $prose((ctx) => {
               ...state,
               rejectedRanges: [
                 ...state.rejectedRanges,
-                { fromB: action.fromB, toB: action.toB },
+                {
+                  fromA: action.fromA,
+                  toA: action.toA,
+                  fromB: action.fromB,
+                  toB: action.toB,
+                },
               ],
             }
             break
@@ -108,10 +142,7 @@ export const diffPlugin = $prose((ctx) => {
           case 'rejectRange':
             result = {
               ...state,
-              rejectedRanges: [
-                ...state.rejectedRanges,
-                { fromB: action.range.fromB, toB: action.range.toB },
-              ],
+              rejectedRanges: [...state.rejectedRanges, { ...action.range }],
             }
             break
 

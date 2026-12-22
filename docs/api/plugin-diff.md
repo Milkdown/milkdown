@@ -179,6 +179,7 @@ For standalone usage, the main CSS classes are:
 @DiffState
 @DiffConfig
 @DiffRange
+@RejectedRange
 @DiffAction
 @ComputeDocDiffOptions
 @ComputeDiffRange

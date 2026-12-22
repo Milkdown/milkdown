@@ -557,3 +557,61 @@ test.describe('regression: accept with the mouse in a long document', () => {
     expect(markdown).toContain('Paragraph 60.')
   })
 })
+
+test.describe('regression: reject a change that only deletes content', () => {
+  const controls = (page: Page) => page.locator('.milkdown-diff-controls')
+
+  test('a word', async ({ page }) => {
+    await applyDiff(page, 'one two three', 'one three')
+    await page.locator('.milkdown-diff-reject').click()
+
+    await expect(controls(page)).toHaveCount(0)
+    expect(await getMarkdown(page)).toBe('one two three\n')
+  })
+
+  test('one of two paragraphs in a row', async ({ page }) => {
+    await applyDiff(
+      page,
+      'First.\n\nSecond.\n\nThird.\n\nEnd.',
+      'First.\n\nEnd.'
+    )
+    await expect(controls(page)).toHaveCount(2)
+    await page.locator('.milkdown-diff-reject').first().click()
+    await expect(controls(page)).toHaveCount(1)
+    await page.locator('.milkdown-diff-accept').click()
+
+    await expect(controls(page)).toHaveCount(0)
+    expect(await getMarkdown(page)).toBe('First.\n\nSecond.\n\nEnd.\n')
+  })
+
+  test('then accept a change before it', async ({ page }) => {
+    await applyDiff(
+      page,
+      'Start.\n\none two three',
+      'A much longer start.\n\none three'
+    )
+    await expect(controls(page)).toHaveCount(2)
+    await page.locator('.milkdown-diff-reject').last().click()
+    await page.locator('.milkdown-diff-accept').click()
+
+    await expect(controls(page)).toHaveCount(0)
+    expect(await getMarkdown(page)).toBe(
+      'A much longer start.\n\none two three\n'
+    )
+  })
+
+  test('then accept all', async ({ page }) => {
+    await applyDiff(
+      page,
+      'Start.\n\none two three',
+      'A much longer start.\n\none three'
+    )
+    await page.locator('.milkdown-diff-reject').last().click()
+    await page.evaluate(() => window.__acceptAll__())
+
+    await expect(controls(page)).toHaveCount(0)
+    expect(await getMarkdown(page)).toBe(
+      'A much longer start.\n\none two three\n'
+    )
+  })
+})

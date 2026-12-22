@@ -127,10 +127,12 @@ export const rejectDiffChunkCmd = $command('RejectDiffChunk', () => {
     if (!change) return false
 
     if (dispatch) {
-      // Send fromB/toB directly instead of index, because pending
+      // Send the range directly instead of the index, because pending
       // indices shift as changes are rejected.
       const tr = state.tr.setMeta(diffPluginKey, {
         type: 'reject',
+        fromA: change.fromA,
+        toA: change.toA,
         fromB: change.fromB,
         toB: change.toB,
       } satisfies DiffAction)
