@@ -399,14 +399,24 @@ function createControlsWidget({
     commands.call(key, range)
   }
 
+  // A mousedown that reaches the editor focuses it, and the browser scrolls
+  // to the caret. The button then moves away before the mouse goes up, and
+  // the click does not reach it.
+  const keepInPlace = (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
   const acceptBtn = document.createElement('button')
   acceptBtn.className = `${CLASS_PREFIX}-accept`
   acceptBtn.textContent = acceptLabel
+  acceptBtn.addEventListener('mousedown', keepInPlace)
   acceptBtn.addEventListener('click', handler('accept'))
 
   const rejectBtn = document.createElement('button')
   rejectBtn.className = `${CLASS_PREFIX}-reject`
   rejectBtn.textContent = rejectLabel
+  rejectBtn.addEventListener('mousedown', keepInPlace)
   rejectBtn.addEventListener('click', handler('reject'))
 
   dom.appendChild(acceptBtn)

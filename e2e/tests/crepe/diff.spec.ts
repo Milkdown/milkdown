@@ -528,3 +528,32 @@ test.describe('regression: a review started again with a new document', () => {
     expect(markdown).not.toContain('Draft line')
   })
 })
+
+test.describe('regression: accept with the mouse in a long document', () => {
+  test('each click on Accept applies its change', async ({ page }) => {
+    const rest = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.`)
+    const modified = [
+      '# Title',
+      'Intro.',
+      '| a | b |\n| - | - |\n| 1 | 2 |',
+      'After the table.',
+      ...rest,
+    ].join('\n\n')
+    await applyDiff(page, '', modified)
+
+    // Click the first Accept button until no change is left. A click that
+    // applies nothing fails the test.
+    const accept = page.locator('.editor .milkdown-diff-accept')
+    for (let count = await accept.count(); count > 0; count--) {
+      await accept.first().scrollIntoViewIfNeeded()
+      const box = (await accept.first().boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await waitNextFrame(page)
+      await expect(accept).toHaveCount(count - 1)
+    }
+
+    const markdown = await getMarkdown(page)
+    expect(markdown).toContain('| 1 | 2 |')
+    expect(markdown).toContain('Paragraph 60.')
+  })
+})
