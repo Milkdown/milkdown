@@ -481,9 +481,75 @@ function ownStart(text: string, pair: KeySpan) {
   return start === 0 ? keyLine : start
 }
 
+// The count of the comment lines of the block on the first line.
+function headerSize(lines: string[]) {
+  let size = 0
+  while (size < lines.length && isCommentLine(lines[size]!)) size++
+  return size
+}
+
+// Whether the lines from `at` are comment lines with no indent directly
+// above a key.
+function ownedAt(lines: string[], at: number) {
+  let i = at
+  while (i < lines.length && isCommentLine(lines[i]!) && !/^\s/.test(lines[i]!))
+    i++
+  return (
+    i > at &&
+    i < lines.length &&
+    lines[i]!.trim() !== '' &&
+    !isCommentLine(lines[i]!)
+  )
+}
+
+// The rule of the block on the first line, apart from the writer: when
+// a change puts the comments of a key directly after it, where a line
+// that is not blank was, one line break goes between them.
+function apartFromHeader(text: string, result: string) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const before = linesOf(text)
+  const size = headerSize(before)
+  if (size === 0 || size >= before.length || before[size]!.trim() === '')
+    return result
+  const after = linesOf(result)
+  if (!ownedAt(after, size)) return result
+  after.splice(size, 0, '')
+  return after.join(eol) + (result.endsWith('\n') ? eol : '')
+}
+
+// Whether `next` has the line break of the rule of the block on the
+// first line, which `text` does not have.
+function headerBreak(text: string, next: string) {
+  const before = linesOf(text)
+  const after = linesOf(next)
+  const size = headerSize(before)
+  return (
+    size > 0 &&
+    size < before.length &&
+    before[size]!.trim() !== '' &&
+    after[size] === '' &&
+    ownedAt(after, size + 1)
+  )
+}
+
+// Whether `next` is `text` with one blank line more, directly after the
+// block on the first line.
+function onlyHeaderBreak(text: string, next: string) {
+  const before = linesOf(text)
+  const after = linesOf(next)
+  const size = headerSize(before)
+  if (size === 0 || after[size] !== '') return false
+  after.splice(size, 1)
+  return after.join('\n') === before.join('\n')
+}
+
 // The text after a property of a block map goes, by the rules of the
 // lines, found on whole lines apart from the writer.
 function expectedRemoval(text: string, pair: KeySpan) {
+  return apartFromHeader(text, removedLines(text, pair))
+}
+
+function removedLines(text: string, pair: KeySpan) {
   // Each line with its line break.
   const lines = text.split(/(?<=\n)/)
   const starts: number[] = []
@@ -942,9 +1008,444 @@ function runStructure() {
 }
 
 describe('the corpus: whole properties', () => {
+  // More than 2000 cases: a slow machine needs more than the default
+  // time.
   test('adds, removes, renames and changes types exactly', () => {
     const { cases, failures } = runStructure()
     expect(cases).toBeGreaterThan(2000)
+    expect(failures).toEqual([])
+  }, 30_000)
+})
+
+// Moves. Each property of each text goes to each place. The text to
+// expect is found on whole lines, apart from the writer, by the rules of
+// `lines.ts`.
+
+const moveTexts: Record<string, string> = {
+  ...corpus,
+  blank_ends: '\n\ntitle: a\n\n# about b\nb: 1\n\n',
+  groups: 'a: 1\nb: 2\n\nc: 3\nd: 4\n\n# loose\n\ne: 5\n',
+  groups_crlf: 'a: 1\r\n\r\nb: 2\r\nc: 3\r\n\r\n\r\nd: 4',
+  header: [
+    '# About the page',
+    '# More',
+    'a: 1',
+    '# about b',
+    'b: 2',
+    'c: 3 # end',
+    '  # deep in c',
+    '',
+    '# trailing',
+    '',
+  ].join('\n'),
+  header_apart: '# Header\n\na: 1\nb: 2\n\nc: 3',
+  comments_above: 'a: 1\n# about b\nb: 2\n# about c\n# more\nc: 3',
+  indented: [
+    '# Notes for the page',
+    'title: Hello',
+    '  # more about title',
+    '# above count',
+    'count: 1   # end',
+    '    # deep',
+    'tags:',
+    '  - a',
+    '  # in list',
+    '  - b',
+    '',
+    '# about last',
+    'last: x',
+    '  # after last',
+  ].join('\n'),
+  blocks: 'a: |\n  one\n  two\nb: >-\n  folded\n  text\nc: 1\n',
+  no_final_break: 'a: 1\nb: 2\nc: 3',
+  single: 'only: 1\n',
+  flow_lines: '{\n  a: 1,\n  b: [x, y],\n  c\n}',
+  flow_trailing_comma: '{a: 1, b: 2,}',
+}
+
+// Texts with a block scalar that keeps its line breaks. The value of
+// the block decides where the blank lines go, so the text to expect is
+// written out for each move.
+const keepTexts: Record<string, Record<string, string>> = {
+  'a: |+\n  keep\n\nb: 1\nc: 2\n': {
+    'a 1': 'b: 1\na: |+\n  keep\n\nc: 2\n',
+    'a 2': 'b: 1\nc: 2\na: |+\n  keep\n\n',
+    'b 0': 'b: 1\na: |+\n  keep\n\nc: 2\n',
+    'b 2': 'a: |+\n  keep\n\nc: 2\nb: 1\n',
+    'c 0': 'c: 2\na: |+\n  keep\n\nb: 1\n',
+    'c 1': 'a: |+\n  keep\n\nc: 2\nb: 1\n',
+  },
+  'a: 1\nb: >+\n  folded\n\n\nc: 2': {
+    'a 1': 'b: >+\n  folded\n\n\na: 1\nc: 2',
+    'a 2': 'b: >+\n  folded\n\n\nc: 2\na: 1',
+    'b 0': 'b: >+\n  folded\n\n\na: 1\nc: 2',
+    // The block cannot be the last value of a text with no line break
+    // at its end.
+    'b 2': '<failed>',
+    'c 0': '<failed>',
+    'c 1': '<failed>',
+  },
+  // Blank lines at the end of the text would join the value of the block
+  // when it is the last value.
+  'a: |+\n  x\nb: 1\n\n': {
+    'a 1': '<failed>',
+    'b 0': '<failed>',
+  },
+}
+
+// The lines of a text, without their line breaks. A line break at the
+// end of the text does not start a line.
+function linesOf(text: string) {
+  const lines = text.split(/\r?\n/)
+  if (text.endsWith('\n')) lines.pop()
+  return lines
+}
+
+// The index of the line of a position.
+const lineIndex = (text: string, pos: number) =>
+  text.slice(0, pos).split('\n').length - 1
+
+// The first and the last line that belong to a property of a block map.
+function spanOf(text: string, pair: KeySpan): [number, number] {
+  return [
+    lineIndex(text, ownStart(text, pair)),
+    lineIndex(text, Math.max(pair.keyRange[0], ownEnd(text, pair))),
+  ]
+}
+
+// The text after a property of a block map moves from `from` to `to`, on
+// whole lines: the lines go as for a removal, and come back directly
+// after the property before the new place when it moves down, or
+// directly before the property after it when it moves up.
+function expectedMove(
+  text: string,
+  pairs: KeySpan[],
+  from: number,
+  to: number
+) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = linesOf(text)
+  const blank = (i: number) => lines[i]!.trim() === ''
+  const spans = pairs.map((pair) => spanOf(text, pair))
+  const [first, last] = spans[from]!
+  let before = first
+  while (before > 0 && blank(before - 1)) before--
+  let after = last + 1
+  while (after < lines.length && blank(after)) after++
+  const nothingBefore = lines.slice(0, first).every((_, i) => blank(i))
+  const nothingAfter = after === lines.length
+  // The lines that go, from `start` to before `end`.
+  let [start, end] = [first, last + 1]
+  if (nothingAfter) start = before
+  else if (nothingBefore || (before < first && after > last + 1)) end = after
+  const moved = lines.slice(first, last + 1)
+  const rest = [...lines.slice(0, start), ...lines.slice(end)]
+  const at = (i: number) => (i < start ? i : i - (end - start))
+  const others = spans.filter((_, i) => i !== from)
+  const place = to > from ? at(others[to - 1]![1]) + 1 : at(others[to]![0])
+  rest.splice(place, 0, ...moved)
+  return apartFromHeader(
+    text,
+    rest.join(eol) + (text.endsWith('\n') ? eol : '')
+  )
+}
+
+// The lines that belong to each key of a block map.
+function ownLines(text: string) {
+  const lines = linesOf(text)
+  const { pairs } = pairsOf(text)
+  return new Map(
+    pairs.map((pair) => {
+      const [first, last] = spanOf(text, pair)
+      return [pair.key, lines.slice(first, last + 1).join('\n')]
+    })
+  )
+}
+
+// The lines that are not blank, sorted. In a flow map, the pairs move
+// in their lines: the sources of the pairs, sorted, and the text around
+// them.
+function solidLines(text: string) {
+  const { flow, pairs } = pairsOf(text)
+  if (!flow)
+    return linesOf(text)
+      .filter((line) => line.trim() !== '')
+      .sort()
+  let around = text
+  for (const pair of pairs.slice().reverse())
+    around = around.slice(0, pair.keyRange[0]) + '\0' + around.slice(pair.end)
+  return [
+    around,
+    ...pairs.map((pair) => text.slice(pair.keyRange[0], pair.end)).sort(),
+  ]
+}
+const blankCount = (text: string) =>
+  linesOf(text).filter((line) => line.trim() === '').length
+
+const move = (text: string, key: string, index: number) => {
+  const result = writeProperty(text, { kind: 'move', key, index })
+  return result.kind === 'write' ? result.text : `<${result.kind}>`
+}
+
+interface MoveRun {
+  cases: number
+  failures: string[]
+  // The moves whose move back does not give the text, with why.
+  oneWay: string[]
+}
+
+function runMoves(): MoveRun {
+  const failures: string[] = []
+  const oneWay: string[] = []
+  let cases = 0
+  for (const [name, text] of Object.entries(moveTexts)) {
+    const properties = propertiesOf(text)
+    const { flow, pairs } = pairsOf(text)
+    const keys = properties.map((property) => property.key)
+    const spans = flow ? [] : pairs.map((pair) => spanOf(text, pair))
+    const owned = flow ? null : ownLines(text)
+    properties.forEach((property, from) => {
+      for (let to = 0; to < properties.length; to++) {
+        cases++
+        const label = `${name} ${property.key} ${from}→${to}`
+        const fail = (why: string) => failures.push(`${label}: ${why}`)
+        const result = writeProperty(text, {
+          kind: 'move',
+          key: property.key,
+          index: to,
+        })
+        if (to === from) {
+          if (result.kind !== 'unchanged') fail(result.kind)
+          continue
+        }
+        if (result.kind !== 'write') {
+          fail(result.kind)
+          continue
+        }
+        const next = result.text
+        const { from: start, to: end } = result
+        if (
+          next.slice(0, start) !== text.slice(0, start) ||
+          next.slice(next.length - (text.length - end)) !== text.slice(end)
+        ) {
+          fail('changed out of its range')
+          continue
+        }
+        // The order and the values.
+        const order = keys.slice()
+        order.splice(to, 0, ...order.splice(from, 1))
+        const read = propertiesOf(next)
+        if (read.map((p) => p.key).join('\n') !== order.join('\n')) {
+          fail(`order: ${JSON.stringify(next)}`)
+          continue
+        }
+        if (!read.every((p) => same(p, properties[keys.indexOf(p.key)]!))) {
+          fail(`values: ${JSON.stringify(next)}`)
+          continue
+        }
+        // The exact bytes.
+        if (!flow) {
+          const expected = expectedMove(text, pairs, from, to)
+          if (next !== expected) {
+            fail(
+              `not the expected text: ${JSON.stringify(next)}, expected ${JSON.stringify(expected)}`
+            )
+            continue
+          }
+        }
+        // The lines that are not blank stay, and no blank line is new.
+        if (solidLines(next).join('\n') !== solidLines(text).join('\n'))
+          fail('the lines that are not blank changed')
+        const added = headerBreak(text, next) ? 1 : 0
+        if (blankCount(next) > blankCount(text) + added)
+          fail('a new blank line')
+        if (text.endsWith('\n') !== next.endsWith('\n'))
+          fail('the line break at the end')
+        if (text.includes('\r\n') && /(^|[^\r])\n/.test(next))
+          fail('line breaks')
+
+        // The comments go with their property. With no block on the
+        // first line, the comments of the key that comes first make that
+        // block: they belong to the text then.
+        const comesFirst =
+          headerSize(linesOf(text)) === 0 && headerSize(linesOf(next)) > 0
+        if (owned) {
+          const ownership = ownLines(next)
+          const changed = keys.filter((key) => {
+            let lines = owned.get(key)!
+            if (comesFirst && key === order[0])
+              lines = lines.replace(/^(#[^\n]*\n)+/, '')
+            return ownership.get(key) !== lines
+          })
+          if (changed.length > 0)
+            fail(`the lines of ${changed.join(', ')}: ${JSON.stringify(next)}`)
+        }
+
+        // A move back.
+        const back = writeProperty(next, {
+          kind: 'move',
+          key: property.key,
+          index: from,
+        })
+        if (back.kind !== 'write') {
+          fail(`back: ${back.kind}`)
+          continue
+        }
+        if (back.text === text) continue
+        if (flow) {
+          fail(`back: ${JSON.stringify(back.text)}`)
+          continue
+        }
+        // The move back follows the rules too.
+        const exact = expectedMove(next, pairsOf(next).pairs, to, from)
+        if (back.text !== exact) {
+          fail(
+            `back: ${JSON.stringify(back.text)}, expected ${JSON.stringify(exact)}`
+          )
+          continue
+        }
+        // Why it does not give the text: the groups of blank lines, or
+        // comments of no key, directly above and below the property, a
+        // comment block that came to the first line, or the line break
+        // after the block on the first line.
+        const [first, last] = spans[from] ?? [0, 0]
+        const above = from > 0 && first - spans[from - 1]![1] > 1
+        const below = from < spans.length - 1 && spans[from + 1]![0] - last > 1
+        const crossed = (to < from && above) || (to > from && below)
+        if (crossed) oneWay.push(`${label}: passed a group`)
+        else if (comesFirst) oneWay.push(`${label}: a comment came first`)
+        else if (onlyHeaderBreak(text, back.text))
+          oneWay.push(`${label}: a line break after the first block`)
+        else fail(`back: ${JSON.stringify(back.text)}`)
+      }
+    })
+  }
+
+  // The texts with a block that keeps its line breaks.
+  for (const [text, moves] of Object.entries(keepTexts)) {
+    for (const [name, expected] of Object.entries(moves)) {
+      cases++
+      const [key, index] = name.split(' ')
+      const next = move(text, key!, Number(index))
+      if (next !== expected)
+        failures.push(
+          `${JSON.stringify(text)} ${name}: ${JSON.stringify(next)}, expected ${JSON.stringify(expected)}`
+        )
+    }
+  }
+  return { cases, failures, oneWay }
+}
+
+describe('the corpus: moves', () => {
+  test('moves each property to each place exactly', () => {
+    const { cases, failures, oneWay } = runMoves()
+    expect(cases).toBeGreaterThan(400)
+    expect(failures).toEqual([])
+    // The moves whose move back cannot give the text, by the rules in
+    // `lines.ts`: the property passed a group of blank lines next to it,
+    // a comment block came to the first line of a text with no block
+    // there, or a line break went after the block on the first line.
+    expect(oneWay).toEqual([
+      'astro author 3→4: passed a group',
+      'astro author 3→5: passed a group',
+      'astro heroImage 4→0: passed a group',
+      'astro heroImage 4→1: passed a group',
+      'astro heroImage 4→2: passed a group',
+      'astro heroImage 4→3: passed a group',
+      'blank_ends title 0→1: passed a group',
+      'blank_ends b 1→0: passed a group',
+      'groups b 1→2: passed a group',
+      'groups b 1→3: passed a group',
+      'groups b 1→4: passed a group',
+      'groups c 2→0: passed a group',
+      'groups c 2→1: passed a group',
+      'groups d 3→4: passed a group',
+      'groups e 4→0: passed a group',
+      'groups e 4→1: passed a group',
+      'groups e 4→2: passed a group',
+      'groups e 4→3: passed a group',
+      'groups_crlf a 0→1: passed a group',
+      'groups_crlf a 0→2: passed a group',
+      'groups_crlf a 0→3: passed a group',
+      'groups_crlf b 1→0: passed a group',
+      'groups_crlf c 2→3: passed a group',
+      'groups_crlf d 3→0: passed a group',
+      'groups_crlf d 3→1: passed a group',
+      'groups_crlf d 3→2: passed a group',
+      'header a 0→1: a line break after the first block',
+      'header a 0→2: a line break after the first block',
+      'header b 1→0: a line break after the first block',
+      'header_apart b 1→2: passed a group',
+      'header_apart c 2→0: passed a group',
+      'header_apart c 2→1: passed a group',
+      'comments_above a 0→1: a comment came first',
+      'comments_above a 0→2: a comment came first',
+      'comments_above b 1→0: a comment came first',
+      'comments_above c 2→0: a comment came first',
+      'indented title 0→1: a line break after the first block',
+      'indented title 0→2: a line break after the first block',
+      'indented title 0→3: a line break after the first block',
+      'indented count 1→0: a line break after the first block',
+      'indented tags 2→3: passed a group',
+      'indented last 3→0: passed a group',
+      'indented last 3→1: passed a group',
+      'indented last 3→2: passed a group',
+    ])
+  })
+
+  test('keeps the lines through a sequence of moves', () => {
+    // A small random generator with a seed, so that a failure repeats.
+    let seed = 20261223
+    const random = (n: number) => {
+      // The multiply stays in 32 bits, and the high bits give the draw: the
+      // low bits of such a generator have a short period.
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+      return (seed >>> 16) % n
+    }
+    const failures: string[] = []
+    for (const [name, text] of Object.entries({
+      ...moveTexts,
+      ...Object.fromEntries(
+        Object.keys(keepTexts).map((t, i) => [`keep${i}`, t])
+      ),
+    })) {
+      const properties = propertiesOf(text)
+      if (properties.length < 2) continue
+      let current = text
+      let blanks = blankCount(text)
+      for (let step = 0; step < 60; step++) {
+        const keys = propertiesOf(current).map((p) => p.key)
+        const key = keys[random(keys.length)]!
+        const index = random(keys.length)
+        const result = writeProperty(current, { kind: 'move', key, index })
+        if (result.kind === 'unchanged') continue
+        // A block that keeps its line breaks cannot end a text with no
+        // line break.
+        if (result.kind === 'failed' && name.startsWith('keep')) continue
+        if (result.kind !== 'write') {
+          failures.push(`${name} step ${step}: ${result.kind}`)
+          break
+        }
+        const previous = current
+        current = result.text
+        const read = propertiesOf(current)
+        if (
+          read.length !== properties.length ||
+          !read.every((p) =>
+            properties.some((q) => q.key === p.key && same(p, q))
+          )
+        )
+          failures.push(`${name} step ${step}: values`)
+        if (solidLines(current).join('\n') !== solidLines(text).join('\n'))
+          failures.push(`${name} step ${step}: lines`)
+        const added = headerBreak(previous, current) ? 1 : 0
+        if (blankCount(current) > blanks + added)
+          failures.push(`${name} step ${step}: a new blank line`)
+        blanks = blankCount(current)
+        if (current.endsWith('\n') !== text.endsWith('\n'))
+          failures.push(`${name} step ${step}: the end`)
+      }
+    }
     expect(failures).toEqual([])
   })
 })

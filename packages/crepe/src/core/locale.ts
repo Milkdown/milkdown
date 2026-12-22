@@ -197,6 +197,25 @@ export const defaultLocale = Object.freeze({
   // What a screen reader says after a property is added or removed.
   'frontmatter.added': 'Added {key}.',
   'frontmatter.removed': 'Removed {key}.',
+  // The name of the handle that moves a property. `{key}` is its key.
+  'frontmatter.moveProperty': 'Move {key}',
+  // The description of the handle that moves a property.
+  'frontmatter.moveHint':
+    'Drag to move. Or press Alt with Up or Down. Or press Space, then Up or Down, then Space again. Escape cancels.',
+  // What a screen reader says about a move. `{position}` is the place of
+  // the property, from 1, and `{total}` is the count of properties.
+  'frontmatter.pickedUp':
+    'Picked up {key}, at position {position} of {total}. Press Up or Down to move it, Space to drop it, or Escape to cancel.',
+  'frontmatter.moving': '{key}: position {position} of {total}.',
+  'frontmatter.moved': 'Moved {key} to position {position} of {total}.',
+  'frontmatter.moveCanceled': 'Did not move {key}.',
+  // A move past the first or the last place.
+  'frontmatter.moveFirst': '{key} is first.',
+  'frontmatter.moveLast': '{key} is last.',
+  // A move in a flow map, such as `{a: 1, b: 2}`, with comments between
+  // the properties. The comments cannot move with their properties.
+  'frontmatter.moveComment':
+    'This property cannot move, because a comment cannot move with it. Edit the source to move it.',
   // Why the source shows instead of the table.
   'frontmatter.reason.syntax': 'The YAML has an error.',
   'frontmatter.reason.duplicate': 'A key is in the YAML more than once.',

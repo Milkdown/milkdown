@@ -1196,6 +1196,237 @@ describe('whole properties: edge cases', () => {
   })
 })
 
+describe('move', () => {
+  const move = (text: string, key: string, index: number) => {
+    const result = writeProperty(text, { kind: 'move', key, index })
+    if (result.kind === 'write') return result.text
+    return `<${result.kind}${'reason' in result && result.reason ? `: ${result.reason}` : ''}>`
+  }
+  const keys = (text: string) => properties(text).map((p) => p.key)
+
+  test('moves the lines of a property up and down', () => {
+    const text = 'a: 1\nb: 2\nc: 3\n'
+    expect(move(text, 'c', 0)).toBe('c: 3\na: 1\nb: 2\n')
+    expect(move(text, 'a', 2)).toBe('b: 2\nc: 3\na: 1\n')
+    expect(move(text, 'b', 0)).toBe('b: 2\na: 1\nc: 3\n')
+    expect(keys(move(text, 'a', 1))).toEqual(['b', 'a', 'c'])
+  })
+
+  test('writes nothing for the same place, and refuses a bad place', () => {
+    expect(move('a: 1\nb: 2', 'a', 0)).toBe('<unchanged>')
+    expect(move('only: 1\n', 'only', 0)).toBe('<unchanged>')
+    expect(move('a: 1\nb: 2', 'a', 2)).toBe('<invalid>')
+    expect(move('a: 1\nb: 2', 'a', -1)).toBe('<invalid>')
+    expect(move('a: 1\nb: 2', 'a', 0.5)).toBe('<invalid>')
+    expect(move('a: 1\nb: 2', 'x', 0)).toBe('<stale>')
+  })
+
+  test('gives the result and the range that changed', () => {
+    const result = writeProperty('a: 1\nb: 2\nc: 3\nd: 4', {
+      kind: 'move',
+      key: 'b',
+      index: 2,
+    })
+    expect(result).toEqual({
+      kind: 'write',
+      text: 'a: 1\nc: 3\nb: 2\nd: 4',
+      from: 5,
+      to: 14,
+    })
+  })
+
+  test('moves the comments that belong to the property', () => {
+    // The comment at the end, the comments above, and the comments after
+    // the value that are more indented than the key.
+    expect(move('a: 1\n# about k\nk: 2 # end\n  # deep\nb: 3', 'k', 2)).toBe(
+      'a: 1\nb: 3\n# about k\nk: 2 # end\n  # deep'
+    )
+    // A comment above the next key stays with it.
+    expect(move('k: 1\n# about b\nb: 2\nc: 3', 'c', 1)).toBe(
+      'k: 1\nc: 3\n# about b\nb: 2'
+    )
+    // A list with a comment in it.
+    expect(move('k:\n  - x # c\n  # in\n  - y\nb: 1', 'k', 1)).toBe(
+      'b: 1\nk:\n  - x # c\n  # in\n  - y'
+    )
+  })
+
+  test('keeps the comment block of the first line first', () => {
+    expect(move('# top\na: 1\nb: 2\n', 'b', 0)).toBe('# top\nb: 2\na: 1\n')
+    expect(move('# top\na: 1\nb: 2\n', 'a', 1)).toBe('# top\nb: 2\na: 1\n')
+    expect(move('# top\n\na: 1\nb: 2\n', 'b', 0)).toBe('# top\n\nb: 2\na: 1\n')
+  })
+
+  test('keeps the comments of a property apart from the first block', () => {
+    const text = '# H\na: 1\n# about b\nb: 2'
+    // One line break goes between the block of the first line and the
+    // comments of a property that come directly after it.
+    const down = move(text, 'a', 1)
+    expect(down).toBe('# H\n\n# about b\nb: 2\na: 1')
+    const back = move(down, 'a', 0)
+    expect(back).toBe('# H\n\na: 1\n# about b\nb: 2')
+    // From there, a move and a move back give the text back.
+    expect(move(back, 'a', 1)).toBe(down)
+    expect(move(move(back, 'a', 1), 'a', 0)).toBe(back)
+    // The comments of a property that moves to the first place.
+    const up = move(text, 'b', 0)
+    expect(up).toBe('# H\n\n# about b\nb: 2\na: 1')
+    expect(move(up, 'b', 1)).toBe('# H\n\na: 1\n# about b\nb: 2')
+    // A removal.
+    expect(write(text, { kind: 'removeProperty', key: 'a' })).toBe(
+      '# H\n\n# about b\nb: 2'
+    )
+    // The line break of the text, and a block of many lines.
+    expect(move('# H\r\n# more\r\na: 1\r\n# about b\r\nb: 2\r\n', 'a', 1)).toBe(
+      '# H\r\n# more\r\n\r\n# about b\r\nb: 2\r\na: 1\r\n'
+    )
+    // No line break when the comments do not come after the block.
+    expect(move('# H\na: 1\nb: 2\n# about c\nc: 3', 'a', 2)).toBe(
+      '# H\nb: 2\n# about c\nc: 3\na: 1'
+    )
+    expect(write('# H\na: 1\nb: 2', { kind: 'removeProperty', key: 'a' })).toBe(
+      '# H\nb: 2'
+    )
+    // Nor for comments of no property.
+    expect(
+      write('# H\na: 1\n# loose\n\nb: 2', { kind: 'removeProperty', key: 'a' })
+    ).toBe('# H\n# loose\n\nb: 2')
+  })
+
+  test('gives the comments that come to the first line to the text', () => {
+    // With no block on the first line, the comments above a key that
+    // moves to the first place make that block. They do not come back
+    // with a move back.
+    const up = move('a: 1\n# about b\nb: 2', 'b', 0)
+    expect(up).toBe('# about b\nb: 2\na: 1')
+    expect(move(up, 'b', 1)).toBe('# about b\na: 1\nb: 2')
+    // The block of the first line stays first.
+    expect(move('# about a\na: 1\nb: 2', 'a', 1)).toBe('# about a\nb: 2\na: 1')
+  })
+
+  test('keeps the comments and the blank lines at the end', () => {
+    expect(move('a: 1\nb: 2\n\n# end\n', 'a', 1)).toBe('b: 2\na: 1\n\n# end\n')
+    expect(move('a: 1\nb: 2\n# end\n\n', 'a', 1)).toBe('b: 2\na: 1\n# end\n\n')
+    expect(move('\n\na: 1\nb: 2\n\n\n', 'b', 0)).toBe('\n\nb: 2\na: 1\n\n\n')
+  })
+
+  test('keeps the groups of blank lines', () => {
+    const text = 'a: 1\nb: 2\n\nc: 3\nd: 4\n'
+    // A property joins the group of the last property that it passes.
+    expect(move(text, 'd', 1)).toBe('a: 1\nd: 4\nb: 2\n\nc: 3\n')
+    expect(move(text, 'a', 2)).toBe('b: 2\n\nc: 3\na: 1\nd: 4\n')
+    expect(move(text, 'b', 2)).toBe('a: 1\n\nc: 3\nb: 2\nd: 4\n')
+    expect(move(text, 'c', 1)).toBe('a: 1\nc: 3\nb: 2\n\nd: 4\n')
+    // A move inside a group passes no group, and a move back gives the
+    // text back.
+    expect(move(move(text, 'd', 0), 'd', 3)).toBe('a: 1\nb: 2\n\nc: 3\nd: 4\n')
+    expect(move(move(text, 'a', 3), 'a', 0)).toBe(text)
+    // A property alone in its group joins a group, and its group goes.
+    expect(move('x: 1\n\nk: 2\n\ny: 3', 'k', 2)).toBe('x: 1\n\ny: 3\nk: 2')
+    expect(move('x: 1\n\nk: 2\n\ny: 3', 'k', 0)).toBe('k: 2\nx: 1\n\ny: 3')
+    // No text starts or ends with new blank lines.
+    expect(move('a: 1\n\nb: 2\nc: 3', 'a', 1)).toBe('b: 2\na: 1\nc: 3')
+    expect(move('a: 1\nb: 2\n\nc: 3', 'c', 1)).toBe('a: 1\nc: 3\nb: 2')
+    // The comments of no property stay between their groups.
+    expect(move('a: 1\n# loose\n\nb: 2\nc: 3', 'c', 1)).toBe(
+      'a: 1\n# loose\n\nc: 3\nb: 2'
+    )
+    expect(move('a: 1\n# loose\n\nb: 2\nc: 3', 'a', 1)).toBe(
+      '# loose\n\nb: 2\na: 1\nc: 3'
+    )
+  })
+
+  test('keeps the line breaks and the end of the text', () => {
+    expect(move('a: 1\nb: 2', 'b', 0)).toBe('b: 2\na: 1')
+    expect(move('a: 1\nb: 2', 'a', 1)).toBe('b: 2\na: 1')
+    expect(move('a: 1\nb: 2\n', 'b', 0)).toBe('b: 2\na: 1\n')
+    expect(move('a: 1\r\nb: 2\r\nc: 3', 'c', 0)).toBe('c: 3\r\na: 1\r\nb: 2')
+    expect(move('a: 1\r\nb: 2\r\nc: 3', 'a', 2)).toBe('b: 2\r\nc: 3\r\na: 1')
+    expect(move('a: 1\r\n\r\nb: 2\r\n', 'a', 1)).toBe('b: 2\r\na: 1\r\n')
+  })
+
+  test('keeps the value of a block that keeps its line breaks', () => {
+    expect(move('a: |+\n  x\n\nb: 1\nc: 2', 'c', 1)).toBe(
+      'a: |+\n  x\n\nc: 2\nb: 1'
+    )
+    expect(move('k: 2\na: |+\n  x\n\n', 'k', 1)).toBe('a: |+\n  x\n\nk: 2\n')
+    expect(move('a: |+\n  x\n\nk: 2\n', 'k', 0)).toBe('k: 2\na: |+\n  x\n\n')
+    // With no line break at the end of the text, the block cannot be
+    // the last value.
+    expect(move('a: |+\n  x\n\nk: 2', 'k', 0)).toBe('<failed>')
+    expect(move('a: >+\n  x\n\nk: 2', 'a', 1)).toBe('<failed>')
+    // Nor when blank lines end the text: they go into its value.
+    const blank = 'a: |+\n  x\nb: 1\n\n'
+    expect(move(blank, 'b', 0)).toBe('<failed>')
+    expect(move(blank, 'a', 1)).toBe('<failed>')
+    expect(write(blank, { kind: 'removeProperty', key: 'b' })).toBe('<failed>')
+  })
+
+  test('keeps blank lines out of a block that keeps its line breaks', () => {
+    const text = 'a: |+\n  x\nb: 1\n\nc: 2'
+    // Directly after `b`, the blank lines after it would join the value:
+    // the block goes to the other side of them.
+    expect(move(text, 'a', 1)).toBe('b: 1\n\na: |+\n  x\nc: 2')
+    // A property that goes from directly after the block takes the blank
+    // lines after it, which would join the value else.
+    expect(move(text, 'b', 2)).toBe('a: |+\n  x\nc: 2\nb: 1')
+    expect(move(text, 'b', 0)).toBe('b: 1\na: |+\n  x\nc: 2')
+    expect(
+      write('a: |+\n  x\nb: 1\n\n# end\n', { kind: 'removeProperty', key: 'b' })
+    ).toBe('a: |+\n  x\n# end\n')
+  })
+
+  test('moves a block scalar and a block list', () => {
+    expect(move('a: |\n  one\n  two\nb: 1\n', 'b', 0)).toBe(
+      'b: 1\na: |\n  one\n  two\n'
+    )
+    expect(move('a: |\n  one\n  two\nb: 1', 'a', 1)).toBe(
+      'b: 1\na: |\n  one\n  two'
+    )
+    expect(move('t:\n  - x\n  - y\nb: 1\n', 't', 1)).toBe(
+      'b: 1\nt:\n  - x\n  - y\n'
+    )
+  })
+
+  test('moves the pairs of a flow map, and keeps the separators', () => {
+    expect(move('{a: 1, b: 2, c: 3}', 'a', 2)).toBe('{b: 2, c: 3, a: 1}')
+    expect(move('{a: 1,  b,c: [x, y]}', 'c', 0)).toBe('{c: [x, y],  a: 1,b}')
+    expect(move('{\n  a: 1,\n  b: 2\n}\n', 'b', 0)).toBe(
+      '{\n  b: 2,\n  a: 1\n}\n'
+    )
+    expect(move('{a: 1, b: 2,}', 'a', 1)).toBe('{b: 2, a: 1,}')
+    expect(move('# top\n{a: 1, b: 2} # end', 'a', 1)).toBe(
+      '# top\n{b: 2, a: 1} # end'
+    )
+    expect(move(move('{a: 1, b: 2, c: 3}', 'a', 2), 'a', 0)).toBe(
+      '{a: 1, b: 2, c: 3}'
+    )
+    // A pair with no value ends at its colon: the spaces after it stay.
+    expect(move('{k1: , k0: 1}', 'k1', 1)).toBe('{k0: 1 , k1:}')
+    expect(move(move('{k0: [] , k1:}', 'k0', 1), 'k0', 0)).toBe(
+      '{k0: [] , k1:}'
+    )
+    expect(move(move('{k1:  , k0: 1}', 'k1', 1), 'k1', 0)).toBe(
+      '{k1:  , k0: 1}'
+    )
+  })
+
+  test('refuses a flow map with a comment between its pairs', () => {
+    expect(move('{a: 1, # one\n b: 2}', 'b', 0)).toBe('<invalid: comment>')
+    expect(move('{ # first\n a: 1, b: 2}', 'b', 0)).toBe('<invalid: comment>')
+    expect(move('{a: 1, b: 2 # two\n}', 'a', 1)).toBe('<invalid: comment>')
+    // A comment in a value goes with its pair.
+    expect(move('{a: [x, # c\n y], b: 2}', 'b', 0)).toBe(
+      '{b: 2, a: [x, # c\n y]}'
+    )
+  })
+
+  test('moves the last property with no line break at the end', () => {
+    expect(move('a: 1\nb: 2\nc: 3', 'c', 1)).toBe('a: 1\nc: 3\nb: 2')
+    expect(move('a: 1\nb: 2\n\nc: 3', 'a', 2)).toBe('b: 2\n\nc: 3\na: 1')
+  })
+})
+
 test('countMarkerLines', () => {
   expect(countMarkerLines('a: 1\n---\n...: 2\n  ---')).toBe(2)
   expect(countMarkerLines('a: "---"')).toBe(0)

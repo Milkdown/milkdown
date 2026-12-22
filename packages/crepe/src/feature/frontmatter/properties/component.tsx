@@ -28,8 +28,18 @@ import type {
   PropertyType,
 } from './model'
 
-import { clearIcon, plusIcon, removeIcon } from '../../../icons'
+import { clearIcon, dragHandleIcon, plusIcon, removeIcon } from '../../../icons'
 import { keepAlive } from '../../../utils/keep-alive'
+import {
+  autoScroll,
+  grabCursor,
+  lineAt,
+  rowBox,
+  scrollerOf,
+  scrollStep,
+  slotAt,
+  type AutoScroll,
+} from './drag'
 import { TYPE_ICONS, TypeMenu } from './type-menu'
 
 keepAlive(h)
@@ -71,6 +81,24 @@ export interface PropertiesTexts {
   added: string
   /// What a screen reader says when a property is removed.
   removed: string
+  /// The name of the handle that moves a property.
+  moveProperty: string
+  /// The description of the handle that moves a property: the keys that
+  /// move it.
+  moveHint: string
+  /// What a screen reader says when a property is picked up with the
+  /// keys, as it moves, when it is moved, and when it is not. A
+  /// `{position}` is the place of the property, from 1, and `{total}` is
+  /// the count of properties.
+  pickedUp: string
+  moving: string
+  moved: string
+  moveCanceled: string
+  moveFirst: string
+  moveLast: string
+  /// The message of a move that cannot take the comments of the property
+  /// with it.
+  moveComment: string
   /// The message of a number field with text that is not a number.
   invalidNumber: string
   /// The message of a date field with a date that is not complete.
@@ -112,8 +140,11 @@ type Commit = (edit: PropertyEdit) => CommitResult
 
 /// The fields that have text that is not written. `flush` writes it.
 /// The view calls it before the table goes, so that no text is lost.
+/// `cancel` stops a move of a row that is in progress. The view calls it
+/// when the table hides or cannot change the text.
 export interface Drafts {
   flush: () => void
+  cancel: () => void
 }
 
 // What the table gives to its fields.
@@ -121,9 +152,28 @@ interface TableContext {
   /// Add a function that writes the text of a field that is not written.
   /// It gives the function that removes it.
   addDraft: (save: () => void) => () => void
+  /// Whether the table draws its rows again now. A row that moves can
+  /// lose the focus for a moment. Its fields do not write their text
+  /// then: the table gives the focus back.
+  moving: () => boolean
 }
 
 const TABLE: InjectionKey<TableContext> = Symbol('frontmatter-table')
+
+// The element with the focus, also in a shadow root.
+function deepActive(doc: Document) {
+  let active = doc.activeElement
+  while (active?.shadowRoot?.activeElement)
+    active = active.shadowRoot.activeElement
+  return active
+}
+
+// Whether the table draws its rows again now. A blur then is not the
+// user.
+function useMoving() {
+  const table = inject(TABLE, null)
+  return () => table?.moving() ?? false
+}
 
 // Write the text of a field when the table goes.
 function useFlush(save: () => void) {
@@ -218,6 +268,7 @@ const InputField = defineComponent({
     const element = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
     watch(dirty, (value) => props.onHold(value ? props.property : null))
     onBeforeUnmount(() => props.onHold(null))
+    const moving = useMoving()
 
     const save = () => {
       // A read-only editor keeps the text. It is written when the editor
@@ -266,7 +317,9 @@ const InputField = defineComponent({
         autocomplete: 'off',
         'aria-invalid': error ? ('true' as const) : undefined,
         'aria-describedby': message ? messageId : undefined,
-        onBlur: save,
+        onBlur: () => {
+          if (!moving()) save()
+        },
       }
       const onInput = (event: Event) => {
         draft.value = (event.target as HTMLInputElement).value
@@ -395,6 +448,7 @@ const ItemField = defineComponent({
     // another item. The text is then not written.
     let from = props.item.text
     const stale = ref(false)
+    const moving = useMoving()
     const save = () => {
       if (!props.editable || !dirty.value) return
       stale.value = props.onSave(draft.value, from) === 'stale'
@@ -418,7 +472,9 @@ const ItemField = defineComponent({
           draft.value = (event.target as HTMLInputElement).value
           stale.value = false
         }}
-        onBlur={save}
+        onBlur={() => {
+          if (!moving()) save()
+        }}
         onKeydown={textKeys(
           save,
           () => {
@@ -439,6 +495,7 @@ const ListField = defineComponent({
   setup(props) {
     const added = ref('')
     const list = () => props.property as Extract<Property, { type: 'list' }>
+    const moving = useMoving()
 
     const add = () => {
       if (!props.editable || added.value === '') return
@@ -530,7 +587,9 @@ const ListField = defineComponent({
               onInput={(event: Event) => {
                 added.value = (event.target as HTMLInputElement).value
               }}
-              onBlur={add}
+              onBlur={() => {
+                if (!moving()) add()
+              }}
               onKeydown={textKeys(
                 add,
                 () => {
@@ -597,6 +656,7 @@ const NameField = defineComponent({
     const name = ref(props.initial)
     const error = ref<NameError | null>(null)
     const input = ref<HTMLInputElement>()
+    const moving = useMoving()
     onMounted(() => {
       input.value?.focus()
       input.value?.select()
@@ -656,7 +716,7 @@ const NameField = defineComponent({
           }}
           onBlur={(event: FocusEvent) => {
             const next = event.relatedTarget as Element | null
-            if (!props.stays(next)) save('blur', next)
+            if (!moving() && !props.stays(next)) save('blur', next)
           }}
         />,
         message ? (
@@ -690,15 +750,43 @@ function arrowLeaves(target: HTMLElement, down: boolean) {
   return false
 }
 
+// The selection of a text field, or `null`.
+type FieldSelection = [number, number, 'forward' | 'backward' | 'none']
+
+function selectionOf(element: HTMLElement): FieldSelection | null {
+  if (
+    !(element instanceof HTMLInputElement) &&
+    !(element instanceof HTMLTextAreaElement)
+  )
+    return null
+  try {
+    const { selectionStart, selectionEnd, selectionDirection } = element
+    if (selectionStart == null || selectionEnd == null) return null
+    return [selectionStart, selectionEnd, selectionDirection ?? 'none']
+  } catch {
+    // A field such as a number has no selection.
+    return null
+  }
+}
+
+function select(element: HTMLElement, selection: FieldSelection) {
+  try {
+    ;(element as HTMLInputElement).setSelectionRange(...selection)
+  } catch {
+    // The field has no selection.
+  }
+}
+
 // Where the focus goes after a change: a part of the row of a key, or of
 // the row at an index, else the button that adds a property.
 interface FocusTarget {
   key?: string
   index?: number
-  part: 'key' | 'value' | 'type' | 'remove'
+  part: 'handle' | 'key' | 'value' | 'type' | 'remove'
 }
 
 const PARTS: Record<FocusTarget['part'], string> = {
+  handle: '.frontmatter-handle',
   key: '.frontmatter-key-name',
   value: '[data-primary]:not([disabled])',
   type: '.frontmatter-type',
@@ -707,6 +795,7 @@ const PARTS: Record<FocusTarget['part'], string> = {
 
 // The part of a row that an element is in.
 function partOf(element: Element): FocusTarget['part'] {
+  if (element.closest('.frontmatter-handle')) return 'handle'
   if (element.closest('.frontmatter-type-menu')) return 'type'
   if (element.closest('.frontmatter-remove')) return 'remove'
   if (element.closest('.frontmatter-key-name, .frontmatter-key-input'))
@@ -733,13 +822,22 @@ function nameError(result: CommitResult): NameError | null {
 // A change of a row that cannot be written: its control, and why.
 interface RowError {
   key: string
-  part: 'type' | 'remove'
-  reason: 'flow' | 'failed'
+  part: 'handle' | 'type' | 'remove'
+  reason: 'flow' | 'comment' | 'failed'
 }
 
 /// The table of the properties of a frontmatter. Each property is a row
-/// with a button of its type, its key and a field for its value, and a
-/// button that removes it. A button under the rows adds a property.
+/// with a handle that moves it, a button of its type, its key and a field
+/// for its value, and a button that removes it. A button under the rows
+/// adds a property.
+///
+/// - A drag of the handle with a pointer moves the row. A line shows its
+///   new place, and the area that scrolls scrolls at its edges. `Escape`
+///   cancels the drag. On the handle, `Alt-ArrowUp` and `Alt-ArrowDown`
+///   move the row by one. `Space` or `Enter` picks the row up, the arrows
+///   choose its place, and `Space` or `Enter` drops it. A drop at the same
+///   place writes nothing. A move keeps the text of the fields that is not
+///   written, and their focus.
 ///
 /// - The button of the type opens the menu of the types.
 /// - A click on the key, or `Enter` or `F2` on it, shows a field to
@@ -751,8 +849,8 @@ interface RowError {
 /// - A change that cannot be written shows why in its row. The table
 ///   stays, and the text does not change.
 ///
-/// A read-only table has none of these buttons. A field of a name keeps
-/// its text while the editor is read-only.
+/// A read-only table has none of these buttons and no handles. A field of
+/// a name keeps its text while the editor is read-only.
 export const PropertiesTable = defineComponent({
   props: {
     state: {
@@ -777,11 +875,14 @@ export const PropertiesTable = defineComponent({
     const prefix = `milkdown-frontmatter-${Math.random().toString(36).slice(2, 9)}`
 
     const saves = new Set<() => void>()
+    // The table draws its rows again: see `moving` of the context.
+    let moving = false
     provide(TABLE, {
       addDraft: (save) => {
         saves.add(save)
         return () => saves.delete(save)
       },
+      moving: () => moving,
     })
     props.drafts.flush = () => {
       for (const save of saves) save()
@@ -810,13 +911,30 @@ export const PropertiesTable = defineComponent({
     // the error of a row.
     watch(
       () => props.state.value,
-      ({ properties }) => {
+      ({ properties, editable }) => {
         rowError.value = null
-        if (
-          renaming.value != null &&
-          !properties.some((property) => property.key === renaming.value)
-        )
+        const has = (key: string) =>
+          properties.some((property) => property.key === key)
+        if (renaming.value != null && !has(renaming.value))
           renaming.value = null
+        // A move stays while its key is there. A place that is not there
+        // anymore is found again: from the pointer after the rows are
+        // drawn, or the place of the row for the keys.
+        const current = drag.value
+        if (!current) return
+        if (!editable || !has(current.key)) cancelDrag(true)
+        else if (current.before != null && !has(current.before)) {
+          if (current.mode === 'keyboard') {
+            const index = properties.findIndex((p) => p.key === current.key)
+            current.before = properties[index + 1]?.key ?? null
+          }
+        }
+        // The place of a row that is picked up with the keys can change:
+        // say it again.
+        if (drag.value?.mode === 'keyboard') {
+          const index = indexAt(current.key, current.before)
+          if (index != null) sayMove(props.texts.moving, current.key, index)
+        }
       }
     )
 
@@ -831,10 +949,19 @@ export const PropertiesTable = defineComponent({
       })
     }
 
+    // The focus goes to a part of this table after it is drawn. A focus
+    // that the user put outside of the table stays there.
     const focusLater = (target: FocusTarget | null) => {
       void nextTick(() => {
         const table = root.value
         if (!table) return
+        const active = deepActive(table.ownerDocument)
+        if (
+          active &&
+          active !== table.ownerDocument.body &&
+          !table.contains(active)
+        )
+          return
         const rows = keyRows()
         let row: HTMLElement | undefined
         if (target?.key != null)
@@ -961,6 +1088,349 @@ export const PropertiesTable = defineComponent({
       )
     }
 
+    // A move of a row. `before` is the key of the row that the row goes
+    // before, or `null` for after the last row. The place is a key, so
+    // that a change of the text elsewhere does not change it. A drag with
+    // the pointer is `active` when the pointer moved far enough.
+    const drag = ref<{
+      key: string
+      mode: 'pointer' | 'keyboard'
+      before: string | null
+      active: boolean
+    } | null>(null)
+    // The line between the rows where the row goes, and the ghost of the
+    // row at the pointer, from the top of the table.
+    const indicator = ref<number | null>(null)
+    const ghost = ref<number | null>(null)
+    // The pointer of a drag.
+    let pointer: {
+      x: number
+      y: number
+      scroll: AutoScroll | null
+      cursor: (() => void) | null
+      stop: () => void
+    } | null = null
+
+    const keys = () =>
+      props.state.value.properties.map((property) => property.key)
+
+    // The index that a row gets at a place, or `null` when the row or
+    // the place is not there.
+    const indexAt = (key: string, before: string | null) => {
+      const list = keys()
+      const from = list.indexOf(key)
+      const slot = before == null ? list.length : list.indexOf(before)
+      if (from < 0 || slot < 0) return null
+      return slot > from ? slot - 1 : slot
+    }
+
+    const sayMove = (text: string, key: string, index: number) =>
+      announce(
+        fill(text, {
+          key,
+          position: String(index + 1),
+          total: String(props.state.value.properties.length),
+        })
+      )
+
+    // A row at the first or the last place cannot go further.
+    const sayEnd = (key: string, first: boolean) =>
+      announce(
+        fill(first ? props.texts.moveFirst : props.texts.moveLast, { key })
+      )
+
+    // Show the line at the place of the move, but not at the place of
+    // the row itself, and the ghost at the pointer.
+    const layout = () => {
+      const current = drag.value
+      const table = root.value
+      if (!current || !table || !current.active) {
+        indicator.value = null
+        ghost.value = null
+        return
+      }
+      const rows = keyRows()
+      const list = rows.map((row) => row.dataset.key)
+      const from = list.indexOf(current.key)
+      const slot =
+        current.before == null ? rows.length : list.indexOf(current.before)
+      const top = table.getBoundingClientRect().top
+      indicator.value =
+        from < 0 || slot < 0 || slot === from || slot === from + 1
+          ? null
+          : lineAt(rows, slot) - top
+      // The ghost stays in the rows, so that it does not make the page
+      // longer.
+      const { top: first, bottom: last } = span()
+      ghost.value =
+        current.mode === 'pointer' && pointer
+          ? Math.min(Math.max(pointer.y, first), last) - top
+          : null
+    }
+
+    // The top of the first row and the bottom of the last row.
+    const span = () => {
+      const rows = keyRows()
+      const first = rows[0]
+      const last = rows.at(-1)
+      if (!first || !last) return { top: 0, bottom: 0 }
+      return { top: rowBox(first).top, bottom: rowBox(last).bottom }
+    }
+
+    const placeFromPointer = () => {
+      const current = drag.value
+      if (!current || !pointer) return
+      const rows = keyRows()
+      current.before = rows[slotAt(rows, pointer.y)]?.dataset.key ?? null
+    }
+
+    const endDrag = () => {
+      pointer?.stop()
+      pointer = null
+      drag.value = null
+      indicator.value = null
+      ghost.value = null
+    }
+
+    const cancelDrag = (say: boolean) => {
+      const current = drag.value
+      endDrag()
+      if (say && current?.active)
+        announce(fill(props.texts.moveCanceled, { key: current.key }))
+    }
+    onBeforeUnmount(endDrag)
+    props.drafts.cancel = () => cancelDrag(false)
+
+    // Write a move. A move that cannot be written shows why in its row.
+    const commitMove = (key: string, index: number, focus: boolean) => {
+      rowError.value = null
+      const result = props.onCommit({ kind: 'move', key, index })
+      if (result === 'done') {
+        sayMove(props.texts.moved, key, index)
+        if (focus) focusLater({ key, part: 'handle' })
+      } else if (result === 'failed' || result === 'comment') {
+        rowError.value = { key, part: 'handle', reason: result }
+      }
+    }
+
+    // Drop a row at its place. The same place writes nothing.
+    const drop = (focus: boolean) => {
+      const current = drag.value
+      if (!current) return
+      const index = indexAt(current.key, current.before)
+      const from = keys().indexOf(current.key)
+      endDrag()
+      if (index == null || index === from) {
+        announce(fill(props.texts.moveCanceled, { key: current.key }))
+        return
+      }
+      commitMove(current.key, index, focus)
+    }
+
+    // The keys of a handle: Alt with an arrow moves the row by one. Space
+    // or Enter picks the row up, the arrows move its place, Space or
+    // Enter drops it, and Escape cancels.
+    const onHandleKey = (key: string, event: KeyboardEvent) => {
+      if (event.isComposing || !isEditable()) return
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return
+      const current = drag.value
+      const picked = current?.mode === 'keyboard' && current.key === key
+      const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown'
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      if (arrow && (picked || event.altKey)) {
+        event.preventDefault()
+        event.stopPropagation()
+        const list = keys()
+        if (picked) {
+          const index = indexAt(key, current.before)
+          if (index == null) return
+          const to = index + step
+          if (to < 0 || to >= list.length) {
+            sayEnd(key, to < 0)
+            return
+          }
+          current.before = list.filter((k) => k !== key)[to] ?? null
+          sayMove(props.texts.moving, key, to)
+          return
+        }
+        if (current) return
+        const from = list.indexOf(key)
+        const to = from + step
+        if (from < 0) return
+        if (to < 0 || to >= list.length) sayEnd(key, to < 0)
+        else commitMove(key, to, true)
+        return
+      }
+      if (event.altKey) return
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault()
+        event.stopPropagation()
+        if (picked) {
+          drop(true)
+          return
+        }
+        if (current) return
+        const list = keys()
+        const from = list.indexOf(key)
+        if (from < 0) return
+        rowError.value = null
+        drag.value = {
+          key,
+          mode: 'keyboard',
+          before: list[from + 1] ?? null,
+          active: true,
+        }
+        sayMove(props.texts.pickedUp, key, from)
+      } else if (event.key === 'Escape' && picked) {
+        event.preventDefault()
+        event.stopPropagation()
+        cancelDrag(true)
+      }
+    }
+
+    // A row that is picked up with the keys is dropped back when its
+    // handle loses the focus. A row that the table draws again can lose
+    // the focus for a moment: the table gives it back.
+    const onHandleBlur = (key: string) => {
+      const current = drag.value
+      if (current?.mode !== 'keyboard' || current.key !== key) return
+      void nextTick(() => {
+        if (drag.value !== current) return
+        const handle = rowOf(key)?.querySelector(PARTS.handle)
+        if (handle && activeElement() === handle) return
+        cancelDrag(true)
+      })
+    }
+
+    // The pointer must move this far before a press is a drag.
+    const THRESHOLD = 4
+
+    // A drag with the pointer: a mouse, a pen or a finger. The press takes
+    // no focus, and starts no selection and no drag of the editor. The
+    // events of the drag go to the table only, so that the editor does
+    // not show its handle of blocks or its drop cursor.
+    const onHandlePointerdown = (key: string, event: PointerEvent) => {
+      // One drag at a time: a second finger does not start one.
+      if (!isEditable() || drag.value || event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      const handle = event.currentTarget as HTMLElement
+      const doc = handle.ownerDocument
+      // The press takes no focus from a field, so that a draft stays.
+      // But the press closes an open menu of a type, and the focus in it
+      // goes to the handle, so that it does not go to the page. A browser
+      // can take that focus before the press gets here: the focus that
+      // is nowhere goes to the handle too.
+      const active = deepActive(doc)
+      const inMenu =
+        !!active?.closest('[role="menu"]') && !!root.value?.contains(active)
+      if (!active || active === doc.body || inMenu)
+        handle.focus({ preventScroll: true })
+      const id = event.pointerId
+      const start = { x: event.clientX, y: event.clientY }
+      try {
+        handle.setPointerCapture?.(id)
+      } catch {
+        // The pointer is not active anymore. The events of the document
+        // still end the drag.
+      }
+      const ours = (e: PointerEvent) => {
+        if (e.pointerId !== id) return false
+        e.preventDefault()
+        e.stopPropagation()
+        return true
+      }
+      const onMove = (e: PointerEvent) => {
+        const current = drag.value
+        if (!ours(e) || !pointer || !current) return
+        pointer.x = e.clientX
+        pointer.y = e.clientY
+        if (!current.active) {
+          const far =
+            Math.abs(pointer.x - start.x) >= THRESHOLD ||
+            Math.abs(pointer.y - start.y) >= THRESHOLD
+          if (!far) return
+          current.active = true
+          rowError.value = null
+          pointer.cursor = grabCursor(handle)
+          const scroller = scrollerOf(handle)
+          pointer.scroll = autoScroll(
+            scroller,
+            () => (pointer ? scrollStep(scroller, pointer.y, span()) : 0),
+            () => {
+              placeFromPointer()
+              layout()
+            }
+          )
+        }
+        placeFromPointer()
+        layout()
+        pointer.scroll?.update()
+      }
+      const onUp = (e: PointerEvent) => {
+        if (!ours(e)) return
+        if (!drag.value?.active) {
+          endDrag()
+          return
+        }
+        if (pointer) pointer.y = e.clientY
+        placeFromPointer()
+        drop(false)
+      }
+      const onCancel = (e: PointerEvent) => {
+        if (e.pointerId === id) cancelDrag(true)
+      }
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        cancelDrag(true)
+      }
+      // A scroll with the wheel moves the rows under a pointer that does
+      // not move. A scroll does not bubble, so the capture gets the one of
+      // any element.
+      const onScroll = () => {
+        if (!drag.value?.active) return
+        placeFromPointer()
+        layout()
+      }
+      // The scroll of an element in a shadow root does not get out of it,
+      // so the shadow root of the rows and the element that scrolls them
+      // have listeners of their own.
+      const scrolls = new Set<EventTarget>([
+        doc,
+        handle.getRootNode(),
+        scrollerOf(handle),
+      ])
+      for (const node of scrolls)
+        node.addEventListener('scroll', onScroll, true)
+      doc.addEventListener('pointermove', onMove, true)
+      doc.addEventListener('pointerup', onUp, true)
+      doc.addEventListener('pointercancel', onCancel, true)
+      doc.addEventListener('keydown', onKey, true)
+      pointer = {
+        ...start,
+        scroll: null,
+        cursor: null,
+        stop: () => {
+          for (const node of scrolls)
+            node.removeEventListener('scroll', onScroll, true)
+          doc.removeEventListener('pointermove', onMove, true)
+          doc.removeEventListener('pointerup', onUp, true)
+          doc.removeEventListener('pointercancel', onCancel, true)
+          doc.removeEventListener('keydown', onKey, true)
+          pointer?.scroll?.stop()
+          pointer?.cursor?.()
+          try {
+            if (handle.hasPointerCapture?.(id)) handle.releasePointerCapture(id)
+          } catch {
+            // The capture is gone already.
+          }
+        },
+      }
+      drag.value = { key, mode: 'pointer', before: null, active: false }
+    }
+
     // A field that is drawn again, for a new type or a new key, takes the
     // focus of the part that it replaces. When the row of the focus goes,
     // the focus goes to the next row, or to the button that adds a
@@ -969,6 +1439,8 @@ export const PropertiesTable = defineComponent({
       key: string
       index: number
       part: FocusTarget['part']
+      element: HTMLElement
+      selection: FieldSelection | null
     } | null = null
     const activeElement = () =>
       (root.value?.getRootNode() as Document | ShadowRoot | undefined)
@@ -982,16 +1454,33 @@ export const PropertiesTable = defineComponent({
       ].filter((row) => row.dataset.key != null)
     const rowOf = (key: string) =>
       keyRows().find((row) => row.dataset.key === key)
+    // Each draw of the rows can move them, for a change of the table or
+    // of the text from outside. Only a focus in this table is given back.
+    // The first focus stays until the table is drawn.
     onBeforeUpdate(() => {
-      const active = activeElement()
-      const row = active?.closest<HTMLElement>('.frontmatter-property')
+      moving = true
+      if (focused) return
+      const active = activeElement() as HTMLElement | null
+      if (!active || !root.value?.contains(active)) return
+      const row = active.closest<HTMLElement>('.frontmatter-property')
       const key = row?.dataset.key
       focused =
         key == null
           ? null
-          : { key, index: keyRows().indexOf(row!), part: partOf(active!) }
+          : {
+              key,
+              index: keyRows().indexOf(row!),
+              part: partOf(active!),
+              element: active!,
+              selection: selectionOf(active!),
+            }
     })
     onUpdated(() => {
+      moving = false
+      if (drag.value) {
+        if (drag.value.mode === 'pointer') placeFromPointer()
+        layout()
+      }
       const target = focused
       focused = null
       const renamed = new Map(renames)
@@ -999,6 +1488,13 @@ export const PropertiesTable = defineComponent({
       if (target == null || !root.value) return
       const active = activeElement()
       if (active && root.value.contains(active)) return
+      // A row that moves keeps its elements, but can lose the focus.
+      const { element, selection } = target
+      if (element.isConnected && root.value.contains(element)) {
+        element.focus({ preventScroll: true })
+        if (selection) select(element, selection)
+        return
+      }
       const key = renamed.get(target.key) ?? target.key
       const row = keyRows().find((row) => row.dataset.key === key)
       if (row) {
@@ -1147,10 +1643,18 @@ export const PropertiesTable = defineComponent({
     return () => {
       const { properties, editable } = props.state.value
       const { texts } = props
+      const moved = drag.value?.active ? drag.value : null
+      const hintId = `${prefix}-move-hint`
+      const ghostOf = moved
+        ? properties.find((property) => property.key === moved.key)
+        : undefined
       return (
         <div
           ref={root}
-          class="frontmatter-properties-table"
+          class={clsx(
+            'frontmatter-properties-table',
+            moved?.mode === 'pointer' && 'dragging'
+          )}
           role="group"
           aria-label={texts.label}
           onKeydown={onKeydown}
@@ -1167,14 +1671,46 @@ export const PropertiesTable = defineComponent({
             const Field = FIELDS[type]
             const error = rowError.value?.key === key ? rowError.value : null
             const errorId = `${id}-error`
+            const move = fill(texts.moveProperty, { key })
             return (
               <div
                 key={key}
                 class="frontmatter-property"
                 data-key={key}
                 data-type={type}
+                data-moving={moved?.key === key ? moved.mode : undefined}
               >
                 <div class="frontmatter-key">
+                  {editable ? (
+                    <button
+                      type="button"
+                      class="frontmatter-handle"
+                      aria-label={move}
+                      title={move}
+                      aria-describedby={
+                        error?.part === 'handle'
+                          ? `${hintId} ${errorId}`
+                          : hintId
+                      }
+                      onPointerdown={(event: PointerEvent) =>
+                        onHandlePointerdown(key, event)
+                      }
+                      onKeydown={(event: KeyboardEvent) =>
+                        onHandleKey(key, event)
+                      }
+                      aria-pressed={
+                        moved?.key === key && moved.mode === 'keyboard'
+                      }
+                      onBlur={() => onHandleBlur(key)}
+                      onDragstart={(event: DragEvent) => event.preventDefault()}
+                      // A long press of a finger does not open a menu.
+                      onContextmenu={(event: MouseEvent) =>
+                        event.preventDefault()
+                      }
+                    >
+                      <Icon icon={dragHandleIcon} />
+                    </button>
+                  ) : null}
                   {editable ? (
                     <TypeMenu
                       id={`${id}-types`}
@@ -1198,7 +1734,9 @@ export const PropertiesTable = defineComponent({
                     <span id={errorId} class="frontmatter-message" role="alert">
                       {error.reason === 'flow'
                         ? texts.flowDatetime
-                        : texts.writeFailed}
+                        : error.reason === 'comment'
+                          ? texts.moveComment
+                          : texts.writeFailed}
                     </span>
                   ) : null}
                 </div>
@@ -1248,6 +1786,28 @@ export const PropertiesTable = defineComponent({
               <Icon icon={plusIcon} />
               <span class="frontmatter-add-label">{texts.addProperty}</span>
             </button>
+          ) : null}
+          {editable ? (
+            <span id={hintId} hidden>
+              {texts.moveHint}
+            </span>
+          ) : null}
+          {indicator.value != null ? (
+            <div
+              class="frontmatter-drop-indicator"
+              aria-hidden="true"
+              style={{ top: `${indicator.value}px` }}
+            />
+          ) : null}
+          {ghost.value != null && ghostOf ? (
+            <div
+              class="frontmatter-drag-ghost"
+              aria-hidden="true"
+              style={{ top: `${ghost.value}px` }}
+            >
+              <Icon icon={TYPE_ICONS[ghostOf.type]} />
+              <span>{ghostOf.key}</span>
+            </div>
           ) : null}
           <span class="frontmatter-announce" role="status">
             {announcement.value}
