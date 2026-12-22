@@ -349,7 +349,9 @@ export class CrepeBuilder {
         // Only the ImageBlock feature uses the upload plugin, which takes
         // over a pasted or dropped file. Without the feature, a file is
         // left to the editor. The config is always there, so that a host
-        // can set its own uploader in both cases.
+        // can update it in both cases. Without the feature, an uploader of
+        // the host runs only when the host also uses `uploadPlugin` from
+        // `@milkdown/kit/plugin/upload`.
         ctx.update(uploadConfig.key, (prev) => ({
           ...prev,
           uploader: async (files, schema, ctx) => {
