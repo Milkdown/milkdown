@@ -8,7 +8,7 @@ import {
   serializerCtx,
 } from '@milkdown/kit/core'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { Crepe } from '../../core'
 import { mathInlineSchema } from './inline-latex'
@@ -325,5 +325,40 @@ describe('inline math input rule', () => {
     '$x\uFFFC$',
   ])('does not match "%s"', (text) => {
     expect(mathInlineRegex.test(text)).toBe(false)
+  })
+})
+
+describe('a latex fence in crepe', () => {
+  // jsdom has no IntersectionObserver. A code block waits for one before
+  // it mounts its editor, so a stub that never fires keeps it unmounted.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.replaceChildren()
+  })
+
+  test('is written as display math without a meta', async () => {
+    const crepe = new Crepe({ defaultValue: '```latex\nx^2\n```\n' })
+    await crepe.create()
+    expect(crepe.getMarkdown()).toBe('$$\nx^2\n$$\n')
+    await crepe.destroy()
+  })
+
+  test('stays a fence with a meta', async () => {
+    const markdown = '```latex title="area"\nx^2\n```\n'
+    const crepe = new Crepe({ defaultValue: markdown })
+    await crepe.create()
+    expect(crepe.getMarkdown()).toBe(markdown)
+    await crepe.destroy()
   })
 })

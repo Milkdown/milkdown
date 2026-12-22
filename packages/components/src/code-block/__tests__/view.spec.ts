@@ -21,6 +21,7 @@ import {
   CodeMirrorBlock,
   CodeMirrorNodeView,
 } from '..'
+import { LanguageLoader } from '../view/loader'
 
 // A manual intersection observer. CodeMirror creates observers of its own,
 // so each stub keeps its own callback and targets.
@@ -403,5 +404,42 @@ describe('LanguageLoader', () => {
     await expect(loader.load('__proto__')).resolves.toBeUndefined()
     await expect(loader.load('constructor')).resolves.toBeUndefined()
     await expect(loader.load('toString')).resolves.toBeUndefined()
+  })
+})
+
+describe('CodeMirrorBlock language', () => {
+  async function createBlock() {
+    const { editor, view } = await createEditor(
+      {},
+      '```js title="a.js"\nconst a = 1\n```\n'
+    )
+    const config = editor.ctx.get(codeBlockConfig.key)
+    const block = new CodeMirrorBlock(
+      view.state.doc.child(0),
+      view,
+      () => 0,
+      new LanguageLoader(config.languages),
+      config
+    )
+    onTestFinished(() => block.destroy())
+    return { view, block }
+  }
+
+  it('keeps the meta when the language changes', async () => {
+    const { view, block } = await createBlock()
+    block.setLanguage('ts')
+    expect(view.state.doc.child(0).attrs).toMatchObject({
+      language: 'ts',
+      meta: 'title="a.js"',
+    })
+  })
+
+  it('clears the meta with the language', async () => {
+    const { view, block } = await createBlock()
+    block.setLanguage('')
+    expect(view.state.doc.child(0).attrs).toMatchObject({
+      language: '',
+      meta: null,
+    })
   })
 })
