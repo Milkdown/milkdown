@@ -25,12 +25,6 @@
       "groupName": "playwright"
     },
     {
-      "matchDepNames": ["builddocs"],
-      "description": "builddocs 2.x is an incompatible rewrite (HTML output, no markdown/templates); stay on 1.x",
-      "matchUpdateTypes": ["major"],
-      "enabled": false
-    },
-    {
       "groupName": "all non-major dependencies",
       "groupSlug": "all-minor-patch",
       "matchUpdateTypes": ["minor", "patch"],
