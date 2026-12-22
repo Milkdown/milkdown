@@ -2,10 +2,20 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { Selection } from '@milkdown/kit/prose/state'
 
 import { schemaCtx } from '@milkdown/kit/core'
+import { NodeSelection } from '@milkdown/kit/prose/state'
 
 export function isInCodeBlock(selection: Selection) {
   const type = selection.$from.parent.type
   return type.name === 'code_block'
+}
+
+/// Whether the selection starts in the frontmatter, or is a node
+/// selection of the frontmatter. The node is found by its name, so this
+/// works without the frontmatter feature too.
+export function isInFrontmatter(selection: Selection) {
+  const node =
+    selection instanceof NodeSelection ? selection.node : selection.$from.parent
+  return node.type.name === 'frontmatter'
 }
 
 export function isInList(selection: Selection) {

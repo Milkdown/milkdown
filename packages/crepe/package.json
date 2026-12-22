@@ -39,6 +39,9 @@
     "./feature/cursor": {
       "import": "./src/feature/cursor/index.ts"
     },
+    "./feature/frontmatter": {
+      "import": "./src/feature/frontmatter/index.ts"
+    },
     "./feature/image-block": {
       "import": "./src/feature/image-block/index.ts"
     },
@@ -113,6 +116,11 @@
         "types": "./lib/types/feature/cursor/index.d.ts",
         "import": "./lib/esm/feature/cursor/index.js",
         "require": "./lib/cjs/feature/cursor/index.js"
+      },
+      "./feature/frontmatter": {
+        "types": "./lib/types/feature/frontmatter/index.d.ts",
+        "import": "./lib/esm/feature/frontmatter/index.js",
+        "require": "./lib/cjs/feature/frontmatter/index.js"
       },
       "./feature/image-block": {
         "types": "./lib/types/feature/image-block/index.d.ts",

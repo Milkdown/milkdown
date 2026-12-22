@@ -22,7 +22,11 @@ import {
   wrapInBlockTypeCommand,
 } from '@milkdown/kit/preset/commonmark'
 import { createTable } from '@milkdown/kit/preset/gfm'
-import { TextSelection } from '@milkdown/kit/prose/state'
+import {
+  type EditorState,
+  type Transaction,
+  TextSelection,
+} from '@milkdown/kit/prose/state'
 
 import type { BlockEditFeatureConfig } from '../index'
 import type { SlashMenuItem } from './utils'
@@ -33,6 +37,7 @@ import {
   bulletListIcon,
   codeIcon,
   componentIcon,
+  dataObjectIcon,
   dividerIcon,
   functionsIcon,
   h1Icon,
@@ -74,6 +79,62 @@ function moveCursorAfter(ctx: Ctx, start: number) {
   )
 }
 
+/// Whether the document starts with a frontmatter. The node is found by
+/// its name, so this needs no import of the frontmatter plugin.
+function hasFrontmatter(ctx: Ctx) {
+  // The menu of a host can ask for the items while the view is made, and
+  // the view is not in the ctx then. The menu is closed at that time.
+  const state = ctx.get(editorViewCtx).state as EditorState | undefined
+  return state?.doc.firstChild?.type.name === 'frontmatter'
+}
+
+/// Add a frontmatter for the slash item, in one transaction, so that one
+/// undo takes it back. The text of the slash goes away. The empty block of
+/// the slash goes away too, with the containers that hold only that
+/// block, when their parent can be without them. Else it stays.
+function insertFrontmatterFromSlash(ctx: Ctx) {
+  // The document can get a frontmatter while the menu is open. The
+  // command would then only move the caret, so the item does nothing.
+  if (hasFrontmatter(ctx)) return
+  const view = ctx.get(editorViewCtx)
+  const { state } = view
+  const { $from, to } = state.selection
+  const tr = state.tr.delete($from.start(), to)
+  const block = $from.before()
+
+  // The command is read by its string key, so the slash menu does not
+  // bundle the frontmatter plugin. It runs on the state after the text is
+  // gone, and its steps go into the same transaction.
+  const insert = ctx.get(commandsCtx).get('InsertFrontmatter')()
+  let inserted: Transaction | null = null
+  const ok = insert(state.apply(tr), (result) => {
+    inserted = result
+  })
+  if (!ok || !inserted) return
+  const { steps, selection } = inserted as Transaction
+  steps.forEach((step) => tr.step(step))
+  const caret = selection.from
+
+  const $block = tr.doc.resolve(tr.mapping.map(block) + 1)
+  if ($block.parent.content.size === 0) {
+    let depth = $block.depth
+    // A cell of a table stays, also when it is empty. Without it, the
+    // cells after it move to the wrong column.
+    while (
+      depth > 1 &&
+      $block.node(depth - 1).childCount === 1 &&
+      !$block.node(depth - 1).type.spec.tableRole
+    )
+      depth--
+    const index = $block.index(depth - 1)
+    if ($block.node(depth - 1).canReplace(index, index + 1))
+      tr.delete($block.before(depth), $block.after(depth))
+  }
+  // The caret is in the frontmatter, before the deleted block.
+  tr.setSelection(TextSelection.create(tr.doc, caret))
+  view.dispatch(tr.scrollIntoView())
+}
+
 export function getGroups(
   filter: string | undefined,
   config: BlockEditFeatureConfig | undefined,
@@ -85,6 +146,7 @@ export function getGroups(
   const isImageBlockEnabled = flags.includes(CrepeFeature.ImageBlock)
   const isTableEnabled = flags.includes(CrepeFeature.Table)
   const isMdxEnabled = flags.includes(CrepeFeature.Mdx)
+  const isFrontmatterEnabled = flags.includes(CrepeFeature.Frontmatter)
 
   // An item of a format that is excluded from the editor is left out.
   const hasHeading = inSchema(ctx, headingSchema)
@@ -398,6 +460,23 @@ export function getGroups(
             attrs: { language: 'LaTeX' },
           })
         },
+      })
+    }
+
+    // A document has one frontmatter at most. When it has one, the item
+    // is left out. The command is called by its string key, so the slash
+    // menu does not bundle the frontmatter plugin.
+    if (
+      config?.advancedGroup?.frontmatter !== null &&
+      isFrontmatterEnabled &&
+      !hasFrontmatter(ctx)
+    ) {
+      advancedGroup.addItem('frontmatter', {
+        label:
+          config?.advancedGroup?.frontmatter?.label ??
+          locale['block.frontmatter'],
+        icon: config?.advancedGroup?.frontmatter?.icon ?? dataObjectIcon,
+        onRun: insertFrontmatterFromSlash,
       })
     }
   }

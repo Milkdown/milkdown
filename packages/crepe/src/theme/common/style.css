@@ -12,6 +12,7 @@
 @import './latex.css';
 @import './footnote.css';
 @import './mdx.css';
+@import './frontmatter.css';
 @import './top-bar.css';
 @import './diff.css';
 @import './ai.css';

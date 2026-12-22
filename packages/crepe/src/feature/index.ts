@@ -2,6 +2,7 @@ import type { AIFeatureConfig } from './ai'
 import type { BlockEditFeatureConfig } from './block-edit'
 import type { CodeMirrorFeatureConfig } from './code-mirror'
 import type { CursorFeatureConfig } from './cursor'
+import type { FrontmatterFeatureConfig } from './frontmatter'
 import type { ImageBlockFeatureConfig } from './image-block'
 import type { LatexFeatureConfig } from './latex'
 import type { LinkTooltipFeatureConfig } from './link-tooltip'
@@ -13,8 +14,8 @@ import type { ToolbarFeatureConfig } from './toolbar'
 import type { TopBarFeatureConfig } from './top-bar'
 
 /// The crepe editor feature flags.
-/// Most features are enabled by default; `TopBar`, `AI` and `Mdx` are
-/// opt-in.
+/// Most features are enabled by default, also `Frontmatter`; `TopBar`,
+/// `AI` and `Mdx` are opt-in.
 /// See `defaultFeatures` for the per-flag default.
 export enum CrepeFeature {
   /// Syntax highlighting and editing for a code block, with language
@@ -66,6 +67,13 @@ export enum CrepeFeature {
   /// expressions, with a slash menu group for the components. It is
   /// opt-in, because MDX reads markdown in another way.
   Mdx = 'mdx',
+
+  /// The frontmatter of a document: the YAML between the `---` fences at
+  /// its start. It is kept as it is, and edited in CodeMirror when that
+  /// feature is enabled too. It is on by default, because without it the
+  /// editor reads the fences as thematic breaks and loses the
+  /// frontmatter when it writes the document.
+  Frontmatter = 'frontmatter',
 }
 
 export interface CrepeFeatureConfig {
@@ -82,6 +90,7 @@ export interface CrepeFeatureConfig {
   [CrepeFeature.TopBar]?: TopBarFeatureConfig
   [CrepeFeature.AI]?: AIFeatureConfig
   [CrepeFeature.Mdx]?: MdxFeatureConfig
+  [CrepeFeature.Frontmatter]?: FrontmatterFeatureConfig
 }
 
 export const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -98,4 +107,5 @@ export const defaultFeatures: Record<CrepeFeature, boolean> = {
   [CrepeFeature.TopBar]: false,
   [CrepeFeature.AI]: false,
   [CrepeFeature.Mdx]: false,
+  [CrepeFeature.Frontmatter]: true,
 }

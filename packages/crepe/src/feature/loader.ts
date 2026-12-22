@@ -6,6 +6,7 @@ import { ai } from './ai'
 import { blockEdit } from './block-edit'
 import { codeMirror } from './code-mirror'
 import { cursor } from './cursor'
+import { frontmatter } from './frontmatter'
 import { imageBlock } from './image-block'
 import { CrepeFeature } from './index'
 import { latex } from './latex'
@@ -46,6 +47,8 @@ export function featureOf(feature: CrepeFeature): DefineFeature<never> {
       return ai
     case CrepeFeature.Mdx:
       return mdx
+    case CrepeFeature.Frontmatter:
+      return frontmatter
   }
 }
 

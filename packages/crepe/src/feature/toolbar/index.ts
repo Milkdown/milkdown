@@ -15,7 +15,7 @@ import type { DefineFeature } from '../shared'
 
 import { crepeFeatureConfig, onCrepeLocale } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
-import { withMeta } from '../../utils'
+import { isInFrontmatter, withMeta } from '../../utils'
 import { Toolbar } from './component'
 import { getGroups, type ToolbarItem } from './config'
 
@@ -110,9 +110,11 @@ class ToolbarView implements PluginView {
 
         const isReadonly = !view.editable
 
+        // The frontmatter takes no mark.
         if (
           notHasFocus ||
           isNotTextBlock ||
+          isInFrontmatter(selection) ||
           empty ||
           isEmptyTextBlock ||
           isReadonly
