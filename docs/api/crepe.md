@@ -1866,8 +1866,14 @@ again:
 
 @CrepeFormat
 
+@CrepeLocale
+
+@defaultLocale
+
 @SetMarkdownOptions
 
 @useCrepe
 
 @useCrepeFeatures
+
+@useCrepeLocale

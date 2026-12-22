@@ -371,13 +371,3 @@ export function renderTemplate(template: string, items: Items): string {
     )
     .replace(/␤/g, '\n')
 }
-
-// Renders all items in their source order.
-export function renderAll(items: Items): string {
-  return renderTemplate(
-    Object.keys(items)
-      .map((name) => '@' + name)
-      .join('\n\n'),
-    items
-  )
-}
