@@ -11,7 +11,8 @@ export const blockLatexSchema = codeBlockSchema.extendSchema((prev) => {
         match: baseSchema.toMarkdown.match,
         runner: (state, node) => {
           const language = node.attrs.language ?? ''
-          if (language.toLowerCase() === 'latex') {
+          // A fence with a meta stays a fence: `$$` has no place for it.
+          if (language.toLowerCase() === 'latex' && !node.attrs.meta) {
             state.addNode(
               'math',
               undefined,

@@ -36,6 +36,13 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
         default: '',
         validate: 'string',
       },
+      // The rest of the info string of a fence, after the language. For
+      // example, `title="a.js"` in ` ```js title="a.js" `. It is `null`
+      // when there is nothing after the language.
+      meta: {
+        default: null,
+        validate: 'string|null',
+      },
     },
     parseDOM: [
       {
@@ -44,7 +51,10 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
         getAttrs: (dom) => {
           if (!(dom instanceof HTMLElement)) throw expectDomTypeError(dom)
 
-          return { language: dom.dataset.language }
+          return {
+            language: dom.dataset.language,
+            meta: dom.dataset.meta ?? null,
+          }
         },
       },
     ],
@@ -55,12 +65,16 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
         language && language.length > 0
           ? { 'data-language': language }
           : undefined
+      // Keep the meta in the DOM, so that a copy and paste keeps it.
+      const meta = node.attrs.meta
+      const metaAttrs = meta ? { 'data-meta': meta } : undefined
 
       return [
         'pre',
         {
           ...attr.pre,
           ...languageAttrs,
+          ...metaAttrs,
         },
         ['code', attr.code, 0],
       ]
@@ -69,8 +83,9 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
       match: ({ type }) => type === 'code',
       runner: (state, node, type) => {
         const language = node.lang ?? ''
+        const meta = (node.meta as string | null | undefined) ?? null
         const value = node.value as string | null
-        state.openNode(type, { language })
+        state.openNode(type, { language, meta })
         if (value) state.addText(value)
 
         state.closeNode()
@@ -81,6 +96,7 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
       runner: (state, node) => {
         state.addNode('code', undefined, node.content.firstChild?.text || '', {
           lang: node.attrs.language,
+          meta: node.attrs.meta,
         })
       },
     },
