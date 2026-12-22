@@ -12,6 +12,7 @@ import { frontmatterPastePlugin } from './paste'
 import { remarkFrontmatterFirstPlugin, remarkFrontmatterPlugin } from './remark'
 import { frontmatterDoc, frontmatterSchema } from './schema'
 import { frontmatterSelectionPlugin } from './selection'
+import { frontmatterTypeGuardPlugin } from './type-guard'
 
 export * from './boundary'
 export * from './command'
@@ -22,6 +23,7 @@ export * from './paste'
 export * from './remark'
 export * from './schema'
 export * from './selection'
+export * from './type-guard'
 
 /// All plugins exported by this package. Use it after the commonmark
 /// preset, because it changes the doc node of the preset:
@@ -44,4 +46,5 @@ export const frontmatter: MilkdownPlugin[] = [
   frontmatterPastePlugin,
   frontmatterBoundaryPlugin,
   frontmatterSelectionPlugin,
+  frontmatterTypeGuardPlugin,
 ].flat()

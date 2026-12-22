@@ -101,7 +101,7 @@ describe('the editing plugins', () => {
           (plugin) => (plugin as unknown as { key: string }).key
         )
         .filter((key) => key.includes('FRONTMATTER'))
-    expect(keysOf(editor)).toHaveLength(2)
+    expect(keysOf(editor)).toHaveLength(3)
     const ruleCount = (rules: InputRule[]) =>
       rules.filter((rule) => patternOf(rule) === '^(?:---)$').length
     expect(ruleCount(editor.ctx.get(inputRulesCtx))).toBe(1)

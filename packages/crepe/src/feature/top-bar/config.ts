@@ -57,7 +57,12 @@ import {
   tableIcon,
   todoListIcon,
 } from '../../icons'
-import { dropEmptyGroups, inSchema, isInFrontmatter } from '../../utils/checker'
+import {
+  dropEmptyGroups,
+  inSchema,
+  isInFrontmatter,
+  touchesFrontmatter,
+} from '../../utils/checker'
 import { GroupBuilder } from '../../utils/group-builder'
 
 export interface TopBarSelectorOption {
@@ -169,6 +174,25 @@ export function buildHeadingSelector(
 
 function inFrontmatter(ctx: Ctx) {
   return isInFrontmatter(ctx.get(editorViewCtx).state.selection)
+}
+
+function touchesMatter(ctx: Ctx) {
+  return touchesFrontmatter(ctx.get(editorViewCtx).state.selection)
+}
+
+// Whether the item turns the selected blocks into other blocks.
+function isBlockItem(key: string) {
+  switch (key) {
+    case 'heading-selector':
+    case 'bullet-list':
+    case 'ordered-list':
+    case 'task-list':
+    case 'code-block':
+    case 'quote':
+      return true
+    default:
+      return false
+  }
 }
 
 export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
@@ -394,16 +418,20 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
 
   // The frontmatter is not a block of the body. An item of Crepe would
   // turn it into another block, or put a block or a mark in it, so every
-  // one of them is disabled there. The selector names the frontmatter.
+  // one of them is disabled there. An item that turns blocks into other
+  // blocks is also disabled when the selection covers a part of the
+  // frontmatter, such as after select-all. The editor refuses the change
+  // of the frontmatter, and with it the change of the other blocks. The
+  // selector then names the frontmatter.
   groupBuilder.build().forEach((group) => {
     group.items.forEach((item) => {
-      item.disabled = inFrontmatter
+      item.disabled = isBlockItem(item.key) ? touchesMatter : inFrontmatter
       const { selector } = item
       if (!selector) return
       item.selector = {
         ...selector,
         activeLabel: (ctx) =>
-          inFrontmatter(ctx)
+          touchesMatter(ctx)
             ? useCrepeLocale(ctx)['block.frontmatter']
             : selector.activeLabel(ctx),
       }
