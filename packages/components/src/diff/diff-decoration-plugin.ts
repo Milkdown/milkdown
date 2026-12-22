@@ -35,26 +35,36 @@ const diffDecorationKey = new PluginKey<DecorationSet>(
   'MILKDOWN_DIFF_DECORATION'
 )
 
+type ChangeKey = (
+  kind: 'added' | 'controls',
+  isBlock: boolean,
+  change: { fromA: number; toA: number; fromB: number; toB: number }
+) => string
+
 // ProseMirror keeps the DOM of a widget whose key is the same, with the
 // change in the closure of its buttons. So the key names that change: its
-// ranges, in the document under review.
-const reviewIds = new WeakMap<Node, number>()
-let nextReviewId = 0
+// ranges, in the document under review. The key also names the layout.
+// An edit of the old document can keep the ranges but change the layout
+// from inline to block. Then the widget needs a new element and a new side.
+//
+// Each plugin instance makes its own review ids, so editors share no state.
+function createChangeKeys(): (newDoc: Node) => ChangeKey {
+  const reviewIds = new WeakMap<Node, number>()
+  let nextReviewId = 0
 
-function changeKey(
-  kind: 'added' | 'controls',
-  newDoc: Node,
-  change: { fromA: number; toA: number; fromB: number; toB: number }
-): string {
-  let reviewId = reviewIds.get(newDoc)
-  if (reviewId === undefined) {
-    reviewId = nextReviewId++
-    reviewIds.set(newDoc, reviewId)
+  return (newDoc) => {
+    let reviewId = reviewIds.get(newDoc)
+    if (reviewId === undefined) {
+      reviewId = nextReviewId++
+      reviewIds.set(newDoc, reviewId)
+    }
+    return (kind, isBlock, change) =>
+      `${kind}-${isBlock ? 'block' : 'inline'}-${reviewId}-${change.fromA}-${change.toA}-${change.fromB}-${change.toB}`
   }
-  return `${kind}-${reviewId}-${change.fromA}-${change.toA}-${change.fromB}-${change.toB}`
 }
 
 export const diffDecorationPlugin = $prose((ctx) => {
+  const changeKeysFor = createChangeKeys()
   return new Plugin<DecorationSet>({
     key: diffDecorationKey,
     state: {
@@ -70,6 +80,7 @@ export const diffDecorationPlugin = $prose((ctx) => {
             ctx,
             newState.doc,
             diffState,
+            changeKeysFor(diffState.newDoc),
             // Read each time, so the labels follow a change of the config.
             ctx.get(diffComponentConfig.key)
           )
@@ -123,6 +134,7 @@ interface CrossBoundaryOptions {
   segments: ChangeSegment[]
   change: MergedChange
   commands: CommandManager
+  changeKey: ChangeKey
   acceptLabel: string
   rejectLabel: string
   decorations: Decoration[]
@@ -136,6 +148,7 @@ function addCrossBoundaryDecorations({
   segments,
   change,
   commands,
+  changeKey,
   acceptLabel,
   rejectLabel,
   decorations,
@@ -167,7 +180,7 @@ function addCrossBoundaryDecorations({
       decorations.push(
         Decoration.widget(widgetPos, widget, {
           side: -1,
-          key: `${changeKey('added', newDoc, change)}-${j}`,
+          key: `${changeKey('added', seg.isBlock, change)}-${j}`,
         })
       )
     }
@@ -191,7 +204,7 @@ function addCrossBoundaryDecorations({
   decorations.push(
     Decoration.widget(controlsPos, controls, {
       side: -1,
-      key: changeKey('controls', newDoc, change),
+      key: changeKey('controls', true, change),
     })
   )
 }
@@ -200,6 +213,7 @@ function buildDecorations(
   ctx: Ctx,
   doc: Node,
   diffState: DiffState,
+  changeKey: ChangeKey,
   config: {
     customBlockTypes: string[]
     acceptLabel: string
@@ -255,6 +269,7 @@ function buildDecorations(
           segments,
           change,
           commands,
+          changeKey,
           acceptLabel: config.acceptLabel,
           rejectLabel: config.rejectLabel,
           decorations,
@@ -290,7 +305,7 @@ function buildDecorations(
       decorations.push(
         Decoration.widget(widgetPos, widget, {
           side: -1,
-          key: changeKey('added', diffState.newDoc, change),
+          key: changeKey('added', isBlockLevel, change),
         })
       )
     }
@@ -305,7 +320,7 @@ function buildDecorations(
     decorations.push(
       Decoration.widget(widgetPos, controls, {
         side: isBlockLevel ? -1 : 1,
-        key: changeKey('controls', diffState.newDoc, change),
+        key: changeKey('controls', isBlockLevel, change),
       })
     )
   }
