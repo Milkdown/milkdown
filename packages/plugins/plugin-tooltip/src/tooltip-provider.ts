@@ -104,7 +104,7 @@ export class TooltipProvider {
     this.#updater = throttle(this.#onUpdate, this.#debounce)
   }
 
-  /// @internel
+  /// @internal
   #updatePosition = (reference: VirtualElement) => {
     computePosition(reference, this.element, {
       placement: this.#floatingUIOptions.placement ?? 'top',

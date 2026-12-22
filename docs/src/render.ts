@@ -2,7 +2,7 @@ import type { BindingType, CallSignature, Item, Param } from './getdocs'
 
 // Renders the items that getdocs-ts gathers into markdown.
 //
-// The output is the same as the markdown output of builddocs 1.x with the
+// The layout comes from the markdown output of builddocs 1.x with the
 // templates that this package used. `␤` marks a real line break. The build
 // replaces it with `\n` at the end.
 
@@ -17,14 +17,18 @@ type Definable = Described & {
   optional?: boolean
 }
 
-const escapeHTML = (text: string) =>
-  text.replace(
-    /[<&"]/g,
-    (ch) => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' })[ch] ?? ch
-  )
+// The members with a `#` name are private, so they are not part of the API.
+const isPublic = (name: string) => !name.startsWith('#')
 
-// builddocs puts a non-breaking space at some places in the type.
-const NBSP = '\u00a0'
+// An inline object type that is longer than this is shown as `{…}`. Such a
+// type is often a large object, such as the texts of a locale.
+const maxLiteralLength = 120
+
+// Turns the JSDoc tags of a description into text.
+const formatDescription = (text: string) =>
+  text
+    .replace(/^@deprecated[ \t]*\n?/m, '**Deprecated.** ')
+    .replace(/^@default[ \t]+(.+)$/gm, 'Default: `$1`.')
 
 const spaces = (depth: number) => ' '.repeat(depth)
 
@@ -51,12 +55,12 @@ const hasDescription = (type: Described): boolean => {
 const typeParams = (type: { typeParams?: readonly Param[] }) => {
   if (!type.typeParams) return ''
   const params = type.typeParams.map((param) => {
-    let out = escapeHTML(param.name ?? '')
+    let out = param.name ?? ''
     if (param.implements)
       out +=
         ' extends' +
         param.implements.map((parent) => ' ' + renderType(parent)).join('')
-    if (param.default) out += ' = ' + escapeHTML(param.default)
+    if (param.default) out += ' = ' + param.default
     return out
   })
   return '<' + params.join(', ') + '>'
@@ -65,13 +69,13 @@ const typeParams = (type: { typeParams?: readonly Param[] }) => {
 const fnType = (sig: CallSignature) => {
   const params = sig.params.map((param) => {
     let out = param.rest ? '...' : ''
-    if (param.name) out += param.name + (param.optional ? '?' : '') + ':' + NBSP
+    if (param.name) out += param.name + (param.optional ? '?' : '') + ': '
     out += renderType(param)
     if (param.default) out += ' = ' + param.default
     return out
   })
   let out = typeParams(sig) + '(' + params.join(', ') + ')'
-  if (sig.returns) out += ' →' + NBSP + renderType(sig.returns)
+  if (sig.returns) out += ' → ' + renderType(sig.returns)
   return out
 }
 
@@ -90,7 +94,8 @@ function renderType(type: BindingType): string {
   const undocumented: [string, Item][] = []
   if (type.properties)
     for (const [name, prop] of Object.entries(type.properties))
-      if (!hasDescription(prop)) undocumented.push([name, prop])
+      if (isPublic(name) && !hasDescription(prop))
+        undocumented.push([name, prop])
 
   switch (type.type) {
     case 'Function':
@@ -98,7 +103,7 @@ function renderType(type: BindingType): string {
     case 'Array':
       return typeParens(args[0]!) + '[]'
     case 'ReadonlyArray':
-      return 'readonly' + NBSP + typeParens(args[0]!) + '[]'
+      return 'readonly ' + typeParens(args[0]!) + '[]'
     case 'tuple':
       return '[' + args.map(renderType).join(', ') + ']'
     case 'union':
@@ -114,30 +119,25 @@ function renderType(type: BindingType): string {
         renderType(args[0]!) +
         ' extends ' +
         renderType(args[1]!) +
-        ' ?' +
-        NBSP +
+        ' ? ' +
         renderType(args[2]!) +
-        ' :' +
-        NBSP +
+        ' : ' +
         renderType(args[3]!)
       )
     case 'mapped':
       return (
         '{[' +
-        escapeHTML(type.key!.name ?? '') +
-        NBSP +
-        'in' +
-        NBSP +
+        (type.key!.name ?? '') +
+        ' in ' +
         renderType(type.key!.implements![0]!) +
-        ']:' +
-        NBSP +
+        ']: ' +
         renderType(args[0]!) +
         '}'
       )
     case 'keyof':
-      return 'keyof' + NBSP + typeParens(args[0]!)
+      return 'keyof ' + typeParens(args[0]!)
     case 'typeof':
-      return 'typeof' + NBSP + typeParens(args[0]!)
+      return 'typeof ' + typeParens(args[0]!)
   }
 
   if (undocumented.length || type.signatures) {
@@ -145,20 +145,24 @@ function renderType(type: BindingType): string {
     let head = ''
     if (type.signatures) {
       const sig = type.signatures[0]!
-      head = (sig.type === 'constructor' ? 'new' + NBSP : '') + fnType(sig)
+      head = (sig.type === 'constructor' ? 'new ' : '') + fnType(sig)
       if (undocumented.length) head += ', '
     }
     for (const [name, prop] of undocumented)
-      parts.push(
-        escapeHTML(name) +
-          (prop.optional ? '?' : '') +
-          ':' +
-          NBSP +
-          renderType(prop)
-      )
-    return '{' + head + parts.join(', ') + '}'
+      parts.push(name + (prop.optional ? '?' : '') + ': ' + renderType(prop))
+    const literal = '{' + head + parts.join(', ') + '}'
+    return literal.length > maxLiteralLength ? '{…}' : literal
   }
 
+  // getdocs-ts keeps only the types in the slots of a template literal.
+  if (type.type === 'TemplateLiteral') return 'string'
+  // An inline object type whose properties all have a description. The
+  // properties are listed below the item.
+  if (type.type === 'interface') return '{…}'
+  if (type.type === 'Object' && args.length)
+    return 'Record<string, ' + renderType(args[0]!) + '>'
+  if (args.length)
+    return type.type + '<' + args.map(renderType).join(', ') + '>'
   return type.type + typeParams(type)
 }
 
@@ -236,12 +240,12 @@ function define({
 
   if (item.description) {
     out += isFn || isVar ? '␤' : '\\␤'
-    out += indent(item.description, depth + 3)
+    out += indent(formatDescription(item.description), depth + 3)
   }
   out += '␤␤'
 
   for (const [propName, prop] of Object.entries(item.properties ?? {}))
-    if (hasDescription(prop))
+    if (isPublic(propName) && hasDescription(prop))
       out += define({ item: prop, name: propName, depth: depth + 3 })
 
   const ownTypeParams = item.typeParams ?? []
@@ -275,21 +279,22 @@ function renderClass(item: Item, name: string): string {
   for (const impl of item.implements ?? [])
     out +=
       ' ' +
-      escapeHTML(item.kind === 'interface' ? 'extends' : 'implements') +
+      (item.kind === 'interface' ? 'extends' : 'implements') +
       ' `' +
       renderType(impl) +
       '`'
   out += '␤␤'
-  if (item.description) out += item.description + '␤␤'
+  if (item.description) out += formatDescription(item.description) + '␤␤'
   if (item.construct) out += define({ item: item.construct, name })
   for (const [propName, prop] of Object.entries(item.instanceProperties ?? {}))
-    out += define({ item: prop, name: propName })
+    if (isPublic(propName)) out += define({ item: prop, name: propName })
   for (const [propName, prop] of Object.entries(item.properties ?? {}))
-    out += define({
-      item: prop,
-      name: propName,
-      static: item.kind === 'class',
-    })
+    if (isPublic(propName))
+      out += define({
+        item: prop,
+        name: propName,
+        static: item.kind === 'class',
+      })
   return out
 }
 
@@ -302,7 +307,8 @@ function renderTypeAlias(item: Item, name: string): string {
     ' = ' +
     renderType(item) +
     '`'
-  if (item.description) out += '␤' + indent(item.description, 3)
+  if (item.description)
+    out += '␤' + indent(formatDescription(item.description), 3)
   out += '␤␤'
   for (const [propName, prop] of Object.entries(item.properties ?? {}))
     if (hasDescription(prop))
@@ -312,10 +318,12 @@ function renderTypeAlias(item: Item, name: string): string {
 
 function renderEnum(item: Item, name: string): string {
   let out = ' #### enum `' + name + '`'
-  if (item.description) out += '␤' + indent(item.description, 3)
+  if (item.description)
+    out += '␤' + indent(formatDescription(item.description), 3)
   for (const [memberName, member] of Object.entries(item.properties ?? {})) {
     out += '␤␤' + spaces(2) + ' * **`' + memberName + '`**'
-    if (member.description) out += '\\␤' + indent(member.description, 5)
+    if (member.description)
+      out += '\\␤' + indent(formatDescription(member.description), 5)
   }
   return out
 }
