@@ -89,7 +89,9 @@ export const codeBlockSchema = $nodeSchema('code_block', (ctx) => {
         const meta = (node.meta as string | null | undefined) ?? null
         const value = node.value as string | null
         state.openNode(type, { language, meta })
-        if (value) state.addText(value)
+        // The document uses `\n` only. ProseMirror reads the two characters of
+        // `\r\n` as two breaks when the block becomes a paragraph.
+        if (value) state.addText(value.replace(/\r\n?/g, '\n'))
 
         state.closeNode()
       },
