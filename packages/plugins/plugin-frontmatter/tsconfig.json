@@ -1,0 +1,20 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib",
+    "emitDeclarationOnly": true,
+    "tsBuildInfoFile": "./lib/tsconfig.tsbuildinfo"
+  },
+  "include": ["src"],
+  "references": [
+    { "path": "../../ctx" },
+    { "path": "../preset-commonmark" },
+    { "path": "../../transformer" },
+    { "path": "../../utils" },
+    { "path": "../../core" },
+    { "path": "../plugin-mdx" },
+    { "path": "../plugin-trailing" },
+    { "path": "../../prose" }
+  ]
+}

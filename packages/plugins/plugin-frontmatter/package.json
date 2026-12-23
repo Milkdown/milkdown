@@ -1,0 +1,55 @@
+{
+  "name": "@milkdown/plugin-frontmatter",
+  "version": "7.26.1",
+  "keywords": [
+    "frontmatter",
+    "milkdown",
+    "milkdown plugin",
+    "yaml"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Milkdown/milkdown.git",
+    "directory": "packages/plugins/plugin-frontmatter"
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./src/index.ts",
+  "exports": {
+    ".": {
+      "import": "./src/index.ts"
+    }
+  },
+  "publishConfig": {
+    "main": "./lib/index.js",
+    "types": "./lib/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./lib/index.d.ts",
+        "import": "./lib/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@milkdown/ctx": "workspace:*",
+    "@milkdown/preset-commonmark": "workspace:*",
+    "@milkdown/transformer": "workspace:*",
+    "@milkdown/utils": "workspace:*",
+    "micromark-extension-frontmatter": "^2.0.0",
+    "remark-frontmatter": "^5.0.0"
+  },
+  "devDependencies": {
+    "@milkdown/core": "workspace:*",
+    "@milkdown/plugin-mdx": "workspace:*",
+    "@milkdown/plugin-trailing": "workspace:*",
+    "@milkdown/prose": "workspace:*"
+  }
+}
