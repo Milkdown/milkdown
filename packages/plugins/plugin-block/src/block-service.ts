@@ -194,9 +194,13 @@ export class BlockService {
   }
 
   /// Look for the block under the pointer again on the next frame if the
-  /// document changed. The block provider calls this on every view update.
+  /// document changed. Once the pointer left there is no block to look for:
+  /// hide the handle then, because its block may have moved or be gone. The
+  /// block provider calls this on every view update.
   refresh = () => {
-    if (this.#view?.state.doc !== this.#doc) this.#schedule()
+    if (this.#view?.state.doc === this.#doc) return
+    if (this.#pointerY !== null) this.#schedule()
+    else if (!this.#dragging) this.syncActive()
   }
 
   /// Look for the block under the pointer again on the next frame, for when
