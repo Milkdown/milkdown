@@ -1,10 +1,16 @@
 import { computeDocDiff } from '@milkdown/prose'
 import { Schema } from '@milkdown/prose/model'
+import { EditorState, Plugin } from '@milkdown/prose/state'
 import { describe, expect, it } from 'vitest'
 
 import type { DiffState } from '../types'
 
-import { getPendingChanges, isChangeRejected } from '../diff-plugin'
+import {
+  createDiffPlugin,
+  diffPluginKey,
+  getPendingChanges,
+  isChangeRejected,
+} from '../diff-plugin'
 
 const schema = new Schema({
   nodes: {
@@ -284,5 +290,73 @@ describe('auto-deactivate (regression: editor locked after all resolved)', () =>
     const remaining = getPendingChanges(afterReject)
     expect(remaining.length).toBe(pending.length - 1)
     expect(remaining[0]!.fromB).not.toBe(first.fromB)
+  })
+})
+
+describe('collaborative review', () => {
+  const sync = new Plugin({})
+  const base = doc(p(text('first')), p(text('second')))
+
+  function review(target = doc(p(text('new')), p(text('second')))) {
+    const state = EditorState.create({
+      doc: base,
+      plugins: [createDiffPlugin({ ignoreAttrs: {} }), sync],
+    })
+    return state.apply(
+      state.tr.setMeta(diffPluginKey, { type: 'start', newDoc: target })
+    )
+  }
+
+  function receive(state: EditorState, incoming: ReturnType<typeof doc>) {
+    return state.apply(
+      state.tr
+        .replaceWith(0, state.doc.content.size, incoming.content)
+        .setMeta(sync, { isChangeOrigin: true })
+    )
+  }
+
+  it('keeps local edits locked but preserves a remote edit on accept', () => {
+    const state = review()
+    expect(state.apply(state.tr.insertText('local', 1))).toBe(state)
+    const incoming = doc(p(text('first')), p(text('remote')))
+    const next = receive(state, incoming)
+    expect(next.doc.eq(incoming)).toBe(true)
+    const target = diffPluginKey.getState(next)!.newDoc
+    expect(target.eq(doc(p(text('new')), p(text('remote'))))).toBe(true)
+  })
+
+  it('moves the proposal when a collaborator inserts a block before it', () => {
+    const incoming = doc(p(text('extra')), p(text('first')), p(text('second')))
+    const next = receive(review(), incoming)
+    const target = diffPluginKey.getState(next)!.newDoc
+    expect(
+      target.eq(doc(p(text('extra')), p(text('new')), p(text('second'))))
+    ).toBe(true)
+  })
+
+  it('ends the review when both edits touch the same block', () => {
+    const incoming = doc(p(text('remote')), p(text('second')))
+    const next = receive(review(), incoming)
+    expect(next.doc.eq(incoming)).toBe(true)
+    expect(diffPluginKey.getState(next)).toBeNull()
+  })
+
+  it('ends the review if a repeated block makes the insertion ambiguous', () => {
+    const incoming = doc(p(text('first')), p(text('first')), p(text('second')))
+    const next = receive(review(), incoming)
+    expect(next.doc.eq(incoming)).toBe(true)
+    expect(diffPluginKey.getState(next)).toBeNull()
+  })
+
+  it('does not reintroduce a rejected change on a remote edit', () => {
+    const state = review(doc(p(text('XfirstY')), p(text('second'))))
+    const rejected = state.apply(
+      state.tr.setMeta(diffPluginKey, { type: 'reject', fromB: 1, toB: 2 })
+    )
+    const incoming = doc(p(text('first')), p(text('remote')))
+    expect(diffPluginKey.getState(rejected)?.active).toBe(true)
+    const next = receive(rejected, incoming)
+    expect(next.doc.eq(incoming)).toBe(true)
+    expect(diffPluginKey.getState(next)).toBeNull()
   })
 })

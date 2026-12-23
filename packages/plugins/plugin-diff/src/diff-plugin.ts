@@ -6,8 +6,9 @@ import { computeDocDiff } from '@milkdown/prose'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
-import type { DiffAction, DiffState, RejectedRange } from './types'
+import type { DiffAction, DiffConfig, DiffState, RejectedRange } from './types'
 
+import { rebaseTarget } from './__internal__/rebase'
 import { settleTrailingPlaceholder } from './__internal__/trailing-placeholder'
 import { withMeta } from './__internal__/with-meta'
 import { diffConfig } from './diff-config'
@@ -72,9 +73,11 @@ export function getPendingChanges(state: DiffState) {
 }
 
 /// The ProseMirror plugin that manages diff state.
-export const diffPlugin = $prose((ctx) => {
-  const config = ctx.get(diffConfig.key)
+export const diffPlugin = $prose((ctx) =>
+  createDiffPlugin(ctx.get(diffConfig.key))
+)
 
+export function createDiffPlugin(config: DiffConfig) {
   // A review with no change has nothing to accept or reject, and it
   // would only lock the editor. Do not start it.
   const startReview = (doc: Node, newDoc: Node): DiffState | null => {
@@ -89,13 +92,26 @@ export const diffPlugin = $prose((ctx) => {
     key: diffPluginKey,
     state: {
       init: () => null,
-      apply(tr, value, _oldEditorState, newEditorState) {
+      apply(tr, value, oldEditorState, newEditorState) {
         const action = tr.getMeta(diffPluginKey) as DiffAction | undefined
 
         if (!value) {
           if (action?.type === 'start')
             return startReview(newEditorState.doc, action.newDoc)
           return null
+        }
+
+        if (tr.docChanged && !action) {
+          // Rejected ranges refer to the old target. A fresh review
+          // must never offer a rejected change again.
+          if (value.rejectedRanges.length) return null
+          const target = rebaseTarget(
+            oldEditorState.doc,
+            newEditorState.doc,
+            value.newDoc,
+            config.ignoreAttrs
+          )
+          return target && startReview(newEditorState.doc, target)
         }
 
         // If document changed (from accept), recompute diff
@@ -165,12 +181,16 @@ export const diffPlugin = $prose((ctx) => {
 
       if (tr.getMeta(diffPluginKey)) return true
 
-      if (tr.docChanged) return false
+      if (!tr.docChanged) return true
 
-      return true
+      // y-prosemirror has already applied this change to the shared
+      // document. Dropping it here would leave the editor out of sync.
+      return editorState.plugins.some(
+        (plugin) => tr.getMeta(plugin)?.isChangeOrigin === true
+      )
     },
   })
-})
+}
 
 withMeta(diffPlugin, {
   displayName: 'Prose<diff>',
