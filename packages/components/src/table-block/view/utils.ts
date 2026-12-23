@@ -63,9 +63,20 @@ export function findPointerIndex(
 /// The zoom comes from the parent of `element`. An element with
 /// `display: none` has no box and always gives 1, and the drag preview is
 /// hidden when its size is measured.
+///
+/// Some browsers do not have `currentCSSZoom`, for example WebKit on Linux.
+/// Then the zoom is the rendered width of the parent divided by its layout
+/// width. This value also includes a `transform: scale()` on an ancestor.
 export function getCSSZoom(element: Element): number {
   const target = element.parentElement ?? element
-  return target.currentCSSZoom ?? 1
+  const cssZoom: number | undefined = target.currentCSSZoom
+  if (cssZoom !== undefined) return cssZoom
+
+  if (!(target instanceof HTMLElement)) return 1
+  const layoutWidth = target.offsetWidth
+  if (layoutWidth === 0) return 1
+  const zoom = target.getBoundingClientRect().width / layoutWidth
+  return Number.isFinite(zoom) && zoom > 0 ? zoom : 1
 }
 
 export function getRelatedDOM(
