@@ -1061,6 +1061,13 @@ importers:
       '@milkdown/utils':
         specifier: workspace:*
         version: link:../../utils
+    devDependencies:
+      '@milkdown/plugin-frontmatter':
+        specifier: workspace:*
+        version: link:../plugin-frontmatter
+      '@milkdown/preset-commonmark':
+        specifier: workspace:*
+        version: link:../preset-commonmark
 
   packages/plugins/plugin-tooltip:
     dependencies:
