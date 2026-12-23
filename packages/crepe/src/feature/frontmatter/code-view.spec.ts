@@ -5,7 +5,11 @@ import {
 } from '@codemirror/language'
 import { EditorView as CodeMirror } from '@codemirror/view'
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
-import { setFrontmatterCommand } from '@milkdown/kit/plugin/frontmatter'
+import {
+  insertFrontmatterCommand,
+  setFrontmatterCommand,
+} from '@milkdown/kit/plugin/frontmatter'
+import { browser } from '@milkdown/kit/prose'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -389,5 +393,37 @@ describe('frontmatter code editor', () => {
     expect(view.state.doc.child(1).textContent).toBe('Body')
     // The view gives the caret to CodeMirror, at the end of its text.
     expect(setSelection).toHaveBeenLastCalledWith(12, 12)
+  })
+
+  test('gives the focus back to the editor when an undo from CodeMirror removes the frontmatter', async () => {
+    const { builder, view } = await create('Body\n')
+    const commands = builder.editor.ctx.get(commandsCtx)
+    expect(commands.call(insertFrontmatterCommand.key)).toBe(true)
+    const cm = mount(view.dom)
+    cm.focus()
+    expect(document.activeElement).toBe(cm.contentDOM)
+    const mod = browser.mac ? { metaKey: true } : { ctrlKey: true }
+    cm.contentDOM.dispatchEvent(key('z', 90, mod))
+    expect(builder.getMarkdown()).toBe('Body\n')
+    expect(document.activeElement).toBe(view.dom)
+    expect(view.state.selection.from).toBe(1)
+  })
+
+  test('gives the focus to CodeMirror again when the view is made again', async () => {
+    const { builder, view } = await create(markdown)
+    const cm = mount(view.dom)
+    cm.focus()
+    // CodeMirror sends its selection to the editor while it has the focus.
+    vi.spyOn(cm, 'hasFocus', 'get').mockReturnValue(true)
+    cm.dispatch({ selection: { anchor: 3 } })
+    vi.restoreAllMocks()
+    expect(view.state.selection.from).toBe(4)
+    builder.setLocale({ 'block.frontmatter': 'Document data' })
+    const next = CodeMirror.findFromDOM(
+      viewDOM(view.dom)!.querySelector<HTMLElement>('.cm-editor')!
+    )!
+    expect(next).not.toBe(cm)
+    expect(document.activeElement).toBe(next.contentDOM)
+    expect(next.state.selection.main.head).toBe(3)
   })
 })

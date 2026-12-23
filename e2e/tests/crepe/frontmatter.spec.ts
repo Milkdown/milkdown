@@ -8,6 +8,16 @@ import {
   waitNextFrame,
 } from '../misc'
 
+// An error that the page does not catch fails the test.
+let pageErrors: Error[] = []
+test.beforeEach(({ page }) => {
+  pageErrors = []
+  page.on('pageerror', (error) => pageErrors.push(error))
+})
+test.afterEach(() => {
+  expect(pageErrors.map((error) => error.message)).toEqual([])
+})
+
 /// Open the Crepe page of the frontmatter with `markdown` as the first
 /// document. `query` sets the options of the page, such as
 /// `codeMirror=off` or `theme=dark`.
@@ -37,6 +47,27 @@ async function keys(page: Page) {
 /// Wait until the markdown of the editor is `expected`.
 async function expectMarkdown(page: Page, expected: string) {
   await expect.poll(() => getMarkdown(page)).toBe(expected)
+}
+
+/// Click in the paragraph of the body with the text `text`, at the left
+/// side of the character at `offset`, so that the caret goes before it.
+async function clickAt(page: Page, text: string, offset: number) {
+  const point = await page.evaluate(
+    ({ text, offset }) => {
+      const paragraph = [...document.querySelectorAll('.editor p')].find(
+        (p) => p.textContent === text
+      )
+      const node = paragraph?.firstChild
+      if (!node) throw new Error(`no paragraph "${text}"`)
+      const range = document.createRange()
+      range.setStart(node, offset)
+      range.setEnd(node, offset + 1)
+      const rect = range.getBoundingClientRect()
+      return { x: rect.left + 1, y: rect.top + rect.height / 2 }
+    },
+    { text, offset }
+  )
+  await page.mouse.click(point.x, point.y)
 }
 
 /// The key that moves the focus back to the control before. WebKit on
@@ -767,18 +798,16 @@ test.describe('slash menu', () => {
     await undo(page)
     await expect(frontmatter(page)).toHaveCount(0)
     await expectMarkdown(page, '')
-    // The focus was in the table, which is gone now. See the test below.
-    await page.locator('.editor').focus()
     await redo(page)
     await expect(frontmatter(page)).toBeVisible()
     await expectMarkdown(page, '---\n---\n')
   })
 
-  test.fixme('the focus stays in the editor after an undo removes the frontmatter', async ({
+  test('the focus stays in the editor after an undo removes the frontmatter', async ({
     page,
   }) => {
-    // Bug: an undo from the table that removes the frontmatter leaves the
-    // focus on the body of the page, so a redo key does nothing.
+    // The undo runs from the table, and the table goes. The focus goes
+    // back to the editor, so the keys of the editor still work.
     await open(page, '')
     await page.locator('.editor').focus()
     await page.keyboard.type('/')
@@ -795,6 +824,10 @@ test.describe('slash menu', () => {
     await expect(page.locator('.editor')).toBeFocused()
     await redo(page)
     await expectMarkdown(page, '---\n---\n')
+    await undo(page)
+    await expectMarkdown(page, '')
+    await page.keyboard.type('X')
+    await expectMarkdown(page, 'X\n')
   })
 
   test('the item is not there when the document has a frontmatter', async ({
@@ -833,6 +866,196 @@ test.describe('block handle and top bar', () => {
     await expect(handle).toHaveAttribute('data-show', 'false')
   })
 
+  test('the top bar is disabled while a field of the table has the focus', async ({
+    page,
+  }) => {
+    await open(page, '---\na: 1\n---\n\nBody\n')
+    const bulletList = page.locator('[data-top-bar-item="bullet-list"]')
+    const heading = page.locator('.top-bar-heading-button')
+    const field = table(page).getByRole('spinbutton', {
+      name: 'a',
+      exact: true,
+    })
+    const body = page.locator('.editor p').getByText('Body')
+    await body.click()
+    await expect(bulletList).toBeEnabled()
+    await expect(heading).toContainText('Paragraph')
+
+    // A click in a field.
+    await field.click()
+    await expect(field).toBeFocused()
+    await expect(bulletList).toBeDisabled()
+    await expect(heading).toContainText('Frontmatter')
+
+    await body.click()
+    await expect(bulletList).toBeEnabled()
+    await expect(heading).toContainText('Paragraph')
+
+    // ArrowUp from the start of the body.
+    await select(page, 'a: 1'.length + 2 + 1)
+    await page.keyboard.press('ArrowUp')
+    await expect(field).toBeFocused()
+    await expect(bulletList).toBeDisabled()
+
+    await body.click()
+    await expect(bulletList).toBeEnabled()
+  })
+
+  test('the top bar stays disabled after an undo from a field of the table', async ({
+    page,
+  }) => {
+    await open(page, '---\na: 1\n---\n\nBody\n')
+    const bulletList = page.locator('[data-top-bar-item="bullet-list"]')
+    const field = table(page).getByRole('spinbutton', {
+      name: 'a',
+      exact: true,
+    })
+    await select(page, 'a: 1'.length + 2 + 1 + 'Body'.length)
+    await page.keyboard.type('!')
+    await expectMarkdown(page, '---\na: 1\n---\n\nBody!\n')
+
+    await field.click()
+    await expect(bulletList).toBeDisabled()
+    // The undo gives back the selection of its step, in the body. The
+    // focus stays in the field, so the selection stays in the frontmatter.
+    await undo(page)
+    await expectMarkdown(page, '---\na: 1\n---\n\nBody\n')
+    await expect(field).toBeFocused()
+    await expect(bulletList).toBeDisabled()
+  })
+
+  // The edit of the table is written when the mouse goes down in the
+  // body. The click then puts the caret where it is, also when the text
+  // of the frontmatter got longer.
+  const edits: [name: string, typed: string, offset: number][] = [
+    ['a short edit', 'abcd', 'Body text '.length],
+    // The old place of a click near the start of the body is in the
+    // frontmatter now.
+    ['a long edit', 'abcdefghij', 1],
+  ]
+  for (const [name, typed, offset] of edits)
+    test(`a click in the body after ${name} in the table puts the caret there`, async ({
+      page,
+    }) => {
+      const body = 'Body text here'
+      await open(page, `---\ntitle: Hello\n---\n\n${body}\n`)
+      const title = table(page).getByRole('textbox', {
+        name: 'title',
+        exact: true,
+      })
+      await title.click()
+      await title.press('End')
+      await page.keyboard.type(typed)
+      await clickAt(page, body, offset)
+      await expect(page.locator('.editor')).toBeFocused()
+      await page.keyboard.type('X')
+      await expectMarkdown(
+        page,
+        `---\ntitle: Hello${typed}\n---\n\n${body.slice(0, offset)}X${body.slice(offset)}\n`
+      )
+    })
+
+  test('a click with Shift in the body from a field puts the caret there', async ({
+    page,
+  }) => {
+    const body = 'Body text here'
+    await open(page, `---\ntitle: Hello\n---\n\n${body}\n`)
+    await table(page)
+      .getByRole('textbox', { name: 'title', exact: true })
+      .click()
+    await page.keyboard.down('Shift')
+    await clickAt(page, body, 'Body '.length)
+    await page.keyboard.up('Shift')
+    await expect(page.locator('.editor')).toBeFocused()
+    await page.keyboard.type('X')
+    await expectMarkdown(page, '---\ntitle: Hello\n---\n\nBody Xtext here\n')
+  })
+
+  // A number field with a text that the browser rejects keeps it, with
+  // its error. A click in the body writes nothing.
+  for (const away of [false, true])
+    test(`a rejected number stays out of the text on a click in the body${away ? ' after a click in another field' : ''}`, async ({
+      page,
+    }) => {
+      const doc = '---\ntitle: Hello\ncount: 3\n---\n\nBody text here\n'
+      await open(page, doc)
+      const count = table(page).getByRole('spinbutton', {
+        name: 'count',
+        exact: true,
+      })
+      await count.click()
+      await count.press('End')
+      await page.keyboard.type('e')
+      if (away) {
+        await table(page)
+          .getByRole('textbox', { name: 'title', exact: true })
+          .click()
+        await expect(count).toHaveAttribute('aria-invalid', 'true')
+      }
+      await clickAt(page, 'Body text here', 'Body '.length)
+      await expect(count).toHaveAttribute('aria-invalid', 'true')
+      await expect(page.locator('.editor')).toBeFocused()
+      await clickAt(page, 'Body text here', 'Body text '.length)
+      await page.keyboard.type('X')
+      await expectMarkdown(
+        page,
+        doc.replace('Body text here', 'Body text Xhere')
+      )
+    })
+
+  // Firefox clears the error of a date that is not complete before the
+  // blur. The field still writes nothing.
+  for (const away of ['another field', 'the body'])
+    test(`a date that is not complete stays out of the text on a click in ${away}`, async ({
+      page,
+    }) => {
+      const doc = '---\ntitle: Hello\nday: 2026-01-02\n---\n\nBody text here\n'
+      await open(page, doc)
+      const day = row(page, 'day').locator('input[type="date"]')
+      await day.click()
+      await page.keyboard.press('Backspace')
+      const title = table(page).getByRole('textbox', {
+        name: 'title',
+        exact: true,
+      })
+      if (away === 'another field') {
+        await title.click()
+        await expect(day).toHaveAttribute('aria-invalid', 'true')
+        await title.press('End')
+        await page.keyboard.type('X')
+        await title.press('Enter')
+        await expectMarkdown(page, doc.replace('Hello', 'HelloX'))
+      } else {
+        await clickAt(page, 'Body text here', 'Body '.length)
+        await expect(day).toHaveAttribute('aria-invalid', 'true')
+        await expect(page.locator('.editor')).toBeFocused()
+        await page.keyboard.type('X')
+        await expectMarkdown(page, doc.replace('Body ', 'Body X'))
+      }
+    })
+
+  test('a click with Shift in the body after the focus left the table puts the caret there', async ({
+    page,
+  }) => {
+    const doc = '---\ntitle: Hello\n---\n\nFirst text\n\nBody text here\n'
+    await open(page, doc)
+    await page.evaluate(() => {
+      const other = document.createElement('input')
+      other.className = 'outside'
+      document.body.prepend(other)
+    })
+    await table(page)
+      .getByRole('textbox', { name: 'title', exact: true })
+      .click()
+    await page.locator('input.outside').click()
+    await page.keyboard.down('Shift')
+    await clickAt(page, 'Body text here', 'Body '.length)
+    await page.keyboard.up('Shift')
+    await expect(page.locator('.editor')).toBeFocused()
+    await page.keyboard.type('X')
+    await expectMarkdown(page, doc.replace('Body ', 'Body X'))
+  })
+
   test('the block buttons of the top bar are disabled in the frontmatter', async ({
     page,
   }) => {
@@ -853,6 +1076,74 @@ test.describe('block handle and top bar', () => {
 
     await page.locator('.editor p').getByText('Body').click()
     await expect(bulletList).toBeEnabled()
+  })
+})
+
+test.describe('focus', () => {
+  const doc = '---\ntitle: Hello\ncount: 3\n---\n\nBody\n'
+
+  for (const typed of ['', '7'])
+    test(`the field keeps the focus when the views are made again${typed ? ', with a text that is not written' : ''}`, async ({
+      page,
+    }) => {
+      await open(page, doc)
+      const title = table(page).getByRole('textbox', {
+        name: 'title',
+        exact: true,
+      })
+      await title.click()
+      await title.press('End')
+      await page.keyboard.type(typed)
+      // The new texts show that the views are new.
+      await page.evaluate(() =>
+        window.__crepe__.setLocale({ 'frontmatter.source': 'YAML' })
+      )
+      await expect(
+        frontmatter(page).getByRole('button', { name: 'YAML', exact: true })
+      ).toBeVisible()
+
+      await expect(title).toBeFocused()
+      await expectMarkdown(page, doc.replace('Hello', `Hello${typed}`))
+      await page.keyboard.type('!')
+      await title.press('Enter')
+      await expectMarkdown(page, doc.replace('Hello', `Hello${typed}!`))
+    })
+
+  const setLocale = async (page: Page) => {
+    await page.evaluate(() =>
+      window.__crepe__.setLocale({ 'frontmatter.source': 'YAML' })
+    )
+    await expect(
+      frontmatter(page).getByRole('button', { name: 'YAML', exact: true })
+    ).toBeVisible()
+  }
+
+  test('the field of an item keeps the focus when the views are made again', async ({
+    page,
+  }) => {
+    const list = '---\ntags: [a, b, c]\n---\n\nBody\n'
+    await open(page, list)
+    const item = row(page, 'tags').locator('.frontmatter-item-input').nth(1)
+    await item.click()
+    await setLocale(page)
+    await expect(item).toBeFocused()
+    await page.keyboard.press('End')
+    await page.keyboard.type('x')
+    await page.keyboard.press('Enter')
+    await expectMarkdown(page, list.replace('b,', 'bx,'))
+  })
+
+  test('the row of a new property keeps the focus when the views are made again', async ({
+    page,
+  }) => {
+    await open(page, doc)
+    await table(page).getByRole('button', { name: 'Add property' }).click()
+    await page.keyboard.type('fresh')
+    await setLocale(page)
+    await expect(
+      row(page, 'fresh').locator('.frontmatter-key-name')
+    ).toBeFocused()
+    await expectMarkdown(page, doc.replace('count: 3', 'count: 3\nfresh:'))
   })
 })
 
@@ -894,6 +1185,26 @@ test.describe('history', () => {
     await expectMarkdown(page, second)
     await redo(page)
     await expectMarkdown(page, third)
+  })
+
+  test('an undo of the input rule from the table keeps the focus in the editor', async ({
+    page,
+  }) => {
+    await open(page, '')
+    await page.locator('.editor').focus()
+    await page.keyboard.type('---')
+    const add = table(page).getByRole('button', {
+      name: 'Add property',
+      exact: true,
+    })
+    await expect(add).toBeFocused()
+
+    await undo(page)
+    await expect(frontmatter(page)).toHaveCount(0)
+    await expect(page.locator('.editor')).toBeFocused()
+    await redo(page)
+    await expect(add).toBeFocused()
+    await expectMarkdown(page, '---\n---\n')
   })
 
   test('two quick changes of the table are two undo steps', async ({
