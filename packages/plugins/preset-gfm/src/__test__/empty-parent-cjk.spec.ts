@@ -26,6 +26,10 @@ it.each([
     .use(remarkCjkFriendlyPlugin)
   await editor.create()
 
-  const doc = editor.ctx.get(editorViewCtx).state.doc
-  expect(editor.ctx.get(serializerCtx)(doc)).toBe(markdown)
+  try {
+    const doc = editor.ctx.get(editorViewCtx).state.doc
+    expect(editor.ctx.get(serializerCtx)(doc)).toBe(markdown)
+  } finally {
+    await editor.destroy()
+  }
 })
