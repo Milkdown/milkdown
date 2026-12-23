@@ -2,6 +2,7 @@ import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import {
   blockContainerTypes,
+  codeLineEndPlugin,
   hardbreakClearMarkPlugin,
   hardbreakFilterNodes,
   hardbreakFilterPlugin,
@@ -33,14 +34,20 @@ export const remarkPlugins: readonly MilkdownPlugin[] = [
 /// change how the editor behaves, and markdown reads and writes the same
 /// without them.
 ///
-/// Three of them change the document on their own, after a change of the
-/// user or when the editor is created: `hardbreakClearMarkPlugin`,
-/// `syncHeadingIdPlugin` and `syncListOrderPlugin`. Leave them out when
-/// every change to the document has to come from the user:
+/// Four of them change the document on their own, after a change of the
+/// user or when the editor is created: `codeLineEndPlugin`,
+/// `hardbreakClearMarkPlugin`, `syncHeadingIdPlugin` and
+/// `syncListOrderPlugin`. Leave them out when every change to the document
+/// has to come from the user:
 ///
 /// ```typescript
 /// const quiet = new Set<MilkdownPlugin>(
-///   [hardbreakClearMarkPlugin, syncHeadingIdPlugin, syncListOrderPlugin].flat()
+///   [
+///     codeLineEndPlugin,
+///     hardbreakClearMarkPlugin,
+///     syncHeadingIdPlugin,
+///     syncListOrderPlugin,
+///   ].flat()
 /// )
 /// editor.use(prosePlugins.filter((plugin) => !quiet.has(plugin)))
 /// ```
@@ -48,6 +55,8 @@ export const remarkPlugins: readonly MilkdownPlugin[] = [
 /// The list is readonly, as `remarkPlugins` is. Make a new list with
 /// `filter` or a spread to change what an editor gets.
 export const prosePlugins: readonly MilkdownPlugin[] = [
+  codeLineEndPlugin,
+
   hardbreakClearMarkPlugin,
   hardbreakFilterNodes,
   hardbreakFilterPlugin,
