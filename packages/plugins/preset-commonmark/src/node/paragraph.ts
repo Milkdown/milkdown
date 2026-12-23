@@ -4,7 +4,7 @@ import { $command, $nodeAttr, $nodeSchema, $useKeymap } from '@milkdown/utils'
 
 import {
   EMPTY_LINE_PLACEHOLDER,
-  serializeText,
+  trimTrailingBreaks,
   withMeta,
 } from '../__internal__'
 import { preservesEmptyLine } from '../plugin/remark-preserve-empty-line'
@@ -37,13 +37,11 @@ export const paragraphSchema = $nodeSchema('paragraph', (ctx) => ({
     match: (node) => node.type.name === 'paragraph',
     runner: (state, node) => {
       state.openNode('paragraph')
-      if (
-        (!node.content || node.content.size === 0) &&
-        preservesEmptyLine(ctx)
-      ) {
+      const content = trimTrailingBreaks(node.content)
+      if (content.size === 0 && preservesEmptyLine(ctx)) {
         state.addNode('html', undefined, EMPTY_LINE_PLACEHOLDER)
       } else {
-        serializeText(state, node)
+        state.next(content)
       }
       state.closeNode()
     },

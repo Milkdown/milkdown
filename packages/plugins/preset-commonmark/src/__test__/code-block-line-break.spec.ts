@@ -177,6 +177,15 @@ describe('the lines of a code block that turns into another block', () => {
     }
   )
 
+  it.each(['\n', '\n\n', '\n  \n'])(
+    'leave an empty paragraph when the code has no text: %j',
+    async (code) => {
+      const text = await turnInto(code, turnIntoTextCommand.key)
+      expect(text.markdown).toBe('<br />\n')
+      expect(text.reopened.toString()).toBe('doc(paragraph)')
+    }
+  )
+
   it('are single breaks when the markdown has CRLF line ends', async () => {
     const markdown = await withEditor('```\r\na\r\nb\r\n```\r\n', (editor) => {
       select(editor, 1)
