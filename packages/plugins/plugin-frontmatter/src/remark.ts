@@ -14,6 +14,11 @@ import { withMeta } from './__internal__/with-meta'
 ///
 /// The `type` of a custom matter must not be the type of another mdast
 /// node, such as `code` or `paragraph`.
+///
+/// Matters that have the same opening fence are not clear: the parser
+/// takes the first of them that it can close, in the order of the list.
+/// The commands do not take the format of a later one. When two matters
+/// have the same type, the serializer writes the last of them.
 export type FrontmatterOptions = Options
 
 /// This plugin adds the syntax of frontmatter to the parser and the

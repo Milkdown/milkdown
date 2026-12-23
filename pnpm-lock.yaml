@@ -856,12 +856,18 @@ importers:
 
   packages/plugins/plugin-frontmatter:
     dependencies:
+      '@milkdown/core':
+        specifier: workspace:*
+        version: link:../../core
       '@milkdown/ctx':
         specifier: workspace:*
         version: link:../../ctx
       '@milkdown/preset-commonmark':
         specifier: workspace:*
         version: link:../preset-commonmark
+      '@milkdown/prose':
+        specifier: workspace:*
+        version: link:../../prose
       '@milkdown/transformer':
         specifier: workspace:*
         version: link:../../transformer
@@ -875,18 +881,12 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0(supports-color@7.2.0)
     devDependencies:
-      '@milkdown/core':
-        specifier: workspace:*
-        version: link:../../core
       '@milkdown/plugin-mdx':
         specifier: workspace:*
         version: link:../plugin-mdx
       '@milkdown/plugin-trailing':
         specifier: workspace:*
         version: link:../plugin-trailing
-      '@milkdown/prose':
-        specifier: workspace:*
-        version: link:../../prose
 
   packages/plugins/plugin-highlight:
     dependencies:

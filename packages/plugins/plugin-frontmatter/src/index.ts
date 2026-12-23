@@ -1,8 +1,15 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
+import {
+  insertFrontmatterCommand,
+  removeFrontmatterCommand,
+  setFrontmatterCommand,
+} from './command'
 import { remarkFrontmatterFirstPlugin, remarkFrontmatterPlugin } from './remark'
 import { frontmatterDoc, frontmatterSchema } from './schema'
 
+export * from './command'
+export * from './macro'
 export * from './remark'
 export * from './schema'
 
@@ -19,4 +26,7 @@ export const frontmatter: MilkdownPlugin[] = [
   remarkFrontmatterFirstPlugin,
   frontmatterSchema,
   frontmatterDoc,
+  setFrontmatterCommand,
+  removeFrontmatterCommand,
+  insertFrontmatterCommand,
 ].flat()
