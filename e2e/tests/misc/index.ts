@@ -31,6 +31,20 @@ export async function pressMetaKey(page: Page) {
   return () => page.keyboard.up(key)
 }
 
+/// Move the caret to the start of the line. Playwright gives a macOS
+/// browser the native key bindings of macOS, where Home only scrolls.
+export async function pressLineStart(page: Page) {
+  const isMac = process.platform === 'darwin'
+  await page.keyboard.press(isMac ? 'Meta+ArrowLeft' : 'Home')
+}
+
+/// Move the caret to the end of the line. Playwright gives a macOS
+/// browser the native key bindings of macOS, where End only scrolls.
+export async function pressLineEnd(page: Page) {
+  const isMac = process.platform === 'darwin'
+  await page.keyboard.press(isMac ? 'Meta+ArrowRight' : 'End')
+}
+
 export async function selectAll(page: Page) {
   const up = await pressMetaKey(page)
   await page.keyboard.press('KeyA')

@@ -2,7 +2,12 @@ import type { Locator, Page } from '@playwright/test'
 
 import { expect, test } from '@playwright/test'
 
-import { getMarkdown, setMarkdown, waitNextFrame } from '../misc'
+import {
+  getMarkdown,
+  pressLineStart,
+  setMarkdown,
+  waitNextFrame,
+} from '../misc'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/crepe-streaming/')
@@ -37,7 +42,7 @@ async function simulateStream(
 async function clickLineStart(page: Page, target: Locator) {
   await target.click()
   await page.waitForTimeout(250)
-  await page.keyboard.press('Home')
+  await pressLineStart(page)
 }
 
 /// Wait for the streaming flush to apply by checking that the editor

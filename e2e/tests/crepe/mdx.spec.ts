@@ -63,6 +63,12 @@ test('edit the props of a component in its panel', async ({ page }) => {
 
   await editor.locator('.milkdown-mdx-jsx-content p').click()
   await expect(panel).toHaveAttribute('data-show', 'true')
+  // The click puts the caret where the selection of the state already is,
+  // so ProseMirror writes the DOM selection only from a timer after the
+  // focus. Until then WebKit has no DOM selection and drops a key press.
+  await expect
+    .poll(() => page.evaluate(() => document.getSelection()?.rangeCount))
+    .toBe(1)
   await expect(panel.locator('.mdx-props-label')).toHaveText('Card')
   // The panel does not take the focus, so typing goes on in the editor.
   await page.keyboard.type('X')

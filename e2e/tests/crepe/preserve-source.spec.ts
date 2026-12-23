@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { expect, test } from '@playwright/test'
 
-import { focusEditor, loadFixture } from '../misc'
+import { focusEditor, loadFixture, pressLineEnd } from '../misc'
 
 // `header-only-table.md` is left out. The table plugin gives such a table
 // an empty body row as soon as a transaction loads it, so the document no
@@ -77,7 +77,7 @@ test('writes only the block that the user edits', async ({ page }) => {
 
   // A space at the end of a block is gone after a reload. The other
   // blocks must keep their text all the same.
-  await page.keyboard.press('End')
+  await pressLineEnd(page)
   await page.keyboard.type(' ')
   expect(await getMarkdown(page)).toBe(`# !Title \n\n${rest}`)
 })
