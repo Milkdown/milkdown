@@ -160,9 +160,11 @@ describe('frontmatter feature', () => {
       )
       expect(crepe.getMarkdown()).toBe(markdown)
       const { dom } = viewOf(crepe)
-      expect(dom.querySelector('.milkdown-frontmatter') != null).toBe(
-        codeMirror
+      const frontmatter = dom.querySelector<HTMLElement>(
+        '.milkdown-frontmatter'
       )
+      expect(frontmatter?.dataset.view).toBe('properties')
+      expect(dom.querySelectorAll('.frontmatter-property')).toHaveLength(2)
       expect(dom.querySelector('pre[data-type="frontmatter"]') != null).toBe(
         !codeMirror
       )

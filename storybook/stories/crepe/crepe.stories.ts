@@ -6,6 +6,7 @@ import { basicLight } from '@uiw/codemirror-theme-basic'
 import type { Args } from './setup'
 
 import {
+  frontmatterContent,
   hideAIArgs,
   longContent,
   setup,
@@ -66,6 +67,14 @@ export const WithDefaultValue: Story = {
   args: {
     ...defaultArgs,
     defaultValue: longContent,
+  },
+}
+
+export const Frontmatter: Story = {
+  ...Empty,
+  args: {
+    ...defaultArgs,
+    defaultValue: frontmatterContent,
   },
 }
 

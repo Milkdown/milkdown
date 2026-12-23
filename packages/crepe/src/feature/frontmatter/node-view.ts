@@ -1,0 +1,591 @@
+import type { Node } from '@milkdown/kit/prose/model'
+import type { EditorView, NodeView } from '@milkdown/kit/prose/view'
+
+import { Selection, TextSelection } from '@milkdown/kit/prose/state'
+import { createApp, nextTick, shallowRef, type App, type ShallowRef } from 'vue'
+
+import type { FrontmatterCodeView } from './code-view'
+import type {
+  CommitResult,
+  Drafts,
+  PropertiesTexts,
+  TableState,
+} from './properties/component'
+import type {
+  Property,
+  PropertyEdit,
+  PropertyType,
+  SourceReason,
+} from './properties/model'
+
+import { codeIcon } from '../../icons'
+import { isHistoryKey, PropertiesTable } from './properties/component'
+import { readProperties, writeProperty } from './properties/model'
+
+/// The views of a frontmatter: the table of its properties, or its
+/// source.
+export type FrontmatterViewMode = 'properties' | 'source'
+
+/// Why the view shows the source by itself: a reason of
+/// `readProperties`, or `write` when a change of the table could not be
+/// written exactly.
+export type FrontmatterSourceReason = SourceReason | 'write'
+
+/// The texts of the view of a frontmatter.
+export interface FrontmatterViewTexts extends PropertiesTexts {
+  /// The name of the button that shows the source.
+  source: string
+  /// The message for each reason to show the source.
+  reasons: Record<FrontmatterSourceReason, string>
+}
+
+/// The options of `FrontmatterView`.
+export interface FrontmatterViewOptions {
+  texts: FrontmatterViewTexts
+  /// The view that a YAML frontmatter starts with.
+  defaultView: FrontmatterViewMode
+  /// Make the source view in CodeMirror. Without it, the source is the
+  /// text of the node in the document.
+  createCodeView: ((view: FrontmatterView) => FrontmatterCodeView) | null
+  /// Write a new text of the frontmatter as one change. It gives `false`
+  /// when the text is not written.
+  setText: (text: string) => boolean
+  /// Whether the editor is being destroyed. A field can lose the focus
+  /// then, and its text is not written.
+  closed: () => boolean
+  /// The view that the user chose for each node. A view that is made
+  /// again for the same node, such as after `setLocale`, shows it too.
+  memory: WeakMap<Node, FrontmatterViewMode>
+  /// The type of each key whose value the user made empty in the table.
+  /// The row keeps its field, and a new value is written with this type.
+  /// It is for the editor, and is not in the document.
+  hints: Map<string, PropertyType>
+  /// Called when the view is destroyed.
+  onDestroy?: (view: FrontmatterView) => void
+}
+
+// The format that the label does not show, and the one format that the
+// table reads.
+const YAML = 'yaml'
+
+function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string
+) {
+  const dom = document.createElement(tag)
+  dom.className = className
+  return dom
+}
+
+/// The node view of the frontmatter. A header with the label and a
+/// toggle is above one of two views:
+///
+/// - The table of properties, for a YAML frontmatter that it can show.
+/// - The source: `FrontmatterCodeView` when there is one, or else the
+///   text of the node, in a `pre` that the editor manages.
+///
+/// The view starts with `defaultView`, and the toggle changes it. When
+/// the table cannot show the YAML, the view shows the source by itself,
+/// with the reason in the header. It goes back to the table when the
+/// table can show the YAML again and the source does not have the focus.
+/// A format that is not YAML has only the source, and no toggle.
+///
+/// What the view shows is not in the document. It is for this view, and
+/// for a view that is made again for the same node.
+export class FrontmatterView implements NodeView {
+  dom: HTMLElement
+  contentDOM?: HTMLElement
+
+  readonly view: EditorView
+  readonly getPos: () => number | undefined
+  #node: Node
+  readonly #options: FrontmatterViewOptions
+  readonly #formatDOM: HTMLElement
+  readonly #reasonDOM: HTMLElement
+  readonly #toggle: HTMLButtonElement
+  readonly #propertiesHost: HTMLElement
+  readonly #sourceHost: HTMLElement
+  readonly #pre: HTMLElement | null = null
+  readonly #state: ShallowRef<TableState>
+  readonly #drafts: Drafts = { flush: () => {} }
+  #app: App | null = null
+  #code: FrontmatterCodeView | null = null
+  // The view that the user chose with the toggle, or the default.
+  #chosen: FrontmatterViewMode
+  // The view that shows now.
+  #mode: FrontmatterViewMode = 'source'
+  #reason: FrontmatterSourceReason | null = null
+  #readable = false
+  #editable: boolean
+  // The edits that the fields write while the view goes. They are
+  // written after it, into the text of the document at that time.
+  #closing: PropertyEdit[] | null = null
+  #destroyed = false
+
+  constructor(
+    node: Node,
+    view: EditorView,
+    getPos: () => number | undefined,
+    options: FrontmatterViewOptions
+  ) {
+    this.#node = node
+    this.view = view
+    this.getPos = getPos
+    this.#options = options
+    this.#editable = view.editable
+    this.#state = shallowRef({ properties: [], editable: view.editable })
+    const { texts } = options
+
+    this.dom = element('div', 'milkdown-frontmatter')
+
+    // The label is for the eyes only. The table and the text box of the
+    // source have the name.
+    const header = element('div', 'frontmatter-header')
+    header.contentEditable = 'false'
+    const label = element('span', 'frontmatter-label')
+    label.textContent = texts.label
+    label.setAttribute('aria-hidden', 'true')
+    this.#formatDOM = element('span', 'frontmatter-format')
+    this.#formatDOM.setAttribute('aria-hidden', 'true')
+    this.#reasonDOM = element('span', 'frontmatter-reason')
+    this.#reasonDOM.setAttribute('role', 'status')
+    this.#toggle = element('button', 'frontmatter-toggle')
+    this.#toggle.type = 'button'
+    this.#toggle.setAttribute('aria-label', texts.source)
+    this.#toggle.title = texts.source
+    this.#toggle.innerHTML = codeIcon.trim()
+    this.#toggle.addEventListener('click', this.#onToggle)
+    header.addEventListener('keydown', this.#onHeaderKey)
+    header.append(label, this.#formatDOM, this.#reasonDOM, this.#toggle)
+
+    this.#propertiesHost = element('div', 'frontmatter-properties')
+    this.#propertiesHost.contentEditable = 'false'
+    this.#sourceHost = element('div', 'frontmatter-source')
+    this.#sourceHost.addEventListener('focusout', this.#onSourceBlur)
+    if (!options.createCodeView) {
+      const pre = element('pre', 'frontmatter-text')
+      pre.dataset.type = 'frontmatter'
+      const code = element('code', '')
+      pre.append(code)
+      this.#sourceHost.append(pre)
+      this.#pre = pre
+      this.contentDOM = code
+    }
+    this.dom.append(header, this.#propertiesHost, this.#sourceHost)
+
+    this.#chosen = options.memory.get(node) ?? options.defaultView
+    this.#read()
+  }
+
+  get #format() {
+    return String(this.#node.attrs.format)
+  }
+
+  /// The node that the view shows.
+  get node() {
+    return this.#node
+  }
+
+  /// The view that shows now.
+  get mode() {
+    return this.#mode
+  }
+
+  /// Whether the editor manages the text of the source, in a `pre`.
+  get managesText() {
+    return !!this.contentDOM && this.#mode === 'source'
+  }
+
+  // The node in the document now. A view that the editor made again can
+  // have an old node until its update.
+  #liveNode(): Node | null {
+    const pos = this.getPos()
+    if (pos == null) return null
+    const node = this.view.state.doc.nodeAt(pos)
+    return node?.type === this.#node.type ? node : null
+  }
+
+  // The properties to show: a key with no value that the user made empty
+  // in a field of a type keeps that type.
+  #withHints(properties: Property[]): Property[] {
+    const { hints } = this.#options
+    const keys = new Set(properties.map((property) => property.key))
+    for (const key of hints.keys()) if (!keys.has(key)) hints.delete(key)
+    return properties.map((property) => {
+      const hint = hints.get(property.key)
+      if (!hint) return property
+      if (property.type !== 'text' || property.value !== null) {
+        hints.delete(property.key)
+        return property
+      }
+      return { key: property.key, type: hint, value: '' } as Property
+    })
+  }
+
+  // Read the text again, and show what it gives.
+  #read() {
+    const text = this.#node.textContent
+    this.#editable = this.view.editable
+    if (this.#format !== YAML) {
+      this.#readable = false
+      this.#reason = null
+    } else {
+      const read = readProperties(text)
+      this.#readable = read.kind === 'properties'
+      if (read.kind === 'properties') {
+        if (this.#reason !== 'write') this.#reason = null
+        this.#state.value = {
+          properties: this.#withHints(read.properties),
+          editable: this.view.editable,
+        }
+      } else {
+        this.#reason = read.reason
+      }
+    }
+    this.#show()
+  }
+
+  // Whether the source has the focus: the text box of CodeMirror, or the
+  // caret of the editor in the text of the node.
+  #sourceHasFocus() {
+    if (this.#mode !== 'source') return false
+    if (this.#code) {
+      const root = this.dom.getRootNode() as Document | ShadowRoot
+      return this.#sourceHost.contains(root.activeElement)
+    }
+    if (!this.#pre) return false
+    const pos = this.getPos()
+    if (pos == null || !this.view.hasFocus()) return false
+    const { from, to } = this.view.state.selection
+    return from > pos && to < pos + this.#node.nodeSize
+  }
+
+  // Choose the view to show. The table shows when the user chose it and
+  // it can show the text. When it cannot, the source shows, and it stays
+  // while it has the focus, so that it does not change under the caret.
+  #show() {
+    const prev = this.#mode
+    let mode: FrontmatterViewMode
+    if (this.#format !== YAML || this.#chosen === 'source') mode = 'source'
+    else if (!this.#readable || this.#reason) mode = 'source'
+    else if (prev === 'source' && this.#sourceHasFocus()) mode = 'source'
+    else mode = 'properties'
+    if (prev === 'properties' && mode === 'source') this.#fallBack()
+    else {
+      this.#mode = mode
+      this.#render()
+    }
+  }
+
+  // Show the source instead of the table. The focus that was in the
+  // table goes to the toggle. When the toggle is disabled, it goes to the
+  // start of the source, where the user can correct the text.
+  #fallBack() {
+    const focused = this.#tableHasFocus()
+    this.#mode = 'source'
+    this.#render()
+    if (!focused) return
+    if (!this.#toggle.disabled) {
+      this.#toggle.focus()
+      return
+    }
+    // The editor can update this view now: dispatch after the update.
+    void Promise.resolve().then(() => {
+      const pos = this.getPos()
+      if (pos == null || this.#mode !== 'source' || this.view.isDestroyed)
+        return
+      const { state } = this.view
+      const selection = TextSelection.create(state.doc, pos + 1)
+      this.view.dispatch(state.tr.setSelection(selection))
+      this.view.focus()
+    })
+  }
+
+  #tableHasFocus() {
+    const root = this.dom.getRootNode() as Document | ShadowRoot
+    return this.#propertiesHost.contains(root.activeElement)
+  }
+
+  #render() {
+    const format = this.#format
+    const mode = this.#mode
+    const { texts } = this.#options
+    this.dom.dataset.format = format
+    this.dom.dataset.view = mode
+    this.#pre?.setAttribute('data-format', format)
+    this.#formatDOM.textContent = format
+    this.#formatDOM.hidden = format === YAML
+
+    this.#toggle.hidden = format !== YAML
+    this.#toggle.setAttribute('aria-pressed', String(mode === 'source'))
+    // The table cannot show the text: the reason tells why.
+    this.#toggle.disabled = mode === 'source' && !this.#readable
+    const reason =
+      mode === 'source' && this.#reason ? texts.reasons[this.#reason] : ''
+    if (this.#reasonDOM.textContent !== reason)
+      this.#reasonDOM.textContent = reason
+
+    this.#propertiesHost.hidden = mode !== 'properties'
+    this.#sourceHost.hidden = mode !== 'source'
+    if (mode === 'properties' && !this.#app) this.#mountTable()
+    if (mode === 'source' && !this.#code && this.#options.createCodeView) {
+      this.#code = this.#options.createCodeView(this)
+      this.#sourceHost.append(this.#code.dom)
+    }
+    if (format === YAML) this.#options.memory.set(this.#node, this.#chosen)
+  }
+
+  #mountTable() {
+    const app = createApp(PropertiesTable, {
+      state: this.#state,
+      texts: this.#options.texts,
+      drafts: this.#drafts,
+      onCommit: this.#commit,
+      onLeave: this.#leave,
+      onHistory: this.#history,
+    })
+    app.mount(this.#propertiesHost)
+    this.#app = app
+  }
+
+  #onToggle = () => {
+    if (this.#mode === 'properties') this.#chosen = 'source'
+    else if (this.#readable) {
+      this.#chosen = 'properties'
+      this.#reason = null
+    } else return
+    this.#mode = this.#chosen
+    this.#render()
+  }
+
+  // The source lost the focus: the table shows again if it can.
+  #onSourceBlur = (event: FocusEvent) => {
+    const next = event.relatedTarget as globalThis.Node | null
+    if (next && this.#sourceHost.contains(next)) return
+    void Promise.resolve().then(() => {
+      if (!this.#destroyed) this.#show()
+    })
+  }
+
+  // Undo and redo work also when the toggle has the focus.
+  #onHeaderKey = (event: KeyboardEvent) => {
+    if (isHistoryKey(event) && this.#history(event)) event.preventDefault()
+  }
+
+  #commit = (edit: PropertyEdit): CommitResult => {
+    if (this.#destroyed || this.#options.closed()) return 'stale'
+    if (this.#closing) {
+      this.#closing.push(edit)
+      return 'done'
+    }
+    if (!this.view.editable) return 'stale'
+    const node = this.#liveNode()
+    if (!node) return 'stale'
+    const result = writeProperty(node.textContent, edit)
+    switch (result.kind) {
+      case 'unchanged': {
+        // A field that is made empty keeps its type, also when the value
+        // is empty already.
+        const { hints } = this.#options
+        const before = hints.get(edit.key)
+        this.#hint(edit)
+        if (hints.get(edit.key) !== before) this.#read()
+        return 'done'
+      }
+      case 'invalid':
+      case 'stale':
+        return result.kind
+      case 'write': {
+        // The hint is set before the write, because the table reads the
+        // text again in the write.
+        const restore = this.#keepHints()
+        this.#hint(edit)
+        if (!this.#options.setText(result.text)) {
+          restore()
+          break
+        }
+        if (this.#liveNode()?.textContent === result.text) return 'done'
+        // A plugin refused the change, such as during the review of a
+        // diff. The field then shows the value of the document.
+        restore()
+        return 'stale'
+      }
+      case 'failed':
+        break
+    }
+    this.#reason = 'write'
+    this.#fallBack()
+    return 'failed'
+  }
+
+  // A field of a type that the user makes empty keeps its type.
+  #hint(edit: PropertyEdit) {
+    const { hints } = this.#options
+    const typed =
+      edit.kind === 'number' || edit.kind === 'date' || edit.kind === 'datetime'
+    if (typed && edit.text.trim() === '') hints.set(edit.key, edit.kind)
+    else hints.delete(edit.key)
+  }
+
+  // Give the function that puts the hints back as they are now, for a
+  // write that fails.
+  #keepHints() {
+    const { hints } = this.#options
+    const before = [...hints]
+    return () => {
+      hints.clear()
+      for (const [key, type] of before) hints.set(key, type)
+    }
+  }
+
+  // Write the edits of the fields of a view that went. The fields showed
+  // the text of the node of this view, so the edits are only for a
+  // frontmatter that still has that text. A document that the host put
+  // in its place in the meantime gets none of them.
+  #writeLater(edits: PropertyEdit[]) {
+    const { view } = this
+    if (view.isDestroyed || this.#options.closed() || !view.editable) return
+    let text = this.#node.textContent
+    for (const edit of edits) {
+      const node = view.state.doc.firstChild
+      if (node?.type !== this.#node.type || node.textContent !== text) return
+      const result = writeProperty(text, edit)
+      if (result.kind === 'unchanged') this.#hint(edit)
+      if (result.kind !== 'write') continue
+      // The hint is set before the write, because the new view reads the
+      // text in the write. A plugin can refuse the change.
+      const restore = this.#keepHints()
+      this.#hint(edit)
+      if (
+        !this.#options.setText(result.text) ||
+        view.state.doc.firstChild?.textContent !== result.text
+      ) {
+        restore()
+        return
+      }
+      text = result.text
+    }
+  }
+
+  // Put the caret at the start of the body, and give the editor the
+  // focus.
+  #leave = () => {
+    const pos = this.getPos()
+    if (pos == null) return
+    const { state } = this.view
+    const after = Math.min(pos + this.#node.nodeSize, state.doc.content.size)
+    const selection = Selection.near(state.doc.resolve(after), 1)
+    this.view.dispatch(state.tr.setSelection(selection).scrollIntoView())
+    this.view.focus()
+  }
+
+  // Run a key of undo or redo with the keys of the editor, so that its
+  // own history, such as the one of a collaboration, does it.
+  #history = (event: KeyboardEvent) => {
+    const { view } = this
+    if (!view.editable) return false
+    return view.someProp('handleKeyDown', (f) => f(view, event)) ?? false
+  }
+
+  /// Give the focus to the field of the last property, as the caret that
+  /// comes into the frontmatter from the body. A table with no property
+  /// gives it to the toggle. It does nothing for the source.
+  enter() {
+    if (this.#mode !== 'properties' || !this.view.editable) return
+    void nextTick(() => {
+      if (this.#mode !== 'properties') return
+      const rows = this.#propertiesHost.querySelectorAll(
+        '.frontmatter-property'
+      )
+      const target =
+        rows[rows.length - 1]?.querySelector<HTMLElement>(
+          '[data-primary]:not([disabled])'
+        ) ?? this.#toggle
+      target.focus()
+    })
+  }
+
+  /// Read what the editor changed without an update of the node: the
+  /// editable state, and the caret that leaves the source that it
+  /// manages.
+  sync() {
+    if (this.view.editable !== this.#editable) this.#read()
+    else if (this.#mode === 'source' && this.#pre) this.#show()
+  }
+
+  // The editor calls it for a selection in the node when it has the
+  // focus. A text that the editor manages has its own selection.
+  get setSelection(): NodeView['setSelection'] {
+    if (this.managesText) return undefined
+    return this.#setSelection
+  }
+
+  #setSelection = (anchor: number, head: number) => {
+    if (this.#mode === 'source') this.#code?.setSelection(anchor, head)
+    else this.enter()
+  }
+
+  update(node: Node) {
+    if (node.type !== this.#node.type) return false
+    const prev = this.#node
+    this.#node = node
+    this.#code?.update(node)
+    const changed =
+      prev.attrs.format !== node.attrs.format ||
+      prev.textContent !== node.textContent
+    if (changed && this.#reason === 'write') this.#reason = null
+    if (prev.attrs.format !== node.attrs.format && this.#format === YAML)
+      this.#chosen = this.#options.defaultView
+    if (changed || this.view.editable !== this.#editable) this.#read()
+    else if (this.#format === YAML) this.#options.memory.set(node, this.#chosen)
+    return true
+  }
+
+  selectNode() {
+    this.dom.classList.add('selected')
+    if (this.#mode === 'source') this.#code?.selectNode()
+  }
+
+  deselectNode() {
+    this.dom.classList.remove('selected')
+    this.#code?.deselectNode()
+  }
+
+  // The table, the header and CodeMirror handle their own events. The
+  // focus can leave the editor from them, so `focusout` goes on to the
+  // editor and its plugins see it.
+  stopEvent(event: Event) {
+    const target = event.target as globalThis.Node | null
+    if (target && this.contentDOM?.contains(target)) return false
+    return event.type !== 'focusout'
+  }
+
+  // The editor reads only the changes of the text that it manages, and
+  // the selection in CodeMirror, as for a code block.
+  ignoreMutation(mutation: MutationRecord | { type: 'selection' }) {
+    const target = 'target' in mutation ? mutation.target : null
+    if (target && this.contentDOM?.contains(target)) return false
+    if (target && this.#code?.dom.contains(target))
+      return mutation.type !== 'selection'
+    return true
+  }
+
+  // The text of the fields that is not written is written once, after
+  // the view goes, into the document of that time. A view that goes with
+  // its editor writes nothing.
+  destroy() {
+    this.#closing = []
+    this.#drafts.flush()
+    const edits = this.#closing
+    this.#closing = null
+    this.#destroyed = true
+    this.#toggle.removeEventListener('click', this.#onToggle)
+    this.#app?.unmount()
+    this.#app = null
+    this.#code?.destroy()
+    this.#code = null
+    this.#options.onDestroy?.(this)
+    if (edits.length > 0)
+      void Promise.resolve().then(() => this.#writeLater(edits))
+  }
+}

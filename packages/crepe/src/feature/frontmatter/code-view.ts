@@ -20,26 +20,19 @@ export interface FrontmatterCodeViewOptions {
   /// The language of a format, or `null` for none. Called each time
   /// CodeMirror is created, and when the format changes.
   loadLanguage: (format: string) => Promise<LanguageSupport | null>
-  /// The label above the editor. It is also the accessible name.
+  /// The label of the frontmatter. It is the accessible name of the text
+  /// box, with the format when it is not YAML.
   label: string
 }
 
-// The format that the label does not show. It is the usual one.
+// The format that the name does not tell. It is the usual one.
 const DEFAULT_FORMAT = 'yaml'
 
-function element(tag: string, className: string) {
-  const dom = document.createElement(tag)
-  dom.className = className
-  return dom
-}
-
-/// The view of the frontmatter: its text in a CodeMirror editor, with a
-/// label above it. The label shows the format too, when it is not YAML.
+/// The source view of the frontmatter: its text in a CodeMirror editor.
+/// `FrontmatterView` shows it, under its header.
 export class FrontmatterCodeView extends CodeMirrorNodeView {
   protected readonly placeholderClass = 'milkdown-frontmatter-placeholder'
 
-  private readonly host: HTMLElement
-  private readonly formatDOM: HTMLElement
   private readonly loadLanguage: (
     format: string
   ) => Promise<LanguageSupport | null>
@@ -58,23 +51,9 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
     this.loadLanguage = options.loadLanguage
     this.label = options.label
     this.format = String(node.attrs.format)
-
-    this.dom.className = 'milkdown-frontmatter'
-    // Only the text box of CodeMirror has the name, in `afterInit`. A
-    // group with the same name around it makes a screen reader say the
-    // name two times. The label is for the eyes only.
-
-    const header = element('div', 'frontmatter-header')
-    header.setAttribute('aria-hidden', 'true')
-    const labelDOM = element('span', 'frontmatter-label')
-    labelDOM.textContent = this.label
-    this.formatDOM = element('span', 'frontmatter-format')
-    header.append(labelDOM, this.formatDOM)
-
-    this.host = element('div', 'frontmatter-editor')
-    this.dom.append(header, this.host)
-    this.syncFormat()
-
+    // Only the text box of CodeMirror has the name, in `afterInit`. The
+    // label of the header is for the eyes only.
+    this.dom.className = 'frontmatter-code'
     this.start()
   }
 
@@ -85,25 +64,8 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
       : `${this.label} (${this.format})`
   }
 
-  private syncFormat() {
-    this.dom.dataset.format = this.format
-    this.formatDOM.textContent = this.format
-    this.formatDOM.hidden = this.format === DEFAULT_FORMAT
-  }
-
-  // A node selection of the frontmatter is shown with a class, as for a
-  // code block. `CodeMirrorNodeView` handles `selectNode`, so ProseMirror
-  // does not add `ProseMirror-selectednode`.
-  protected override onSelect(selected: boolean) {
-    this.dom.classList.toggle('selected', selected)
-  }
-
-  protected override placeholderHost() {
-    return this.host
-  }
-
   protected mount() {
-    this.host.append(this.cm.dom)
+    this.dom.append(this.cm.dom)
   }
 
   protected unmount() {
@@ -141,7 +103,6 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
     const format = String(node.attrs.format)
     if (format === this.format) return
     this.format = format
-    this.syncFormat()
     if (!this.initialized) return
     this.cm.dispatch({
       effects: [

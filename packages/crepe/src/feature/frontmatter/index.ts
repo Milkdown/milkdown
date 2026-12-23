@@ -1,32 +1,102 @@
+import type { Ctx } from '@milkdown/kit/ctx'
+
 import {
   frontmatter as frontmatterPlugin,
   remarkFrontmatterPlugin,
 } from '@milkdown/kit/plugin/frontmatter'
 
 import type { DefineFeature } from '../shared'
+import type {
+  FrontmatterSourceReason,
+  FrontmatterViewMode,
+  FrontmatterViewTexts,
+} from './node-view'
 
 import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import { CrepeFeature } from '../index'
-import { frontmatterCodeEditor } from './code-editor'
+import { frontmatterView } from './plugin'
 
-export { frontmatterCodeEditor } from './code-editor'
-export { FrontmatterCodeView, type FrontmatterCodeViewOptions } from './view'
+export {
+  FrontmatterCodeView,
+  type FrontmatterCodeViewOptions,
+} from './code-view'
+export {
+  FrontmatterView,
+  type FrontmatterSourceReason,
+  type FrontmatterViewMode,
+  type FrontmatterViewOptions,
+  type FrontmatterViewTexts,
+} from './node-view'
+export { frontmatterView, type FrontmatterViewConfig } from './plugin'
+export {
+  readProperties,
+  writeProperty,
+  type ListItem,
+  type Property,
+  type PropertyEdit,
+  type PropertyType,
+  type ReadResult,
+  type SourceReason,
+  type WriteResult,
+} from './properties/model'
 
 /// The options of the frontmatter feature.
 export interface FrontmatterFeatureConfig {
   /// The formats that the editor reads. The default is `['yaml']`. The
   /// first one is the format of a new frontmatter.
   formats?: Array<'yaml' | 'toml'>
-  /// The label above the editor of the frontmatter. The default is the
+  /// The label above the frontmatter. The default is the
   /// `block.frontmatter` text of the locale.
   label?: string
+  /// The view that a YAML frontmatter shows first: the table of its
+  /// properties, or its source. The default is `'properties'`. A
+  /// frontmatter that the table cannot show, and one that is not YAML,
+  /// always shows its source.
+  defaultView?: FrontmatterViewMode
+}
+
+const REASONS: readonly FrontmatterSourceReason[] = [
+  'syntax',
+  'duplicate',
+  'documents',
+  'root',
+  'key',
+  'nested',
+  'sequence',
+  'anchor',
+  'alias',
+  'tag',
+  'value',
+  'write',
+]
+
+function textsOf(ctx: Ctx, label?: string): FrontmatterViewTexts {
+  const locale = useCrepeLocale(ctx)
+  return {
+    label: label ?? locale['block.frontmatter'],
+    source: locale['frontmatter.source'],
+    empty: locale['frontmatter.empty'],
+    invalidNumber: locale['frontmatter.invalidNumber'],
+    invalidDate: locale['frontmatter.invalidDate'],
+    addItem: locale['frontmatter.addItem'],
+    removeItem: locale['frontmatter.removeItem'],
+    listItem: locale['frontmatter.listItem'],
+    changed: locale['frontmatter.changed'],
+    reasons: Object.fromEntries(
+      REASONS.map((reason) => [reason, locale[`frontmatter.reason.${reason}`]])
+    ) as Record<FrontmatterSourceReason, string>,
+  }
 }
 
 /// Read and write the frontmatter of a document: the YAML, or the TOML,
 /// between the fences at its start. It uses the plugin of
-/// `@milkdown/kit/plugin/frontmatter`. The frontmatter is edited in
-/// CodeMirror when the CodeMirror feature is enabled too, and is a text
-/// block when it is not.
+/// `@milkdown/kit/plugin/frontmatter`.
+///
+/// A YAML frontmatter shows as a table of its properties, with a toggle
+/// to its source. The source is edited in CodeMirror when the CodeMirror
+/// feature is enabled too, and is a text block when it is not. The table
+/// reads the YAML with the `yaml` package, which only this feature
+/// brings.
 export const frontmatter: DefineFeature<FrontmatterFeatureConfig> = (
   editor,
   config = {}
@@ -39,8 +109,9 @@ export const frontmatter: DefineFeature<FrontmatterFeatureConfig> = (
     })
     .use(frontmatterPlugin)
     .use(
-      frontmatterCodeEditor(
-        (ctx) => config.label ?? useCrepeLocale(ctx)['block.frontmatter']
-      )
+      frontmatterView((ctx) => ({
+        texts: textsOf(ctx, config.label),
+        defaultView: config.defaultView ?? 'properties',
+      }))
     )
 }

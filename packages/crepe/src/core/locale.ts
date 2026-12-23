@@ -147,6 +147,34 @@ export const defaultLocale = Object.freeze({
   'mdx.esm': 'import / export',
   'mdx.expression': 'Expression',
   'mdx.invalid': 'Invalid MDX',
+
+  // The table of the properties of a frontmatter, and its source view.
+  'frontmatter.source': 'Source',
+  'frontmatter.empty': 'No properties',
+  'frontmatter.invalidNumber': 'Enter a number.',
+  'frontmatter.invalidDate': 'Enter a complete date.',
+  'frontmatter.addItem': 'Add item',
+  // `{item}` is the text of the item.
+  'frontmatter.removeItem': 'Remove {item}',
+  // `{index}` is the number of the item, from 1.
+  'frontmatter.listItem': 'Item {index}',
+  // A field that has text that is not written, of a value that changed
+  // elsewhere to another type.
+  'frontmatter.changed':
+    'This value changed elsewhere. Press Enter to keep your text, or Escape to see the new value.',
+  // Why the source shows instead of the table.
+  'frontmatter.reason.syntax': 'The YAML has an error.',
+  'frontmatter.reason.duplicate': 'A key is in the YAML more than once.',
+  'frontmatter.reason.documents': 'The YAML has more than one document.',
+  'frontmatter.reason.root': 'The YAML is not a map of keys and values.',
+  'frontmatter.reason.key': 'A key is not plain text.',
+  'frontmatter.reason.nested': 'A value has keys of its own.',
+  'frontmatter.reason.sequence': 'A list has lists or maps in it.',
+  'frontmatter.reason.anchor': 'The YAML has an anchor.',
+  'frontmatter.reason.alias': 'The YAML has an alias.',
+  'frontmatter.reason.tag': 'The YAML has a tag.',
+  'frontmatter.reason.value': 'A value cannot show in the table.',
+  'frontmatter.reason.write': 'A change could not be written exactly.',
 })
 
 /// The texts of Crepe, by key. See `defaultLocale` for the keys.

@@ -1,36 +1,21 @@
 .milkdown {
   .ProseMirror {
     /* The frontmatter is metadata, not content: it sits apart from the
-       body, in the colors of the code. */
-
-    /* The frontmatter as a text block, without the CodeMirror feature. */
-    pre[data-type='frontmatter'] {
-      margin: 0 0 12px;
-      padding: 8px 20px;
-      border-radius: 0;
-      background: var(--crepe-color-surface);
-      font-family: var(--crepe-font-code);
-      font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
-      line-height: 1.5;
-      white-space: pre-wrap;
-      word-break: break-all;
-      color: var(--crepe-color-on-surface-variant);
-
-      code {
-        display: inline;
-        font-size: inherit;
-        line-height: inherit;
-        color: inherit;
-      }
-    }
-
-    /* The frontmatter in CodeMirror, when the CodeMirror feature is on. */
+       body, quiet and compact. */
     .milkdown-frontmatter {
       display: block;
       position: relative;
       margin: 0 0 12px;
       padding: 4px 20px 8px;
       background: var(--crepe-color-surface);
+      container-type: inline-size;
+      /* The native parts of the fields, such as the icon of a date
+         picker and a checkbox, follow the theme. */
+      color-scheme: var(--crepe-color-scheme, normal);
+
+      [hidden] {
+        display: none !important;
+      }
 
       &.selected {
         outline: 1px solid var(--crepe-color-primary);
@@ -38,9 +23,9 @@
 
       .frontmatter-header {
         display: flex;
-        align-items: baseline;
+        align-items: center;
         gap: 8px;
-        padding: 2px 0 4px;
+        min-height: 24px;
         font-family: var(--crepe-font-default);
         font-size: calc(var(--crepe-base-font-size, 16px) * 0.75);
         line-height: 1.5;
@@ -53,16 +38,306 @@
         font-family: var(--crepe-font-code);
         text-transform: uppercase;
         color: var(--crepe-color-outline);
+      }
 
-        &[hidden] {
-          display: none;
+      .frontmatter-reason {
+        flex: 1;
+        min-width: 0;
+        color: var(--crepe-color-outline);
+        overflow-wrap: anywhere;
+      }
+
+      .frontmatter-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        margin-left: auto;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        cursor: pointer;
+
+        svg {
+          width: 16px;
+          height: 16px;
+          fill: var(--crepe-color-outline);
+        }
+
+        &:hover:not(:disabled) {
+          background: var(--crepe-color-hover);
+        }
+
+        &[aria-pressed='true'] {
+          background: var(--crepe-color-selected);
+
+          svg {
+            fill: var(--crepe-color-primary);
+          }
+        }
+
+        &:disabled {
+          cursor: default;
+          opacity: 0.6;
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--crepe-color-primary);
         }
       }
 
-      .frontmatter-editor {
-        min-width: 0;
+      /* The virtual cursor of the editor hides the native caret in all
+         of its content. The fields are not text of the editor, so they
+         show their own caret. */
+      input,
+      textarea {
+        caret-color: var(--crepe-color-outline);
       }
 
+      /* The table: one row for each key, with the keys in one column. */
+      .frontmatter-properties-table {
+        display: grid;
+        grid-template-columns: fit-content(35%) minmax(0, 1fr);
+        column-gap: 16px;
+        row-gap: 2px;
+        padding: 2px 0;
+        font-family: var(--crepe-font-default);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+        line-height: 20px;
+        color: var(--crepe-color-on-surface);
+      }
+
+      .frontmatter-property {
+        display: contents;
+      }
+
+      /* The key stays on the first line of a value with many lines. */
+      .frontmatter-key {
+        display: flex;
+        align-items: center;
+        align-self: start;
+        gap: 6px;
+        min-width: 0;
+        min-height: 28px;
+        color: var(--crepe-color-on-surface-variant);
+
+        .frontmatter-type-icon {
+          display: inline-flex;
+          flex-shrink: 0;
+
+          svg {
+            width: 16px;
+            height: 16px;
+            fill: var(--crepe-color-outline);
+          }
+        }
+
+        label {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          cursor: default;
+        }
+      }
+
+      .frontmatter-value {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-width: 0;
+        min-height: 28px;
+
+        &.checkbox {
+          align-items: flex-start;
+        }
+      }
+
+      .frontmatter-input {
+        box-sizing: border-box;
+        width: 100%;
+        margin: 0;
+        padding: 3px 6px;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--crepe-color-on-surface);
+        -webkit-text-fill-color: currentColor;
+        font-family: inherit;
+        font-size: inherit;
+        line-height: 20px;
+
+        &:hover:not(:disabled) {
+          background: var(--crepe-color-hover);
+        }
+
+        &:focus {
+          border-color: var(--crepe-color-primary);
+          background: var(--crepe-color-background);
+          outline: none;
+        }
+
+        &[aria-invalid='true'] {
+          border-color: var(--crepe-color-error);
+        }
+
+        &:disabled {
+          opacity: 1;
+        }
+      }
+
+      textarea.frontmatter-input {
+        display: block;
+        resize: none;
+        overflow: hidden;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        field-sizing: content;
+      }
+
+      .frontmatter-checkbox {
+        width: 16px;
+        height: 16px;
+        margin: 0 6px;
+        accent-color: var(--crepe-color-primary);
+
+        &:focus-visible {
+          outline: 2px solid var(--crepe-color-primary);
+          outline-offset: 2px;
+        }
+      }
+
+      .frontmatter-message {
+        padding: 0 6px;
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.75);
+        color: var(--crepe-color-error);
+      }
+
+      .frontmatter-list {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 0 3px 6px;
+      }
+
+      .frontmatter-item {
+        display: inline-flex;
+        align-items: center;
+        max-width: 100%;
+        height: 22px;
+        padding: 0 2px 0 8px;
+        border-radius: 11px;
+        background: var(--crepe-color-secondary);
+        color: var(--crepe-color-on-secondary);
+
+        &:focus-within {
+          outline: 1px solid var(--crepe-color-primary);
+        }
+      }
+
+      .frontmatter-item-input {
+        min-width: 1ch;
+        max-width: 100%;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: inherit;
+        -webkit-text-fill-color: currentColor;
+        font-family: inherit;
+        font-size: inherit;
+        field-sizing: content;
+        outline: none;
+
+        &[aria-invalid='true'] {
+          color: var(--crepe-color-error);
+          -webkit-text-fill-color: currentColor;
+        }
+
+        &:disabled {
+          opacity: 1;
+        }
+      }
+
+      .frontmatter-item:has(.frontmatter-item-input:disabled) {
+        padding-right: 8px;
+      }
+
+      .frontmatter-item-remove {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 18px;
+        height: 18px;
+        margin-left: 2px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        cursor: pointer;
+        opacity: 0.6;
+
+        svg {
+          width: 12px;
+          height: 12px;
+          fill: currentColor;
+        }
+
+        &:hover,
+        &:focus-visible {
+          opacity: 1;
+          background: color-mix(in srgb, currentColor, transparent 85%);
+          outline: none;
+        }
+      }
+
+      .frontmatter-item-add {
+        flex: 1;
+        min-width: 6em;
+        height: 22px;
+        padding: 0 4px;
+        border: none;
+        background: transparent;
+        color: var(--crepe-color-on-surface);
+        font-family: inherit;
+        font-size: inherit;
+        outline: none;
+
+        &:focus-visible {
+          border-radius: 4px;
+          outline: 1px solid var(--crepe-color-primary);
+        }
+
+        &::placeholder {
+          color: var(--crepe-color-outline);
+        }
+      }
+
+      .frontmatter-empty {
+        grid-column: 1 / -1;
+        margin: 0;
+        padding: 4px 0;
+        color: var(--crepe-color-outline);
+      }
+
+      /* A narrow block puts each key above its value. */
+      @container (max-width: 420px) {
+        .frontmatter-properties-table {
+          grid-template-columns: minmax(0, 1fr);
+          row-gap: 0;
+        }
+
+        .frontmatter-key {
+          min-height: 22px;
+          padding-top: 4px;
+        }
+      }
+
+      /* The source, in CodeMirror. */
       .milkdown-frontmatter-placeholder {
         margin: 0;
         padding: 4px 0;
@@ -83,8 +358,42 @@
         }
       }
 
+      .frontmatter-code {
+        min-width: 0;
+      }
+
       .cm-editor {
         outline: none !important;
+      }
+
+      /* The source as the text of the node, without the CodeMirror
+         feature. */
+      pre[data-type='frontmatter'] {
+        margin: 0;
+        padding: 4px 0;
+        background: transparent;
+      }
+    }
+
+    /* The text of a frontmatter out of its view, such as in the diff of
+       the AI feature, and in the source view without CodeMirror. */
+    pre[data-type='frontmatter'] {
+      margin: 0 0 12px;
+      padding: 8px 20px;
+      border-radius: 0;
+      background: var(--crepe-color-surface);
+      font-family: var(--crepe-font-code);
+      font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: var(--crepe-color-on-surface-variant);
+
+      code {
+        display: inline;
+        font-size: inherit;
+        line-height: inherit;
+        color: inherit;
       }
     }
   }

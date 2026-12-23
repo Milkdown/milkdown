@@ -13,8 +13,8 @@ import type { FrontmatterFeatureConfig } from './index'
 
 import { CrepeBuilder } from '../../core'
 import { codeMirror } from '../code-mirror'
+import { FrontmatterCodeView } from './code-view'
 import { frontmatter } from './index'
-import { FrontmatterCodeView } from './view'
 
 // A manual intersection observer, so that a test decides when a view
 // mounts its editor. CodeMirror creates observers of its own, so each
@@ -78,7 +78,11 @@ function useEditors() {
         languages: options.languages ?? [],
         theme: [],
       })
-    builder.addFeature(frontmatter, options.frontmatter)
+    // These tests are for the source view.
+    builder.addFeature(frontmatter, {
+      defaultView: 'source',
+      ...options.frontmatter,
+    })
     if (options.readonly) builder.setReadonly(true)
     editors.push(builder)
     await builder.create()
@@ -92,7 +96,7 @@ const viewDOM = (root: Element) =>
 
 // Mount the editor of the view and give it back.
 function mount(root: Element) {
-  const dom = viewDOM(root)!
+  const dom = viewDOM(root)!.querySelector('.frontmatter-code')!
   show(dom)
   const editor = dom.querySelector<HTMLElement>('.cm-editor')
   if (!editor) throw new Error('no editor')
@@ -142,13 +146,18 @@ describe('frontmatter code editor', () => {
 
   test('is used only when the CodeMirror feature is on', async () => {
     const { view } = await create(markdown, { codeMirror: false })
-    expect(viewDOM(view.dom)).toBeNull()
+    expect(viewDOM(view.dom)?.querySelector('.frontmatter-code')).toBeNull()
     expect(view.dom.querySelector('pre[data-type="frontmatter"]')).not.toBe(
       null
     )
 
     const { view: withCodeMirror } = await create(markdown)
-    expect(viewDOM(withCodeMirror.dom)).not.toBeNull()
+    expect(
+      viewDOM(withCodeMirror.dom)?.querySelector('.frontmatter-code')
+    ).not.toBeNull()
+    expect(
+      withCodeMirror.dom.querySelector('pre[data-type="frontmatter"]')
+    ).toBeNull()
   })
 
   test('shows a placeholder until the view is on the screen', async () => {
@@ -170,11 +179,9 @@ describe('frontmatter code editor', () => {
     // Only the text box has the name, so it is not said two times.
     expect(dom.getAttribute('role')).toBeNull()
     expect(dom.getAttribute('aria-label')).toBeNull()
-    const header = dom.querySelector('.frontmatter-header')!
-    expect(header.getAttribute('aria-hidden')).toBe('true')
-    expect(header.querySelector('.frontmatter-label')?.textContent).toBe(
-      'Frontmatter'
-    )
+    const label = dom.querySelector('.frontmatter-header .frontmatter-label')!
+    expect(label.getAttribute('aria-hidden')).toBe('true')
+    expect(label.textContent).toBe('Frontmatter')
     // The usual format is not shown.
     expect(dom.querySelector<HTMLElement>('.frontmatter-format')?.hidden).toBe(
       true
@@ -381,6 +388,6 @@ describe('frontmatter code editor', () => {
     expect(view.state.selection.from).toBe(end)
     expect(view.state.doc.child(1).textContent).toBe('Body')
     // The view gives the caret to CodeMirror, at the end of its text.
-    expect(setSelection).toHaveBeenLastCalledWith(12, 12, expect.anything())
+    expect(setSelection).toHaveBeenLastCalledWith(12, 12)
   })
 })

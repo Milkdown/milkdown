@@ -16,6 +16,7 @@
   --crepe-color-hover: #e0e0e0;
   --crepe-color-selected: #d5d5d5;
   --crepe-color-inline-area: #cacaca;
+  --crepe-color-scheme: light;
 
   --crepe-base-font-size: 16px;
   --crepe-font-title: 'Noto Serif', Cambria, 'Times New Roman', Times, serif;
