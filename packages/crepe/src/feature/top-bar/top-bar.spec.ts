@@ -133,6 +133,43 @@ describe('top bar and the format at the selection', () => {
     await press(crepe, CODE)
     expect(activeItems(crepe)).toEqual([CODE])
   })
+
+  test('keep the lines of a block that turns into a code block and back', async () => {
+    const crepe = createCrepe({
+      features: {
+        [CrepeFeature.TopBar]: true,
+        // jsdom has no IntersectionObserver, which the CodeMirror view needs.
+        // Latex needs the CodeMirror feature.
+        [CrepeFeature.CodeMirror]: false,
+        [CrepeFeature.Latex]: false,
+      },
+      defaultValue: 'npm install\nnpm test\\\nnpm run build\n',
+    })
+    await crepe.create()
+    await nextTick()
+
+    const root = crepe.editor.ctx.get(editorViewCtx).dom.parentElement!
+    const activate = async (selector: string) => {
+      root
+        .querySelector(`.milkdown-top-bar ${selector}`)!
+        .dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true })
+        )
+      await nextTick()
+    }
+
+    await activate('[data-top-bar-item="code-block"]')
+    expect(crepe.getMarkdown()).toBe(
+      '```\nnpm install\nnpm test\nnpm run build\n```\n'
+    )
+
+    // The first option is the paragraph.
+    await activate('.top-bar-heading-button')
+    await activate('.top-bar-heading-option')
+    expect(crepe.getMarkdown()).toBe(
+      'npm install\\\nnpm test\\\nnpm run build\n'
+    )
+  })
 })
 
 describe('top bar and accessibility', () => {
