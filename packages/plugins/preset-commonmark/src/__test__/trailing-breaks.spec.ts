@@ -15,8 +15,6 @@ const marked = (schema: Schema, text: string, ...marks: string[]) =>
     marks.map((mark) => schema.marks[mark]!.create())
   )
 
-// Put the inline content in one block, and give its markdown and the
-// document that the markdown gives back.
 const serialize = (block: 'paragraph' | 'heading', make: Make) =>
   withEditor('x\n', (editor) => {
     const view = editor.ctx.get(editorViewCtx)
