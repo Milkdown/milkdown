@@ -65,18 +65,25 @@ export function findPointerIndex(
 /// hidden when its size is measured.
 ///
 /// Some browsers do not have `currentCSSZoom`, for example WebKit on Linux.
-/// Then the zoom is the rendered width of the parent divided by its layout
-/// width. This value also includes a `transform: scale()` on an ancestor.
+/// Then the zoom is the rendered size of the parent divided by its layout
+/// size. This value also includes a `transform: scale()` on an ancestor.
+/// CSS zoom is the same on the two axes. If the two axes do not agree, for
+/// example with `transform: scaleX(2)` or a rotation, the result is 1.
 export function getCSSZoom(element: Element): number {
   const target = element.parentElement ?? element
   const cssZoom: number | undefined = target.currentCSSZoom
   if (cssZoom !== undefined) return cssZoom
 
   if (!(target instanceof HTMLElement)) return 1
-  const layoutWidth = target.offsetWidth
-  if (layoutWidth === 0) return 1
-  const zoom = target.getBoundingClientRect().width / layoutWidth
-  return Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+  const { offsetWidth, offsetHeight } = target
+  if (offsetWidth === 0 || offsetHeight === 0) return 1
+  const rect = target.getBoundingClientRect()
+  const zoomX = rect.width / offsetWidth
+  const zoomY = rect.height / offsetHeight
+  // The offset sizes are rounded, so allow a small difference.
+  if (!Number.isFinite(zoomX) || zoomX <= 0) return 1
+  if (Math.abs(zoomX - zoomY) > 0.05) return 1
+  return zoomX
 }
 
 export function getRelatedDOM(
