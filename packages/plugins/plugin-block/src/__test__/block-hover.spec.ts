@@ -315,6 +315,26 @@ describe('block provider without a pointer move', () => {
     expect(provider.active).toBeNull()
   })
 
+  it('hides the handle on a change once the pointer left', async () => {
+    expect(content.dataset.show).toBe('true')
+    view.dom.dispatchEvent(new MouseEvent('pointerleave'))
+    insertAbove()
+    provider.update()
+    await nextFrame()
+
+    expect(content.dataset.show).toBe('false')
+  })
+
+  it('keeps the handle on a change during a drag', async () => {
+    view.dom.dispatchEvent(new MouseEvent('pointerleave'))
+    content.dispatchEvent(new Event('dragstart'))
+    insertAbove()
+    provider.update()
+    await nextFrame()
+
+    expect(content.dataset.show).toBe('true')
+  })
+
   it('keeps a handle that hide hid hidden', async () => {
     // Like the add button: change the document, then hide the handle.
     insertAbove()
