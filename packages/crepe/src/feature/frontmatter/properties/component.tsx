@@ -161,7 +161,7 @@ interface TableContext {
 const TABLE: InjectionKey<TableContext> = Symbol('frontmatter-table')
 
 // The element with the focus, also in a shadow root.
-function deepActive(doc: Document) {
+export function deepActive(doc: Document) {
   let active = doc.activeElement
   while (active?.shadowRoot?.activeElement)
     active = active.shadowRoot.activeElement
@@ -263,18 +263,23 @@ const InputField = defineComponent({
     // The input does not fit the type, or the text cannot have it.
     const invalid = ref(false)
     const refused = ref(false)
-    // A browser gives an empty value for input that does not fit, such
-    // as `1e` in a number field. Only the element tells them apart.
-    const element = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
     watch(dirty, (value) => props.onHold(value ? props.property : null))
     onBeforeUnmount(() => props.onHold(null))
     const moving = useMoving()
+    const fieldRef = ref<HTMLInputElement | HTMLTextAreaElement>()
+    // The browser rejected the last input. Firefox clears `badInput` of a
+    // date that is not complete before the blur, so the field keeps what
+    // the input said.
+    let rejected = false
 
+    // Enter, the blur and the flush use the same rule. The browser gives
+    // an empty value for an input that it rejects, such as `3e` in a
+    // number: the input shows the error, and writes nothing.
     const save = () => {
       // A read-only editor keeps the text. It is written when the editor
       // is editable again.
       if (!props.editable) return
-      if (element.value?.validity?.badInput) {
+      if (rejected || fieldRef.value?.validity?.badInput) {
         invalid.value = true
         return
       }
@@ -290,7 +295,11 @@ const InputField = defineComponent({
       refused.value = result === 'flow'
       if (!invalid.value && !refused.value) sync()
     }
-    useFlush(() => save())
+    // A flush writes nothing for an input that was refused, until the
+    // user types again: the field keeps it, with its error.
+    useFlush(() => {
+      if (!invalid.value && !refused.value) save()
+    })
 
     return () => {
       const p = property()
@@ -307,7 +316,6 @@ const InputField = defineComponent({
       const messageId = `${props.id}-message`
       const common = {
         id: props.id,
-        ref: element,
         class: 'frontmatter-input',
         'aria-labelledby': props.keyId,
         'data-primary': '',
@@ -322,7 +330,9 @@ const InputField = defineComponent({
         },
       }
       const onInput = (event: Event) => {
-        draft.value = (event.target as HTMLInputElement).value
+        const target = event.target as HTMLInputElement
+        draft.value = target.value
+        rejected = target.validity?.badInput ?? false
         invalid.value = false
         refused.value = false
       }
@@ -331,6 +341,7 @@ const InputField = defineComponent({
         control = (
           <textarea
             {...common}
+            ref={fieldRef}
             class={clsx('frontmatter-input', p.multiline && 'multiline')}
             rows={draft.value.split('\n').length}
             onInput={onInput}
@@ -355,6 +366,7 @@ const InputField = defineComponent({
         control = (
           <input
             {...common}
+            ref={fieldRef}
             type={type}
             step={
               p.type === 'number'
@@ -369,6 +381,7 @@ const InputField = defineComponent({
               () => {
                 const had = dirty.value || invalid.value
                 revert()
+                rejected = false
                 invalid.value = false
                 refused.value = false
                 return had
@@ -777,12 +790,17 @@ function select(element: HTMLElement, selection: FieldSelection) {
   }
 }
 
-// Where the focus goes after a change: a part of the row of a key, or of
-// the row at an index, else the button that adds a property.
-interface FocusTarget {
+/// Where the focus goes after a change: a part of the row of a key, or of
+/// the row at an index, else the button that adds a property. The part
+/// `item` is the field of the item at `item` in a list. When the list has
+/// no such item, it is the value of the row. `fresh` is for the row of a
+/// new property: `key` is the name in its field, which is not written yet.
+export interface FocusTarget {
   key?: string
   index?: number
-  part: 'handle' | 'key' | 'value' | 'type' | 'remove'
+  part: 'handle' | 'key' | 'value' | 'type' | 'remove' | 'item'
+  item?: number
+  fresh?: boolean
 }
 
 const PARTS: Record<FocusTarget['part'], string> = {
@@ -791,6 +809,7 @@ const PARTS: Record<FocusTarget['part'], string> = {
   value: '[data-primary]:not([disabled])',
   type: '.frontmatter-type',
   remove: '.frontmatter-remove',
+  item: '.frontmatter-item-input:not([disabled])',
 }
 
 // The part of a row that an element is in.
@@ -800,7 +819,62 @@ function partOf(element: Element): FocusTarget['part'] {
   if (element.closest('.frontmatter-remove')) return 'remove'
   if (element.closest('.frontmatter-key-name, .frontmatter-key-input'))
     return 'key'
+  if (element.closest('.frontmatter-item-input')) return 'item'
   return 'value'
+}
+
+// The rows of the properties of a table, in order. The row of a new
+// property has no key.
+function rowsOf(table: Element) {
+  return [
+    ...table.querySelectorAll<HTMLElement>('.frontmatter-property'),
+  ].filter((row) => row.dataset.key != null)
+}
+
+/// The part of a row of a table that has `element`, or `null` when it is
+/// in no row of a property. In the row of a new property, it is the key
+/// of the row that the name in the field makes.
+export function focusTargetOf(element: Element): FocusTarget | null {
+  const row = element.closest<HTMLElement>('.frontmatter-property')
+  if (!row) return null
+  const part = partOf(element)
+  const key = row.dataset.key
+  if (key == null) {
+    const name = row.querySelector<HTMLInputElement>('.frontmatter-key-input')
+    if (!name || name.value.trim() === '') return null
+    return { key: name.value.trim(), part: 'key', fresh: true }
+  }
+  if (part !== 'item') return { key, part }
+  const items = [...row.querySelectorAll('.frontmatter-item-input')]
+  return { key, part, item: items.indexOf(element) }
+}
+
+/// The element of `table` that `target` names. When there is no such
+/// element, it is the button that adds a property.
+export function findFocusTarget(
+  table: Element,
+  target: FocusTarget | null
+): HTMLElement | null {
+  const rows = rowsOf(table)
+  let row: HTMLElement | undefined
+  if (target?.key != null)
+    row = rows.find((row) => row.dataset.key === target.key)
+  else if (target?.index != null)
+    row = rows[target.index] ?? rows[target.index - 1]
+  return (
+    (target && row && partIn(row, target)) ??
+    table.querySelector<HTMLElement>('.frontmatter-add')
+  )
+}
+
+// The element of the part of `row` that `target` names.
+function partIn(row: Element, target: FocusTarget): HTMLElement | null {
+  if (target.part !== 'item')
+    return row.querySelector<HTMLElement>(PARTS[target.part])
+  return (
+    row.querySelectorAll<HTMLElement>(PARTS.item)[target.item ?? -1] ??
+    row.querySelector<HTMLElement>(PARTS.value)
+  )
 }
 
 // The name error of the result of a commit of a name, or `null` when the
@@ -962,16 +1036,7 @@ export const PropertiesTable = defineComponent({
           !table.contains(active)
         )
           return
-        const rows = keyRows()
-        let row: HTMLElement | undefined
-        if (target?.key != null)
-          row = rows.find((row) => row.dataset.key === target.key)
-        else if (target?.index != null)
-          row = rows[target.index] ?? rows[target.index - 1]
-        const element =
-          (target && row?.querySelector<HTMLElement>(PARTS[target.part])) ??
-          table.querySelector<HTMLElement>('.frontmatter-add')
-        element?.focus()
+        findFocusTarget(table, target)?.focus()
       })
     }
 
@@ -1049,7 +1114,7 @@ export const PropertiesTable = defineComponent({
       else if (target !== key && next && rowOf(key)?.contains(next))
         // The row of a new key is drawn again before the focus gets to
         // where the user put it in the row: it goes to that part again.
-        focusLater({ key: target, part: partOf(next) })
+        focusLater({ ...focusTargetOf(next), key: target, part: partOf(next) })
       return null
     }
 
@@ -1439,6 +1504,7 @@ export const PropertiesTable = defineComponent({
       key: string
       index: number
       part: FocusTarget['part']
+      item?: number
       element: HTMLElement
       selection: FieldSelection | null
     } | null = null
@@ -1446,12 +1512,7 @@ export const PropertiesTable = defineComponent({
       (root.value?.getRootNode() as Document | ShadowRoot | undefined)
         ?.activeElement ?? null
     // The rows that have a key, in the DOM.
-    const keyRows = () =>
-      [
-        ...(root.value?.querySelectorAll<HTMLElement>(
-          '.frontmatter-property'
-        ) ?? []),
-      ].filter((row) => row.dataset.key != null)
+    const keyRows = () => (root.value ? rowsOf(root.value) : [])
     const rowOf = (key: string) =>
       keyRows().find((row) => row.dataset.key === key)
     // Each draw of the rows can move them, for a change of the table or
@@ -1471,6 +1532,7 @@ export const PropertiesTable = defineComponent({
               key,
               index: keyRows().indexOf(row!),
               part: partOf(active!),
+              item: focusTargetOf(active!)?.item,
               element: active!,
               selection: selectionOf(active!),
             }
@@ -1499,8 +1561,7 @@ export const PropertiesTable = defineComponent({
       const row = keyRows().find((row) => row.dataset.key === key)
       if (row) {
         const element =
-          row.querySelector<HTMLElement>(PARTS[target.part]) ??
-          row.querySelector<HTMLElement>(PARTS.value)
+          partIn(row, target) ?? row.querySelector<HTMLElement>(PARTS.value)
         element?.focus()
         return
       }

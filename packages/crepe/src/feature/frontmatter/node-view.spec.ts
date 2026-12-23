@@ -1,5 +1,11 @@
+import type { EditorView } from '@milkdown/kit/prose/view'
+
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
-import { setFrontmatterCommand } from '@milkdown/kit/plugin/frontmatter'
+import {
+  insertFrontmatterCommand,
+  removeFrontmatterCommand,
+  setFrontmatterCommand,
+} from '@milkdown/kit/plugin/frontmatter'
 import { browser } from '@milkdown/kit/prose'
 import { redo, undo } from '@milkdown/kit/prose/history'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
@@ -140,6 +146,26 @@ async function blur(element: HTMLElement) {
 
 const mod = browser.mac ? { metaKey: true } : { ctrlKey: true }
 
+// A press of the mouse in the body, as the editor gets it before its own
+// handler.
+function pressBody(view: EditorView, init: MouseEventInit = {}) {
+  const event = new MouseEvent('mousedown', { bubbles: true, ...init })
+  view.someProp('handleDOMEvents', (handlers) =>
+    handlers.mousedown?.(view, event)
+  )
+}
+
+// The browser rejects the input of a number or a date field, such as
+// `3e`: the value is empty, and `validity.badInput` is set. jsdom cleans
+// the value and does not set it.
+async function reject(element: HTMLInputElement) {
+  Object.defineProperty(element, 'validity', {
+    value: { badInput: true },
+    configurable: true,
+  })
+  await input(element, '')
+}
+
 // A browser blurs the element with the focus when it is removed. jsdom
 // does not: this makes it do so.
 function blurOnRemove() {
@@ -178,14 +204,20 @@ describe('frontmatter table', () => {
   const create = useEditors()
 
   test('writes the input that is not committed when the views are made again', async () => {
-    const { builder, root } = await create(all)
+    const { builder, root, view } = await create(all)
     await input(field<HTMLTextAreaElement>(root, 'title'), 'Typed')
     blurOnRemove()
+    const errors: unknown[] = []
+    vi.spyOn(console, 'error').mockImplementation((error) => errors.push(error))
+    const dispatch = vi.spyOn(view, 'dispatch')
     builder.setLocale({ 'frontmatter.source': 'YAML' })
-    // The input is written once, after the old view goes.
-    await Promise.resolve()
-    await nextTick()
+    // The input is written once, in the update in which the old view goes.
     expect(yamlOf(builder)).toContain('title: Typed   # a comment')
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    expect(errors).toEqual([])
+    // The field of the new view has the focus.
+    expect(document.activeElement).toBe(field(root, 'title'))
+    vi.restoreAllMocks()
     // A field of the new view writes into the text of the document.
     await input(field(root, 'count'), '6')
     await press(field(root, 'count'), 'Enter')
@@ -597,6 +629,7 @@ describe('frontmatter table', () => {
     // `badInput` for a text such as `1e`.
     Object.defineProperty(count, 'validity', {
       value: { badInput: true },
+      configurable: true,
     })
     await input(count, '')
     await press(count, 'Enter')
@@ -610,6 +643,105 @@ describe('frontmatter table', () => {
     await press(count, 'Escape')
     expect(count.getAttribute('aria-invalid')).toBeNull()
     expect(count.value).toBe('3')
+    // The value that Escape gives back is not a rejected input.
+    Object.defineProperty(count, 'validity', {
+      value: { badInput: false },
+      configurable: true,
+    })
+    await blur(count)
+    expect(count.getAttribute('aria-invalid')).toBeNull()
+    expect(builder.getMarkdown()).toBe(all)
+  })
+
+  test.each([
+    ['a number', 'count'],
+    ['a date', 'date'],
+  ])(
+    'writes nothing for a rejected input of %s when the body gets a press',
+    async (_, key) => {
+      const { builder, root, view } = await create(all)
+      await reject(field(root, key))
+      pressBody(view)
+      expect(builder.getMarkdown()).toBe(all)
+      await nextTick()
+      expect(field(root, key).getAttribute('aria-invalid')).toBe('true')
+    }
+  )
+
+  test.each([
+    ['a number', 'count'],
+    ['a date', 'date'],
+  ])(
+    'writes nothing for a refused input of %s on a later press in the body',
+    async (_, key) => {
+      const { builder, root, view } = await create(all)
+      const control = field(root, key)
+      await reject(control)
+      await blur(control)
+      expect(control.getAttribute('aria-invalid')).toBe('true')
+      field(root, 'title').focus()
+      // A browser can clear `badInput` when the field shows the old text.
+      Object.defineProperty(control, 'validity', {
+        value: { badInput: false },
+        configurable: true,
+      })
+      pressBody(view)
+      pressBody(view)
+      expect(builder.getMarkdown()).toBe(all)
+      // The field writes again when the user types.
+      await input(control, key === 'count' ? '4' : '2026-02-01')
+      pressBody(view)
+      expect(yamlOf(builder)).toContain(
+        key === 'count' ? '\ncount: 4\n' : '\ndate: 2026-02-01\n'
+      )
+    }
+  )
+
+  test('writes nothing on blur for an input that the browser rejected, when the blur sees no error', async () => {
+    const { builder, root } = await create(all)
+    const date = field(root, 'date')
+    await reject(date)
+    // Firefox clears `badInput` of a date that is not complete before the
+    // blur.
+    Object.defineProperty(date, 'validity', {
+      value: { badInput: false },
+      configurable: true,
+    })
+    await blur(date)
+    expect(builder.getMarkdown()).toBe(all)
+    expect(date.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  test('writes nothing for a rejected input when the views are made again', async () => {
+    const { builder, root, view } = await create(all)
+    await reject(field(root, 'count'))
+    const errors: unknown[] = []
+    vi.spyOn(console, 'error').mockImplementation((error) => errors.push(error))
+    const dispatch = vi.spyOn(view, 'dispatch')
+    builder.setLocale({ 'frontmatter.source': 'YAML' })
+    expect(builder.getMarkdown()).toBe(all)
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(errors).toEqual([])
+    expect(document.activeElement).toBe(field(root, 'count'))
+    vi.restoreAllMocks()
+  })
+
+  test('keeps the other properties of a change from elsewhere when a field commits', async () => {
+    const { builder, root } = await create(all)
+    const title = field<HTMLTextAreaElement>(root, 'title')
+    await input(title, 'Draft')
+    setText(
+      builder,
+      'title: Remote   # a comment\ncount: 9\ndraft: false\ndate: 2026-01-15\nupdated: 2026-01-20T09:30\ntags: [a, b]'
+    )
+    await nextTick()
+    // The field keeps its text. The other properties show the change.
+    expect(title.value).toBe('Draft')
+    expect(field(root, 'count').value).toBe('9')
+    await press(title, 'Enter')
+    const yaml = yamlOf(builder)
+    expect(yaml).toContain('title: Draft   # a comment')
+    expect(yaml).toContain('\ncount: 9\n')
   })
 
   test('writes a checkbox at once', async () => {
@@ -1131,7 +1263,11 @@ describe('frontmatter table: whole properties', () => {
     )
     await nextTick()
     expect(builder.getMarkdown()).toBe(simple)
-    // The focus that goes to the body writes it.
+    // The focus that goes to the body writes it. A click in the body puts
+    // the selection there too.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    )
     view.dom.focus()
     nameInput(root).dispatchEvent(
       new FocusEvent('blur', { relatedTarget: view.dom })
@@ -2487,5 +2623,473 @@ describe('frontmatter table: moves', () => {
     handle(root, 'a').focus()
     await press(handle(root, 'a'), 'ArrowDown', { altKey: true })
     expect(yamlOf(builder)).toBe('{b: 2, a: 1, c: 3}')
+  })
+})
+
+describe('frontmatter table: focus', () => {
+  const create = useEditors()
+
+  const simple = '---\ntitle: Hello\ncount: 3\n---\n\nBody\n'
+
+  // A key that the element gets now, with no wait after it: the focus
+  // goes back in the update of the editor, not later.
+  function keydown(element: HTMLElement, key: string, init: KeyboardEventInit) {
+    element.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      })
+    )
+  }
+
+  // What runs later than the update: nothing must change then.
+  async function later() {
+    await Promise.resolve()
+    await nextTick()
+  }
+
+  // Type a text in the editor, so that the input rules run.
+  function type(view: EditorView, text: string) {
+    for (const char of text) {
+      const { from, to } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, to, char, () => view.state.tr.insertText(char, from, to))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText(char, from, to))
+    }
+  }
+
+  const insert = (builder: CrepeBuilder) =>
+    builder.editor.ctx.get(commandsCtx).call(insertFrontmatterCommand.key)
+
+  const remove = (builder: CrepeBuilder) =>
+    builder.editor.ctx.get(commandsCtx).call(removeFrontmatterCommand.key)
+
+  const keyName = (root: Element, key: string) =>
+    row(root, key).querySelector<HTMLElement>('.frontmatter-key-name')!
+
+  test('gives the focus back to the editor when an undo removes the frontmatter', async () => {
+    const { builder, root, view } = await create('Body\n')
+    expect(insert(builder)).toBe(true)
+    await nextTick()
+    addButton(root).focus()
+    expect(document.activeElement).toBe(addButton(root))
+
+    keydown(addButton(root), 'z', mod)
+    expect(block(root)).toBeNull()
+    expect(document.activeElement).toBe(view.dom)
+    // The undo gives the caret back to the start of the body.
+    expect(view.state.selection.from).toBe(1)
+    // The keys go to the editor: a redo brings the frontmatter back.
+    await press(view.dom, 'z', { ...mod, shiftKey: true })
+    expect(builder.getMarkdown()).toBe('---\n---\n\nBody\n')
+  })
+
+  test('gives the focus back after an undo of the input rule', async () => {
+    const { builder, root, view } = await create('')
+    const hasFocus = vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+    view.focus()
+    type(view, '---')
+    await nextTick()
+    expect(document.activeElement).toBe(addButton(root))
+    hasFocus.mockRestore()
+
+    keydown(addButton(root), 'z', mod)
+    expect(block(root)).toBeNull()
+    expect(document.activeElement).toBe(view.dom)
+    expect(view.state.selection.$from.parent.type.name).toBe('paragraph')
+    await press(view.dom, 'z', { ...mod, shiftKey: true })
+    expect(builder.getMarkdown()).toBe('---\n---\n')
+  })
+
+  test.each([
+    ['the remove command', (builder: CrepeBuilder) => remove(builder)],
+    ['setMarkdown', (builder: CrepeBuilder) => builder.setMarkdown('Body\n')],
+    [
+      'a change from elsewhere',
+      (_: CrepeBuilder, view: EditorView) =>
+        view.dispatch(
+          view.state.tr.delete(0, view.state.doc.firstChild!.nodeSize)
+        ),
+    ],
+  ])(
+    'gives the focus back to the editor after %s removes the frontmatter',
+    async (_, remove) => {
+      const { builder, root, view } = await create(simple)
+      field(root, 'count').focus()
+      remove(builder, view)
+      expect(block(root)).toBeNull()
+      expect(document.activeElement).toBe(view.dom)
+      expect(view.state.selection.from).toBe(1)
+      type(view, 'X')
+      expect(builder.getMarkdown()).toBe('XBody\n')
+    }
+  )
+
+  test('gives the focus back in a shadow root', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const root = document.createElement('div')
+    shadow.append(root)
+    // ProseMirror reads the selection of a shadow root with
+    // `execCommand` in Safari, and the browser of jsdom says that it is
+    // Safari. jsdom has no `execCommand`.
+    Object.assign(document, { execCommand: () => false })
+    const builder = new CrepeBuilder({ root, defaultValue: simple })
+    builder.addFeature(frontmatter)
+    await builder.create()
+    try {
+      await nextTick()
+      const view = builder.editor.ctx.get(editorViewCtx)
+      field(root, 'count').focus()
+      expect(shadow.activeElement).toBe(field(root, 'count'))
+      remove(builder)
+      expect(shadow.activeElement).toBe(view.dom)
+      expect(view.hasFocus()).toBe(true)
+    } finally {
+      await builder.destroy()
+      Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
+  test('takes no focus when the editor is destroyed', async () => {
+    const { builder, root, view } = await create(simple)
+    field(root, 'count').focus()
+    const focus = vi.spyOn(view, 'focus')
+    await builder.destroy()
+    await later()
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  test('takes no focus that was not in the view', async () => {
+    const { builder, view } = await create(simple)
+    const other = document.createElement('input')
+    document.body.append(other)
+    other.focus()
+    const focus = vi.spyOn(view, 'focus')
+    remove(builder)
+    await later()
+    expect(focus).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(other)
+  })
+
+  test('leaves the focus that went to another element', async () => {
+    const { builder, root, view } = await create(simple)
+    const other = document.createElement('input')
+    document.body.append(other)
+    const count = field(root, 'count')
+    count.focus()
+    // The page moves the focus when the field goes, in the update.
+    blurOnRemove()
+    count.addEventListener('blur', () => other.focus())
+    remove(builder)
+    await later()
+    expect(document.activeElement).toBe(other)
+    expect(view.hasFocus()).toBe(false)
+  })
+
+  test('leaves the focus that went to another editor', async () => {
+    const first = await create(simple)
+    const second = await create(simple)
+    const count = field(first.root, 'count')
+    count.focus()
+    blurOnRemove()
+    count.addEventListener('blur', () => second.view.focus())
+    remove(first.builder)
+    await later()
+    expect(document.activeElement).toBe(second.view.dom)
+  })
+
+  test.each([
+    ['a field', (root: Element) => field(root, 'count')],
+    ['the key of a row', (root: Element) => keyName(root, 'title')],
+    ['the button that adds a property', (root: Element) => addButton(root)],
+    ['the toggle', (root: Element) => toggle(root)],
+  ])('keeps the focus on %s when the view is made again', async (_, part) => {
+    const { builder, root, view } = await create(simple)
+    const before = part(root)
+    before.focus()
+    const focus = vi.spyOn(view, 'focus')
+    builder.setLocale({ 'frontmatter.source': 'YAML' })
+    const after = part(root)
+    expect(after).not.toBe(before)
+    expect(document.activeElement).toBe(after)
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  test('writes the input that is not committed before a press of the mouse in the body', async () => {
+    const { builder, root, view } = await create(simple)
+    await input(field<HTMLTextAreaElement>(root, 'title'), 'Hello there')
+    expect(yamlOf(builder)).toContain('title: Hello\n')
+    const press = () => {
+      const event = new MouseEvent('mousedown', { bubbles: true, button: 0 })
+      view.someProp('handleDOMEvents', (handlers) =>
+        handlers.mousedown?.(view, event)
+      )
+    }
+    press()
+    expect(yamlOf(builder)).toContain('title: Hello there\n')
+    // The next press has nothing to write.
+    const dispatch = vi.spyOn(view, 'dispatch')
+    press()
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  test('keeps the selection in the frontmatter after an undo from the table', async () => {
+    const { builder, root, view } = await create(simple)
+    const end = view.state.doc.content.size - 1
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, end))
+    )
+    view.dispatch(view.state.tr.insertText('!'))
+    expect(builder.getMarkdown()).toContain('Body!')
+    const count = field(root, 'count')
+    count.focus()
+    const size = view.state.doc.firstChild!.nodeSize
+    expect(view.state.selection.from).toBe(size - 1)
+    // The undo gives back the selection of its step, in the body.
+    keydown(count, 'z', mod)
+    expect(builder.getMarkdown()).not.toContain('Body!')
+    expect(document.activeElement).toBe(count)
+    expect(view.state.selection.from).toBe(size - 1)
+  })
+
+  test('gives the focus back when the plugins change in the update in which the frontmatter goes', async () => {
+    const { root, view } = await create(simple)
+    field(root, 'count').focus()
+    const first = view.state.doc.firstChild!
+    const next = view.state.apply(view.state.tr.delete(0, first.nodeSize))
+    // A new list of the same plugins makes the plugin views again.
+    view.updateState(next.reconfigure({ plugins: next.plugins.slice() }))
+    expect(block(root)).toBeNull()
+    expect(document.activeElement).toBe(view.dom)
+  })
+
+  test('keeps the focus on the field of an item when the view is made again', async () => {
+    const { builder, root } = await create(
+      '---\ntags: [a, b, c]\n---\n\nBody\n'
+    )
+    const items = () =>
+      row(root, 'tags').querySelectorAll<HTMLInputElement>(
+        '.frontmatter-item-input'
+      )
+    const before = items()[1]!
+    before.focus()
+    builder.setLocale({ 'frontmatter.source': 'YAML' })
+    expect(items()[1]).not.toBe(before)
+    expect(document.activeElement).toBe(items()[1])
+  })
+
+  test('keeps the focus on the row of a new property when the view is made again', async () => {
+    const { builder, root } = await create(simple)
+    addButton(root).click()
+    await nextTick()
+    const name = block(root).querySelector<HTMLInputElement>(
+      '.frontmatter-key-input'
+    )!
+    await input(name, 'fresh')
+    blurOnRemove()
+    builder.setLocale({ 'frontmatter.source': 'YAML' })
+    expect(yamlOf(builder)).toContain('\nfresh:')
+    // The new row is drawn on the next tick.
+    await nextTick()
+    expect(document.activeElement).toBe(keyName(root, 'fresh'))
+  })
+
+  test('gives the focus to the add button when the name of a new property is not written', async () => {
+    const { builder, root } = await create(simple)
+    addButton(root).click()
+    await nextTick()
+    const name = block(root).querySelector<HTMLInputElement>(
+      '.frontmatter-key-input'
+    )!
+    // The name is there already: it is not written.
+    await input(name, 'count')
+    blurOnRemove()
+    builder.setLocale({ 'frontmatter.source': 'YAML' })
+    expect(builder.getMarkdown()).toBe(simple)
+    expect(document.activeElement).toBe(addButton(root))
+  })
+
+  test('keeps the focus on the key when its new name is not written', async () => {
+    const { builder, root, view } = await create(simple)
+    keyName(root, 'count').click()
+    await nextTick()
+    const name = block(root).querySelector<HTMLInputElement>(
+      '.frontmatter-key-input'
+    )!
+    await input(name, 'total')
+    blurOnRemove()
+    // A plugin refuses the change of the text.
+    const dispatch = view.dispatch.bind(view)
+    vi.spyOn(view, 'dispatch').mockImplementation((tr) => {
+      if (!tr.docChanged) dispatch(tr)
+    })
+    builder.setLocale({ 'frontmatter.source': 'YAML' })
+    expect(builder.getMarkdown()).toBe(simple)
+    await nextTick()
+    expect(document.activeElement).toBe(keyName(root, 'count'))
+  })
+
+  test('a press with Shift in the body from the table puts the caret at the press', async () => {
+    const { root, view } = await create(
+      '---\ntitle: Hello\n---\n\nBody text here\n'
+    )
+    const title = field(root, 'title')
+    title.focus()
+    const size = view.state.doc.firstChild!.nodeSize
+    expect(view.state.selection.from).toBe(size - 1)
+    const at = size + 1 + 'Body '.length
+    vi.spyOn(view, 'posAtCoords').mockReturnValue({
+      pos: at,
+      inside: -1,
+      affinity: 0,
+    })
+    pressBody(view, { shiftKey: true })
+    expect(view.state.selection.empty).toBe(true)
+    expect(view.state.selection.from).toBe(at)
+    expect(document.activeElement).toBe(view.dom)
+  })
+
+  test('a press with Shift in the body from the table goes to the body start when its place is not in the body', async () => {
+    const { root, view } = await create(simple)
+    field(root, 'title').focus()
+    const size = view.state.doc.firstChild!.nodeSize
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(null)
+    pressBody(view, { shiftKey: true })
+    expect(view.state.selection.from).toBe(size + 1)
+  })
+
+  test('a press with Shift in the body puts the caret at the press after the focus went to another element', async () => {
+    const { root, view } = await create(
+      '---\ntitle: Hello\n---\n\nFirst\n\nBody text here\n'
+    )
+    field(root, 'title').focus()
+    const other = document.createElement('input')
+    document.body.append(other)
+    other.focus()
+    const size = view.state.doc.firstChild!.nodeSize
+    expect(view.state.selection.from).toBe(size - 1)
+    const at = size + 'First'.length + 2 + 1 + 'Body '.length
+    vi.spyOn(view, 'posAtCoords').mockReturnValue({
+      pos: at,
+      inside: -1,
+      affinity: 0,
+    })
+    pressBody(view, { shiftKey: true })
+    expect(view.state.selection.empty).toBe(true)
+    expect(view.state.selection.from).toBe(at)
+  })
+
+  test('a press with Shift in the body puts the caret at the press after the focus went to another editor', async () => {
+    const first = await create(
+      '---\ntitle: Hello\n---\n\nFirst\n\nBody text here\n'
+    )
+    const second = await create(simple)
+    field(first.root, 'title').focus()
+    second.view.focus()
+    const { view } = first
+    const size = view.state.doc.firstChild!.nodeSize
+    const at = size + 'First'.length + 2 + 1 + 'Body '.length
+    vi.spyOn(view, 'posAtCoords').mockReturnValue({
+      pos: at,
+      inside: -1,
+      affinity: 0,
+    })
+    pressBody(view, { shiftKey: true })
+    expect(view.state.selection.empty).toBe(true)
+    expect(view.state.selection.from).toBe(at)
+  })
+
+  test('a press with another button does nothing', async () => {
+    const { builder, root, view } = await create(simple)
+    await input(field<HTMLTextAreaElement>(root, 'title'), 'Typed')
+    const dispatch = vi.spyOn(view, 'dispatch')
+    pressBody(view, { button: 2, shiftKey: true })
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(builder.getMarkdown()).toBe(simple)
+    expect(document.activeElement).toBe(field(root, 'title'))
+  })
+
+  test('a press with Shift keeps the selection of the editor when the focus is not in the table', async () => {
+    const { view } = await create(simple)
+    const size = view.state.doc.firstChild!.nodeSize
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, size + 2))
+    )
+    const dispatch = vi.spyOn(view, 'dispatch')
+    pressBody(view, { shiftKey: true })
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  test('drops the text that is not written when another frontmatter takes the place', async () => {
+    const { builder, root, view } = await create(simple)
+    await input(field<HTMLTextAreaElement>(root, 'title'), 'Typed')
+    blurOnRemove()
+    // One update changes the text and makes the views again. The new text
+    // has the same key, so a stale write would change it.
+    const first = view.state.doc.firstChild!
+    const tr = view.state.tr.insertText('title: Other', 1, first.nodeSize - 1)
+    view.setProps({
+      state: view.state.apply(tr),
+      nodeViews: { unused: () => ({ dom: document.createElement('div') }) },
+    })
+    expect(builder.getMarkdown()).toBe('---\ntitle: Other\n---\n\nBody\n')
+  })
+
+  test('gives the focus back when the write of a view that went throws', async () => {
+    const { builder, root, view } = await create(simple)
+    await input(field<HTMLTextAreaElement>(root, 'title'), 'Typed')
+    blurOnRemove()
+    const dispatch = view.dispatch.bind(view)
+    let fail = true
+    vi.spyOn(view, 'dispatch').mockImplementation((tr) => {
+      if (fail && tr.docChanged) {
+        fail = false
+        throw new Error('write')
+      }
+      dispatch(tr)
+    })
+    expect(() => builder.setLocale({ 'frontmatter.source': 'YAML' })).toThrow(
+      'write'
+    )
+    expect(document.activeElement).toBe(field(root, 'title'))
+  })
+
+  test('puts the selection in the frontmatter when the table gets the focus', async () => {
+    const { root, view } = await create(simple)
+    const size = view.state.doc.firstChild!.nodeSize
+    expect(view.state.selection.$from.parent.type.name).toBe('paragraph')
+
+    const count = field(root, 'count')
+    count.focus()
+    // The caret is at the end of the text, as when it comes in with the
+    // arrow keys. The focus stays in the field.
+    expect(view.state.selection.from).toBe(size - 1)
+    expect(view.state.selection.empty).toBe(true)
+    expect(document.activeElement).toBe(count)
+
+    // A selection in the frontmatter stays as it is.
+    const dispatch = vi.spyOn(view, 'dispatch')
+    field(root, 'title').focus()
+    toggle(root).focus()
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  test('puts the selection in the frontmatter when the toggle gets the focus', async () => {
+    const { root, view } = await create(simple)
+    toggle(root).focus()
+    expect(view.state.selection.$from.parent.type.name).toBe('frontmatter')
+    expect(document.activeElement).toBe(toggle(root))
+  })
+
+  test('keeps the selection of a read-only editor', async () => {
+    const { root, view } = await create(simple, { readonly: true })
+    const { selection } = view.state
+    toggle(root).focus()
+    expect(view.state.selection.eq(selection)).toBe(true)
   })
 })

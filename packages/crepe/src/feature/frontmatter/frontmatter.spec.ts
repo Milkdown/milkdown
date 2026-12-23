@@ -542,6 +542,44 @@ describe('frontmatter and the menus', () => {
     expect(crepe.getMarkdown()).toBe('---\ntitle: Hello\nb: 2\n---\n\nText\n')
   })
 
+  test('disables the top bar while the table has the focus', async () => {
+    const crepe = await create(
+      plain('---\ntitle: Hello\n---\n\nText\n', {
+        [CrepeFeature.TopBar]: true,
+      })
+    )
+    const { ctx } = crepe.editor
+    const view = viewOf(crepe)
+    const items = getTopBarGroups(undefined, ctx).flatMap(
+      (group) => group.items
+    )
+    const bulletList = items.find((item) => item.key === 'bullet-list')!
+    const selector = items.find((item) => item.key === 'heading-selector')!
+    const button = () =>
+      document.querySelector<HTMLButtonElement>(
+        '[data-top-bar-item="bullet-list"]'
+      )!
+    expect(bulletList.disabled?.(ctx)).toBe(false)
+
+    // A click in a field of the table gives it the focus.
+    document
+      .querySelector<HTMLElement>('.milkdown-frontmatter [data-primary]')!
+      .focus()
+    expect(bulletList.disabled?.(ctx)).toBe(true)
+    expect(selector.selector?.activeLabel(ctx)).toBe('Frontmatter')
+    await wait(50)
+    expect(button().disabled).toBe(true)
+
+    // A click in the body puts the selection there.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    )
+    view.focus()
+    expect(bulletList.disabled?.(ctx)).toBe(false)
+    await wait(50)
+    expect(button().disabled).toBe(false)
+  })
+
   test('disables the block items of the top bar for a selection over the frontmatter', async () => {
     const crepe = await create(
       plain('---\na: 1\n---\n\n# head\n\ntext\n', {
@@ -727,6 +765,23 @@ describe('frontmatter and the changes of the AI feature', () => {
     expect(commands.call(acceptAllDiffsCmd.key)).toBe(true)
     commands.call(clearDiffReviewCmd.key)
     expect(crepe.getMarkdown()).toBe(next)
+  })
+
+  test('gives the focus back to the editor when an accept removes the frontmatter', async () => {
+    const crepe = await create(ai())
+    const view = viewOf(crepe)
+    const commands = crepe.editor.ctx.get(commandsCtx)
+    expect(commands.call(startDiffReviewCmd.key, 'Body\n')).toBe(true)
+    const field = document.querySelector<HTMLElement>(
+      '.milkdown-frontmatter [data-primary]'
+    )!
+    field.focus()
+    expect(document.activeElement).toBe(field)
+    expect(commands.call(acceptAllDiffsCmd.key)).toBe(true)
+    expect(view.state.doc.firstChild?.type.name).toBe('paragraph')
+    expect(document.activeElement).toBe(view.dom)
+    commands.call(clearDiffReviewCmd.key)
+    expect(crepe.getMarkdown()).toBe('Body\n')
   })
 
   test('accepts each change of a diff', async () => {

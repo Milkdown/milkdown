@@ -124,8 +124,30 @@ export function frontmatterView(
     }
     // The views of this editor, and what each node showed last.
     const views = new Set<FrontmatterView>()
+    // What the views that went ask to run after the update, with the
+    // editor view of each: see `afterUpdate` of `FrontmatterView`. The
+    // editor runs them when it updates or makes its plugin views, after
+    // its DOM. A task of another editor view is dropped. A task that
+    // throws does not stop the tasks after it.
+    let tasks: Array<{ view: EditorView; run: () => void }> = []
+    const runTasks = (view: EditorView) => {
+      const list = tasks
+      tasks = []
+      const runFrom = (index: number) => {
+        const task = list[index]
+        if (!task) return
+        try {
+          if (task.view === view) task.run()
+        } finally {
+          runFrom(index + 1)
+        }
+      }
+      runFrom(0)
+    }
     const memory = new WeakMap<Node, FrontmatterViewMode>()
     const hints = new Map<string, PropertyType>()
+    // The view of the node at position 0 now: the frontmatter of the
+    // document, when it has one.
     const current = () => {
       for (const view of views) if (view.getPos() === 0) return view
       return null
@@ -143,6 +165,17 @@ export function frontmatterView(
       if (fresh?.doc !== state.doc)
         fresh = { doc: state.doc, set: fenceMarks(state) }
       return fresh.set
+    }
+
+    // A caret that comes into the text of the frontmatter while the table
+    // shows goes to the table.
+    const enterTable = (view: EditorView, prevState: EditorState) => {
+      const { selection, doc } = view.state
+      if (selection.eq(prevState.selection) || !view.hasFocus()) return
+      const first = doc.firstChild
+      if (first?.type !== type) return
+      if (selection.from < 1 || selection.to > first.nodeSize - 1) return
+      current()?.enter()
     }
 
     return new Plugin<FenceMarks>({
@@ -170,21 +203,20 @@ export function frontmatterView(
           },
       view: (view) => {
         editorView = view
+        runTasks(view)
         return {
           destroy: () => {
+            // The editor is destroyed, or its plugins change. A view that
+            // goes with the editor adds no task: see `afterUpdate` below.
+            // When the plugins change, the new plugin view runs the tasks
+            // of the update.
             editorView = null
             fresh = null
           },
           update: (view, prevState) => {
             for (const frontmatter of views) frontmatter.sync()
-            // A caret that comes into the text of the frontmatter while the
-            // table shows goes to the table.
-            const { selection, doc } = view.state
-            if (selection.eq(prevState.selection) || !view.hasFocus()) return
-            const first = doc.firstChild
-            if (first?.type !== type) return
-            if (selection.from < 1 || selection.to > first.nodeSize - 1) return
-            current()?.enter()
+            enterTable(view, prevState)
+            runTasks(view)
           },
         }
       },
@@ -200,6 +232,11 @@ export function frontmatterView(
               hints,
               findIssues,
               onDestroy: (frontmatter) => views.delete(frontmatter),
+              current,
+              afterUpdate: (task) => {
+                // The plugin view is gone when the editor is destroyed.
+                if (editorView) tasks.push({ view: editorView, run: task })
+              },
               createCodeView: configSlice
                 ? (owner) =>
                     new FrontmatterCodeView(owner.node, view, getPos, {
@@ -228,6 +265,18 @@ export function frontmatterView(
             })
             views.add(frontmatter)
             return frontmatter
+          },
+        },
+        // A press of the mouse in the body writes the text of the table
+        // that is not written first. ProseMirror reads the place of the
+        // press before the blur of the field writes it, and the write can
+        // move the text. A press with Shift from the table puts the caret
+        // at the press. See `beforeBodyPress`. A press in the table or in
+        // CodeMirror does not come here: see `stopEvent`.
+        handleDOMEvents: {
+          mousedown: (_view, event) => {
+            current()?.beforeBodyPress(event)
+            return false
           },
         },
         // The arrow keys move from the body into the table, or into
