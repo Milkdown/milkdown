@@ -51,6 +51,13 @@ export async function setup(createEditor: () => Promise<Editor>) {
       view.dispatch(view.state.tr.setSelection(selection))
       view.focus()
     })
+  globalThis.__setSelection__ = (from: number, to = from) =>
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx)
+      const selection = TextSelection.create(view.state.doc, from, to)
+      view.dispatch(view.state.tr.setSelection(selection))
+      view.focus()
+    })
   globalThis.__inspect__ = () => editor.inspect()
   globalThis.__commandsCtx__ = commandsCtx
   globalThis.__macros__ = {

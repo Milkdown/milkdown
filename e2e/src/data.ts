@@ -1,11 +1,13 @@
 import { crepe } from './crepe'
 import { crepeDiff } from './crepe-diff'
+import { crepeFrontmatter } from './crepe-frontmatter'
 import { crepeMdx } from './crepe-mdx'
 import { crepeStreaming } from './crepe-streaming'
 import { crepeTopBar } from './crepe-top-bar'
 import { imageBlock } from './image-block'
 import { multiEditor } from './multi-editor'
 import { automd } from './plugin-automd'
+import { frontmatter } from './plugin-frontmatter'
 import { listener } from './plugin-listener'
 import { mdx } from './plugin-mdx'
 import { commonmark } from './preset-commonmark'
@@ -18,8 +20,10 @@ export const cases: { title: string; link: string }[] = [
   listener,
   automd,
   mdx,
+  frontmatter,
   crepe,
   crepeDiff,
+  crepeFrontmatter,
   crepeMdx,
   crepeStreaming,
   crepeTopBar,

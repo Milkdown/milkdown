@@ -615,3 +615,125 @@ test.describe('regression: reject a change that only deletes content', () => {
     )
   })
 })
+
+test.describe('frontmatter', () => {
+  const controls = (page: Page) =>
+    page
+      .locator('.editor')
+      .locator('.milkdown-diff-controls, .milkdown-diff-controls-block')
+
+  /// The review is over: no change is left, and the editor is not locked.
+  async function expectReviewEnded(page: Page) {
+    await expect(controls(page)).toHaveCount(0)
+    await expect
+      .poll(() => page.evaluate(() => window.__view__.editable))
+      .toBe(true)
+  }
+
+  const original = 'Body text.\n\nSecond.'
+  const target = '---\ntitle: a\n---\n\nBody text.\n\nSecond changed.'
+
+  test('accept only the chunk that adds the frontmatter', async ({ page }) => {
+    await applyDiff(page, 'Body text.', '---\ntitle: a\n---\n\nBody text.')
+    await expect(controls(page)).toHaveCount(1)
+
+    expect(await page.evaluate(() => window.__acceptChunk__(0))).toBe(true)
+
+    await expectReviewEnded(page)
+    expect(await getMarkdown(page)).toBe('---\ntitle: a\n---\n\nBody text.\n')
+    await expect(page.locator('.editor .milkdown-frontmatter')).toHaveCount(1)
+  })
+
+  /// The button of a chunk on screen. `index` counts the chunks, not the
+  /// pending changes.
+  const button = (page: Page, action: 'accept' | 'reject', index: number) =>
+    controls(page).nth(index).locator(`.milkdown-diff-${action}`)
+
+  test('accept the frontmatter chunk, and reject the other one', async ({
+    page,
+  }) => {
+    await applyDiff(page, original, target)
+    const count = await controls(page).count()
+    expect(count).toBeGreaterThanOrEqual(2)
+
+    await button(page, 'accept', 0).click()
+    await expect(controls(page)).toHaveCount(count - 1)
+    expect(await getMarkdown(page)).toMatch(/^---\ntitle: a\n---\n\n/)
+
+    for (let left = count - 1; left > 0; left--) {
+      await button(page, 'reject', 0).click()
+      await expect(controls(page)).toHaveCount(left - 1)
+    }
+    await expectReviewEnded(page)
+    expect(await getMarkdown(page)).toBe(
+      '---\ntitle: a\n---\n\nBody text.\n\nSecond.\n'
+    )
+  })
+
+  test('reject one change, then accept all', async ({ page }) => {
+    await applyDiff(page, original, target)
+    const count = await controls(page).count()
+    // The last chunk is the one of the body.
+    await button(page, 'reject', count - 1).click()
+    await expect(controls(page)).toHaveCount(count - 1)
+
+    expect(await page.evaluate(() => window.__acceptAll__())).toBe(true)
+    await expectReviewEnded(page)
+    expect(await getMarkdown(page)).toBe(
+      '---\ntitle: a\n---\n\nBody text.\n\nSecond.\n'
+    )
+  })
+
+  // The frontmatter goes in where a block is deleted. The deletion and the
+  // insert touch, so they are one unit: the accept of the first chunk
+  // applies both, and the frontmatter keeps its fences.
+  const touching: [name: string, before: string, after: string][] = [
+    [
+      'a paragraph',
+      'Old.\n\nBody text.',
+      '---\ntitle: a\n---\n\nNew.\n\nBody text.',
+    ],
+    ['a thematic break', '***', '---\ntitle: b\n---\n\n# Title'],
+  ]
+  for (const [name, before, after] of touching)
+    test(`accept a frontmatter that takes the place of ${name}`, async ({
+      page,
+    }) => {
+      await applyDiff(page, before, after)
+      await expect(controls(page)).not.toHaveCount(0)
+
+      const count = await controls(page).count()
+      await button(page, 'accept', 0).click()
+      await expect(controls(page)).not.toHaveCount(count)
+      await expect(page.locator('.editor .milkdown-frontmatter')).toHaveCount(1)
+      // It gives `false` when the first accept left no change.
+      await page.evaluate(() => window.__acceptAll__())
+
+      await expectReviewEnded(page)
+      expect(await getMarkdown(page)).toBe(`${after}\n`)
+      await expect(page.locator('.editor .milkdown-frontmatter')).toHaveCount(1)
+    })
+
+  test('accept a change of a value of the frontmatter', async ({ page }) => {
+    const before = '---\ntitle: a\ncount: 1\n---\n\nBody text.'
+    const after = '---\ntitle: b\ncount: 1\n---\n\nBody text.'
+    await applyDiff(page, before, after)
+    await expect(controls(page)).not.toHaveCount(0)
+
+    expect(await page.evaluate(() => window.__acceptChunk__(0))).toBe(true)
+    await expectReviewEnded(page)
+    expect(await getMarkdown(page)).toBe(`${after}\n`)
+  })
+
+  test('accept all for a change of a value of the frontmatter', async ({
+    page,
+  }) => {
+    const before = '---\ntitle: a\ncount: 1\n---\n\nBody text.'
+    const after = '---\ntitle: b\ncount: 2\n---\n\nBody text.'
+    await applyDiff(page, before, after)
+
+    expect(await page.evaluate(() => window.__acceptAll__())).toBe(true)
+    await expectReviewEnded(page)
+    expect(await getMarkdown(page)).toBe(`${after}\n`)
+  })
+})

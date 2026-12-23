@@ -99,6 +99,33 @@ export async function traceKey(page: Page, key: string, times: number) {
   return snapshots
 }
 
+/// Put a text selection from `from` to `to` in the document, and focus
+/// the editor. The keys Home and End do not move the caret in WebKit on
+/// macOS, so a test puts the caret with this.
+export async function select(page: Page, from: number, to = from) {
+  await page.evaluate(({ from, to }) => window.__setSelection__(from, to), {
+    from,
+    to,
+  })
+}
+
+/// The names of the top-level nodes of the document.
+export async function topLevel(page: Page) {
+  return page.evaluate(() => {
+    const names: string[] = []
+    window.__view__.state.doc.forEach((node) => names.push(node.type.name))
+    return names
+  })
+}
+
+/// The text of the frontmatter node, or `null` when there is none.
+export async function frontmatterText(page: Page) {
+  return page.evaluate(() => {
+    const first = window.__view__.state.doc.firstChild
+    return first?.type.name === 'frontmatter' ? first.textContent : null
+  })
+}
+
 export async function waitNextFrame(page: Page) {
   await page.evaluate(() => {
     return new Promise<void>((resolve) => {
