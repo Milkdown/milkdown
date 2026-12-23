@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { lineStart, propertyLines, removalRanges } from './lines'
+import { lineStart, movedOnly, propertyLines, removalRanges } from './lines'
 
 // The text of the lines of the key `key`, whose value ends at the end of
 // `value`.
@@ -126,5 +126,35 @@ describe('removalRanges', () => {
       'a: |+\n  x\n\n# end',
       'a: |+\n  x\n# end',
     ])
+  })
+})
+
+describe('movedOnly', () => {
+  // Whether `next` is `text` with the lines of `block` moved.
+  const moved = (text: string, next: string, block: string) => {
+    const from = text.indexOf(block)
+    return movedOnly(text, next, from, from + block.length)
+  }
+
+  test('allows the lines of the block at another place', () => {
+    expect(moved('a\nk\nb', 'a\nb\nk', 'k')).toBe(true)
+    expect(moved('a\nk\nb', 'k\na\nb', 'k')).toBe(true)
+    expect(moved('a\n# c\nk\nb\n', 'a\nb\n# c\nk\n', '# c\nk')).toBe(true)
+    // Blank lines can go.
+    expect(moved('a\n\nk\nb', 'a\nb\nk', 'k')).toBe(true)
+  })
+
+  test('refuses other changes', () => {
+    // Another line moved, or the block apart.
+    expect(moved('a\nk\nb', 'b\nk\na', 'k')).toBe(false)
+    expect(moved('a\n# c\nk\nb', '# c\na\nb\nk', '# c\nk')).toBe(false)
+    // A new blank line.
+    expect(moved('a\nk\nb', 'a\nb\n\nk', 'k')).toBe(false)
+    // The end of the text, or the line breaks.
+    expect(moved('a\nk\nb', 'a\nb\nk\n', 'k')).toBe(false)
+    expect(moved('a\r\nk\r\nb', 'a\r\nb\nk', 'k')).toBe(false)
+    expect(moved('a\nk\nb', 'a\nb\r\nk', 'k')).toBe(false)
+    // A changed line.
+    expect(moved('a\nk\nb', 'a\nb\nk ', 'k')).toBe(false)
   })
 })

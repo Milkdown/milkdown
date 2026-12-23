@@ -100,6 +100,15 @@ function textsOf(ctx: Ctx, label?: string): FrontmatterViewTexts {
     flowDatetime: locale['frontmatter.flowDatetime'],
     added: locale['frontmatter.added'],
     removed: locale['frontmatter.removed'],
+    moveProperty: locale['frontmatter.moveProperty'],
+    moveHint: locale['frontmatter.moveHint'],
+    pickedUp: locale['frontmatter.pickedUp'],
+    moving: locale['frontmatter.moving'],
+    moved: locale['frontmatter.moved'],
+    moveCanceled: locale['frontmatter.moveCanceled'],
+    moveFirst: locale['frontmatter.moveFirst'],
+    moveLast: locale['frontmatter.moveLast'],
+    moveComment: locale['frontmatter.moveComment'],
     reasons: Object.fromEntries(
       REASONS.map((reason) => [reason, locale[`frontmatter.reason.${reason}`]])
     ) as Record<FrontmatterSourceReason, string>,

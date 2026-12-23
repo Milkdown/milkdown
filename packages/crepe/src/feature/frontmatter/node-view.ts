@@ -84,6 +84,7 @@ const WHOLE = new Set<PropertyEdit['kind']>([
   'removeProperty',
   'rename',
   'changeType',
+  'move',
 ])
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -125,7 +126,7 @@ export class FrontmatterView implements NodeView {
   readonly #sourceHost: HTMLElement
   readonly #pre: HTMLElement | null = null
   readonly #state: ShallowRef<TableState>
-  readonly #drafts: Drafts = { flush: () => {} }
+  readonly #drafts: Drafts = { flush: () => {}, cancel: () => {} }
   #app: App | null = null
   #code: FrontmatterCodeView | null = null
   // The view that the user chose with the toggle, or the default.
@@ -341,6 +342,8 @@ export class FrontmatterView implements NodeView {
       this.#reasonDOM.textContent = reason
 
     this.#propertiesHost.hidden = mode !== 'properties'
+    // A move of a row stops when the table hides or cannot write.
+    if (mode !== 'properties' || !this.view.editable) this.#drafts.cancel()
     this.#sourceHost.hidden = mode !== 'source'
     if (mode === 'properties' && !this.#app) this.#mountTable()
     if (mode === 'source' && !this.#code && this.#options.createCodeView) {
@@ -622,6 +625,7 @@ export class FrontmatterView implements NodeView {
   // the view goes, into the document of that time. A view that goes with
   // its editor writes nothing.
   destroy() {
+    this.#drafts.cancel()
     this.#closing = []
     this.#drafts.flush()
     const edits = this.#closing

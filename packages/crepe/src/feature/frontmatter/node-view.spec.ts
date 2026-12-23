@@ -1482,6 +1482,7 @@ describe('frontmatter table: whole properties', () => {
       ),
     ]
     expect(controls.map((control) => control.className)).toEqual([
+      'frontmatter-handle',
       'frontmatter-type',
       'frontmatter-key-name',
       'frontmatter-input',
@@ -1776,5 +1777,715 @@ describe('frontmatter table: whole properties', () => {
     await placed()
     expect(menuOf(button)!.style.visibility).toBe('')
     expect(document.activeElement).toBe(options(button)[1])
+  })
+})
+
+describe('frontmatter table: moves', () => {
+  const create = useEditors()
+
+  const text = [
+    '---',
+    '# top',
+    'title: Hello # a comment',
+    'count: 3',
+    '',
+    'draft: false',
+    'tags: [a, b]',
+    '---',
+    '',
+    'Body',
+    '',
+  ].join('\n')
+
+  const handle = (root: Element, key: string) =>
+    row(root, key).querySelector<HTMLButtonElement>('.frontmatter-handle')!
+
+  const order = (root: Element) =>
+    [
+      ...block(root).querySelectorAll<HTMLElement>(
+        '.frontmatter-property[data-key]'
+      ),
+    ].map((row) => row.dataset.key)
+
+  const announced = async (root: Element) => {
+    await nextTick()
+    return block(root).querySelector('.frontmatter-announce')!.textContent
+  }
+
+  const indicator = (root: Element) =>
+    block(root).querySelector<HTMLElement>('.frontmatter-drop-indicator')
+
+  // Each row is 26px high, 30px apart, from 100px down. A row has
+  // `display: contents`: its cells have the box.
+  const TOP = 100
+  const STEP = 30
+  // The rows go up by `shift()`, as when the page scrolls.
+  function layoutRows(shift = () => 0) {
+    // oxlint-disable-next-line typescript/unbound-method
+    const original = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        const box = (top: number, height: number) =>
+          ({
+            top,
+            bottom: top + height,
+            left: 0,
+            right: 400,
+            width: 400,
+            height,
+            x: 0,
+            y: top,
+          }) as DOMRect
+        const table = this.closest('.frontmatter-properties-table')
+        if (this === table) return box(TOP - shift(), 400)
+        const row = this.closest<HTMLElement>('.frontmatter-property[data-key]')
+        if (table && row && this.parentElement === row) {
+          const index = [
+            ...table.querySelectorAll('.frontmatter-property[data-key]'),
+          ].indexOf(row)
+          return box(TOP - shift() + index * STEP, STEP - 4)
+        }
+        return original.call(this)
+      }
+    )
+  }
+  // The middle of the row at an index.
+  const middle = (index: number) => TOP + index * STEP + 13
+
+  function pointer(
+    type: string,
+    target: EventTarget,
+    init: MouseEventInit & { pointerId?: number } = {}
+  ) {
+    const Event = window.PointerEvent ?? MouseEvent
+    const event = new Event(type, {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      ...init,
+    })
+    if (!('pointerId' in event) || event.pointerId == null)
+      Object.defineProperty(event, 'pointerId', { value: init.pointerId ?? 1 })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  // Vue moves a row with `insertBefore`. A browser can blur the field
+  // with the focus then: this makes jsdom do so.
+  function blurOnMove() {
+    // oxlint-disable-next-line typescript/unbound-method
+    const insertBefore = Node.prototype.insertBefore
+    vi.spyOn(Node.prototype, 'insertBefore').mockImplementation(function <
+      T extends Node,
+    >(this: Node, node: T, child: Node | null): T {
+      const active = document.activeElement
+      if (node.isConnected && active && node.contains(active))
+        active.dispatchEvent(new FocusEvent('blur'))
+      return insertBefore.call(this, node, child) as T
+    })
+  }
+
+  // Drag the handle of a key to a height, and drop it there.
+  async function dragTo(root: Element, key: string, y: number) {
+    const from = order(root).indexOf(key)
+    pointer('pointerdown', handle(root, key), { clientY: middle(from) })
+    pointer('pointermove', handle(root, key), { clientY: y })
+    await nextTick()
+    pointer('pointerup', handle(root, key), { clientY: y })
+    await nextTick()
+  }
+
+  test('has a named handle with its keys on each row, but not read-only', async () => {
+    const { root } = await create(text)
+    const button = handle(root, 'count')
+    expect(button.getAttribute('aria-label')).toBe('Move count')
+    const hint = document.getElementById(
+      button.getAttribute('aria-describedby')!
+    )!
+    expect(hint.textContent).toContain('Alt')
+    expect(hint.textContent).toContain('Space')
+    // A new property has no handle.
+    addButton(root).click()
+    await nextTick()
+    expect(
+      block(root).querySelector('.frontmatter-new .frontmatter-handle')
+    ).toBeNull()
+
+    const other = await create(text, { readonly: true })
+    expect(
+      block(other.root).querySelectorAll('.frontmatter-handle')
+    ).toHaveLength(0)
+  })
+
+  test('moves a row with Alt and an arrow, with the focus on its handle', async () => {
+    const { builder, root } = await create(text)
+    handle(root, 'title').focus()
+    const event = await press(handle(root, 'title'), 'ArrowDown', {
+      altKey: true,
+    })
+    expect(event.defaultPrevented).toBe(true)
+    expect(yamlOf(builder)).toBe(
+      '# top\ncount: 3\ntitle: Hello # a comment\n\ndraft: false\ntags: [a, b]'
+    )
+    expect(order(root)).toEqual(['count', 'title', 'draft', 'tags'])
+    await nextTick()
+    expect(document.activeElement).toBe(handle(root, 'title'))
+    expect(await announced(root)).toBe('Moved title to position 2 of 4.')
+
+    // It passes the blank line, and joins the group of `draft`.
+    await press(handle(root, 'title'), 'ArrowDown', { altKey: true })
+    expect(yamlOf(builder)).toBe(
+      '# top\ncount: 3\n\ndraft: false\ntitle: Hello # a comment\ntags: [a, b]'
+    )
+    await press(handle(root, 'title'), 'ArrowDown', { altKey: true })
+    await press(handle(root, 'title'), 'ArrowDown', { altKey: true })
+    // At the end, nothing happens.
+    expect(order(root)).toEqual(['count', 'draft', 'tags', 'title'])
+    await nextTick()
+    expect(document.activeElement).toBe(handle(root, 'title'))
+
+    // Up again, to the first place.
+    for (let i = 0; i < 4; i++)
+      await press(handle(root, 'title'), 'ArrowUp', { altKey: true })
+    expect(order(root)).toEqual(['title', 'count', 'draft', 'tags'])
+    // The comment of the first line stays first.
+    expect(yamlOf(builder).startsWith('# top\ntitle: Hello')).toBe(true)
+  })
+
+  test('says when a row cannot go further, and the state of its handle', async () => {
+    const { builder, root } = await create(text)
+    const first = handle(root, 'title')
+    first.focus()
+    expect(first.getAttribute('aria-pressed')).toBe('false')
+    await press(first, 'ArrowUp', { altKey: true })
+    expect(await announced(root)).toBe('title is first.')
+    const last = handle(root, 'tags')
+    last.focus()
+    await press(last, 'ArrowDown', { altKey: true })
+    expect(await announced(root)).toBe('tags is last.')
+    expect(builder.getMarkdown()).toBe(text)
+
+    // A row that is picked up.
+    await press(last, ' ')
+    expect(last.getAttribute('aria-pressed')).toBe('true')
+    await press(last, 'ArrowDown')
+    expect(await announced(root)).toBe('tags is last.')
+    await press(last, 'ArrowUp')
+    expect(await announced(root)).toBe('tags: position 3 of 4.')
+    // A change from outside tells the new place.
+    setText(builder, 'a: 1\ntitle: x\ncount: 3\ndraft: false\ntags: []')
+    await nextTick()
+    await nextTick()
+    expect(await announced(root)).toBe('tags: position 4 of 5.')
+    expect(last.getAttribute('aria-pressed')).toBe('true')
+    await press(last, 'Escape')
+    expect(last.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  test('has no menu of the context on its handle', async () => {
+    const { root } = await create(text)
+    const event = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+    })
+    handle(root, 'count').dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  test('makes each move one step of the history', async () => {
+    const { builder, view, root } = await create(text)
+    handle(root, 'tags').focus()
+    await press(handle(root, 'tags'), 'ArrowUp', { altKey: true })
+    await press(handle(root, 'tags'), 'ArrowUp', { altKey: true })
+    expect(order(root)).toEqual(['title', 'tags', 'count', 'draft'])
+    undo(view.state, view.dispatch)
+    await nextTick()
+    expect(order(root)).toEqual(['title', 'count', 'tags', 'draft'])
+    undo(view.state, view.dispatch)
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(text)
+    redo(view.state, view.dispatch)
+    await nextTick()
+    expect(order(root)).toEqual(['title', 'count', 'tags', 'draft'])
+  })
+
+  test('picks a row up with Space, moves it and drops it', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    const button = handle(root, 'count')
+    button.focus()
+    await press(button, ' ')
+    expect(await announced(root)).toContain('Picked up count, at position 2')
+    expect(row(root, 'count').dataset.moving).toBe('keyboard')
+    // At its own place, there is no line.
+    expect(indicator(root)).toBeNull()
+    await press(button, 'ArrowDown')
+    expect(await announced(root)).toBe('count: position 3 of 4.')
+    await nextTick()
+    expect(indicator(root)!.style.top).toBe(`${3 * STEP - 2}px`)
+    await press(button, 'ArrowDown')
+    expect(await announced(root)).toBe('count: position 4 of 4.')
+    await press(button, 'ArrowDown')
+    expect(await announced(root)).toBe('count is last.')
+    // Nothing is written before the drop.
+    expect(builder.getMarkdown()).toBe(text)
+    await press(button, 'Enter')
+    expect(order(root)).toEqual(['title', 'draft', 'tags', 'count'])
+    expect(yamlOf(builder)).toBe(
+      '# top\ntitle: Hello # a comment\n\ndraft: false\ntags: [a, b]\ncount: 3'
+    )
+    expect(await announced(root)).toBe('Moved count to position 4 of 4.')
+    await nextTick()
+    expect(document.activeElement).toBe(handle(root, 'count'))
+    expect(indicator(root)).toBeNull()
+  })
+
+  test('cancels a row that is picked up on Escape and on blur', async () => {
+    const { builder, root } = await create(text)
+    const button = handle(root, 'count')
+    button.focus()
+    await press(button, ' ')
+    await press(button, 'ArrowUp')
+    const escape = await press(button, 'Escape')
+    expect(escape.defaultPrevented).toBe(true)
+    expect(await announced(root)).toBe('Did not move count.')
+    expect(row(root, 'count').dataset.moving).toBeUndefined()
+    expect(builder.getMarkdown()).toBe(text)
+
+    await press(button, ' ')
+    await press(button, 'ArrowUp')
+    field(root, 'title').focus()
+    await nextTick()
+    await nextTick()
+    expect(row(root, 'count').dataset.moving).toBeUndefined()
+    // A drop at the same place writes nothing.
+    button.focus()
+    await press(button, ' ')
+    await press(button, ' ')
+    expect(builder.getMarkdown()).toBe(text)
+  })
+
+  test('drags a row with the pointer, and shows where it goes', async () => {
+    const { builder, view, root } = await create(text)
+    layoutRows()
+    const editorMoves = vi.fn()
+    view.dom.addEventListener('pointermove', editorMoves)
+    const button = handle(root, 'title')
+    const down = pointer('pointerdown', button, { clientY: middle(0) })
+    // The press takes no focus and starts no selection of the editor.
+    expect(down.defaultPrevented).toBe(true)
+    // A small move is not a drag yet.
+    pointer('pointermove', button, { clientY: middle(0) + 2 })
+    await nextTick()
+    expect(row(root, 'title').dataset.moving).toBeUndefined()
+    // Below the middle of `draft`.
+    pointer('pointermove', button, { clientY: middle(2) + 5 })
+    await nextTick()
+    expect(row(root, 'title').dataset.moving).toBe('pointer')
+    expect(indicator(root)!.style.top).toBe(`${3 * STEP - 2}px`)
+    expect(
+      block(root).querySelector('.frontmatter-drag-ghost')!.textContent!.trim()
+    ).toBe('title')
+    // The editor does not see the moves of the drag.
+    expect(editorMoves).not.toHaveBeenCalled()
+    pointer('pointerup', button, { clientY: middle(2) + 5 })
+    await nextTick()
+    expect(order(root)).toEqual(['count', 'draft', 'title', 'tags'])
+    expect(yamlOf(builder)).toBe(
+      '# top\ncount: 3\n\ndraft: false\ntitle: Hello # a comment\ntags: [a, b]'
+    )
+    expect(await announced(root)).toBe('Moved title to position 3 of 4.')
+    expect(indicator(root)).toBeNull()
+    expect(block(root).querySelector('.frontmatter-drag-ghost')).toBeNull()
+
+    // And up again, above the first row.
+    await dragTo(root, 'title', TOP - 10)
+    expect(order(root)).toEqual(['title', 'count', 'draft', 'tags'])
+    expect(yamlOf(builder)).toBe(
+      '# top\ntitle: Hello # a comment\ncount: 3\n\ndraft: false\ntags: [a, b]'
+    )
+  })
+
+  test('shows the cursor of a drag on all of the page', async () => {
+    const { root } = await create(text)
+    layoutRows()
+    const button = handle(root, 'count')
+    const cursor = () => getComputedStyle(document.body).cursor
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointermove', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    expect(cursor()).toBe('grabbing')
+    pointer('pointerup', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    expect(cursor()).not.toBe('grabbing')
+  })
+
+  test('moves the ghost when the page scrolls under the pointer', async () => {
+    const { root } = await create(text)
+    let shift = 0
+    layoutRows(() => shift)
+    const button = handle(root, 'count')
+    const ghost = () =>
+      block(root).querySelector<HTMLElement>('.frontmatter-drag-ghost')!
+    pointer('pointerdown', button, { clientY: middle(0) })
+    pointer('pointermove', button, { clientY: middle(0) + 10 })
+    await nextTick()
+    const before = parseFloat(ghost().style.top)
+    shift = STEP
+    document.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(parseFloat(ghost().style.top)).toBe(before + STEP)
+    pointer('pointerup', button, { clientY: middle(0) + 10 })
+    await nextTick()
+  })
+
+  test('keeps the ghost in the rows', async () => {
+    const { root } = await create(text)
+    layoutRows()
+    const button = handle(root, 'count')
+    const ghost = () =>
+      block(root).querySelector<HTMLElement>('.frontmatter-drag-ghost')!
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointermove', button, { clientY: middle(1) + 900 })
+    await nextTick()
+    // The bottom of the last row.
+    expect(ghost().style.top).toBe(`${3 * STEP + STEP - 4}px`)
+    pointer('pointermove', button, { clientY: TOP - 900 })
+    await nextTick()
+    expect(ghost().style.top).toBe('0px')
+    pointer('pointermove', button, { clientY: middle(2) })
+    await nextTick()
+    expect(ghost().style.top).toBe(`${2 * STEP + 13}px`)
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    )
+  })
+
+  test('writes nothing for a click, a drop at its place, or Escape', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    const button = handle(root, 'count')
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointerup', button, { clientY: middle(1) })
+    await nextTick()
+    // Just below its own middle, and just above the next one.
+    await dragTo(root, 'count', middle(1) + 10)
+    await dragTo(root, 'count', middle(2) - 2)
+    expect(builder.getMarkdown()).toBe(text)
+
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointermove', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    expect(indicator(root)).not.toBeNull()
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    })
+    document.body.dispatchEvent(escape)
+    await nextTick()
+    expect(escape.defaultPrevented).toBe(true)
+    expect(indicator(root)).toBeNull()
+    expect(row(root, 'count').dataset.moving).toBeUndefined()
+    pointer('pointerup', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(text)
+  })
+
+  test('keeps the text that is not written through a move', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    blurOnMove()
+
+    // A draft of another row, with the focus in it.
+    const title = field<HTMLTextAreaElement>(root, 'title')
+    await input(title, 'Typed')
+    title.setSelectionRange(1, 3, 'backward')
+    await dragTo(root, 'tags', TOP - 10)
+    expect(order(root)).toEqual(['tags', 'title', 'count', 'draft'])
+    expect(field(root, 'title').value).toBe('Typed')
+    expect(yamlOf(builder)).toContain('title: Hello # a comment')
+
+    // A draft of the row that moves keeps the focus and the selection.
+    await dragTo(root, 'title', middle(3) + 5)
+    expect(order(root)).toEqual(['tags', 'count', 'draft', 'title'])
+    expect(document.activeElement).toBe(title)
+    expect(title.value).toBe('Typed')
+    expect([title.selectionStart, title.selectionEnd]).toEqual([1, 3])
+    expect(title.selectionDirection).toBe('backward')
+    expect(yamlOf(builder)).toContain('title: Hello # a comment')
+
+    // A draft of a number, and a move with the keys of another row.
+    await input(field(root, 'count'), '7')
+    handle(root, 'draft').focus()
+    await nextTick()
+    // The blur wrote the number: a field writes when it loses the focus.
+    expect(yamlOf(builder)).toContain('count: 7')
+    await input(field(root, 'count'), '8')
+    await press(handle(root, 'tags'), 'ArrowDown', { altKey: true })
+    expect(field(root, 'count').value).toBe('8')
+    expect(field(root, 'title').value).toBe('Typed')
+    // The text is written when its field writes it.
+    await press(field(root, 'title'), 'Enter')
+    expect(yamlOf(builder)).toContain('title: Typed # a comment')
+  })
+
+  test('does not take the focus from another editor', async () => {
+    const one = await create('---\na: 1\nb: 2\n---\n')
+    const two = await create('---\na: 1\nb: 2\nc: 3\n---\n')
+    const three = await create('---\nx: 1\ny: 2\nz: 3\n---\n')
+    layoutRows()
+    blurOnMove()
+    const typed = field(one.root, 'b')
+    await input(typed, '99')
+    // The other editor has a row with the same key.
+    await dragTo(two.root, 'a', middle(2) + 5)
+    await nextTick()
+    expect(yamlOf(two.builder)).toBe('b: 2\nc: 3\na: 1')
+    expect(document.activeElement).toBe(typed)
+    // And it has no row with the key.
+    await dragTo(three.root, 'x', middle(2) + 5)
+    await nextTick()
+    expect(yamlOf(three.builder)).toBe('y: 2\nz: 3\nx: 1')
+    expect(document.activeElement).toBe(typed)
+    expect(typed.value).toBe('99')
+    expect(yamlOf(one.builder)).toBe('a: 1\nb: 2')
+    // A change from outside the other editor does not take it either.
+    setText(two.builder, 'c: 3\nb: 2\na: 1')
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement).toBe(typed)
+    expect(yamlOf(one.builder)).toBe('a: 1\nb: 2')
+  })
+
+  test('keeps a draft and its focus through a move from outside', async () => {
+    const { builder, root } = await create(
+      '---\nauthor: me\ntitle: x\ncount: 1\n---\n'
+    )
+    blurOnMove()
+    const author = field<HTMLTextAreaElement>(root, 'author')
+    await input(author, 'meXYZ')
+    author.setSelectionRange(2, 4)
+    setText(builder, 'title: x\ncount: 1\nauthor: me')
+    await nextTick()
+    await nextTick()
+    expect(order(root)).toEqual(['title', 'count', 'author'])
+    expect(yamlOf(builder)).toBe('title: x\ncount: 1\nauthor: me')
+    expect(document.activeElement).toBe(author)
+    expect(author.value).toBe('meXYZ')
+    expect([author.selectionStart, author.selectionEnd]).toEqual([2, 4])
+    // A blur of the user writes it.
+    await blur(author)
+    expect(yamlOf(builder)).toBe('title: x\ncount: 1\nauthor: meXYZ')
+  })
+
+  test('keeps a rename in progress, and closes a menu', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    row(root, 'count')
+      .querySelector<HTMLElement>('.frontmatter-key-name')!
+      .click()
+    await nextTick()
+    const name = block(root).querySelector<HTMLInputElement>(
+      '.frontmatter-key-input'
+    )!
+    await input(name, 'total')
+    await dragTo(root, 'tags', TOP - 10)
+    expect(order(root)).toEqual(['tags', 'title', 'count', 'draft'])
+    expect(
+      block(root).querySelector<HTMLInputElement>('.frontmatter-key-input')!
+        .value
+    ).toBe('total')
+    await press(name, 'Enter')
+    expect(yamlOf(builder)).toContain('\ntotal: 3')
+
+    // A press on a handle closes an open menu.
+    const button = typeButton(root, 'title')
+    button.click()
+    await nextTick()
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    await dragTo(root, 'title', middle(3) + 5)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(order(root)).toEqual(['tags', 'total', 'draft', 'title'])
+  })
+
+  test('gives the focus to the handle that closes a menu', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    blurOnRemove()
+    const button = typeButton(root, 'title')
+    button.click()
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const menu = document.getElementById(button.getAttribute('aria-controls')!)!
+    expect(menu.contains(document.activeElement)).toBe(true)
+    await dragTo(root, 'count', middle(3) + 5)
+    await nextTick()
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(handle(root, 'count'))
+    expect(order(root)).toEqual(['title', 'draft', 'tags', 'count'])
+    expect(yamlOf(builder).endsWith('count: 3')).toBe(true)
+
+    // A browser can take the focus from the menu before the press gets to
+    // the handle. With the focus nowhere, it goes to the handle too.
+    ;(document.activeElement as HTMLElement).blur()
+    expect(document.activeElement).toBe(document.body)
+    pointer('pointerdown', handle(root, 'draft'), { clientY: middle(1) })
+    pointer('pointerup', handle(root, 'draft'), { clientY: middle(1) })
+    await nextTick()
+    expect(document.activeElement).toBe(handle(root, 'draft'))
+  })
+
+  test('keeps a new property last', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    addButton(root).click()
+    await nextTick()
+    await dragTo(root, 'title', middle(3) + 5)
+    const rows = [
+      ...block(root).querySelectorAll<HTMLElement>('.frontmatter-property'),
+    ]
+    expect(rows.at(-1)!.classList.contains('frontmatter-new')).toBe(true)
+    expect(order(root)).toEqual(['count', 'draft', 'tags', 'title'])
+    expect(yamlOf(builder).endsWith('title: Hello # a comment')).toBe(true)
+  })
+
+  test('cancels a drag when its key goes, and drops by key', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    let button = handle(root, 'count')
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointermove', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    setText(builder, 'title: x\ndraft: true\ntags: []')
+    await nextTick()
+    expect(indicator(root)).toBeNull()
+    pointer('pointermove', button, { clientY: middle(0) })
+    pointer('pointerup', button, { clientY: middle(0) })
+    await nextTick()
+    expect(yamlOf(builder)).toBe('title: x\ndraft: true\ntags: []')
+
+    // The text changes during a drag of a key that stays. The drop takes
+    // the place under the pointer, by its key.
+    setText(builder, 'a: 1\nb: 2\nc: 3\nd: 4')
+    await nextTick()
+    button = handle(root, 'a')
+    pointer('pointerdown', button, { clientY: middle(0) })
+    pointer('pointermove', button, { clientY: middle(2) + 5 })
+    await nextTick()
+    // `b` goes: the rows move up under the pointer.
+    setText(builder, 'a: 1\nc: 3\nd: 4')
+    await nextTick()
+    await nextTick()
+    pointer('pointerup', button, { clientY: middle(2) + 5 })
+    await nextTick()
+    expect(yamlOf(builder)).toBe('c: 3\nd: 4\na: 1')
+
+    // The same with the keys: the row stays picked up.
+    button = handle(root, 'c')
+    button.focus()
+    await press(button, ' ')
+    await press(button, 'ArrowDown')
+    setText(builder, 'c: 3\nd: 4\na: 1\ne: 5')
+    await nextTick()
+    await press(button, 'ArrowDown')
+    await press(button, ' ')
+    expect(yamlOf(builder)).toBe('d: 4\na: 1\nc: 3\ne: 5')
+  })
+
+  test('cancels a drag when the editor becomes read-only', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    const button = handle(root, 'count')
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointermove', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    builder.setReadonly(true)
+    await nextTick()
+    expect(indicator(root)).toBeNull()
+    pointer('pointerup', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(text)
+  })
+
+  test('cancels a move when the table goes', async () => {
+    const { builder, root } = await create(text)
+    layoutRows()
+    let button = handle(root, 'count')
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointermove', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    // The toggle shows the source.
+    toggle(root).click()
+    await nextTick()
+    expect(block(root).dataset.view).toBe('source')
+    pointer('pointerup', button, { clientY: middle(3) + 5 })
+    await nextTick()
+    expect(builder.getMarkdown()).toBe(text)
+    toggle(root).click()
+    await nextTick()
+    expect(row(root, 'count').dataset.moving).toBeUndefined()
+    expect(indicator(root)).toBeNull()
+
+    // A row that is picked up with the keys, and a text that the table
+    // cannot show.
+    button = handle(root, 'count')
+    button.focus()
+    await press(button, ' ')
+    await press(button, 'ArrowDown')
+    setText(builder, 'title: [')
+    await nextTick()
+    expect(block(root).dataset.view).toBe('source')
+    setText(builder, 'title: x\ncount: 3\ndraft: false')
+    await nextTick()
+    if (block(root).dataset.view === 'source') toggle(root).click()
+    await nextTick()
+    expect(block(root).dataset.view).toBe('properties')
+    expect(row(root, 'count').dataset.moving).toBeUndefined()
+    await press(handle(root, 'count'), ' ')
+    expect(row(root, 'count').dataset.moving).toBe('keyboard')
+    await press(handle(root, 'count'), 'Escape')
+
+    // The editor goes during a drag.
+    button = handle(root, 'count')
+    pointer('pointerdown', button, { clientY: middle(1) })
+    pointer('pointermove', button, { clientY: middle(2) + 5 })
+    await nextTick()
+    const remove = vi.spyOn(document, 'removeEventListener')
+    await builder.destroy()
+    expect(remove).toHaveBeenCalledWith('pointerup', expect.any(Function), true)
+  })
+
+  test('shows in the row a move that cannot be written', async () => {
+    const flow = '---\n{a: 1, # one\n b: 2}\n---\n\nBody\n'
+    const { builder, root } = await create(flow)
+    handle(root, 'b').focus()
+    await press(handle(root, 'b'), 'ArrowUp', { altKey: true })
+    const message = row(root, 'b').querySelector('.frontmatter-message')!
+    expect(message.getAttribute('role')).toBe('alert')
+    expect(message.textContent).toContain('a comment cannot move with it')
+    expect(handle(root, 'b').getAttribute('aria-describedby')).toContain(
+      message.id
+    )
+    expect(block(root).dataset.view).toBe('properties')
+    expect(builder.getMarkdown()).toBe(flow)
+
+    // A block that keeps its line breaks cannot end a text with no line
+    // break at its end.
+    const keep = '---\na: |+\n  x\n\nk: 2\n---\n\nBody\n'
+    const other = await create(keep)
+    handle(other.root, 'k').focus()
+    await press(handle(other.root, 'k'), 'ArrowUp', { altKey: true })
+    expect(
+      row(other.root, 'k').querySelector('.frontmatter-message')!.textContent
+    ).toContain('cannot be written exactly')
+    expect(other.builder.getMarkdown()).toBe(keep)
+  })
+
+  test('moves the pairs of a flow map', async () => {
+    const { builder, root } = await create('---\n{a: 1, b: 2, c: 3}\n---\n')
+    handle(root, 'a').focus()
+    await press(handle(root, 'a'), 'ArrowDown', { altKey: true })
+    expect(yamlOf(builder)).toBe('{b: 2, a: 1, c: 3}')
   })
 })

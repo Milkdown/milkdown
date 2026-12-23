@@ -356,6 +356,25 @@ const defaultLocale = {
   // What a screen reader says after a property is added or removed.
   'frontmatter.added': 'Added {key}.',
   'frontmatter.removed': 'Removed {key}.',
+  // The name of the handle that moves a property. `{key}` is its key.
+  'frontmatter.moveProperty': 'Move {key}',
+  // The description of the handle that moves a property.
+  'frontmatter.moveHint':
+    'Drag to move. Or press Alt with Up or Down. Or press Space, then Up or Down, then Space again. Escape cancels.',
+  // What a screen reader says about a move. `{position}` is the place of
+  // the property, from 1, and `{total}` is the count of properties.
+  'frontmatter.pickedUp':
+    'Picked up {key}, at position {position} of {total}. Press Up or Down to move it, Space to drop it, or Escape to cancel.',
+  'frontmatter.moving': '{key}: position {position} of {total}.',
+  'frontmatter.moved': 'Moved {key} to position {position} of {total}.',
+  'frontmatter.moveCanceled': 'Did not move {key}.',
+  // A move past the first or the last place.
+  'frontmatter.moveFirst': '{key} is first.',
+  'frontmatter.moveLast': '{key} is last.',
+  // A move in a flow map, such as `{a: 1, b: 2}`, with comments between
+  // the properties. The comments cannot move with their properties.
+  'frontmatter.moveComment':
+    'This property cannot move, because a comment cannot move with it. Edit the source to move it.',
   // Why the source shows instead of the table.
   'frontmatter.reason.syntax': 'The YAML has an error.',
   'frontmatter.reason.duplicate': 'A key is in the YAML more than once.',
@@ -1392,7 +1411,7 @@ The frontmatter is a block at the start of the document. The document keeps its 
 
 ##### The table and the source
 
-A YAML frontmatter has two views. The **table** shows one row for each property: a button with the icon of its type, its key, a field for its value and a button that removes it. A button under the rows adds a property. The **source** shows the text. The button at the right of the header switches between them. The editor keeps the view of each frontmatter while it is open; the view is not in the document. A TOML frontmatter has only the source, and no button.
+A YAML frontmatter has two views. The **table** shows one row for each property: a handle that moves it, a button with the icon of its type, its key, a field for its value and a button that removes it. A button under the rows adds a property. The **source** shows the text. The button at the right of the header switches between them. The editor keeps the view of each frontmatter while it is open; the view is not in the document. A TOML frontmatter has only the source, and no button.
 
 The table shows these types:
 
@@ -1407,15 +1426,18 @@ The table shows these types:
 
 The table cannot show some YAML. Then the frontmatter shows the source, and the header tells why: an error in the YAML, a key that is there more than once, more than one document, a root that is not a map, a key that is not text, a value that is a map, a list with lists or maps in it, an anchor, an alias, a tag, or a value that has no field, such as `.inf` or an item of a list with lines. The button is disabled until the text can show as a table again. When it can, the table shows again, but not while the source has the focus: the view does not change under your caret. It changes when the focus leaves the source, or at once for a change from elsewhere, such as `setMarkdown`, an undo or a collaborator. A source that you chose with the button stays. An empty frontmatter is an empty table, with only the button that adds a property.
 
-The table changes the values, adds, removes and renames properties, and changes their types. To change the order of the properties, use the source.
+The table changes the values, adds, removes, renames and moves properties, and changes their types. The items of a list do not move in the table: use the source.
 
 - **Add**: the "Add property" button shows a row with a field for the name, with the focus, and a button for the type, which is Text first. `Enter` or `Tab` adds the property with one change, and the focus goes to its value. When the focus leaves the name for another place, the property is added too, and the focus stays where it went. `Escape`, also on the button of the type, or an empty name adds nothing. Spaces at the ends of the name go. A name that another property has, or a name of more than 1024 characters, shows an error, and nothing is written.
 - **Rename**: click the key, or press `Enter` or `F2` on it. The key becomes a field. `Enter` writes the new name, and the focus goes back to the key. `Tab` writes it, and the focus goes to the value. When the focus leaves the field for another place, the new name is written too, and the focus stays where it went. `Escape` keeps the old name. An empty name shows an error on `Enter`, and keeps the old name on `Tab` and when the focus leaves. A name that another property has shows an error. The same name writes nothing.
 - **Type**: the button of the type opens a menu of the six types, with the current one checked. The arrow keys, `Home` and `End` move in the menu, `Enter` chooses, and `Escape` closes it, also right after it opens. In a new row, `Escape` closes the menu first, and then drops the property.
 - **Remove**: the button at the end of the row removes the property. The focus goes to the key of the next row, or of the row before it, or to the "Add property" button.
-- A change of a whole property that cannot be written exactly shows an error in its row, at the field of the name, the button of the type or the remove button. The table stays, the text does not change, and the name that you typed stays in its field.
-- A screen reader says when a property is added or removed.
-- In a read-only editor, the table has no "Add property" button, no remove buttons and no menus of types, and the keys cannot be renamed. A field of a name that has text keeps it, disabled, until the editor is editable again.
+- **Move**: drag the handle at the start of the row, with the mouse, a pen or a finger. A line shows where the row goes, and a small copy of the key follows the pointer. Near the top or the bottom of the area that scrolls, the area scrolls. `Escape` cancels the drag, and a drop at the same place writes nothing. The handle shows on the row under the pointer or with the focus, and always on a touch screen. Its area for a press is 24px wide. A long press on it opens no menu. With the focus on the handle, `Alt-ArrowUp` and `Alt-ArrowDown` move the row by one place, and the focus stays on its handle. Each of these moves is one step of the history. Or press `Space` or `Enter` to pick the row up, `ArrowUp` and `ArrowDown` to choose its place, and `Space` or `Enter` to drop it: the drop is one step of the history. The handle of a row that is picked up is pressed (`aria-pressed`). `Escape`, or a focus that leaves the handle, puts it back. A screen reader says each place, as "Moved title to position 2 of 5", and says when the row is first or last and cannot go further. A drag does not show the handle of blocks or the drop cursor of the editor.
+- A move keeps the text that you typed and did not write yet, in its row and in the other rows, and a rename that is in progress. A press on a handle closes an open menu of types. A new property that has no name yet has no handle, and stays last. When the text changes elsewhere during a move, the move stays while its key is there, and goes to the place that it shows; a screen reader says the new place of a row that is picked up. When the key goes, when the source shows, when the editor becomes read-only or when the editor is destroyed, the move stops and writes nothing.
+- When the table draws its rows again, for a move or for a change of the text from outside, a field that has the focus keeps it, with its text and its selection, and does not write. The focus of another editor on the page stays there.
+- A change of a whole property that cannot be written exactly shows an error in its row, at the field of the name, the handle, the button of the type or the remove button. The table stays, the text does not change, and the name that you typed stays in its field.
+- A screen reader says when a property is added, removed or moved.
+- In a read-only editor, the table has no "Add property" button, no handles, no remove buttons and no menus of types, and the keys cannot be renamed. A field of a name that has text keeps it, disabled, until the editor is editable again.
 - When the text changes elsewhere while you type a name or a menu is open, they stay while the key that they are for is still there. A new property stays.
 
 - A text field, a number field and a date field write on `Enter` and when they lose the focus. `Escape` drops what you typed. A checkbox, and the add and remove of an item, write at once. An item with no text is removed.
@@ -1441,6 +1463,19 @@ The changes of whole properties follow these rules:
 - A key gets quotes when YAML, also YAML 1.1, would not read it as the same text, such as `a: b`, `#x`, ` x`, `true`, `1`, `null`, `yes`, or a key that starts with `---` or `...`. In a flow map, a key with a `:` gets quotes too. The quotes are the ones that the keys use most, else the ones of the values, else double quotes. A key of more than 1024 characters is not written: YAML does not allow it.
 - The lines that belong to a property are the lines of its key and value, the comment at their ends, the comment lines directly above the key with no blank line between, and the comment lines after the value that are more indented than the key. A comment block on the first line of the frontmatter belongs to no property: it is about the whole frontmatter.
 - Removing a property removes its lines. A blank line belongs to no property. When only blank lines are after the property, the blank lines before it go too, so that the frontmatter does not end with new blank lines. When only blank lines are before it, the blank lines after it go, so that the frontmatter does not start with new blank lines. When blank lines are on its two sides, the ones after it go, and one group stays between its neighbours. When the last property goes, the frontmatter stays, with the comments that belong to no property.
+- A move takes the lines that belong to the property to the new place, in one piece. The lines that do not belong to it stay. A move adds no blank line: blank lines go only by the rules of a removal. Moved down, the lines go directly after the property before the new place. Moved up, they go directly before the property after it. So when blank lines make groups of properties, a property joins the group of the last property that it passes, and the blank lines and the comments of no property between two groups stay between them. A comment block on the first line of the frontmatter stays first, and the comments and the blank lines at its end stay at the end. The line breaks (also `\r\n`) and the line break at the end of the text, or its absence, stay as they are.
+- When a move or a removal would put comment lines that belong to a property directly after the comment block of the first line, with no blank line between, the change writes one line break between the block and those lines. This is the only blank line that a change adds. So `# H`, `a: 1`, `# about b`, `b: 2` with `a` moved down gives `# H`, a blank line, `# about b`, `b: 2`, `a: 1`, and `a` moved back gives `# H`, a blank line, `a: 1`, `# about b`, `b: 2`. From there, a move and a move back give the text back.
+- A move and a move back give the text back, except in these cases:
+  - A property that passes a group of blank lines (or of comments of no property) directly above it or below it comes back on the other side of the group.
+  - The line break that keeps the comments of a property apart from the comment block of the first line stays after the move back.
+  - In a frontmatter that does not start with a comment block, comment lines that come to the first line, such as the comments above a property that moves to the first place, belong to the frontmatter from then on, and stay first. A move back does not take them.
+- A block scalar that keeps its line breaks (`|+` or `>+`) takes all the blank lines after it into its value. So with such a block:
+  - A move that would put the block directly before blank lines puts it on the other side of them.
+  - A property that goes from directly after the block takes the blank lines after it, which would join the value of the block else. These blank lines are lost.
+- Some changes are not written, and the row shows why:
+  - A move that makes a block that keeps its line breaks the last value, when the frontmatter ends with no line break, or when blank lines follow the last property. The block would lose the line break, or get the blank lines.
+  - The removal of the last property, when a block that keeps its line breaks is directly before it and blank lines end the frontmatter.
+  - In a flow map such as `{a: 1, b: 2}`, the pairs change places and the commas and spaces stay. A flow map with a comment between its pairs cannot move its pairs, because a comment cannot go with its pair.
 - A rename changes only the key. Quotes that the old key did not need are your choice, and stay when they can hold the new name. Quotes that the old key needed go when the new name does not need them, so a rename and a rename back give the text back.
 - A change of type converts the value when it can: `"12"` and `12`, `"true"` and `true`, a text and a date or a datetime of that form, a date and a datetime (at `00:00`, or with the time removed). Any value becomes the text of its source, such as `"0x1F"`, `"1.0"` or `"2026-01-15 09:30"`. A list becomes the text of its items, apart by `, `, and a list with one item becomes the type of that item. A value becomes a list of one item, and a text with lines becomes an item for each line. A value that does not convert becomes the empty value of the new type: no value (`key:`), `false` for a checkbox, `[]` for a list. A new list is a block list, unless the other lists of the frontmatter are flow lists and no item has a `:`. The comment on the line of the key stays.
 - Some changes of type lose data, and an undo is the way back: the comments between the items of a list that becomes a value go; a value that does not convert becomes empty; a list that becomes a text and then a list again gives one item, and a list whose items have `, ` in them does not come back as the same items; a date that becomes a datetime and then a date again loses nothing, but a datetime that becomes a date loses its time.
@@ -1449,7 +1484,7 @@ The table reads YAML 1.2, as most tools do today. A YAML 1.1 reader, such as Psy
 
 The source is edited in CodeMirror when the CodeMirror feature is on, which it is by default, with the extensions and the theme of the code blocks. It is highlighted with the language of its format from the `languages` of the CodeMirror feature, such as YAML. The header shows the format when it is not YAML. When the CodeMirror feature is off, the source is a text block.
 
-The keys work as in a code block. The arrow keys move the caret in and out: `ArrowUp` at the start of the body goes to the last row of the table, and `ArrowDown` from the last row or `Tab` from the "Add property" button go back to the body. `Tab` goes through the type, the key, the value and the remove button of each row. `ArrowUp` and `ArrowDown` move between the rows, except in a number or date field, and in a text with lines when the caret is not on its first or last line. `Backspace` at the start of the first block of the body moves the caret to the last row of the table, or to the end of the source. In an empty source it removes the frontmatter. Right after you type `---`, `Backspace` gives the `---` back.
+The keys work as in a code block. The arrow keys move the caret in and out: `ArrowUp` at the start of the body goes to the last row of the table, and `ArrowDown` from the last row or `Tab` from the "Add property" button go back to the body. `Tab` goes through the handle, the type, the key, the value and the remove button of each row. `ArrowUp` and `ArrowDown` move between the rows, except in a number or date field, and in a text with lines when the caret is not on its first or last line. `Backspace` at the start of the first block of the body moves the caret to the last row of the table, or to the end of the source. In an empty source it removes the frontmatter. Right after you type `---`, `Backspace` gives the `---` back.
 
 The table reads the YAML with the [`yaml`](https://eemeli.org/yaml/) package. Only this feature imports it, so a `CrepeBuilder` without the feature does not bundle it. It adds about 30 KB to a bundle, minified and gzipped.
 

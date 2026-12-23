@@ -497,7 +497,8 @@ I'm just a poor boy, I need no sympathy, because I'm easy come, easy go, little 
 `
 
 /// A document whose frontmatter has a value of each type of the table of
-/// properties, and comments that a change of the table keeps.
+/// properties, comments that a change of the table keeps, and two groups
+/// of properties apart by a blank line.
 export const frontmatterContent = `---
 # Shown in the header of the page.
 title: Properties of a frontmatter
@@ -505,7 +506,9 @@ author: 'Milkdown'   # the team
 date: 2026-01-15
 updated: 2026-01-20T09:30:00
 draft: false
+# From 1 to 5.
 rating: 4.5
+
 tags: [editor, markdown, yaml]
 aliases:
   - Frontmatter demo
@@ -517,7 +520,7 @@ summary: |
 
 # Frontmatter
 
-The block above is the frontmatter of the document, shown as a table of properties. Change a value, add, remove or rename a property, or change its type with the button of its icon: only the bytes of that change change in the markdown below, and the comments of the other properties stay.
+The block above is the frontmatter of the document, shown as a table of properties. Change a value, add, remove or rename a property, or change its type with the button of its icon. Drag the handle at the start of a row to move it, or press Alt with Up or Down on the handle. Only the bytes of that change change in the markdown below: the comments of a property move with it, and the comments of the other properties stay.
 
 Use the button at the right of its header to show the YAML source.
 `

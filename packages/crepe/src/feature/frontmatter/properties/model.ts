@@ -10,11 +10,13 @@ import {
 } from 'yaml'
 
 import {
+  apartFromHeader,
   breakAt,
   breakBefore,
   isBlank,
   lineEnd,
   lineStart,
+  movedOnly,
   propertyLines,
   removalRanges,
 } from './lines'
@@ -140,6 +142,9 @@ export type PropertyEdit =
   /// Change the type of a property. The value is converted when it can
   /// be. Else it is the empty value of the type.
   | { kind: 'changeType'; key: string; type: PropertyType }
+  /// Move a property, with the lines that belong to it, so that it is
+  /// at `index` in the order of the properties after the move.
+  | { kind: 'move'; key: string; index: number }
 
 /// Why a change is `invalid`, when it is not the input of a value field:
 ///
@@ -150,7 +155,9 @@ export type PropertyEdit =
 /// - `flow`: a datetime cannot be in a flow map, such as `{a: 1}`. It
 ///   must be plain to be a datetime, and YAML 1.1 readers do not read a
 ///   plain `:` there.
-export type InvalidReason = 'empty' | 'exists' | 'long' | 'flow'
+/// - `comment`: a flow map has a comment between its pairs. A pair that
+///   moves cannot take its comments with it.
+export type InvalidReason = 'empty' | 'exists' | 'long' | 'flow' | 'comment'
 
 /// What `writeProperty` does.
 export type WriteResult =
@@ -1087,7 +1094,9 @@ function planItem(
 // An edit of the value of a property.
 type ValueEdit = Exclude<
   PropertyEdit,
-  { kind: 'addProperty' | 'removeProperty' | 'rename' | 'changeType' }
+  {
+    kind: 'addProperty' | 'removeProperty' | 'rename' | 'changeType' | 'move'
+  }
 >
 
 // `at` is the place of the new source when it is not the one of the
@@ -1201,6 +1210,8 @@ interface Change {
   splices: Splice[]
   expected: Property[]
   target: number
+  /// One more check of the result, such as of its lines.
+  check?: (next: string) => boolean
 }
 
 type Outcome = Change | Exclude<WriteResult, { kind: 'write' }>
@@ -1232,7 +1243,8 @@ function apply(text: string, outcome: Outcome): WriteResult {
     if (
       next !== text &&
       countMarkerLines(next) <= markers &&
-      gives(next, outcome)
+      gives(next, outcome) &&
+      (outcome.check?.(next) ?? true)
     )
       return { kind: 'write', text: next, from: splice.from, to: splice.to }
   }
@@ -1397,7 +1409,11 @@ function planRemove(parsed: Parsed, index: number): Outcome {
   }
   return {
     kind: 'change',
-    splices: ranges.map(([from, to]) => ({ from, to, insert: '' })),
+    splices: ranges.map(([from, to]) =>
+      parsed.flow
+        ? { from, to, insert: '' }
+        : apartFromHeader(text, from, to, '')
+    ),
     expected: propertiesOf(parsed).filter((_, i) => i !== index),
     target: -1,
   }
@@ -1711,6 +1727,118 @@ function planType(parsed: Parsed, index: number, type: PropertyType): Outcome {
   return changeOf(parsed, index, plan(parsed, entry, edit, at))
 }
 
+// The changes that move the property at `from` of a block map to `to`,
+// in the order to try them. They follow the rules in `lines.ts`: the
+// side of the new place that the rules give comes first, with each range
+// that the property can take when it goes. The other side comes last.
+function blockMoves(
+  parsed: Parsed,
+  all: ReturnType<typeof linesOf>,
+  from: number,
+  to: number
+): Splice[] {
+  const { text, eol } = parsed
+  const own = all[from]!.lines
+  const floors = all[from]!.before
+  const others = all.filter((_, i) => i !== from).map(({ lines }) => lines)
+  if (!own || others.some((lines) => !lines)) return []
+  const block = text.slice(own.from, own.to)
+  // A new line break is the one at the place, or the one of the text.
+  const above = others[to - 1]
+  const below = others[to]
+  const afterAbove = above && {
+    at: above.to,
+    insert:
+      (text.slice(above.to, above.to + breakAt(text, above.to)) || eol) + block,
+  }
+  const beforeBelow = below && {
+    at: below.from,
+    insert:
+      block +
+      (text.slice(below.from - breakBefore(text, below.from), below.from) ||
+        eol),
+  }
+  const places = (
+    to > from ? [afterAbove, beforeBelow] : [beforeBelow, afterAbove]
+  ).filter((place) => !!place)
+  const removals = [
+    ...removalRanges(text, own, floors.floor),
+    ...removalRanges(text, own, floors.end),
+  ]
+  const splices: Splice[] = []
+  for (const { at, insert } of places) {
+    for (const [start, end] of removals) {
+      if (at > start && at < end) continue
+      splices.push(
+        at <= start
+          ? apartFromHeader(text, at, end, insert + text.slice(at, start))
+          : apartFromHeader(text, start, at, text.slice(end, at) + insert)
+      )
+    }
+  }
+  return splices
+}
+
+// The change that moves the pair at `from` of a flow map to `to`. The
+// pairs change places, and the commas, the spaces and the line breaks
+// between them stay. A comment between the pairs cannot go with its
+// pair: the map gives `comment` then.
+function flowMoves(
+  parsed: Parsed,
+  from: number,
+  to: number
+): Splice[] | 'comment' {
+  const { text, range } = parsed
+  if (!range) return []
+  // A pair with no value ends at its colon. The spaces after the colon
+  // are a part of the separator, and stay.
+  const pairs = parsed.entries.map((entry): [number, number] => {
+    const [start, end] = pairRange(entry)
+    const value = entry.node
+    if (!isScalar(value) || value.source !== '' || value.range![0] !== end)
+      return [start, end]
+    const colon = colonAfter(text, entry.keyNode)
+    return [start, colon < 0 ? end : Math.min(colon, end)]
+  })
+  // The bounds of the text around the pairs, from `{` to `}`.
+  const bounds = [range[0] + 1, ...pairs.flat(), range[1] - 1]
+  for (let i = 0; i + 1 < bounds.length; i += 2)
+    if (text.slice(bounds[i], bounds[i + 1]).includes('#')) return 'comment'
+  const sources = pairs.map(([start, end]) => text.slice(start, end))
+  sources.splice(to, 0, ...sources.splice(from, 1))
+  const low = Math.min(from, to)
+  const high = Math.max(from, to)
+  let insert = ''
+  for (let i = low; i <= high; i++) {
+    insert += sources[i]
+    if (i < high) insert += text.slice(pairs[i]![1], pairs[i + 1]![0])
+  }
+  return [{ from: pairs[low]![0], to: pairs[high]![1], insert }]
+}
+
+function planMove(parsed: Parsed, from: number, to: number): Outcome {
+  const { entries, text } = parsed
+  if (!Number.isInteger(to) || to < 0 || to >= entries.length)
+    return { kind: 'invalid' }
+  if (to === from) return { kind: 'unchanged' }
+  const expected = propertiesOf(parsed)
+  expected.splice(to, 0, ...expected.splice(from, 1))
+  if (parsed.flow) {
+    const splices = flowMoves(parsed, from, to)
+    if (splices === 'comment') return { kind: 'invalid', reason: 'comment' }
+    return { kind: 'change', splices, expected, target: -1 }
+  }
+  const all = linesOf(parsed)
+  const own = all[from]!.lines
+  return {
+    kind: 'change',
+    splices: blockMoves(parsed, all, from, to),
+    expected,
+    target: -1,
+    check: (next) => !!own && movedOnly(text, next, own.from, own.to),
+  }
+}
+
 /// Write one change into the YAML of a frontmatter.
 ///
 /// Only the source that the change is about changes. The comments, the
@@ -1727,17 +1855,32 @@ function planType(parsed: Parsed, index: number, type: PropertyType): Outcome {
 ///   the indentation of the map. A key gets quotes when it needs them.
 /// - `removeProperty` removes the lines that belong to the property, by
 ///   the rules of the lines (see `lines.ts`), and blank lines so that
-///   one group of them stays between its neighbours.
+///   one group of them stays between its neighbours. One line break
+///   keeps the comments of the next property apart from the comment
+///   block of the first line.
 /// - `rename` changes only the source of the key. It keeps the quotes of
 ///   the old key only when the old key did not need them.
 /// - `changeType` changes the source of the value. A new list with items
 ///   is a block list, unless the other lists of the text are flow lists
 ///   and no item has a `:`.
+/// - `move` moves the lines that belong to the property to the new
+///   place, by the rules of the lines (see `lines.ts`). The other lines
+///   stay, and no blank line is new, but for the line break that keeps
+///   comments of a property apart from the comment block of the first
+///   line. In a flow map, the pairs change
+///   places and the separators stay: the spaces after the colon of a
+///   pair with no value are a part of the separator. A flow map with a
+///   comment between
+///   its pairs is `invalid`, with the reason `comment`. The same place is
+///   `unchanged`.
 ///
 /// The result is read again before it is given. It must give the
 /// intended properties, with the same values for the other properties,
-/// and no new line that starts with `---` or `...`. When it does not,
-/// the result is `failed` and nothing is written.
+/// and no new line that starts with `---` or `...`. A move must also keep
+/// the lines that are not blank, in their order but for the moved ones,
+/// the line breaks, and the line break at the end of the text, or its
+/// absence. When the result does not, it is `failed` and nothing is
+/// written.
 export function writeProperty(text: string, edit: PropertyEdit): WriteResult {
   const parsed = parse(text)
   if (typeof parsed === 'string') return { kind: 'stale' }
@@ -1754,6 +1897,8 @@ export function writeProperty(text: string, edit: PropertyEdit): WriteResult {
       return apply(text, planRename(parsed, index, edit.name))
     case 'changeType':
       return apply(text, planType(parsed, index, edit.type))
+    case 'move':
+      return apply(text, planMove(parsed, index, edit.index))
     default:
       return apply(
         text,

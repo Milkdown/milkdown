@@ -99,6 +99,7 @@
 
       /* The table: one row for each key, with the keys in one column. */
       .frontmatter-properties-table {
+        position: relative;
         display: grid;
         grid-template-columns: fit-content(35%) minmax(0, 1fr);
         column-gap: 16px;
@@ -313,7 +314,8 @@
       }
 
       /* The remove button shows on the row under the pointer or with the
-         focus, and always on a screen with no pointer that hovers. */
+         focus, and always on a screen with no pointer that hovers or with
+         a touch screen. */
       .frontmatter-remove {
         display: inline-flex;
         align-items: center;
@@ -335,9 +337,139 @@
         opacity: 1;
       }
 
-      @media (hover: none) {
+      @media (hover: none), (any-pointer: coarse) {
         .frontmatter-remove {
           opacity: 1;
+        }
+      }
+
+      /* The handle that moves a row is in the space at the left of the
+         block, so that the keys stay in line with the header. It shows
+         as the remove button does. A drag with a finger on it does not
+         scroll the page. With the gap after it, it takes no width. The
+         area that a press can hit is 24px wide: it goes 6px more into the
+         space at the left, and to the type. */
+      .frontmatter-handle {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 16px;
+        height: 24px;
+        margin: 0 0 0 -18px;
+        padding: 0;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        cursor: grab;
+        opacity: 0;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+
+        &::before {
+          content: '';
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          left: -6px;
+          right: -2px;
+        }
+
+        svg {
+          width: 16px;
+          height: 16px;
+          fill: var(--crepe-color-outline);
+        }
+
+        &:hover {
+          background: var(--crepe-color-hover);
+        }
+
+        &:focus-visible {
+          opacity: 1;
+          outline: 2px solid var(--crepe-color-primary);
+          outline-offset: -2px;
+        }
+      }
+
+      .frontmatter-property:hover .frontmatter-handle,
+      .frontmatter-property:focus-within .frontmatter-handle,
+      .frontmatter-property[data-moving] .frontmatter-handle {
+        opacity: 1;
+      }
+
+      @media (hover: none), (any-pointer: coarse) {
+        .frontmatter-handle {
+          opacity: 1;
+        }
+      }
+
+      /* The row that moves, and the line where it goes. */
+      .frontmatter-property[data-moving] > * {
+        opacity: 0.5;
+      }
+
+      .frontmatter-property[data-moving='keyboard'] .frontmatter-handle {
+        background: var(--crepe-color-selected);
+      }
+
+      .frontmatter-properties-table {
+        &.dragging,
+        &.dragging * {
+          cursor: grabbing !important;
+          user-select: none;
+        }
+      }
+
+      .frontmatter-drop-indicator {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: 2px;
+        margin-top: -1px;
+        border-radius: 1px;
+        background: var(--crepe-color-primary);
+        pointer-events: none;
+      }
+
+      /* The ghost is at the right, so that it does not cover the key of
+         the row where the row goes. */
+      .frontmatter-drag-ghost {
+        position: absolute;
+        right: 0;
+        z-index: 10;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 50%;
+        padding: 2px 8px 2px 4px;
+        border-radius: 4px;
+        background: var(--crepe-color-surface);
+        box-shadow: var(
+          --crepe-shadow-1,
+          0 1px 3px rgba(0, 0, 0, 0.2),
+          0 4px 12px rgba(0, 0, 0, 0.12)
+        );
+        color: var(--crepe-color-on-surface-variant);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transform: translateY(-50%);
+        pointer-events: none;
+
+        svg {
+          flex-shrink: 0;
+          width: 16px;
+          height: 16px;
+          fill: var(--crepe-color-outline);
+        }
+
+        span {
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
       }
 
