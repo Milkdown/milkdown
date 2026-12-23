@@ -1,4 +1,4 @@
-import type { Change } from '@milkdown/prose/changeset'
+import type { DiffRange } from '@milkdown/plugin-diff'
 import type { Node } from '@milkdown/prose/model'
 
 import {
@@ -124,7 +124,7 @@ export function splitCrossBoundaryChange(
 
 /// Check if a change touches a custom block node in either document.
 function changeTouchesCustomBlock(
-  change: Change,
+  change: DiffRange,
   doc: Node,
   newDoc: Node,
   customBlockTypes: Set<string>
@@ -135,107 +135,149 @@ function changeTouchesCustomBlock(
   )
 }
 
-/// Merge the changes that fall inside a custom block node into one
-/// block-level change. A table, an image-block and a code block are
-/// custom blocks. They render through a custom node view, which an
-/// inline decoration cannot reach.
-export function mergeBlockChanges(
-  pending: readonly Change[],
+/// Whether two ranges share content in one of the docs, or one is
+/// inside the other in both docs. An empty range inside a range counts.
+function rangesMeet(a: DiffRange, b: DiffRange): boolean {
+  const inside = (x: DiffRange, y: DiffRange) =>
+    y.fromA <= x.fromA && x.toA <= y.toA && y.fromB <= x.fromB && x.toB <= y.toB
+  return (
+    overlaps(a.fromA, a.toA, b.fromA, b.toA) ||
+    overlaps(a.fromB, a.toB, b.fromB, b.toB) ||
+    inside(a, b) ||
+    inside(b, a)
+  )
+}
+
+/// Whether no end of `range` is inside a custom block, in either doc.
+/// Such a range holds each custom block that it touches as a whole.
+function holdsWholeCustomBlocks(
+  range: DiffRange,
   doc: Node,
   newDoc: Node,
   customBlockTypes: Set<string>
-): MergedChange[] {
-  const result: MergedChange[] = []
-  const consumed = new Set<number>()
+): boolean {
+  return (
+    getCustomBlockAncestor(doc, range.fromA, customBlockTypes) == null &&
+    getCustomBlockAncestor(doc, range.toA, customBlockTypes) == null &&
+    getCustomBlockAncestor(newDoc, range.fromB, customBlockTypes) == null &&
+    getCustomBlockAncestor(newDoc, range.toB, customBlockTypes) == null
+  )
+}
 
-  for (let i = 0; i < pending.length; i++) {
-    if (consumed.has(i)) continue
-
-    const change = pending[i]!
-
-    if (!changeTouchesCustomBlock(change, doc, newDoc, customBlockTypes)) {
-      result.push({
-        fromA: change.fromA,
-        toA: change.toA,
-        fromB: change.fromB,
-        toB: change.toB,
-        isCustomBlock: false,
-      })
-      continue
+/// The ranges to try for a change that touches a custom block, from the
+/// smallest to the largest: the change itself, then the change grown to
+/// the nodes around it at each depth, from the deepest to depth 1.
+function* growthsOf(
+  change: DiffRange,
+  doc: Node,
+  newDoc: Node
+): Generator<DiffRange> {
+  yield change
+  const $fromA = doc.resolve(change.fromA)
+  const $toA = doc.resolve(change.toA)
+  const $fromB = newDoc.resolve(change.fromB)
+  const $toB = newDoc.resolve(change.toB)
+  const depth = Math.min($fromA.depth, $toA.depth, $fromB.depth, $toB.depth)
+  for (let d = depth; d >= 1; d--) {
+    yield {
+      fromA: $fromA.before(d),
+      toA: $toA.after(d),
+      fromB: $fromB.before(d),
+      toB: $toB.after(d),
     }
+  }
+}
 
-    // Expand a side to the enclosing top-level block only when that side
-    // touches a custom block. For a pure insert or delete only the
-    // ancestor check counts, so a boundary anchor next to a block does
-    // not pull the block into the merge.
-    const blockRangeA = expandToCustomBlockRange(
-      doc,
-      change.fromA,
-      change.toA,
-      customBlockTypes
-    )
-    const blockRangeB = expandToCustomBlockRange(
-      newDoc,
-      change.fromB,
-      change.toB,
-      customBlockTypes
-    )
-
-    // The union of the block range and the original change range keeps a
-    // change that reaches past the block.
-    const merged: MergedChange = {
-      fromA: Math.min(blockRangeA?.from ?? change.fromA, change.fromA),
-      toA: Math.max(blockRangeA?.to ?? change.toA, change.toA),
-      fromB: Math.min(blockRangeB?.from ?? change.fromB, change.fromB),
-      toB: Math.max(blockRangeB?.to ?? change.toB, change.toB),
+/// Group the pending units into the chunks that the diff component
+/// shows. A table, an image-block and a code block are custom blocks.
+/// They render through a custom node view, which an inline decoration
+/// cannot reach, so a chunk that touches one holds it as a whole.
+///
+/// The contract:
+///
+/// - `pending` holds whole units, in the order of the doc. A chunk covers
+///   whole items of `pending`.
+/// - A unit that touches a custom block grows to the smallest range that
+///   holds each custom block that it touches as a whole, and that
+///   `canApply` accepts: the unit itself, or the unit grown to the nodes
+///   around it, from the deepest depth up. When no such range applies,
+///   the unit grows to the top-level blocks that hold it.
+/// - Chunks never overlap, in either doc. Chunks that meet join into one.
+///
+/// `canApply` tells if an accept can apply a range. The diff component
+/// passes `acceptableRange` of `@milkdown/plugin-diff`.
+export function mergeBlockChanges(
+  pending: readonly DiffRange[],
+  doc: Node,
+  newDoc: Node,
+  customBlockTypes: Set<string>,
+  canApply: (range: DiffRange) => boolean = () => true
+): MergedChange[] {
+  const chunks: MergedChange[] = pending.map((change) => {
+    const { fromA, toA, fromB, toB } = change
+    if (!changeTouchesCustomBlock(change, doc, newDoc, customBlockTypes))
+      return { fromA, toA, fromB, toB, isCustomBlock: false }
+    for (const range of growthsOf(change, doc, newDoc)) {
+      if (
+        holdsWholeCustomBlocks(range, doc, newDoc, customBlockTypes) &&
+        canApply(range)
+      )
+        return { ...range, isCustomBlock: true }
+    }
+    const blockA =
+      expandToCustomBlockRange(doc, fromA, toA, customBlockTypes) ??
+      withTopLevelBlocks(doc, fromA, toA)
+    const blockB =
+      expandToCustomBlockRange(newDoc, fromB, toB, customBlockTypes) ??
+      withTopLevelBlocks(newDoc, fromB, toB)
+    return {
+      fromA: Math.min(blockA.from, fromA),
+      toA: Math.max(blockA.to, toA),
+      fromB: Math.min(blockB.from, fromB),
+      toB: Math.max(blockB.to, toB),
       isCustomBlock: true,
     }
-    consumed.add(i)
+  })
 
-    // Absorb any later changes that overlap the block range in either doc.
-    for (let j = i + 1; j < pending.length; j++) {
-      if (consumed.has(j)) continue
-      const other = pending[j]!
-      const overlapA =
-        blockRangeA &&
-        overlaps(other.fromA, other.toA, blockRangeA.from, blockRangeA.to)
-      const overlapB =
-        blockRangeB &&
-        overlaps(other.fromB, other.toB, blockRangeB.from, blockRangeB.to)
-      if (!overlapA && !overlapB) continue
-      consumed.add(j)
-      merged.fromA = Math.min(merged.fromA, other.fromA)
-      merged.toA = Math.max(merged.toA, other.toA)
-      merged.fromB = Math.min(merged.fromB, other.fromB)
-      merged.toB = Math.max(merged.toB, other.toB)
-    }
-
-    // Coalesce with every emitted custom-block change that overlaps this
-    // one, not only the first. Two seed changes can expand to the same
-    // custom block, for example a deletion before a table and an
-    // insertion after it, which would render the block twice. One seed
-    // can also straddle two emitted custom blocks, and merging into only
-    // the first would leave overlapping duplicates.
-    const absorbedIndexes: number[] = []
-    for (let k = 0; k < result.length; k++) {
-      const prev = result[k]!
-      if (!prev.isCustomBlock) continue
-      const touchesA = overlaps(merged.fromA, merged.toA, prev.fromA, prev.toA)
-      const touchesB = overlaps(merged.fromB, merged.toB, prev.fromB, prev.toB)
-      if (!touchesA && !touchesB) continue
-      merged.fromA = Math.min(merged.fromA, prev.fromA)
-      merged.toA = Math.max(merged.toA, prev.toA)
-      merged.fromB = Math.min(merged.fromB, prev.fromB)
-      merged.toB = Math.max(merged.toB, prev.toB)
-      absorbedIndexes.push(k)
-    }
-    for (let k = absorbedIndexes.length - 1; k >= 0; k--) {
-      result.splice(absorbedIndexes[k]!, 1)
+  // Join the chunks that meet, until no two meet.
+  const result: MergedChange[] = []
+  for (const chunk of chunks) {
+    let merged = { ...chunk }
+    let joined = true
+    while (joined) {
+      joined = false
+      for (let k = result.length - 1; k >= 0; k--) {
+        const other = result[k]!
+        if (!rangesMeet(merged, other)) continue
+        merged = {
+          fromA: Math.min(merged.fromA, other.fromA),
+          toA: Math.max(merged.toA, other.toA),
+          fromB: Math.min(merged.fromB, other.fromB),
+          toB: Math.max(merged.toB, other.toB),
+          isCustomBlock: merged.isCustomBlock || other.isCustomBlock,
+        }
+        result.splice(k, 1)
+        joined = true
+      }
     }
     result.push(merged)
   }
+  return result.sort((a, b) => a.fromA - b.fromA || a.fromB - b.fromB)
+}
 
-  return result
+/// Grow [from, to) to the whole top-level blocks that hold its ends. An
+/// end between two top-level blocks stays where it is.
+function withTopLevelBlocks(
+  doc: Node,
+  from: number,
+  to: number
+): { from: number; to: number } {
+  const $from = doc.resolve(from)
+  const $to = doc.resolve(to)
+  return {
+    from: $from.depth >= 1 ? $from.before(1) : from,
+    to: $to.depth >= 1 ? $to.after(1) : to,
+  }
 }
 
 /// Pick the top-level block range that encloses a custom block touched by

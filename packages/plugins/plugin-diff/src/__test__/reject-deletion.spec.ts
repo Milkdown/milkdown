@@ -132,12 +132,16 @@ describe('a rejected deletion', () => {
       toB: insert!.toB,
     }
     expect(call(editor, rejectDiffRangeCmd.key, range)).toBe(true)
-    // The deletion is in the range of the current doc, so the range is
-    // enough.
-    expect(diffStateOf(editor)!.rejectedRanges).toEqual([range])
+    // The range, and each change of each unit that it rejects.
+    const stored = [range, ...[deletion!, insert!].map(keyOf)]
+    const keys = () =>
+      diffStateOf(editor)!.rejectedRanges.map((r, i) =>
+        i === 0 ? r : keyOf(r as Required<typeof r>)
+      )
+    expect(keys()).toEqual(stored)
     // A second reject of the same range adds nothing.
     expect(call(editor, rejectDiffRangeCmd.key, range)).toBe(true)
-    expect(diffStateOf(editor)!.rejectedRanges).toEqual([range])
+    expect(keys()).toEqual(stored)
   })
 
   it('stores a deletion that a range rejects twice once', async () => {
@@ -256,14 +260,32 @@ function makePair(seed: number): [string, string] {
 }
 
 /// The texts of the textblocks of `doc` that are all in `from..to`.
-function textsIn(doc: Node, from: number, to: number): string[] {
+function textsIn(
+  doc: Node,
+  from: number,
+  to: number,
+  skip: (pos: number) => boolean = () => false
+): string[] {
   const texts: string[] = []
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true
-    if (pos >= from && pos + node.nodeSize <= to) texts.push(node.textContent)
+    if (pos >= from && pos + node.nodeSize <= to && !skip(pos))
+      texts.push(node.textContent)
     return false
   })
   return texts
+}
+
+/// The texts of the textblocks in `from..to` that no earlier reject
+/// kept, so that a text that two rejects keep counts once.
+function newlyKept(editor: Editor, from: number, to: number): string[] {
+  const doc = editor.ctx.get(editorViewCtx).state.doc
+  const ranges = diffStateOf(editor)!.rejectedRanges
+  return textsIn(doc, from, to, (pos) =>
+    ranges.some(
+      (r) => r.fromA != null && r.toA != null && r.fromA <= pos && pos < r.toA
+    )
+  )
 }
 
 const countOf = (list: readonly string[]) => {
@@ -300,7 +322,6 @@ describe('fuzz: a reject keeps its content', () => {
         const change = pending[index]!
         const roll = next()
         if (roll < 0.4) {
-          const doc = editor.ctx.get(editorViewCtx).state.doc
           const after = pending[index + 1]
           // Reject the change, or a range of it and the change after it.
           if (after && after.fromA === change.toA && next() < 0.5) {
@@ -310,10 +331,10 @@ describe('fuzz: a reject keeps its content', () => {
               fromB: change.fromB,
               toB: after.toB,
             }
-            kept.push(...textsIn(doc, range.fromA, range.toA))
+            kept.push(...newlyKept(editor, range.fromA, range.toA))
             expect(call(editor, rejectDiffRangeCmd.key, range)).toBe(true)
           } else {
-            kept.push(...textsIn(doc, change.fromA, change.toA))
+            kept.push(...newlyKept(editor, change.fromA, change.toA))
             expect(call(editor, rejectDiffChunkCmd.key, index)).toBe(true)
           }
         } else if (roll < 0.9) {

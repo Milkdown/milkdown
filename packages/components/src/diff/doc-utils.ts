@@ -85,30 +85,45 @@ export function forEachTopLevelNodeInRange(
   }
 }
 
-/// Add a node-level deletion decoration for each top-level block in a
-/// range. `Decoration.node` puts the class on the node's outer DOM
-/// wrapper. This reaches a custom node view, such as CodeMirror or
-/// image-block, that `Decoration.inline` cannot enter.
+/// Add a node-level deletion decoration for each block in a range.
+/// `Decoration.node` puts the class on the node's outer DOM wrapper. This
+/// reaches a custom node view, such as CodeMirror or image-block, that
+/// `Decoration.inline` cannot enter.
+///
+/// The decorations go on the outermost blocks that are whole in the
+/// range, such as a list item of a list. A range that holds no whole
+/// block marks each top-level block that it touches.
 export function addBlockDeletionDecorations(
   doc: Node,
   from: number,
   to: number,
   decorations: Decoration[]
 ): void {
-  forEachTopLevelNodeInRange(doc, from, to, (node, start, end) => {
-    // A trailing empty paragraph is an editor placeholder, not content.
-    if (
-      end === doc.content.size &&
-      node.type.name === 'paragraph' &&
-      node.content.size === 0
-    )
-      return
-
+  // A trailing empty paragraph is an editor placeholder, not content.
+  const isPlaceholder = (node: Node, end: number) =>
+    end === doc.content.size &&
+    node.type.name === 'paragraph' &&
+    node.content.size === 0
+  const mark = (start: number, end: number) =>
     decorations.push(
       Decoration.node(start, end, {
         class: `${DIFF_CLASS_PREFIX}-removed-block`,
       })
     )
+
+  let found = false
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isBlock) return false
+    const end = pos + node.nodeSize
+    if (pos < from || end > to) return true
+    found = true
+    if (!isPlaceholder(node, end)) mark(pos, end)
+    return false
+  })
+  if (found) return
+
+  forEachTopLevelNodeInRange(doc, from, to, (node, start, end) => {
+    if (!isPlaceholder(node, end)) mark(start, end)
   })
 }
 

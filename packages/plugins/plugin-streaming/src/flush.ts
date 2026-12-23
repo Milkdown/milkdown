@@ -3,7 +3,7 @@ import type { Node, ResolvedPos } from '@milkdown/prose/model'
 import type { Transaction } from '@milkdown/prose/state'
 
 import { parserCtx } from '@milkdown/core'
-import { computeDocDiff } from '@milkdown/prose'
+import { computeDocDiff, joinTouching } from '@milkdown/prose'
 import { Fragment, Slice } from '@milkdown/prose/model'
 
 import type { InsertStrategy, StreamingState } from './types'
@@ -14,50 +14,13 @@ import { streamingConfig } from './streaming-config'
 // Replace-mode flush (full-doc diff)
 // ---------------------------------------------------------------------------
 
-/// A range of the current doc, `fromA` to `toA`, and the range of the
-/// parsed doc, `fromB` to `toB`, that takes its place.
-interface ChangeRange {
-  fromA: number
-  toA: number
-  fromB: number
-  toB: number
-}
-
-/// Join the changes that touch into one range. The changes must be in
-/// the order of the doc, as `computeDocDiff` gives them.
-///
-/// The flush applies each range with its own replace, from the last to
-/// the first, so the positions of the earlier ranges stay correct. A
-/// replace thus sees the content before it as it is in the current doc,
-/// not as it is in the parsed doc. A node that the schema allows only
-/// after some siblings, or with no sibling before it, such as a node
-/// that must be the first child of the doc, can then be at a place that
-/// does not allow it: the blocks before it go only with an earlier
-/// change, which applies later. `tr.replace` fits the node to that place
-/// and can change its type. A block can thus lose its type and its
-/// markup when a block before it changes in the same flush.
-///
-/// Two changes that touch have no unchanged content between them, in
-/// both docs. One replace of the joined range puts each node at the
-/// place that it has in the parsed doc.
-function joinTouching(changes: readonly ChangeRange[]): ChangeRange[] {
-  const ranges: ChangeRange[] = []
-  for (const { fromA, toA, fromB, toB } of changes) {
-    const last = ranges[ranges.length - 1]
-    if (last && last.toA === fromA && last.toB === fromB) {
-      last.toA = toA
-      last.toB = toB
-    } else {
-      ranges.push({ fromA, toA, fromB, toB })
-    }
-  }
-  return ranges
-}
-
 /// Parse a markdown buffer and apply the diff against the current doc.
 /// Returns the updated transaction and the parsed doc (if successful).
 ///
-/// The changes that touch apply as one replace. See `joinTouching`.
+/// The changes that touch apply as one replace, so a node that the
+/// schema allows only at some places, such as a node that must be the
+/// first child of the doc, keeps its type. See `joinTouching` of
+/// `@milkdown/prose`.
 export function flushBuffer(
   ctx: Ctx,
   tr: Transaction,
