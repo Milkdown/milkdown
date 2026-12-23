@@ -21,6 +21,8 @@ export interface DiffConfig {
 
 /// A position range in both old and new documents.
 export interface DiffRange {
+  /** Pass the target at selection time to guard a delayed confirmation. */
+  newDoc?: Node
   fromA: number
   toA: number
   fromB: number

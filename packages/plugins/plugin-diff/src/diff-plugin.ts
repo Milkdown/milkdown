@@ -1,8 +1,10 @@
 import type { ComputeDocDiffOptions } from '@milkdown/prose'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 import type { Mappable } from '@milkdown/prose/transform'
 
 import { computeDocDiff } from '@milkdown/prose'
+import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -15,6 +17,10 @@ import { diffConfig } from './diff-config'
 
 /// The plugin key for accessing diff state.
 export const diffPluginKey = new PluginKey<DiffState | null>('MILKDOWN_DIFF')
+
+function reviewing(state: EditorState) {
+  return !!diffPluginKey.getState(state)?.active
+}
 
 function computeChanges(
   doc: Node,
@@ -90,6 +96,15 @@ export function createDiffPlugin(config: DiffConfig) {
 
   return new Plugin<DiffState | null>({
     key: diffPluginKey,
+    props: {
+      // The collab keymap runs after this plugin. Once Yjs has changed,
+      // filtering its synchronization transaction would be too late.
+      handleKeyDown: keydownHandler({
+        'Mod-z': reviewing,
+        'Mod-y': reviewing,
+        'Mod-Shift-z': reviewing,
+      }),
+    },
     state: {
       init: () => null,
       apply(tr, value, oldEditorState, newEditorState) {
@@ -102,6 +117,7 @@ export function createDiffPlugin(config: DiffConfig) {
         }
 
         if (tr.docChanged && !action) {
+          if (oldEditorState.doc.eq(newEditorState.doc)) return value
           // Rejected ranges refer to the old target. A fresh review
           // must never offer a rejected change again.
           if (value.rejectedRanges.length) return null
@@ -185,8 +201,9 @@ export function createDiffPlugin(config: DiffConfig) {
 
       // y-prosemirror has already applied this change to the shared
       // document. Dropping it here would leave the editor out of sync.
+      const origin: Transaction = tr.getMeta('milkdownTrailingOrigin') ?? tr
       return editorState.plugins.some(
-        (plugin) => tr.getMeta(plugin)?.isChangeOrigin === true
+        (plugin) => origin.getMeta(plugin)?.isChangeOrigin === true
       )
     },
   })

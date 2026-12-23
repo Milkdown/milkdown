@@ -195,6 +195,7 @@ function addCrossBoundaryDecorations({
     : change.toA
   const controlsPos = snapToBlockBoundary(doc, lastSegEnd)
   const controls = createControlsWidget({
+    newDoc,
     commands,
     isBlockLevel: true,
     change,
@@ -311,6 +312,7 @@ function buildDecorations(
     }
 
     const controls = createControlsWidget({
+      newDoc: diffState.newDoc,
       commands,
       isBlockLevel,
       change,
@@ -379,6 +381,7 @@ function createInsertedWidget(
 }
 
 interface ControlsWidgetOptions {
+  newDoc: Node
   commands: CommandManager
   isBlockLevel: boolean
   change: MergedChange
@@ -387,6 +390,7 @@ interface ControlsWidgetOptions {
 }
 
 function createControlsWidget({
+  newDoc,
   commands,
   isBlockLevel,
   change,
@@ -404,6 +408,7 @@ function createControlsWidget({
     // A range-based command covers both a custom block and a split
     // cross-boundary change.
     const range = {
+      newDoc,
       fromA: change.fromA,
       toA: change.toA,
       fromB: change.fromB,

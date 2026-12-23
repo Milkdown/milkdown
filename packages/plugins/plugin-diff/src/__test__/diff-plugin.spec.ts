@@ -1,10 +1,12 @@
 import { computeDocDiff } from '@milkdown/prose'
 import { Schema } from '@milkdown/prose/model'
 import { EditorState, Plugin } from '@milkdown/prose/state'
+import { EditorView } from '@milkdown/prose/view'
 import { describe, expect, it } from 'vitest'
 
 import type { DiffState } from '../types'
 
+import { isPendingRange } from '../__internal__/pending-range'
 import {
   createDiffPlugin,
   diffPluginKey,
@@ -314,6 +316,78 @@ describe('collaborative review', () => {
         .setMeta(sync, { isChangeOrigin: true })
     )
   }
+
+  it('blocks local history shortcuts only while reviewing', () => {
+    const state = review()
+    const view = new EditorView(null, { state })
+    const key = (key: string, shiftKey = false) => {
+      const mac = /Mac/.test(navigator.platform)
+      const event = new KeyboardEvent('keydown', {
+        key,
+        keyCode: key.toUpperCase().charCodeAt(0),
+        shiftKey,
+        ctrlKey: !mac,
+        metaKey: mac,
+      })
+      return view.someProp('handleKeyDown', (handle) => handle(view, event))
+    }
+    try {
+      expect(key('z')).toBe(true)
+      expect(key('y')).toBe(true)
+      expect(key('Z', true)).toBe(true)
+      expect(key('a')).toBeFalsy()
+      view.dispatch(state.tr.setMeta(diffPluginKey, { type: 'clear' }))
+      expect(key('z')).toBeFalsy()
+    } finally {
+      view.destroy()
+    }
+  })
+
+  it('keeps rejected changes on a sync with identical content', () => {
+    const state = review(doc(p(text('XfirstY')), p(text('second'))))
+    const rejected = state.apply(
+      state.tr.setMeta(diffPluginKey, { type: 'reject', fromB: 1, toB: 2 })
+    )
+    const before = diffPluginKey.getState(rejected)
+    expect(before?.rejectedRanges).toHaveLength(1)
+    expect(diffPluginKey.getState(receive(rejected, base))).toBe(before)
+  })
+
+  it('allows a trailing repair only when it follows synchronization', () => {
+    const state = review()
+    const incoming = doc(p(text('first')), p(text('remote')))
+    const origin = state.tr
+      .replaceWith(0, base.content.size, incoming.content)
+      .setMeta(sync, { isChangeOrigin: true })
+    const next = state.apply(origin)
+    const repair = () => next.tr.insert(next.doc.content.size, p())
+    expect(
+      next.apply(repair().setMeta('milkdownTrailingOrigin', next.tr))
+    ).toBe(next)
+    const fixed = next.apply(repair().setMeta('milkdownTrailingOrigin', origin))
+    expect(fixed.doc.childCount).toBe(3)
+    expect(
+      diffPluginKey
+        .getState(fixed)
+        ?.newDoc.eq(doc(p(text('new')), p(text('remote')), p()))
+    ).toBe(true)
+  })
+
+  it('rejects stale ranges but accepts the current merged block', () => {
+    const state = review()
+    const old = diffPluginKey.getState(state)!
+    const next = receive(
+      state,
+      doc(p(text('extra')), p(text('first')), p(text('second')))
+    )
+    const current = diffPluginKey.getState(next)!
+    expect(isPendingRange(next.doc, current, old.changes[0]!)).toBe(false)
+    const merged = { fromA: 7, toA: 14, fromB: 7, toB: 12 }
+    expect(isPendingRange(next.doc, current, merged)).toBe(true)
+    expect(
+      isPendingRange(next.doc, current, { ...merged, newDoc: old.newDoc })
+    ).toBe(false)
+  })
 
   it('keeps local edits locked but preserves a remote edit on accept', () => {
     const state = review()

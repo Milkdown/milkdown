@@ -38,7 +38,6 @@ export function rebaseTarget(
   target: Node,
   ignore: DiffConfig['ignoreAttrs']
 ) {
-  if (base.eq(incoming)) return target
   if (!base.sameMarkup(incoming) || !base.sameMarkup(target)) return null
 
   const size = base.content.size

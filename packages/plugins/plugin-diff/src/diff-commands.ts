@@ -6,6 +6,7 @@ import { $command } from '@milkdown/utils'
 
 import type { DiffAction, DiffRange, DiffState } from './types'
 
+import { isPendingRange } from './__internal__/pending-range'
 import { withMeta } from './__internal__/with-meta'
 import { diffPluginKey, getPendingChanges } from './diff-plugin'
 
@@ -155,7 +156,7 @@ export const acceptDiffRangeCmd = $command('AcceptDiffRange', () => {
     if (!range) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState) return false
+    if (!diffState || !isPendingRange(state.doc, diffState, range)) return false
 
     if (dispatch) {
       const newContent = diffState.newDoc.slice(range.fromB, range.toB)
@@ -183,7 +184,7 @@ export const rejectDiffRangeCmd = $command('RejectDiffRange', () => {
     if (!range) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState) return false
+    if (!diffState || !isPendingRange(state.doc, diffState, range)) return false
 
     if (dispatch) {
       const tr = state.tr.setMeta(diffPluginKey, {
