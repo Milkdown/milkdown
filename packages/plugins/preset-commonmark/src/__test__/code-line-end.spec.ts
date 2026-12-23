@@ -103,6 +103,25 @@ describe('the line ends of a code block', () => {
     expect(doc).toBe('doc(code_block)')
   })
 
+  it.each(['X\rY', 'X\r\nY'])(
+    'keep the cursor after an insert of %j in the middle',
+    async (text) => {
+      const result = await withEditor('```\nabcd\n```\n', (editor) => {
+        const view = viewOf(editor)
+        // Between `b` and `c`.
+        const tr = view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, 3)
+        )
+        view.dispatch(tr.insertText(text))
+        return {
+          text: view.state.doc.textContent,
+          cursor: view.state.selection.from,
+        }
+      })
+      expect(result).toEqual({ text: 'abX\nYcd', cursor: 6 })
+    }
+  )
+
   it('stay in a paragraph', async () => {
     const doc = await withEditor('x\n', (editor) => {
       const view = viewOf(editor)

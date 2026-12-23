@@ -4,42 +4,59 @@ import type { EditorState, Transaction } from '@milkdown/prose/state'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
-import { withMeta } from '../__internal__'
+import { changedRanges, withMeta } from '../__internal__'
 
 const lineEnd = /\r\n?/g
 
-// Replace each `\r\n` and `\r` in the code blocks of the range with `\n`.
+// Call `found` for each `\r\n` and `\r` in the code blocks of the range,
+// with its position and its text.
+function eachLineEnd(
+  doc: Node,
+  from: number,
+  to: number,
+  found: (pos: number, text: string) => void
+) {
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true
+    // By the name, so that a schema without a code block keeps this plugin.
+    if (node.type.name !== 'code_block') return false
+
+    node.forEach((child, offset) => {
+      if (!child.isText) return
+      for (const match of child.text!.matchAll(lineEnd))
+        found(pos + 1 + offset + match.index, match[0])
+    })
+    return false
+  })
+}
+
+const hasLineEnd = (doc: Node, from: number, to: number) => {
+  let found = false
+  eachLineEnd(doc, from, to, () => {
+    found = true
+  })
+  return found
+}
+
+// Replace each `\r\n` and `\r` in the code blocks of the ranges with `\n`.
 function normalize(
   state: EditorState,
   ranges: readonly (readonly [number, number])[]
 ): Transaction | undefined {
-  // The text nodes to change, by their position.
-  const texts = new Map<number, Node>()
-  ranges.forEach(([from, to]) => {
-    state.doc.nodesBetween(from, to, (node, pos) => {
-      if (!node.isTextblock) return true
-      // By the name, so that a schema without a code block keeps this plugin.
-      if (node.type.name !== 'code_block') return false
-
-      node.forEach((child, offset) => {
-        if (child.isText && child.text!.includes('\r'))
-          texts.set(pos + 1 + offset, child)
-      })
-      return false
-    })
-  })
-  if (!texts.size) return
+  const lineEnds = new Map<number, string>()
+  ranges.forEach(([from, to]) =>
+    eachLineEnd(state.doc, from, to, (pos, text) => lineEnds.set(pos, text))
+  )
+  if (!lineEnds.size) return
 
   const { tr } = state
-  // From the end, so that a replace does not move the next positions.
-  ;[...texts]
+  // From the end, so that a change does not move the next positions. Only
+  // the `\r` changes, so that the selection stays where it is in the text.
+  ;[...lineEnds]
     .sort(([a], [b]) => b - a)
     .forEach(([pos, text]) => {
-      tr.replaceWith(
-        pos,
-        pos + text.nodeSize,
-        state.schema.text(text.text!.replace(lineEnd, '\n'), text.marks)
-      )
+      if (text === '\r\n') tr.delete(pos, pos + 1)
+      else tr.insertText('\n', pos, pos + 1)
     })
   return tr
 }
@@ -62,24 +79,8 @@ export const codeLineEndPlugin = $prose(() => {
       if (tr) view.dispatch(tr.setMeta('addToHistory', false))
       return {}
     },
-    appendTransaction: (trs, _oldState, newState) => {
-      if (!trs.some((tr) => tr.docChanged)) return
-
-      // The ranges that the transactions changed, in newState.doc.
-      let ranges: [number, number][] = []
-      trs.forEach((tr) => {
-        tr.mapping.maps.forEach((map) => {
-          ranges = ranges.map(([from, to]) => [
-            map.map(from, -1),
-            map.map(to, 1),
-          ])
-          map.forEach((_oldFrom, _oldTo, from, to) => {
-            ranges.push([from, to])
-          })
-        })
-      })
-      return normalize(newState, ranges)
-    },
+    appendTransaction: (trs, _oldState, newState) =>
+      normalize(newState, changedRanges(trs, hasLineEnd)),
   })
 })
 
