@@ -146,6 +146,8 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
       {
         key: 'Backspace',
         run: () => {
+          if (!this.view.editable) return false
+
           const ranges = this.cm.state.selection.ranges
 
           if (ranges.length > 1) return false

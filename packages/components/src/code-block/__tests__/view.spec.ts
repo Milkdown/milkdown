@@ -443,3 +443,31 @@ describe('CodeMirrorBlock language', () => {
     })
   })
 })
+
+describe('CodeMirrorBlock readonly Backspace', () => {
+  it('does not unwrap a single-line code block when the editor is readonly', async () => {
+    const { view, dom } = await createEditor({})
+    setVisible(dom, true)
+    const content = dom.querySelector<HTMLElement>('.cm-content')!
+
+    view.setProps({ editable: () => false })
+    content.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Backspace',
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    expect(view.state.doc.child(0).type.name).toBe('code_block')
+
+    view.setProps({ editable: () => true })
+    content.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Backspace',
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    expect(view.state.doc.child(0).type.name).toBe('paragraph')
+  })
+})
