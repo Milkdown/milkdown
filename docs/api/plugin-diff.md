@@ -78,6 +78,12 @@ editor.action(callCommand(rejectDiffChunkCmd.key, 0))
 
 The diff automatically deactivates and unlocks the editor when all changes have been resolved.
 
+### Rejected Deletions
+
+A deletion has an empty range in the new doc. So the plugin tells a rejected deletion by its range of the current doc. `DiffState.rejectedRanges` keeps the range of the current doc of each reject, and the plugin maps it through each change of the doc. A deletion is rejected when its deleted range shares content with such a range. Thus a deletion of content that a reject kept stays rejected, also when a later diff puts it at another position of the new doc or splits it in two. `rejectDiffRangeCmd` rejects each deletion in its range of the current doc, also one at the edge of the range in the new doc. Two deletions that only touch do not share content, so a reject of one keeps the other pending. An empty range of the current doc, such as that of a rejected insert, keeps no content, so it rejects no deletion. A reject of the same range again adds nothing.
+
+Known limits: a deletion that overlaps a rejected range is rejected as a whole, also the part outside the range. A change with content in the new doc is rejected when its range of the new doc overlaps a rejected range. So when a later diff joins a pending deletion to a rejected change, the deletion is rejected with it.
+
 ## Plugin Configuration
 
 ```typescript

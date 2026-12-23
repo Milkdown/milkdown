@@ -2,8 +2,12 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import {
+  acceptAllDiffsCmd,
+  acceptDiffChunkCmd,
   clearDiffReviewCmd,
   diffPluginKey,
+  getPendingChanges,
+  rejectDiffChunkCmd,
   startDiffReviewCmd,
 } from '@milkdown/kit/plugin/diff'
 import {
@@ -705,6 +709,54 @@ describe('AI keybindings', () => {
 
       expect(dispatchKeyDown(view, 'Escape')).toBe(true)
       expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
+describe('AI diff review of a list', () => {
+  test('keeps a rejected deletion after other accepts and accept all', async () => {
+    const crepe = new Crepe({
+      defaultValue:
+        'Intro text\n\n- mike delta\n\n  papa lima\n\n- oscar kilo\n\n- bravo alpha\n',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider: async function* () {
+            yield 'unused'
+          },
+        },
+      },
+    })
+    await crepe.create()
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      const commands = crepe.editor.ctx.get(commandsCtx)
+      const pending = () => {
+        const state = diffPluginKey.getState(view.state)
+        return state ? getPendingChanges(state) : []
+      }
+      commands.call(
+        startDiffReviewCmd.key,
+        'Intro text changed\n\n- mike delta\n\n  papa lima\n'
+      )
+      // Reject the deletion of the last two items.
+      const deletion = pending().findIndex((c) => c.fromB === c.toB)
+      expect(deletion).toBeGreaterThanOrEqual(0)
+      expect(commands.call(rejectDiffChunkCmd.key, deletion)).toBe(true)
+      // Accept the other changes one by one, then accept all.
+      for (let step = 0; step < 5; step++) {
+        const index = pending().findIndex((c) => c.fromB < c.toB)
+        if (index < 0) break
+        commands.call(acceptDiffChunkCmd.key, index)
+      }
+      if (diffPluginKey.getState(view.state))
+        commands.call(acceptAllDiffsCmd.key)
+      const markdown = crepe.getMarkdown()
+      expect(markdown).toContain('Intro text changed')
+      expect(markdown).toContain('oscar kilo')
+      expect(markdown).toContain('bravo alpha')
     } finally {
       await crepe.destroy()
     }

@@ -1,6 +1,6 @@
 import type { ComputeDocDiffOptions } from '@milkdown/prose'
 import type { Node } from '@milkdown/prose/model'
-import type { Mappable } from '@milkdown/prose/transform'
+import type { Mapping } from '@milkdown/prose/transform'
 
 import { computeDocDiff } from '@milkdown/prose'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
@@ -32,43 +32,89 @@ function recomputeChanges(
   return { ...state, changes }
 }
 
-/// Check if a change overlaps with any rejected range, in the new document
-/// or in the current one. A change that only deletes content is empty in the
-/// new document, so only the current one can show the overlap.
+/// Check if a change is rejected. A rejected range keeps its range of
+/// newDoc, and its range of the current doc when the reject had one. The
+/// plugin maps the range of the current doc through each change of the
+/// doc.
+///
+/// - A change with content in newDoc is rejected when its range of
+///   newDoc overlaps the range of newDoc of a rejected range.
+/// - A deletion has an empty range in newDoc, so its deleted range of
+///   the current doc tells if it is rejected. It is rejected when this
+///   range shares content with the non-empty range of the current doc of
+///   a rejected range. So a deletion of content that a reject kept stays
+///   rejected, also when the next diff puts it at another position of
+///   newDoc or splits it in two. Two deletions that only touch share no
+///   content, so a reject of one keeps the other pending. An empty range
+///   of the current doc, such as that of a rejected insert, keeps no
+///   content, so it rejects no deletion.
+/// - Known limits: a deletion that overlaps a rejected range is rejected
+///   as a whole, also the part that is outside the range. And when the
+///   next diff joins a pending deletion to a rejected change with content
+///   in newDoc, the joined change overlaps the rejected range of newDoc,
+///   so the deletion is rejected with it.
+/// - A rejected range with no range of the current doc rejects a
+///   deletion only when the deletion is strictly inside it in newDoc, or
+///   when both are empty and at the same position.
 export function isChangeRejected(
-  change: RejectedRange,
-  rejectedRanges: readonly RejectedRange[]
+  change: { fromA?: number; toA?: number; fromB: number; toB: number },
+  rejectedRanges: ReadonlyArray<RejectedRange>
 ): boolean {
-  return rejectedRanges.some(
-    (r) =>
-      (change.fromB < r.toB && change.toB > r.fromB) ||
-      (change.fromA != null &&
-        change.toA != null &&
-        r.fromA != null &&
-        r.toA != null &&
-        Math.max(change.fromA, r.fromA) < Math.min(change.toA, r.toA))
-  )
-}
-
-/// Move the rejected ranges to their place after an accepted change.
-function mapRejectedRanges(
-  rejectedRanges: readonly RejectedRange[],
-  mapping: Mappable
-): RejectedRange[] {
-  return rejectedRanges.map((range) =>
-    range.fromA == null || range.toA == null
-      ? range
-      : {
-          ...range,
-          fromA: mapping.map(range.fromA, 1),
-          toA: mapping.map(range.toA, -1),
-        }
-  )
+  return rejectedRanges.some((r) => {
+    const hasA =
+      r.fromA != null &&
+      r.toA != null &&
+      change.fromA != null &&
+      change.toA != null
+    if (change.fromB < change.toB)
+      return change.fromB < r.toB && change.toB > r.fromB
+    if (!hasA) {
+      const pos = change.fromB
+      if (r.fromB < r.toB) return r.fromB < pos && pos < r.toB
+      return r.fromB === pos
+    }
+    return r.fromA! < r.toA! && change.fromA! < r.toA! && change.toA! > r.fromA!
+  })
 }
 
 /// Get only the pending (non-rejected) changes.
 export function getPendingChanges(state: DiffState) {
   return state.changes.filter((c) => !isChangeRejected(c, state.rejectedRanges))
+}
+
+/// Map the ranges of the current doc of the rejected ranges through a
+/// change of the doc.
+function mapRejectedRanges(
+  ranges: readonly RejectedRange[],
+  mapping: Mapping
+): RejectedRange[] {
+  return ranges.map((r) => {
+    if (r.fromA == null || r.toA == null) return r
+    const fromA = mapping.map(r.fromA, 1)
+    const toA = Math.max(fromA, mapping.map(r.toA, -1))
+    return { ...r, fromA, toA }
+  })
+}
+
+const sameRange = (a: RejectedRange, b: RejectedRange) =>
+  a.fromA === b.fromA &&
+  a.toA === b.toA &&
+  a.fromB === b.fromB &&
+  a.toB === b.toB
+
+/// Add the rejected range for a reject of `range`. The range keeps its
+/// range of the current doc when it has one, so a deletion in it, also
+/// one at its edge in newDoc, is rejected too. See `isChangeRejected`. A
+/// range that is already rejected is not added again.
+function reject(
+  state: DiffState,
+  range: { fromA?: number; toA?: number; fromB: number; toB: number }
+): DiffState {
+  const { fromA, toA, fromB, toB } = range
+  const rejected: RejectedRange =
+    fromA == null || toA == null ? { fromB, toB } : { fromA, toA, fromB, toB }
+  if (state.rejectedRanges.some((r) => sameRange(r, rejected))) return state
+  return { ...state, rejectedRanges: [...state.rejectedRanges, rejected] }
 }
 
 /// The ProseMirror plugin that manages diff state.
@@ -105,10 +151,10 @@ export const diffPlugin = $prose((ctx) => {
           state = recomputeChanges(newEditorState.doc, state, {
             ignoreAttrs: config.ignoreAttrs,
           })
-          state.rejectedRanges = mapRejectedRanges(
-            state.rejectedRanges,
-            tr.mapping
-          )
+          state = {
+            ...state,
+            rejectedRanges: mapRejectedRanges(state.rejectedRanges, tr.mapping),
+          }
         }
 
         if (!action) return state
@@ -125,25 +171,11 @@ export const diffPlugin = $prose((ctx) => {
             break
 
           case 'reject':
-            result = {
-              ...state,
-              rejectedRanges: [
-                ...state.rejectedRanges,
-                {
-                  fromA: action.fromA,
-                  toA: action.toA,
-                  fromB: action.fromB,
-                  toB: action.toB,
-                },
-              ],
-            }
+            result = reject(state, action)
             break
 
           case 'rejectRange':
-            result = {
-              ...state,
-              rejectedRanges: [...state.rejectedRanges, { ...action.range }],
-            }
+            result = reject(state, action.range)
             break
 
           case 'acceptAll':

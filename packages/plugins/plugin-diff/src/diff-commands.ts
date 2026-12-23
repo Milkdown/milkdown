@@ -127,8 +127,10 @@ export const rejectDiffChunkCmd = $command('RejectDiffChunk', () => {
     if (!change) return false
 
     if (dispatch) {
-      // Send the range directly instead of the index, because pending
-      // indices shift as changes are rejected.
+      // Send the ranges instead of the index, because pending indices
+      // shift as changes are rejected. A deletion has an empty range of
+      // newDoc, so its range of the current doc tells it from another
+      // deletion at the same place.
       const tr = state.tr.setMeta(diffPluginKey, {
         type: 'reject',
         fromA: change.fromA,
@@ -177,7 +179,8 @@ withMeta(acceptDiffRangeCmd, {
   group: 'Diff',
 })
 
-/// Reject a diff by explicit range.
+/// Reject a diff by explicit range. The plugin rejects each change that
+/// the range overlaps, and each deletion in the range.
 export const rejectDiffRangeCmd = $command('RejectDiffRange', () => {
   return (range?: DiffRange) => (state, dispatch) => {
     if (!range) return false
