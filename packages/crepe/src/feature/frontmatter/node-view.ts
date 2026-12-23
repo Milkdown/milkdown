@@ -1,3 +1,4 @@
+import type { FrontmatterIssue } from '@milkdown/kit/plugin/frontmatter'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorView, NodeView } from '@milkdown/kit/prose/view'
 
@@ -31,12 +32,19 @@ export type FrontmatterViewMode = 'properties' | 'source'
 /// written exactly.
 export type FrontmatterSourceReason = SourceReason | 'write'
 
+/// The kinds of the parts of a text that the editor cannot keep. See
+/// `FrontmatterIssue`.
+export type FrontmatterIssueKind = FrontmatterIssue['kind']
+
 /// The texts of the view of a frontmatter.
 export interface FrontmatterViewTexts extends PropertiesTexts {
   /// The name of the button that shows the source.
   source: string
   /// The message for each reason to show the source.
   reasons: Record<FrontmatterSourceReason, string>
+  /// The warning for each kind of part of the text that the editor
+  /// cannot keep.
+  issues: Record<FrontmatterIssueKind, string>
 }
 
 /// The options of `FrontmatterView`.
@@ -47,6 +55,9 @@ export interface FrontmatterViewOptions {
   /// Make the source view in CodeMirror. Without it, the source is the
   /// text of the node in the document.
   createCodeView: ((view: FrontmatterView) => FrontmatterCodeView) | null
+  /// The parts of a text of a format that the editor cannot keep, in the
+  /// order of the text. See `findFrontmatterIssues`.
+  findIssues: (format: string, text: string) => FrontmatterIssue[]
   /// Write a new text of the frontmatter as one change. It gives `false`
   /// when the text is not written.
   setText: (text: string) => boolean
@@ -69,6 +80,9 @@ export interface FrontmatterViewOptions {
 // The format that the label does not show, and the one format that the
 // table reads.
 const YAML = 'yaml'
+
+// The order of the warnings in the header.
+const ISSUE_ORDER: readonly FrontmatterIssueKind[] = ['fence', 'cr', 'nul']
 
 // The types that a property with no value can keep as a hint.
 const HINTED = new Set<PropertyType>(['number', 'date', 'datetime'])
@@ -109,6 +123,14 @@ function element<K extends keyof HTMLElementTagNameMap>(
 /// table can show the YAML again and the source does not have the focus.
 /// A format that is not YAML has only the source, and no toggle.
 ///
+/// When the text has a part that the editor cannot keep, such as a line
+/// that ends the frontmatter early, the header shows a warning, and the
+/// source marks the line. The table cannot write such a text, so the
+/// view shows the source, as for a reason. The warning takes the place
+/// of the reason. The warning changes no text and adds no step to the
+/// history. Like a reason, it can move the focus from the table to the
+/// source, and so the selection: see `#fallBack`.
+///
 /// What the view shows is not in the document. It is for this view, and
 /// for a view that is made again for the same node.
 export class FrontmatterView implements NodeView {
@@ -121,6 +143,7 @@ export class FrontmatterView implements NodeView {
   readonly #options: FrontmatterViewOptions
   readonly #formatDOM: HTMLElement
   readonly #reasonDOM: HTMLElement
+  readonly #warningDOM: HTMLElement
   readonly #toggle: HTMLButtonElement
   readonly #propertiesHost: HTMLElement
   readonly #sourceHost: HTMLElement
@@ -134,6 +157,8 @@ export class FrontmatterView implements NodeView {
   // The view that shows now.
   #mode: FrontmatterViewMode = 'source'
   #reason: FrontmatterSourceReason | null = null
+  // The kinds of the parts of the text that the editor cannot keep.
+  #issues: FrontmatterIssueKind[] = []
   #readable = false
   #editable: boolean
   // The edits that the fields write while the view goes. They are
@@ -168,6 +193,12 @@ export class FrontmatterView implements NodeView {
     this.#formatDOM.setAttribute('aria-hidden', 'true')
     this.#reasonDOM = element('span', 'frontmatter-reason')
     this.#reasonDOM.setAttribute('role', 'status')
+    // The warning describes the text box of CodeMirror. The text that the
+    // editor manages is in the text box of the editor, so the status only
+    // says it.
+    this.#warningDOM = element('span', 'frontmatter-warning')
+    this.#warningDOM.id = `milkdown-frontmatter-warning-${Math.random().toString(36).slice(2, 9)}`
+    this.#warningDOM.setAttribute('role', 'status')
     this.#toggle = element('button', 'frontmatter-toggle')
     this.#toggle.type = 'button'
     this.#toggle.setAttribute('aria-label', texts.source)
@@ -175,7 +206,13 @@ export class FrontmatterView implements NodeView {
     this.#toggle.innerHTML = codeIcon.trim()
     this.#toggle.addEventListener('click', this.#onToggle)
     header.addEventListener('keydown', this.#onHeaderKey)
-    header.append(label, this.#formatDOM, this.#reasonDOM, this.#toggle)
+    header.append(
+      label,
+      this.#formatDOM,
+      this.#reasonDOM,
+      this.#warningDOM,
+      this.#toggle
+    )
 
     this.#propertiesHost = element('div', 'frontmatter-properties')
     this.#propertiesHost.contentEditable = 'false'
@@ -210,6 +247,12 @@ export class FrontmatterView implements NodeView {
     return this.#mode
   }
 
+  /// The id of the warning in the header. It describes the text box of
+  /// CodeMirror.
+  get warningId() {
+    return this.#warningDOM.id
+  }
+
   /// Whether the editor manages the text of the source, in a `pre`.
   get managesText() {
     return !!this.contentDOM && this.#mode === 'source'
@@ -242,7 +285,16 @@ export class FrontmatterView implements NodeView {
   #read() {
     const text = this.#node.textContent
     this.#editable = this.view.editable
+    const kinds = new Set(
+      this.#options.findIssues(this.#format, text).map((issue) => issue.kind)
+    )
+    this.#issues = ISSUE_ORDER.filter((kind) => kinds.has(kind))
     if (this.#format !== YAML) {
+      this.#readable = false
+      this.#reason = null
+    } else if (this.#issues.length > 0) {
+      // The table cannot write a text that the editor cannot keep: the
+      // command does not take it. The warning tells why the source shows.
       this.#readable = false
       this.#reason = null
     } else {
@@ -306,6 +358,9 @@ export class FrontmatterView implements NodeView {
       return
     }
     // The editor can update this view now: dispatch after the update.
+    // This also runs when a warning or a reason comes from elsewhere, such
+    // as an undo in the table or a collaborator. It moves only the
+    // selection: the text and the history do not change.
     void Promise.resolve().then(() => {
       const pos = this.getPos()
       if (pos == null || this.#mode !== 'source' || this.view.isDestroyed)
@@ -334,10 +389,18 @@ export class FrontmatterView implements NodeView {
 
     this.#toggle.hidden = format !== YAML
     this.#toggle.setAttribute('aria-pressed', String(mode === 'source'))
-    // The table cannot show the text: the reason tells why.
+    // The table cannot show the text: the reason or the warning tells
+    // why.
     this.#toggle.disabled = mode === 'source' && !this.#readable
+    const warning = this.#issues.map((kind) => texts.issues[kind]).join(' ')
+    if (this.#warningDOM.textContent !== warning)
+      this.#warningDOM.textContent = warning
+    // The warning takes the place of the reason. A line that ends the
+    // frontmatter also makes a YAML of more than one document.
     const reason =
-      mode === 'source' && this.#reason ? texts.reasons[this.#reason] : ''
+      mode === 'source' && this.#reason && !warning
+        ? texts.reasons[this.#reason]
+        : ''
     if (this.#reasonDOM.textContent !== reason)
       this.#reasonDOM.textContent = reason
 

@@ -8,6 +8,8 @@ import { TextSelection } from '@milkdown/prose/state'
 import { $prose, getMarkdown } from '@milkdown/utils'
 import { vi } from 'vitest'
 
+import type { FrontmatterOptions } from '..'
+
 import { frontmatter } from '..'
 
 type EditorPlugins = Parameters<Editor['use']>[0]
@@ -145,3 +147,64 @@ export function drop(
 /// The text of the pattern of an input rule.
 export const patternOf = (rule: InputRule) =>
   (rule as unknown as { match: RegExp }).match.source
+
+const custom = { type: 'custom', fence: { open: '<<<', close: '>>>' } }
+
+/// The fences of the formats of `ROUND_TRIP_CASES`.
+export const ROUND_TRIP_FENCES: Record<string, [string, string]> = {
+  yaml: ['---', '---'],
+  toml: ['+++', '+++'],
+  custom: ['<<<', '>>>'],
+}
+
+/// Texts of a frontmatter, and whether each one comes back the same after
+/// the document is written and read again: a name, the options, the
+/// format, the text, and the answer.
+export const ROUND_TRIP_CASES: Array<
+  [string, FrontmatterOptions, string, string, boolean]
+> = [
+  ['a plain text', ['yaml'], 'yaml', 'a: 1\nb: 2', true],
+  ['a closing fence', ['yaml'], 'yaml', 'a: 1\n---\nb: 2', false],
+  ['only a closing fence', ['yaml'], 'yaml', '---', false],
+  ['a fence at the start', ['yaml'], 'yaml', '---\na: 1', false],
+  ['a fence at the end', ['yaml'], 'yaml', 'a: 1\n---', false],
+  ['a fence with spaces', ['yaml'], 'yaml', 'a\n---   ', false],
+  ['a fence with a tab', ['yaml'], 'yaml', 'a\n---\t', false],
+  ['a fence after CR', ['yaml'], 'yaml', 'a\r---\rb', false],
+  ['a fence after CRLF', ['yaml'], 'yaml', 'a\r\n---\r\nb', false],
+  ['four dashes', ['yaml'], 'yaml', 'a\n----\nb', true],
+  ['an indented fence', ['yaml'], 'yaml', 'a\n ---\nb', true],
+  ['a tab before a fence', ['yaml'], 'yaml', 'a\n\t---\nb', true],
+  ['a fence with text after', ['yaml'], 'yaml', 'a\n--- b\nc', true],
+  ['the TOML fence in YAML', ['yaml', 'toml'], 'yaml', 'a\n+++\nb', true],
+  ['the YAML fence in TOML', ['yaml', 'toml'], 'toml', 'a\n---\nb', true],
+  ['the TOML fence in TOML', ['yaml', 'toml'], 'toml', 'a\n+++   ', false],
+  ['blank lines', ['yaml'], 'yaml', '\n\na\n\n', true],
+  ['a CR at the start', ['yaml'], 'yaml', '\ra', true],
+  ['a CRLF at the end', ['yaml'], 'yaml', 'a\r\n', true],
+  ['a CR at the end', ['yaml'], 'yaml', 'a\r', false],
+  ['only a CR', ['yaml'], 'yaml', '\r', false],
+  ['a U+0000', ['yaml'], 'yaml', 'a\u0000b', false],
+  [
+    'the closing fence of a custom matter',
+    [custom],
+    'custom',
+    'a\n>>>  \nb',
+    false,
+  ],
+  [
+    'the opening fence of a custom matter',
+    [custom],
+    'custom',
+    'a\n<<<\nb',
+    true,
+  ],
+  [
+    'the YAML fence in a custom matter',
+    ['yaml', custom],
+    'custom',
+    'a\n---\nb',
+    true,
+  ],
+  ['the custom fence in YAML', ['yaml', custom], 'yaml', 'a\n>>>\nb', true],
+]

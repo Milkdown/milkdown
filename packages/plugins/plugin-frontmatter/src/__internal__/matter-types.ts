@@ -3,6 +3,8 @@ import type { Options } from 'remark-frontmatter'
 
 import { toMatters } from 'micromark-extension-frontmatter'
 
+import type { FrontmatterIssue } from '../issues'
+
 /// The mdast types of the matters that `options` give, such as `yaml`
 /// and `toml`. `remark-frontmatter` reads its options with the same
 /// function.
@@ -29,7 +31,6 @@ export function openingFenceOf(matter: Matter): string {
   return fenceOf(matter, 'open')
 }
 
-const LINE_ENDING = /\r\n|\r|\n/
 const SPACES = /^[ \t]*$/
 // The parser cannot match these characters in a fence. It changes a
 // tab and a U+0000 to other codes, and a line ending ends the line.
@@ -75,36 +76,63 @@ function fencesOf(matters: Matter[], type: string) {
   return { open, close }
 }
 
-/// Whether the serializer and the parser give back a frontmatter of the
-/// matter with the type `type` and the text `value`.
+/// The issues of `value` for the matter with the type `type`, in the
+/// order of the text. `null` means that the options do not give back
+/// the type: no matter has the type, the parser cannot read a fence of
+/// the matter, or a matter before it in the options has the same opening
+/// fence with another type or another closing fence. The serializer then
+/// cannot write the value as a frontmatter that the parser reads again.
+/// When two matters have the type, the serializer writes the last of
+/// them.
 ///
 /// The serializer writes the opening fence, a line ending, `value`, a
 /// line ending, and the closing fence. For an empty `value` it writes
 /// the opening fence, one line ending, and the closing fence. It does
-/// not escape the text. So the text does not come back in these cases:
-///
-/// - The options do not give back the type. No matter has the type, the
-///   parser cannot read a fence of the matter, or a matter before it in
-///   the options has the same opening fence with another type or another
-///   closing fence. When two matters have the type, the serializer writes
-///   the last of them.
-/// - A line of `value` is the closing fence, with only spaces or tabs
-///   after it. The parser closes the frontmatter at that line.
-/// - `value` ends with a CR. The CR and the line ending after it are one
-///   CRLF, and the parser removes the last line ending.
-/// - `value` has a U+0000. The parser changes it to U+FFFD.
-///
-/// The check follows `micromark-extension-frontmatter` and
-/// `mdast-util-frontmatter`.
+/// not escape the text. The check follows
+/// `micromark-extension-frontmatter` and `mdast-util-frontmatter`.
+export function issuesOf(
+  matters: Matter[],
+  type: string,
+  value: string
+): FrontmatterIssue[] | null {
+  const fences = fencesOf(matters, type)
+  if (!fences) return null
+
+  const issues: FrontmatterIssue[] = []
+  const { close } = fences
+  // An empty text has no line.
+  if (value) {
+    let start = 0
+    let line = 0
+    const check = (end: number) => {
+      if (isFence(value.slice(start, end), close))
+        issues.push({ kind: 'fence', line, from: start, to: end })
+    }
+    for (let i = 0; i < value.length; i++) {
+      const code = value[i]
+      if (code !== '\n' && code !== '\r') continue
+      check(i)
+      // A CRLF is one line ending.
+      if (code === '\r' && value[i + 1] === '\n') i++
+      start = i + 1
+      line++
+    }
+    check(value.length)
+  }
+  for (let i = value.indexOf('\0'); i >= 0; i = value.indexOf('\0', i + 1))
+    issues.push({ kind: 'nul', from: i, to: i + 1 })
+  if (value.endsWith('\r'))
+    issues.push({ kind: 'cr', from: value.length - 1, to: value.length })
+  return issues.sort((a, b) => a.from - b.from)
+}
+
+/// Whether the serializer and the parser give back a frontmatter of the
+/// matter with the type `type` and the text `value`: the options give
+/// back the type, and `issuesOf` finds no issue.
 export function roundTrips(
   matters: Matter[],
   type: string,
   value: string
 ): boolean {
-  const fences = fencesOf(matters, type)
-  if (!fences) return false
-  if (value.endsWith('\r') || value.includes('\0')) return false
-
-  const lines = value ? value.split(LINE_ENDING) : []
-  return !lines.some((line) => isFence(line, fences.close))
+  return issuesOf(matters, type, value)?.length === 0
 }

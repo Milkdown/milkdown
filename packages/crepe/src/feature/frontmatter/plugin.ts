@@ -1,5 +1,7 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx'
 import type { Node } from '@milkdown/kit/prose/model'
+import type { EditorState } from '@milkdown/kit/prose/state'
+import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { LanguageDescription, type LanguageSupport } from '@codemirror/language'
 import {
@@ -8,11 +10,14 @@ import {
 } from '@milkdown/kit/component/code-block'
 import { commandsCtx } from '@milkdown/kit/core'
 import {
+  findFrontmatterIssues,
   frontmatterSchema,
+  remarkFrontmatterPlugin,
   setFrontmatterCommand,
 } from '@milkdown/kit/plugin/frontmatter'
 import { closeHistory } from '@milkdown/kit/prose/history'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
+import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
 
 import type { FrontmatterViewMode, FrontmatterViewTexts } from './node-view'
@@ -24,7 +29,17 @@ import { CrepeFeature } from '../index'
 import { FrontmatterCodeView } from './code-view'
 import { FrontmatterView } from './node-view'
 
-const key = new PluginKey('CREPE_FRONTMATTER_VIEW')
+const key = new PluginKey<FenceMarks>('CREPE_FRONTMATTER_VIEW')
+
+// The marks of the lines that end the frontmatter, in the text that the
+// editor manages. `stale` marks were only moved by a change in a
+// composition, and do not show the text.
+interface FenceMarks {
+  set: DecorationSet
+  stale: boolean
+}
+
+const fenceMark = { class: 'frontmatter-fence-line' }
 
 /// What `frontmatterView` reads for each view that it makes.
 export interface FrontmatterViewConfig {
@@ -41,6 +56,14 @@ export interface FrontmatterViewConfig {
 /// name is the format, such as `yaml` or `toml`. When there is none, the
 /// text has no highlighting. Without the CodeMirror feature, the source
 /// is the text of the node.
+///
+/// A line that ends the frontmatter early, such as a `---` line in YAML,
+/// is marked in the source, and the header shows a warning. So does a
+/// text that ends with a lone CR or has a U+0000. The check is the one of
+/// `setFrontmatterCommand`: see `findFrontmatterIssues`. The warning
+/// changes no text and adds no step to the history. When it makes the
+/// table go while the table has the focus, the focus goes to the source,
+/// as for a reason, and that can move the selection.
 ///
 /// `getConfig` gives the texts and the first view, with the ctx of the
 /// editor to read the locale from. It is called for each view, so a view
@@ -78,6 +101,27 @@ export function frontmatterView(
     }
 
     const type = frontmatterSchema.type(ctx)
+    // The editor reads the options once, when it is created.
+    const matterOptions = ctx.get(remarkFrontmatterPlugin.options.key)
+    const findIssues = (format: string, text: string) =>
+      findFrontmatterIssues(matterOptions, format, text) ?? []
+    const fenceOffsets = (format: string, text: string) =>
+      findIssues(format, text).flatMap((issue) =>
+        issue.kind === 'fence' ? [issue.from] : []
+      )
+
+    // The marks of the text that the editor manages, without CodeMirror.
+    const fenceMarks = (state: EditorState): DecorationSet => {
+      const node = state.doc.firstChild
+      if (node?.type !== type) return DecorationSet.empty
+      const issues = findIssues(String(node.attrs.format), node.textContent)
+      const marks = issues.flatMap((issue) =>
+        issue.kind === 'fence'
+          ? [Decoration.inline(1 + issue.from, 1 + issue.to, fenceMark)]
+          : []
+      )
+      return DecorationSet.create(state.doc, marks)
+    }
     // The views of this editor, and what each node showed last.
     const views = new Set<FrontmatterView>()
     const memory = new WeakMap<Node, FrontmatterViewMode>()
@@ -87,22 +131,65 @@ export function frontmatterView(
       return null
     }
 
-    return new Plugin({
+    // The editor of the plugin, to know whether a composition is going on.
+    let editorView: EditorView | null = null
+    // The marks that the last read of stale marks gave, for its document.
+    let fresh: { doc: Node; set: DecorationSet } | null = null
+    const marksOf = (state: EditorState) => {
+      const marks = key.getState(state)
+      if (!marks?.stale || editorView?.composing !== false) return marks?.set
+      // The composition is done: read the marks from the document. This
+      // changes no state, and dispatches nothing.
+      if (fresh?.doc !== state.doc)
+        fresh = { doc: state.doc, set: fenceMarks(state) }
+      return fresh.set
+    }
+
+    return new Plugin<FenceMarks>({
       key,
-      view: () => ({
-        update: (view, prevState) => {
-          for (const frontmatter of views) frontmatter.sync()
-          // A caret that comes into the text of the frontmatter while the
-          // table shows goes to the table.
-          const { selection, doc } = view.state
-          if (selection.eq(prevState.selection) || !view.hasFocus()) return
-          const first = doc.firstChild
-          if (first?.type !== type) return
-          if (selection.from < 1 || selection.to > first.nodeSize - 1) return
-          current()?.enter()
-        },
-      }),
+      // CodeMirror marks its own lines.
+      state: configSlice
+        ? undefined
+        : {
+            init: (_, state) => ({ set: fenceMarks(state), stale: false }),
+            apply: (tr, prev, _old, state) => {
+              // A change in a composition only moves the marks, so that
+              // the text of the input method stays as it is. The marks
+              // are read again when the composition is done: see
+              // `marksOf`, and the next change.
+              if (tr.getMeta('composition') != null)
+                return tr.docChanged
+                  ? { set: prev.set.map(tr.mapping, tr.doc), stale: true }
+                  : prev
+              if (!tr.docChanged && !prev.stale) return prev
+              // Only the first child can be a frontmatter.
+              if (!prev.stale && tr.before.firstChild === state.doc.firstChild)
+                return prev
+              return { set: fenceMarks(state), stale: false }
+            },
+          },
+      view: (view) => {
+        editorView = view
+        return {
+          destroy: () => {
+            editorView = null
+            fresh = null
+          },
+          update: (view, prevState) => {
+            for (const frontmatter of views) frontmatter.sync()
+            // A caret that comes into the text of the frontmatter while the
+            // table shows goes to the table.
+            const { selection, doc } = view.state
+            if (selection.eq(prevState.selection) || !view.hasFocus()) return
+            const first = doc.firstChild
+            if (first?.type !== type) return
+            if (selection.from < 1 || selection.to > first.nodeSize - 1) return
+            current()?.enter()
+          },
+        }
+      },
       props: {
+        decorations: marksOf,
         nodeViews: {
           [type.name]: (node, view, getPos) => {
             const { texts, defaultView } = getConfig(ctx)
@@ -111,6 +198,7 @@ export function frontmatterView(
               defaultView,
               memory,
               hints,
+              findIssues,
               onDestroy: (frontmatter) => views.delete(frontmatter),
               createCodeView: configSlice
                 ? (owner) =>
@@ -122,6 +210,8 @@ export function frontmatterView(
                         ),
                       loadLanguage,
                       label: texts.label,
+                      fenceOffsets,
+                      describedBy: owner.warningId,
                     })
                 : null,
               closed: () => !ctx.isInjected(commandsCtx),

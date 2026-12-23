@@ -47,6 +47,38 @@
         overflow-wrap: anywhere;
       }
 
+      /* A part of the text that the editor cannot keep. */
+      .frontmatter-warning {
+        flex: 1;
+        min-width: 0;
+        color: var(--crepe-color-error);
+        overflow-wrap: anywhere;
+      }
+
+      /* An empty message takes no room. It stays in the tree of
+         accessibility, so that a screen reader says its next text. */
+      .frontmatter-reason:empty,
+      .frontmatter-warning:empty {
+        flex: none;
+      }
+
+      /* A line that ends the frontmatter, in CodeMirror and in the text
+         of the node. */
+      .frontmatter-fence-line {
+        background: color-mix(
+          in srgb,
+          var(--crepe-color-error) 12%,
+          transparent
+        );
+        text-decoration: underline wavy var(--crepe-color-error);
+        text-decoration-skip-ink: none;
+        text-underline-offset: 3px;
+      }
+
+      .cm-gutterElement.frontmatter-fence-gutter {
+        color: var(--crepe-color-error);
+      }
+
       .frontmatter-toggle {
         display: inline-flex;
         align-items: center;

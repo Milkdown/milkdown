@@ -7,6 +7,7 @@ import {
 
 import type { DefineFeature } from '../shared'
 import type {
+  FrontmatterIssueKind,
   FrontmatterSourceReason,
   FrontmatterViewMode,
   FrontmatterViewTexts,
@@ -24,6 +25,7 @@ export {
 } from './code-view'
 export {
   FrontmatterView,
+  type FrontmatterIssueKind,
   type FrontmatterSourceReason,
   type FrontmatterViewMode,
   type FrontmatterViewOptions,
@@ -72,6 +74,8 @@ const REASONS: readonly FrontmatterSourceReason[] = [
   'write',
 ]
 
+const ISSUES: FrontmatterIssueKind[] = ['fence', 'cr', 'nul']
+
 function textsOf(ctx: Ctx, label?: string): FrontmatterViewTexts {
   const locale = useCrepeLocale(ctx)
   return {
@@ -112,6 +116,9 @@ function textsOf(ctx: Ctx, label?: string): FrontmatterViewTexts {
     reasons: Object.fromEntries(
       REASONS.map((reason) => [reason, locale[`frontmatter.reason.${reason}`]])
     ) as Record<FrontmatterSourceReason, string>,
+    issues: Object.fromEntries(
+      ISSUES.map((kind) => [kind, locale[`frontmatter.issue.${kind}`]])
+    ) as Record<FrontmatterIssueKind, string>,
   }
 }
 

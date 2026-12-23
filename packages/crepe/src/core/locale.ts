@@ -229,6 +229,14 @@ export const defaultLocale = Object.freeze({
   'frontmatter.reason.tag': 'The YAML has a tag.',
   'frontmatter.reason.value': 'A value cannot show in the table.',
   'frontmatter.reason.write': 'A change could not be written exactly.',
+  // A part of the source that the editor cannot keep when it writes the
+  // document. The source marks a line that ends the frontmatter.
+  'frontmatter.issue.fence':
+    'A marked line ends the frontmatter. The text after it becomes part of the document.',
+  'frontmatter.issue.cr':
+    'The text ends with a lone carriage return. It is lost when the document is written.',
+  'frontmatter.issue.nul':
+    'The text has a U+0000 character. It changes to U+FFFD when the document is written.',
 })
 
 /// The texts of Crepe, by key. See `defaultLocale` for the keys.
