@@ -2,7 +2,7 @@ import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { ReplaceStep } from '@milkdown/prose/transform'
 import { $ctx, $prose } from '@milkdown/utils'
 
-import { withMeta } from '../__internal__'
+import { isOneLineHeading, withMeta } from '../__internal__'
 
 /// This slice holds the nodes that ignore a hardbreak inside them.
 export const hardbreakFilterNodes = $ctx(
@@ -16,7 +16,9 @@ withMeta(hardbreakFilterNodes, {
 })
 
 /// This plugin filters the hardbreak node. It ignores a hardbreak that
-/// lands inside a node listed in `hardbreakFilterNodes`.
+/// lands inside a node listed in `hardbreakFilterNodes`, or inside a heading
+/// of level 3 to 6. The markdown of such a heading is one line, so it cannot
+/// keep the break. See `headingBreakPlugin`.
 export const hardbreakFilterPlugin = $prose((ctx) => {
   const notIn = ctx.get(hardbreakFilterNodes.key)
   return new Plugin({
@@ -29,7 +31,9 @@ export const hardbreakFilterPlugin = $prose((ctx) => {
         let curDepth = $from.depth
         let canApply = true
         while (curDepth > 0) {
-          if (notIn.includes($from.node(curDepth).type.name)) canApply = false
+          const node = $from.node(curDepth)
+          if (notIn.includes(node.type.name) || isOneLineHeading(node))
+            canApply = false
 
           curDepth--
         }
