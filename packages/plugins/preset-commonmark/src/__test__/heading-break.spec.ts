@@ -74,6 +74,28 @@ describe('the breaks of a heading', () => {
     expect(result.markdown).toBe('### a b\n')
   })
 
+  it('become spaces when only the level attribute changes', async () => {
+    const result = await withEditor('a\\\nb\n===\n', (editor) => {
+      const view = viewOf(editor)
+      view.dispatch(view.state.tr.setNodeAttribute(0, 'level', 3))
+      return stateOf(editor)
+    })
+    expect(result.doc).toBe('doc(heading("a b"))')
+    expect(result.markdown).toBe('### a b\n')
+  })
+
+  it('become spaces when a code block becomes the heading', async () => {
+    const result = await toHeading('```\na\nb\n```\n', 3)
+    expect(result.doc).toBe('doc(heading("a b"))')
+    expect(result.reopened).toBe(result.doc)
+  })
+
+  it('keep a link across a soft break as one link', async () => {
+    const result = await toHeading('[a\nb](https://example.com)\n', 3)
+    expect(result.markdown).toBe('### [a b](https://example.com)\n')
+    expect(result.reopened).toBe(result.doc)
+  })
+
   it('become spaces in a heading from HTML', async () => {
     const doc = await withEditor('x\n', (editor) => {
       const view = viewOf(editor)
