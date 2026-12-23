@@ -14,7 +14,9 @@
     { "path": "../../prose" },
     { "path": "../../transformer" },
     { "path": "../../utils" },
+    { "path": "../plugin-clipboard" },
     { "path": "../plugin-mdx" },
-    { "path": "../plugin-trailing" }
+    { "path": "../plugin-trailing" },
+    { "path": "../preset-gfm" }
   ]
 }

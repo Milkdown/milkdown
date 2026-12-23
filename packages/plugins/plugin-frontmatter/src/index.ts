@@ -1,17 +1,27 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
+import { frontmatterBoundaryPlugin } from './boundary'
 import {
   insertFrontmatterCommand,
   removeFrontmatterCommand,
   setFrontmatterCommand,
 } from './command'
+import { frontmatterInputRule } from './input-rule'
+import { frontmatterKeymap } from './keymap'
+import { frontmatterPastePlugin } from './paste'
 import { remarkFrontmatterFirstPlugin, remarkFrontmatterPlugin } from './remark'
 import { frontmatterDoc, frontmatterSchema } from './schema'
+import { frontmatterSelectionPlugin } from './selection'
 
+export * from './boundary'
 export * from './command'
+export * from './input-rule'
+export * from './keymap'
 export * from './macro'
+export * from './paste'
 export * from './remark'
 export * from './schema'
+export * from './selection'
 
 /// All plugins exported by this package. Use it after the commonmark
 /// preset, because it changes the doc node of the preset:
@@ -29,4 +39,9 @@ export const frontmatter: MilkdownPlugin[] = [
   setFrontmatterCommand,
   removeFrontmatterCommand,
   insertFrontmatterCommand,
+  frontmatterInputRule,
+  frontmatterKeymap,
+  frontmatterPastePlugin,
+  frontmatterBoundaryPlugin,
+  frontmatterSelectionPlugin,
 ].flat()
