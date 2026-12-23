@@ -1,31 +1,39 @@
 import type { Node } from '@milkdown/prose/model'
-import type { Transaction } from '@milkdown/prose/state'
 
+import { isHistoryTransaction } from '@milkdown/prose/history'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
-import { AttrStep } from '@milkdown/prose/transform'
 import { $prose } from '@milkdown/utils'
 
-import { isOneLineHeading, withMeta } from '../__internal__'
+import { changedRanges, isOneLineHeading, withMeta } from '../__internal__'
 
-// One range, in the last document, that holds each change of the
-// transactions. One range keeps this linear in the number of steps.
-function changedRange(trs: readonly Transaction[]): [number, number] | null {
-  let range: [number, number] | null = null
-  const add = (from: number, to: number) => {
-    range = range
-      ? [Math.min(range[0], from), Math.max(range[1], to)]
-      : [from, to]
-  }
-  trs.forEach((tr) => {
-    tr.steps.forEach((step, index) => {
-      const map = tr.mapping.maps[index]!
-      if (range) range = [map.map(range[0], -1), map.map(range[1], 1)]
-      map.forEach((_oldFrom, _oldTo, from, to) => add(from, to))
-      // An attribute step, such as a new level, has an empty map.
-      if (step instanceof AttrStep) add(step.pos, step.pos + 1)
+// Call `found` for each break in a heading of level 3 to 6 in the range.
+function eachBreak(
+  doc: Node,
+  from: number,
+  to: number,
+  found: (pos: number, node: Node) => void
+) {
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true
+    if (!isOneLineHeading(node)) return false
+
+    // All the descendants, because an inline node such as an MDX element
+    // can hold a break.
+    node.descendants((child, offset) => {
+      // By the name, so that an editor without the hardbreak node keeps
+      // this plugin.
+      if (child.type.name === 'hardbreak') found(pos + 1 + offset, child)
     })
+    return false
   })
-  return range
+}
+
+const hasBreak = (doc: Node, from: number, to: number) => {
+  let found = false
+  eachBreak(doc, from, to, () => {
+    found = true
+  })
+  return found
 }
 
 /// This plugin replaces each break in a heading of level 3 to 6 with a space.
@@ -34,37 +42,36 @@ function changedRange(trs: readonly Transaction[]): [number, number] | null {
 /// heading when a block with lines becomes the heading, or when the level of
 /// a heading with a break changes.
 ///
+/// The plugin changes only the headings that a change touches. It does not
+/// act on an undo, a redo, or a change with `addToHistory` set to `false`.
 /// The space keeps the marks of the break. Thus a link across a soft break
 /// stays one link.
 export const headingBreakPlugin = $prose(() => {
   return new Plugin({
     key: new PluginKey('MILKDOWN_HEADING_BREAK'),
     appendTransaction: (trs, _oldState, newState) => {
-      const range = changedRange(trs)
-      if (!range) return
+      // An undo or a redo gives back an earlier document. A change without
+      // history, such as the new id of `syncHeadingIdPlugin` after an undo,
+      // is not a change of the user.
+      if (
+        trs.some(
+          (tr) =>
+            isHistoryTransaction(tr) || tr.getMeta('addToHistory') === false
+        )
+      )
+        return
 
-      const breaks: { pos: number; node: Node }[] = []
-      newState.doc.nodesBetween(range[0], range[1], (node, pos) => {
-        if (!node.isTextblock) return true
-        if (!isOneLineHeading(node)) return false
-
-        // All the descendants, because an inline node such as an MDX
-        // element can hold a break.
-        node.descendants((child, offset) => {
-          // By the name, so that an editor without the hardbreak node keeps
-          // this plugin.
-          if (child.type.name === 'hardbreak')
-            breaks.push({ pos: pos + 1 + offset, node: child })
-        })
-        return false
-      })
-      if (!breaks.length) return
+      const breaks = new Map<number, Node>()
+      changedRanges(trs, hasBreak).forEach(([from, to]) =>
+        eachBreak(newState.doc, from, to, (pos, node) => breaks.set(pos, node))
+      )
+      if (!breaks.size) return
 
       const { tr } = newState
       // From the end, so that a replace does not move the next positions.
-      breaks
-        .sort((a, b) => b.pos - a.pos)
-        .forEach(({ pos, node }) =>
+      ;[...breaks]
+        .sort(([a], [b]) => b - a)
+        .forEach(([pos, node]) =>
           tr.replaceWith(pos, pos + 1, newState.schema.text(' ', node.marks))
         )
       return tr

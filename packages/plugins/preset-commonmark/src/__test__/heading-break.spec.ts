@@ -1,6 +1,11 @@
 import type { Editor } from '@milkdown/core'
 
-import { editorViewCtx, parserCtx } from '@milkdown/core'
+import {
+  defaultValueCtx,
+  Editor as MilkdownEditor,
+  editorViewCtx,
+  parserCtx,
+} from '@milkdown/core'
 import { history, undo } from '@milkdown/prose/history'
 import { DOMParser } from '@milkdown/prose/model'
 import { TextSelection } from '@milkdown/prose/state'
@@ -135,6 +140,82 @@ describe('the breaks of a heading', () => {
       historyPlugin
     )
     expect(result).toBe('doc(paragraph("a", hardbreak, "b"))')
+  })
+})
+
+// Markdown cannot give a heading of level 3 with a break, but JSON can.
+async function withJson<T>(fn: (editor: Editor) => T) {
+  const editor = MilkdownEditor.make()
+    .config((ctx) => {
+      ctx.set(defaultValueCtx, {
+        type: 'json',
+        value: {
+          type: 'doc',
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'x' }] },
+            {
+              type: 'heading',
+              attrs: { level: 3, id: 'a-b' },
+              content: [
+                { type: 'text', text: 'a' },
+                { type: 'hardbreak', attrs: { isInline: true } },
+                { type: 'text', text: 'b' },
+              ],
+            },
+            { type: 'paragraph', content: [{ type: 'text', text: 'y' }] },
+          ],
+        },
+      })
+    })
+    .use(commonmark)
+    .use(historyPlugin)
+  await editor.create()
+  try {
+    return fn(editor)
+  } finally {
+    await editor.destroy()
+  }
+}
+
+// The heading `a`, break, `b` is at 3. Its content starts at 4.
+describe('a heading with a break that a change does not touch', () => {
+  it('keeps the break when the change is on both sides of it', async () => {
+    const doc = await withJson((editor) => {
+      const view = viewOf(editor)
+      // The second insert is in `y`, after the first insert moved it by 1.
+      view.dispatch(view.state.tr.insertText('1', 1).insertText('2', 10))
+      return view.state.doc.toString()
+    })
+    expect(doc).toBe(
+      'doc(paragraph("1x"), heading("a", hardbreak, "b"), paragraph("2y"))'
+    )
+  })
+
+  it('gets a space when a mark is added to it', async () => {
+    const doc = await withJson((editor) => {
+      const view = viewOf(editor)
+      const { schema } = view.state
+      view.dispatch(
+        view.state.tr.addMark(4, 7, schema.marks.emphasis!.create())
+      )
+      return view.state.doc.toString()
+    })
+    expect(doc).toBe(
+      'doc(paragraph("x"), heading(emphasis("a b")), paragraph("y"))'
+    )
+  })
+
+  it('gets the break back with an undo', async () => {
+    const doc = await withJson((editor) => {
+      const view = viewOf(editor)
+      view.dispatch(view.state.tr.insertText('z', 4))
+      expect(view.state.doc.child(1).textContent).toBe('za b')
+      undo(view.state, view.dispatch)
+      return view.state.doc.toString()
+    })
+    expect(doc).toBe(
+      'doc(paragraph("x"), heading("a", hardbreak, "b"), paragraph("y"))'
+    )
   })
 })
 
