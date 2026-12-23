@@ -1,0 +1,12 @@
+@import 'tailwindcss';
+
+pre[data-type='frontmatter'] {
+  @apply bg-amber-50 border border-amber-300 text-sm px-4 py-2 my-2 rounded;
+  &::before {
+    @apply block text-xs text-amber-700 font-bold uppercase mb-1 select-none;
+    content: attr(data-format);
+  }
+  & > code {
+    @apply p-0;
+  }
+}
