@@ -1,3 +1,5 @@
+import type { Node, Schema } from '@milkdown/prose/model'
+
 import { editorViewCtx } from '@milkdown/core'
 import { getMarkdown } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
@@ -65,18 +67,36 @@ describe('inline br in gfm containers', () => {
   })
 
   // An HTML paste can put a trailing hardbreak in a cell. The
-  // serializer drops it, the same as the paragraph serializer does.
-  // Otherwise it renders as a trailing space that the next parse trims,
-  // and two consecutive saves diverge.
-  it('drops a trailing hardbreak in a cell so saves stay stable', async () => {
+  // serializer drops it, and the blank text after it, the same as the
+  // paragraph serializer does. Otherwise it renders as a trailing space
+  // that the next parse trims, and two consecutive saves diverge.
+  it.each<[string, (schema: Schema) => Node[]]>([
+    ['a hardbreak', (schema) => [schema.nodes.hardbreak!.create()]],
+    [
+      'two hardbreaks',
+      (schema) => [
+        schema.nodes.hardbreak!.create(),
+        schema.nodes.hardbreak!.create(),
+      ],
+    ],
+    [
+      'a hardbreak and spaces',
+      (schema) => [schema.nodes.hardbreak!.create(), schema.text('  ')],
+    ],
+    [
+      'a hardbreak and a bold space',
+      (schema) => [
+        schema.nodes.hardbreak!.create(),
+        schema.text(' ', [schema.marks.strong!.create()]),
+      ],
+    ],
+  ])('drops %s at the end of a cell so saves stay stable', async (_, make) => {
     const output = await withEditor(
       '| a | c |\n| --- | --- |\n| x | y |\n',
       (editor) =>
         editor.action((ctx) => {
           const view = ctx.get(editorViewCtx)
           const { state } = view
-          const hardbreak = state.schema.nodes.hardbreak
-          if (!hardbreak) throw new Error('hardbreak type missing')
           let pos = -1
           state.doc.descendants((node, nodePos) => {
             if (
@@ -87,7 +107,7 @@ describe('inline br in gfm containers', () => {
               pos = nodePos + node.nodeSize - 1
             return pos === -1
           })
-          view.dispatch(state.tr.insert(pos, hardbreak.create()))
+          view.dispatch(state.tr.insert(pos, make(state.schema)))
           return getMarkdown()(ctx)
         })
     )

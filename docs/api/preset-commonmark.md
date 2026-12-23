@@ -167,6 +167,7 @@ Editor.make()
 @hardbreakSchema
 @insertHardbreakCommand
 @hardbreakKeymap
+@trimTrailingBreaks
 
 ## Horizontal Rule
 
