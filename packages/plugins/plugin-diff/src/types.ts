@@ -13,6 +13,11 @@ export interface DiffState {
    *  an empty range in newDoc. The plugin maps that range through each
    *  change of the doc. See `isChangeRejected`. */
   rejectedRanges: RejectedRange[]
+  /** The pending changes, grouped into the units that a review accepts
+   *  or rejects as one. The plugin groups them again after each change
+   *  of the doc and after each reject. Without it, each pending change is
+   *  a unit. See `getPendingUnits`. */
+  units?: readonly DiffUnit[]
   /** Whether the diff review is currently active */
   active: boolean
 }
@@ -44,6 +49,12 @@ export interface RejectedRange {
   toA?: number
 }
 
+/// Changes that a review accepts or rejects as one. `fromA` to `toA` and
+/// `fromB` to `toB` cover all of `changes`. See `getPendingUnits`.
+export interface DiffUnit extends DiffRange {
+  changes: readonly Change[]
+}
+
 /// Actions that can be dispatched to the diff plugin.
 export type DiffAction =
   | { type: 'start'; newDoc: Node }
@@ -57,5 +68,9 @@ export type DiffAction =
   | ({ type: 'reject' } & RejectedRange)
   | { type: 'acceptRange'; range: DiffRange }
   | { type: 'rejectRange'; range: DiffRange }
-  | { type: 'acceptAll' }
+  /// Accept all pending changes. The document change is in the same
+  /// transaction. Without `partial`, the review ends. With `partial:
+  /// true`, some changes could not apply: the plugin computes the diff
+  /// again and keeps the review open with the changes that are left.
+  | { type: 'acceptAll'; partial?: boolean }
   | { type: 'clear' }

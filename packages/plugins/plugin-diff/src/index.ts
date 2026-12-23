@@ -25,9 +25,11 @@ export {
   diffPlugin,
   diffPluginKey,
   getPendingChanges,
+  getPendingUnits,
   isChangeRejected,
 } from './diff-plugin'
 export {
+  acceptableRange,
   acceptAllDiffsCmd,
   acceptDiffChunkCmd,
   acceptDiffRangeCmd,

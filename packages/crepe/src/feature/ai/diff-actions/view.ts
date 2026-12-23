@@ -246,6 +246,12 @@ export class DiffActionsPanelView implements PluginView {
       const docUntouched =
         !!this.#diffStartDoc && view.state.doc.eq(this.#diffStartDoc)
       this.#retryBtn.disabled = !session.lastInstruction || !docUntouched
+      // A dry run, with no dispatch, tells if accept all can apply a
+      // change. When it cannot, the button is disabled.
+      const canAcceptAll = this.ctx
+        .get(commandsCtx)
+        .get(acceptAllDiffsCmd.key)()(view.state)
+      this.#acceptBtn.disabled = !canAcceptAll
     }
   }
 
