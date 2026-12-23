@@ -5,7 +5,9 @@ import { expect, test } from '@playwright/test'
 import {
   getMarkdown,
   pressLineStart,
+  select,
   setMarkdown,
+  topLevel,
   waitNextFrame,
 } from '../misc'
 
@@ -692,5 +694,149 @@ test.describe('replace-selection', () => {
 
     const markdown = await getMarkdown(page)
     expect(markdown.trim()).toBe('# Heading')
+  })
+})
+
+test.describe('frontmatter', () => {
+  /// A chunk to push, and what the editor shows once a flush applied it.
+  interface Chunk {
+    token: string
+    /// A text that the editor shows, or a check of the editor.
+    shows: string | ((editor: Locator) => Promise<void>)
+  }
+
+  /// Push each chunk, and wait until the editor shows it, so that a flush
+  /// runs between the chunks. No fixed delay.
+  async function streamChunks(
+    page: Page,
+    chunks: Chunk[],
+    insertAt?: 'cursor'
+  ) {
+    await page.evaluate(
+      (pos) =>
+        window.__startStreaming__(pos != null ? { insertAt: pos } : undefined),
+      insertAt
+    )
+    const editor = page.locator('.editor')
+    for (const { token, shows } of chunks) {
+      await page.evaluate((t) => window.__pushChunk__(t), token)
+      if (typeof shows === 'string') await waitForFlush(page, shows)
+      else await shows(editor)
+    }
+    await page.evaluate(() => window.__endStreaming__())
+  }
+
+  test('a stream that starts with a frontmatter replaces the document', async ({
+    page,
+  }) => {
+    await setMarkdown(page, 'Old text.')
+    await waitNextFrame(page)
+
+    const chunks: Chunk[] = [
+      // The stream replaces the old text.
+      {
+        token: '---\n',
+        shows: (editor) => expect(editor).not.toContainText('Old text.'),
+      },
+      { token: 'title: a\n', shows: 'title: a' },
+      { token: 'tags: [x, y]\n', shows: 'tags: [x, y]' },
+      // The closing fence makes the frontmatter. Its table shows the keys.
+      {
+        token: '---\n\n',
+        shows: (editor) =>
+          expect(editor.locator('.milkdown-frontmatter')).toHaveCount(1),
+      },
+      { token: '# Hello\n\n', shows: 'Hello' },
+      { token: 'World.', shows: 'World.' },
+    ]
+    await streamChunks(page, chunks)
+
+    const streamed = chunks.map(({ token }) => token).join('')
+    await expect.poll(() => getMarkdown(page)).toBe(`${streamed}\n`)
+    expect(await topLevel(page)).toEqual([
+      'frontmatter',
+      'heading',
+      'paragraph',
+    ])
+    const frontmatter = page.locator('.editor .milkdown-frontmatter')
+    await expect(frontmatter).toHaveAttribute('data-view', 'properties')
+    await expect(
+      frontmatter.locator('.frontmatter-property[data-key]')
+    ).toHaveCount(2)
+    await expect(page.locator('.editor')).not.toContainText('Old text.')
+  })
+
+  test('an insert that starts with fences does not make a frontmatter', async ({
+    page,
+  }) => {
+    await setMarkdown(page, 'Before.\n\nAfter.')
+    await waitNextFrame(page)
+    const editor = page.locator('.editor')
+    // The end of `Before.`.
+    await select(page, 1 + 'Before.'.length)
+    await waitNextFrame(page)
+
+    await streamChunks(
+      page,
+      [
+        { token: '---\na: 1\n', shows: 'a: 1' },
+        { token: '---\n\nMore text.', shows: 'More text.' },
+      ],
+      'cursor'
+    )
+
+    await expect(editor.locator('.milkdown-frontmatter')).toHaveCount(0)
+    const markdown = await getMarkdown(page)
+    expect(await topLevel(page)).not.toContain('frontmatter')
+    for (const text of ['Before.', 'a: 1', 'More text.', 'After.'])
+      expect(markdown).toContain(text)
+    // The first line goes on in the paragraph of the cursor, as for any
+    // insert at the end of a paragraph.
+    expect(markdown).toBe('Before.---\n\n## a: 1\n\nMore text.\n\nAfter.\n')
+  })
+
+  test('an insert of fences in an empty paragraph does not make a frontmatter', async ({
+    page,
+  }) => {
+    await setMarkdown(page, 'Before.\n\nAfter.')
+    await waitNextFrame(page)
+    const editor = page.locator('.editor')
+    // The end of `Before.`.
+    await select(page, 1 + 'Before.'.length)
+    await page.keyboard.press('Enter')
+    await waitNextFrame(page)
+
+    await streamChunks(
+      page,
+      [
+        { token: '---\na: 1\n', shows: 'a: 1' },
+        { token: '---\n\nMore text.', shows: 'More text.' },
+      ],
+      'cursor'
+    )
+
+    await expect(editor.locator('.milkdown-frontmatter')).toHaveCount(0)
+    expect(await topLevel(page)).not.toContain('frontmatter')
+    // The fences read as a thematic break and a setext heading, as when
+    // the text is loaded in the middle of a document.
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('Before.\n\n***\n\n## a: 1\n\nMore text.\n\nAfter.\n')
+  })
+
+  test('an insert at the start goes after the frontmatter', async ({
+    page,
+  }) => {
+    await setMarkdown(page, '---\na: 1\n---\n\nBody.')
+    await waitNextFrame(page)
+
+    await page.evaluate(() => window.__startStreaming__({ insertAt: 0 }))
+    await page.evaluate(() => window.__pushChunk__('First.'))
+    await waitForFlush(page, 'First.')
+    await page.evaluate(() => window.__endStreaming__())
+
+    await expect
+      .poll(() => getMarkdown(page))
+      .toBe('---\na: 1\n---\n\nFirst.\n\nBody.\n')
   })
 })

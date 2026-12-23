@@ -395,6 +395,9 @@ importers:
       '@milkdown/plugin-clipboard':
         specifier: workspace:*
         version: link:../packages/plugins/plugin-clipboard
+      '@milkdown/plugin-frontmatter':
+        specifier: workspace:*
+        version: link:../packages/plugins/plugin-frontmatter
       '@milkdown/plugin-history':
         specifier: workspace:*
         version: link:../packages/plugins/plugin-history
