@@ -75,6 +75,23 @@ describe('isChangeRejected', () => {
   })
 })
 
+describe('isChangeRejected - deletions', () => {
+  const deletion = (fromA: number, toA: number) => ({
+    fromA,
+    toA,
+    fromB: 5,
+    toB: 5,
+  })
+
+  it('returns true for a rejected change that only deletes content', () => {
+    expect(isChangeRejected(deletion(5, 9), [deletion(5, 9)])).toBe(true)
+  })
+
+  it('returns false for the deletion next to a rejected one', () => {
+    expect(isChangeRejected(deletion(9, 14), [deletion(5, 9)])).toBe(false)
+  })
+})
+
 describe('getPendingChanges', () => {
   it('returns all changes when no rejections', () => {
     const oldDoc = doc(p(text('hello')))
