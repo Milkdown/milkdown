@@ -55,11 +55,17 @@ export function findPointerIndex(
   }
 }
 
-/// The CSS zoom of an element. `getBoundingClientRect` and pointer events
-/// give zoomed pixels, but an inline style takes pixels before the zoom.
-/// Divide by this value before you put a measured size in a style.
+/// The CSS zoom that applies to the inline styles of `element`.
+/// `getBoundingClientRect` and pointer events give zoomed pixels, but an
+/// inline style takes pixels before the zoom. Divide by this value before
+/// you put a measured size in a style of `element`.
+///
+/// The zoom comes from the parent of `element`. An element with
+/// `display: none` has no box and always gives 1, and the drag preview is
+/// hidden when its size is measured.
 export function getCSSZoom(element: Element): number {
-  return element.currentCSSZoom ?? 1
+  const target = element.parentElement ?? element
+  return target.currentCSSZoom ?? 1
 }
 
 export function getRelatedDOM(
@@ -219,7 +225,7 @@ export function showLineHandle(
   const contentBoundary = content.getBoundingClientRect()
   handle.dataset.displayType = 'tool'
   const handleBoundary = handle.getBoundingClientRect()
-  const zoom = getCSSZoom(content)
+  const zoom = getCSSZoom(handle)
 
   if (type === 'col') {
     lineHoverIndex.value[1] = before ? colIndex : colIndex + 1

@@ -14,7 +14,7 @@ export function renderPreview(
   const { width: tableWidth, height: tableHeight } = tableContent
     .querySelector('tbody')!
     .getBoundingClientRect()
-  const zoom = getCSSZoom(tableContent)
+  const zoom = getCSSZoom(preview)
   if (axis === 'y') {
     const rows = tableContent.querySelectorAll('tr')
     const row = rows[index]

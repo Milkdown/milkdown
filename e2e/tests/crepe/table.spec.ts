@@ -159,7 +159,7 @@ test('should be able to drag and drop a row', async ({ page }) => {
 const zoomedTable =
   '| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 25 |\n'
 
-test('the drag preview of a row follows the pointer when the page is zoomed', async ({
+test('the drag preview and the drop line of a row fit the zoomed page', async ({
   page,
 }) => {
   await page.addStyleTag({ content: 'body { zoom: 1.5 }' })
@@ -190,10 +190,18 @@ test('the drag preview of a row follows the pointer when the page is zoomed', as
       }
     })
     .toEqual({ width: true, height: true, center: true })
+  const dropLine = pom.tableBlock().locator('[data-role="x-line-drag-handle"]')
+  await expect(dropLine).toHaveAttribute('data-show', 'true')
+  const table = (await pom.editorTable().boundingBox())!
+  await expect
+    .poll(async () =>
+      Math.abs((await dropLine.boundingBox())!.width - table.width)
+    )
+    .toBeLessThan(2)
   await page.mouse.up()
 })
 
-test('the drag preview of a column follows the pointer when the page is zoomed', async ({
+test('the drag preview and the drop line of a column fit the zoomed page', async ({
   page,
 }) => {
   await page.addStyleTag({ content: 'body { zoom: 1.5 }' })
@@ -225,6 +233,13 @@ test('the drag preview of a column follows the pointer when the page is zoomed',
       }
     })
     .toEqual({ width: true, height: true, center: true })
+  const dropLine = pom.tableBlock().locator('[data-role="y-line-drag-handle"]')
+  await expect(dropLine).toHaveAttribute('data-show', 'true')
+  await expect
+    .poll(async () =>
+      Math.abs((await dropLine.boundingBox())!.height - table.height)
+    )
+    .toBeLessThan(2)
   await page.mouse.up()
 })
 

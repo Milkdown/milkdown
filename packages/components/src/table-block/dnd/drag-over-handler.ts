@@ -27,7 +27,7 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
     const wrapperOffsetTop = (contentRoot.offsetParent as HTMLElement).offsetTop
     const wrapperOffsetLeft = (contentRoot.offsetParent as HTMLElement)
       .offsetLeft
-    const zoom = getCSSZoom(contentRoot)
+    const zoom = getCSSZoom(preview)
 
     if (info.type === 'col') {
       const width = dom.col.getBoundingClientRect().width / zoom
@@ -53,7 +53,8 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
       const dragOverColumn = getDragOverColumn(contentRoot, e.clientX)
       if (dragOverColumn) {
         const [col, index] = dragOverColumn
-        const yHandleWidth = yHandle.getBoundingClientRect().width / zoom
+        const handleZoom = getCSSZoom(yHandle)
+        const yHandleWidth = yHandle.getBoundingClientRect().width / handleZoom
         const contentBoundary = content.getBoundingClientRect()
         info.endIndex = index
 
@@ -64,7 +65,7 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
           .then(({ x }) => {
             yHandle.dataset.show = 'true'
             Object.assign(yHandle.style, {
-              height: `${contentBoundary.height / zoom}px`,
+              height: `${contentBoundary.height / handleZoom}px`,
               left: `${x}px`,
               top: `${wrapperOffsetTop}px`,
             })
@@ -96,7 +97,9 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
       const dragOverRow = getDragOverRow(contentRoot, e.clientY)
       if (dragOverRow) {
         const [row, index] = dragOverRow
-        const xHandleHeight = xHandle.getBoundingClientRect().height / zoom
+        const handleZoom = getCSSZoom(xHandle)
+        const xHandleHeight =
+          xHandle.getBoundingClientRect().height / handleZoom
         const contentBoundary = content.getBoundingClientRect()
         info.endIndex = index
 
@@ -107,7 +110,7 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
           .then(({ y }) => {
             xHandle.dataset.show = 'true'
             Object.assign(xHandle.style, {
-              width: `${contentBoundary.width / zoom}px`,
+              width: `${contentBoundary.width / handleZoom}px`,
               top: `${y}px`,
             })
           })
