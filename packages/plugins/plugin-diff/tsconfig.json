@@ -12,6 +12,7 @@
     { "path": "../../ctx" },
     { "path": "../../prose" },
     { "path": "../../transformer" },
-    { "path": "../../utils" }
+    { "path": "../../utils" },
+    { "path": "../preset-commonmark" }
   ]
 }
