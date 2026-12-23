@@ -49,13 +49,26 @@ export function typedInYaml11(text: string): boolean {
 /// The plain source of a string. The text must be on one line, with no
 /// space at its ends. Whether it reads back as the same string is for
 /// the caller to check.
-export function plainSource(value: string): string | null {
+///
+/// - A text that starts with `---` or `...` has no plain source. At the
+///   start of a line, such as a key, it ends the frontmatter for some
+///   tools.
+/// - In a flow context (`flow`), a text with a `:` has no plain source.
+///   YAML 1.1 readers, such as Psych, do not read it there.
+export function plainSource(value: string, flow = false): string | null {
   if (value === '' || /[\r\n]/.test(value) || NOT_PRINTABLE.test(value))
     return null
   if (value.trim() !== value) return null
+  if (/^(?:---|\.\.\.)/.test(value)) return null
+  if (flow && value.includes(':')) return null
   if (typedInYaml11(value)) return null
   return value
 }
+
+/// The count of the lines of a text that start with `---` or `...`. Some
+/// tools end the frontmatter at such a line.
+export const countMarkerLines = (text: string) =>
+  text.match(/^(?:---|\.\.\.)/gm)?.length ?? 0
 
 /// The single-quoted source of a string. It cannot hold a line break or
 /// a character that needs an escape.

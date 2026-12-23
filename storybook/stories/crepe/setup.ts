@@ -517,7 +517,7 @@ summary: |
 
 # Frontmatter
 
-The block above is the frontmatter of the document, shown as a table of properties. Change a value: only the bytes of that value change in the markdown below, and the comments stay.
+The block above is the frontmatter of the document, shown as a table of properties. Change a value, add, remove or rename a property, or change its type with the button of its icon: only the bytes of that change change in the markdown below, and the comments of the other properties stay.
 
 Use the button at the right of its header to show the YAML source.
 `

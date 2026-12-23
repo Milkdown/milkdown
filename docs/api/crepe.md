@@ -309,6 +309,7 @@ const defaultLocale = {
 
   // The table of the properties of a frontmatter, and its source view.
   'frontmatter.source': 'Source',
+  // The text of a table with no property in a read-only editor.
   'frontmatter.empty': 'No properties',
   'frontmatter.invalidNumber': 'Enter a number.',
   'frontmatter.invalidDate': 'Enter a complete date.',
@@ -321,6 +322,40 @@ const defaultLocale = {
   // elsewhere to another type.
   'frontmatter.changed':
     'This value changed elsewhere. Press Enter to keep your text, or Escape to see the new value.',
+  'frontmatter.addProperty': 'Add property',
+  // The placeholder and the name of the field of the name of a property.
+  'frontmatter.propertyName': 'Property name',
+  // The name of the button of the type of a property. `{key}` is its
+  // key, and `{type}` is the name of its type.
+  'frontmatter.typeOf': 'Type of {key}: {type}',
+  // The name of the button of the type of a new property.
+  'frontmatter.newType': 'Type: {type}',
+  // The names of the types, in the menu of the types.
+  'frontmatter.type.text': 'Text',
+  'frontmatter.type.number': 'Number',
+  'frontmatter.type.checkbox': 'Checkbox',
+  'frontmatter.type.date': 'Date',
+  'frontmatter.type.datetime': 'Date and time',
+  'frontmatter.type.list': 'List',
+  // `{key}` is the key of the property.
+  'frontmatter.removeProperty': 'Remove {key}',
+  // The description of a key, which a click renames.
+  'frontmatter.renameProperty': 'Rename {key}',
+  'frontmatter.emptyName': 'Enter a name.',
+  'frontmatter.duplicateName': 'A property has this name already.',
+  // A name of more than 1024 characters, which YAML does not allow.
+  'frontmatter.longName': 'This name is too long.',
+  // A change of a property that the table cannot write exactly. The
+  // table stays, and the text does not change.
+  'frontmatter.writeFailed':
+    'This change cannot be written exactly. Edit the source to make it.',
+  // A datetime in a flow map, such as `{a: 1}`, which YAML 1.1 readers
+  // cannot read.
+  'frontmatter.flowDatetime':
+    'A date and time cannot be in this frontmatter. Edit the source to make it.',
+  // What a screen reader says after a property is added or removed.
+  'frontmatter.added': 'Added {key}.',
+  'frontmatter.removed': 'Removed {key}.',
   // Why the source shows instead of the table.
   'frontmatter.reason.syntax': 'The YAML has an error.',
   'frontmatter.reason.duplicate': 'A key is in the YAML more than once.',
@@ -1357,7 +1392,7 @@ The frontmatter is a block at the start of the document. The document keeps its 
 
 ##### The table and the source
 
-A YAML frontmatter has two views. The **table** shows one row for each property: an icon of its type, its key and a field for its value. The **source** shows the text. The button at the right of the header switches between them. The editor keeps the view of each frontmatter while it is open; the view is not in the document. A TOML frontmatter has only the source, and no button.
+A YAML frontmatter has two views. The **table** shows one row for each property: a button with the icon of its type, its key, a field for its value and a button that removes it. A button under the rows adds a property. The **source** shows the text. The button at the right of the header switches between them. The editor keeps the view of each frontmatter while it is open; the view is not in the document. A TOML frontmatter has only the source, and no button.
 
 The table shows these types:
 
@@ -1370,31 +1405,51 @@ The table shows these types:
 | Datetime | a plain `2026-01-15T09:30`. With a time zone, a text | a date and time field                                 |
 | List     | a list of strings, numbers, booleans or nulls        | an item for each value, a remove button, an add field |
 
-The table cannot show some YAML. Then the frontmatter shows the source, and the header tells why: an error in the YAML, a key that is there more than once, more than one document, a root that is not a map, a key that is not text, a value that is a map, a list with lists or maps in it, an anchor, an alias, a tag, or a value that has no field, such as `.inf` or an item of a list with lines. The button is disabled until the text can show as a table again. When it can, the table shows again, but not while the source has the focus: the view does not change under your caret. It changes when the focus leaves the source, or at once for a change from elsewhere, such as `setMarkdown`, an undo or a collaborator. A source that you chose with the button stays. An empty frontmatter is an empty table.
+The table cannot show some YAML. Then the frontmatter shows the source, and the header tells why: an error in the YAML, a key that is there more than once, more than one document, a root that is not a map, a key that is not text, a value that is a map, a list with lists or maps in it, an anchor, an alias, a tag, or a value that has no field, such as `.inf` or an item of a list with lines. The button is disabled until the text can show as a table again. When it can, the table shows again, but not while the source has the focus: the view does not change under your caret. It changes when the focus leaves the source, or at once for a change from elsewhere, such as `setMarkdown`, an undo or a collaborator. A source that you chose with the button stays. An empty frontmatter is an empty table, with only the button that adds a property.
 
-In this version, the table changes the values of the properties that are there. To add, remove or rename a property, use the source.
+The table changes the values, adds, removes and renames properties, and changes their types. To change the order of the properties, use the source.
+
+- **Add**: the "Add property" button shows a row with a field for the name, with the focus, and a button for the type, which is Text first. `Enter` or `Tab` adds the property with one change, and the focus goes to its value. When the focus leaves the name for another place, the property is added too, and the focus stays where it went. `Escape`, also on the button of the type, or an empty name adds nothing. Spaces at the ends of the name go. A name that another property has, or a name of more than 1024 characters, shows an error, and nothing is written.
+- **Rename**: click the key, or press `Enter` or `F2` on it. The key becomes a field. `Enter` writes the new name, and the focus goes back to the key. `Tab` writes it, and the focus goes to the value. When the focus leaves the field for another place, the new name is written too, and the focus stays where it went. `Escape` keeps the old name. An empty name shows an error on `Enter`, and keeps the old name on `Tab` and when the focus leaves. A name that another property has shows an error. The same name writes nothing.
+- **Type**: the button of the type opens a menu of the six types, with the current one checked. The arrow keys, `Home` and `End` move in the menu, `Enter` chooses, and `Escape` closes it, also right after it opens. In a new row, `Escape` closes the menu first, and then drops the property.
+- **Remove**: the button at the end of the row removes the property. The focus goes to the key of the next row, or of the row before it, or to the "Add property" button.
+- A change of a whole property that cannot be written exactly shows an error in its row, at the field of the name, the button of the type or the remove button. The table stays, the text does not change, and the name that you typed stays in its field.
+- A screen reader says when a property is added or removed.
+- In a read-only editor, the table has no "Add property" button, no remove buttons and no menus of types, and the keys cannot be renamed. A field of a name that has text keeps it, disabled, until the editor is editable again.
+- When the text changes elsewhere while you type a name or a menu is open, they stay while the key that they are for is still there. A new property stays.
 
 - A text field, a number field and a date field write on `Enter` and when they lose the focus. `Escape` drops what you typed. A checkbox, and the add and remove of an item, write at once. An item with no text is removed.
 - A value that does not fit its type, such as a date that is not complete, shows an error and is not written.
 - Each change is one step of the history. `Mod-z` and `Mod-Shift-z` in the table undo and redo the changes of the editor, unless the field has text that is not written yet: then they undo the typing in the field.
-- A field writes the type that it shows. When you make a number, a date or a datetime field empty, the value is `null`, and the field keeps its type and the focus until the editor is closed: a new value in it is written with that type.
+- A field writes the type that it shows. When you make a number, a date or a datetime field empty, the value is empty (`key:`), and the field keeps its type and the focus until the editor is closed: a new value in it is written with that type. The type stays through an undo and a redo, and goes to the new key of a rename. The editor keeps the types of the last 100 keys that you made empty.
 - A change of the text from elsewhere, such as an undo or a collaborator, shows in the table at once. A field that you edit keeps the focus and what you typed. When the value changed to another type, the field says so: `Enter` writes your text with the type of the field, and `Escape` shows the new value.
 - Text that is not written yet is not lost when the views are drawn again, such as after `setLocale`: it is written once, after that.
 - In a read-only editor, the fields are disabled, and keep text that is not written yet. It is written when the editor is editable again. The button still shows the source.
 
-A change in the table changes only the bytes of that value. The key, the spaces, the comments, the other values and the end of the lines stay as they are. The editor reads the YAML again after each change, and writes nothing if the result is not the change that you made. In that case it shows the source, with the reason.
+A change in the table changes only the bytes of that value. The key, the spaces, the comments, the other values and the end of the lines stay as they are. The editor reads the YAML again after each change, and writes nothing if the result is not the change that you made. For a value, it then shows the source, with the reason. The editor also writes nothing that makes a new line start with `---` or `...`: some tools end the frontmatter at such a line.
 
 - A text reads back as exactly what you typed. It keeps its quotes, or its block style (`|` or `>`) when the new text fits it. A text that YAML reads as another type, such as `true`, `1.0`, `2026-01-15` or `yes`, gets quotes. A text with one line break at its end gets double quotes, as `"text\n"`. New quotes are the ones that the frontmatter uses most, else double quotes. The comment of a block header stays after a value with quotes.
 - A number is written in a form that YAML 1.1 readers also read as a number. An integer is in decimal, with no `+` and no leading zero, also when it was hexadecimal or octal. Integers of any size stay exact. A float is in decimal, as `1000` for `1e3` and `0.5` for `.5`, or with a `.` and a signed exponent when it is very large or very small, as `1.0e+21`.
 - A datetime keeps its separator, and its seconds when it has them.
-- An empty number, date or datetime is written as `null`. An empty text is written as `""`.
-- A new item of a list is written in the style of the list, a flow `[a, b]` or a block of `-` lines. An item keeps its type: an item that was a number stays a number if the new text is one. When the last item of a block list goes, the list becomes `[]` after the key, and the comments stay.
+- An empty number, date or datetime is written as no value (`key:`), or as `null` in a flow map such as `{a: 1}`. An empty text is written as `""`.
+- In a flow map or a flow list, a text with a `:` gets quotes: YAML 1.1 readers do not read a plain `:` there. A datetime must be plain to be a datetime, so a flow map cannot have one: the field shows an error, and nothing is written.
+- A new item of a list is written in the style of the list, a flow `[a, b]` or a block of `-` lines. The first item of an empty `[]` makes a block list, unless the other lists of the frontmatter are flow lists, or a comment is after the `[]`. An item keeps its type: an item that was a number stays a number if the new text is one. When the last item of a block list goes, the list becomes `[]` after the key, and the comments stay.
+
+The changes of whole properties follow these rules:
+
+- A new property is a line after the lines of the last property, with the indentation of the keys. The comments and the blank lines at the end of the frontmatter stay after it. In a frontmatter with only comments, a blank line keeps it apart from them. The value is the empty value of its type: no value (`key:`) for a text, a number, a date and a datetime, `false` for a checkbox and `[]` for a list. A number, a date and a datetime with no value keep their type in the table while the editor is open. In a flow map, such as `{a: 1}`, the property goes after the last one, as `{a: 1, key}`.
+- A key gets quotes when YAML, also YAML 1.1, would not read it as the same text, such as `a: b`, `#x`, ` x`, `true`, `1`, `null`, `yes`, or a key that starts with `---` or `...`. In a flow map, a key with a `:` gets quotes too. The quotes are the ones that the keys use most, else the ones of the values, else double quotes. A key of more than 1024 characters is not written: YAML does not allow it.
+- The lines that belong to a property are the lines of its key and value, the comment at their ends, the comment lines directly above the key with no blank line between, and the comment lines after the value that are more indented than the key. A comment block on the first line of the frontmatter belongs to no property: it is about the whole frontmatter.
+- Removing a property removes its lines. A blank line belongs to no property. When only blank lines are after the property, the blank lines before it go too, so that the frontmatter does not end with new blank lines. When only blank lines are before it, the blank lines after it go, so that the frontmatter does not start with new blank lines. When blank lines are on its two sides, the ones after it go, and one group stays between its neighbours. When the last property goes, the frontmatter stays, with the comments that belong to no property.
+- A rename changes only the key. Quotes that the old key did not need are your choice, and stay when they can hold the new name. Quotes that the old key needed go when the new name does not need them, so a rename and a rename back give the text back.
+- A change of type converts the value when it can: `"12"` and `12`, `"true"` and `true`, a text and a date or a datetime of that form, a date and a datetime (at `00:00`, or with the time removed). Any value becomes the text of its source, such as `"0x1F"`, `"1.0"` or `"2026-01-15 09:30"`. A list becomes the text of its items, apart by `, `, and a list with one item becomes the type of that item. A value becomes a list of one item, and a text with lines becomes an item for each line. A value that does not convert becomes the empty value of the new type: no value (`key:`), `false` for a checkbox, `[]` for a list. A new list is a block list, unless the other lists of the frontmatter are flow lists and no item has a `:`. The comment on the line of the key stays.
+- Some changes of type lose data, and an undo is the way back: the comments between the items of a list that becomes a value go; a value that does not convert becomes empty; a list that becomes a text and then a list again gives one item, and a list whose items have `, ` in them does not come back as the same items; a date that becomes a datetime and then a date again loses nothing, but a datetime that becomes a date loses its time.
 
 The table reads YAML 1.2, as most tools do today. A YAML 1.1 reader, such as Psych in Jekyll, reads some values in another way. In the table, `yes`, `no`, `on` and `off` are text, `010` is the number 10 (not 8), `12:30` is text (not 750), and a datetime with no seconds, such as `2026-01-15 10:30`, is a datetime that YAML 1.1 reads as text. When you edit such a text in the table, it is written in quotes, so that all readers read it as text.
 
 The source is edited in CodeMirror when the CodeMirror feature is on, which it is by default, with the extensions and the theme of the code blocks. It is highlighted with the language of its format from the `languages` of the CodeMirror feature, such as YAML. The header shows the format when it is not YAML. When the CodeMirror feature is off, the source is a text block.
 
-The keys work as in a code block. The arrow keys move the caret in and out: `ArrowUp` at the start of the body goes to the last row of the table, and `ArrowDown` or `Tab` from the last row go back to the body. `ArrowUp` and `ArrowDown` move between the rows, except in a number or date field, and in a text with lines when the caret is not on its first or last line. `Backspace` at the start of the first block of the body moves the caret to the last row of the table, or to the end of the source. In an empty source it removes the frontmatter. Right after you type `---`, `Backspace` gives the `---` back.
+The keys work as in a code block. The arrow keys move the caret in and out: `ArrowUp` at the start of the body goes to the last row of the table, and `ArrowDown` from the last row or `Tab` from the "Add property" button go back to the body. `Tab` goes through the type, the key, the value and the remove button of each row. `ArrowUp` and `ArrowDown` move between the rows, except in a number or date field, and in a text with lines when the caret is not on its first or last line. `Backspace` at the start of the first block of the body moves the caret to the last row of the table, or to the end of the source. In an empty source it removes the frontmatter. Right after you type `---`, `Backspace` gives the `---` back.
 
 The table reads the YAML with the [`yaml`](https://eemeli.org/yaml/) package. Only this feature imports it, so a `CrepeBuilder` without the feature does not bundle it. It adds about 30 KB to a bundle, minified and gzipped.
 

@@ -11,10 +11,12 @@ import type {
   FrontmatterViewMode,
   FrontmatterViewTexts,
 } from './node-view'
+import type { PropertyType } from './properties/model'
 
 import { crepeFeatureConfig, useCrepeLocale } from '../../core/slice'
 import { CrepeFeature } from '../index'
 import { frontmatterView } from './plugin'
+import { PROPERTY_TYPES } from './properties/type-menu'
 
 export {
   FrontmatterCodeView,
@@ -82,6 +84,22 @@ function textsOf(ctx: Ctx, label?: string): FrontmatterViewTexts {
     removeItem: locale['frontmatter.removeItem'],
     listItem: locale['frontmatter.listItem'],
     changed: locale['frontmatter.changed'],
+    addProperty: locale['frontmatter.addProperty'],
+    propertyName: locale['frontmatter.propertyName'],
+    typeOf: locale['frontmatter.typeOf'],
+    newType: locale['frontmatter.newType'],
+    types: Object.fromEntries(
+      PROPERTY_TYPES.map((type) => [type, locale[`frontmatter.type.${type}`]])
+    ) as Record<PropertyType, string>,
+    removeProperty: locale['frontmatter.removeProperty'],
+    renameProperty: locale['frontmatter.renameProperty'],
+    emptyName: locale['frontmatter.emptyName'],
+    duplicateName: locale['frontmatter.duplicateName'],
+    longName: locale['frontmatter.longName'],
+    writeFailed: locale['frontmatter.writeFailed'],
+    flowDatetime: locale['frontmatter.flowDatetime'],
+    added: locale['frontmatter.added'],
+    removed: locale['frontmatter.removed'],
     reasons: Object.fromEntries(
       REASONS.map((reason) => [reason, locale[`frontmatter.reason.${reason}`]])
     ) as Record<FrontmatterSourceReason, string>,
