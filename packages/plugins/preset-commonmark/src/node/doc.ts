@@ -1,9 +1,11 @@
-import { $node } from '@milkdown/utils'
+import { $nodeSchema } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__'
 
 /// The top-level document node.
-export const docSchema = $node('doc', () => ({
+/// A plugin can change this node with `ctx.update(docSchema.key, …)` in its
+/// setup phase. Use that plugin after the preset.
+export const docSchema = $nodeSchema('doc', () => ({
   content: 'block+',
   parseMarkdown: {
     match: ({ type }) => type === 'root',
@@ -30,7 +32,11 @@ export const docSchema = $node('doc', () => ({
   },
 }))
 
-withMeta(docSchema, {
+withMeta(docSchema.node, {
   displayName: 'NodeSchema<doc>',
+  group: 'Doc',
+})
+withMeta(docSchema.ctx, {
+  displayName: 'NodeSchemaCtx<doc>',
   group: 'Doc',
 })
