@@ -18,6 +18,7 @@ const featureEntry = [
   'block-edit',
   'code-mirror',
   'cursor',
+  'frontmatter',
   'image-block',
   'latex',
   'link-tooltip',

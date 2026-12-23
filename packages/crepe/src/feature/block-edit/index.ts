@@ -123,6 +123,13 @@ interface BlockEditConfig {
       label: string
       icon: string
     } | null
+    /// The item that adds a frontmatter at the start of the document. It
+    /// is there when the frontmatter feature is on and the document has
+    /// no frontmatter yet.
+    frontmatter: {
+      label: string
+      icon: string
+    } | null
   } | null
 
   /// The group of the MDX components. It is there when the MDX feature is

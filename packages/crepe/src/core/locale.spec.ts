@@ -191,6 +191,7 @@ describe('locale', () => {
           "[slashMenu.codeBlock]",
           "[block.table]",
           "[slashMenu.math]",
+          "[block.frontmatter]",
         ]
       `)
   })

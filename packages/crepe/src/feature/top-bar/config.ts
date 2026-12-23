@@ -57,7 +57,7 @@ import {
   tableIcon,
   todoListIcon,
 } from '../../icons'
-import { dropEmptyGroups, inSchema } from '../../utils/checker'
+import { dropEmptyGroups, inSchema, isInFrontmatter } from '../../utils/checker'
 import { GroupBuilder } from '../../utils/group-builder'
 
 export interface TopBarSelectorOption {
@@ -165,6 +165,10 @@ export function buildHeadingSelector(
       })),
     },
   }
+}
+
+function inFrontmatter(ctx: Ctx) {
+  return isInFrontmatter(ctx.get(editorViewCtx).state.selection)
 }
 
 export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
@@ -387,6 +391,24 @@ export function getGroups(config: TopBarFeatureConfig | undefined, ctx: Ctx) {
       },
     })
   }
+
+  // The frontmatter is not a block of the body. An item of Crepe would
+  // turn it into another block, or put a block or a mark in it, so every
+  // one of them is disabled there. The selector names the frontmatter.
+  groupBuilder.build().forEach((group) => {
+    group.items.forEach((item) => {
+      item.disabled = inFrontmatter
+      const { selector } = item
+      if (!selector) return
+      item.selector = {
+        ...selector,
+        activeLabel: (ctx) =>
+          inFrontmatter(ctx)
+            ? useCrepeLocale(ctx)['block.frontmatter']
+            : selector.activeLabel(ctx),
+      }
+    })
+  })
 
   const dropEmpty = dropEmptyGroups(groupBuilder.build())
   config?.buildTopBar?.(groupBuilder)

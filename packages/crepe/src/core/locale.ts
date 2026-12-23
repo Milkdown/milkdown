@@ -36,6 +36,7 @@ export const defaultLocale = Object.freeze({
   'block.table': 'Table',
   'block.codeBlock': 'Code block',
   'block.mathBlock': 'Math block',
+  'block.frontmatter': 'Frontmatter',
 
   // The groups of the slash menu, and the items that it words in its
   // own way.

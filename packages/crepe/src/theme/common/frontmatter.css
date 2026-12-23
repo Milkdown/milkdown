@@ -1,0 +1,91 @@
+.milkdown {
+  .ProseMirror {
+    /* The frontmatter is metadata, not content: it sits apart from the
+       body, in the colors of the code. */
+
+    /* The frontmatter as a text block, without the CodeMirror feature. */
+    pre[data-type='frontmatter'] {
+      margin: 0 0 12px;
+      padding: 8px 20px;
+      border-radius: 0;
+      background: var(--crepe-color-surface);
+      font-family: var(--crepe-font-code);
+      font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: var(--crepe-color-on-surface-variant);
+
+      code {
+        display: inline;
+        font-size: inherit;
+        line-height: inherit;
+        color: inherit;
+      }
+    }
+
+    /* The frontmatter in CodeMirror, when the CodeMirror feature is on. */
+    .milkdown-frontmatter {
+      display: block;
+      position: relative;
+      margin: 0 0 12px;
+      padding: 4px 20px 8px;
+      background: var(--crepe-color-surface);
+
+      &.selected {
+        outline: 1px solid var(--crepe-color-primary);
+      }
+
+      .frontmatter-header {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 2px 0 4px;
+        font-family: var(--crepe-font-default);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.75);
+        line-height: 1.5;
+        color: var(--crepe-color-on-surface-variant);
+        user-select: none;
+        cursor: default;
+      }
+
+      .frontmatter-format {
+        font-family: var(--crepe-font-code);
+        text-transform: uppercase;
+        color: var(--crepe-color-outline);
+
+        &[hidden] {
+          display: none;
+        }
+      }
+
+      .frontmatter-editor {
+        min-width: 0;
+      }
+
+      .milkdown-frontmatter-placeholder {
+        margin: 0;
+        padding: 4px 0;
+        min-height: 1.5em;
+        background: transparent;
+        border-radius: 0;
+        font-family: var(--crepe-font-code, monospace);
+        font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-all;
+        color: var(--crepe-color-on-surface);
+
+        code {
+          font-family: inherit;
+          font-size: inherit;
+          line-height: inherit;
+        }
+      }
+
+      .cm-editor {
+        outline: none !important;
+      }
+    }
+  }
+}

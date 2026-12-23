@@ -72,6 +72,7 @@ const ja: Partial<CrepeLocale> = {
   'code.preview': 'プレビュー',
   'code.edit': '編集',
   'code.hide': '非表示',
+  'block.frontmatter': 'フロントマター',
 }
 
 /// Builds a Crepe instance with the common locale and feature config used
@@ -428,7 +429,11 @@ export function setupAIDemo({ args, style, theme }: setupConfig) {
   return root
 }
 
-export const longContent = `
+export const longContent = `---
+title: Crepe
+tags: [editor, markdown]
+---
+
 # Heading 1
 ## Heading 2
 ### Heading 3

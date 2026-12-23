@@ -4,7 +4,7 @@ The crepe editor, built on top of milkdown.
 
 ## Features
 
-Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled except for `TopBar`, `AI` and `Mdx`:
+Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled, also `Frontmatter`. `TopBar`, `AI` and `Mdx` are disabled:
 
 ```typescript
 const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -21,6 +21,7 @@ const defaultFeatures: Record<CrepeFeature, boolean> = {
   [Crepe.Feature.TopBar]: false,
   [Crepe.Feature.AI]: false,
   [Crepe.Feature.Mdx]: false,
+  [Crepe.Feature.Frontmatter]: true,
 }
 ```
 
@@ -194,6 +195,7 @@ const defaultLocale = {
   'block.table': 'Table',
   'block.codeBlock': 'Code block',
   'block.mathBlock': 'Math block',
+  'block.frontmatter': 'Frontmatter',
 
   // The groups of the slash menu, and the items that it words in its
   // own way.
@@ -622,6 +624,12 @@ interface BlockEditFeatureConfig {
       icon?: string
     } | null
     math?: {
+      label?: string
+      icon?: string
+    } | null
+    // Adds a frontmatter. It is there when the Frontmatter feature is on
+    // and the document has no frontmatter yet.
+    frontmatter?: {
       label?: string
       icon?: string
     } | null
@@ -1284,6 +1292,42 @@ const crepe = new Crepe({
 ```
 
 With `CrepeBuilder`, add the feature with `mdx` from `@milkdown/crepe/feature/mdx`, and its styles with `@milkdown/crepe/theme/common/mdx.css`. Add the CodeMirror feature too to get the code editors.
+
+#### Frontmatter Feature
+
+Read and write the frontmatter of a document: the YAML between the `---` fences at its start. It uses the plugin of `@milkdown/kit/plugin/frontmatter`. See [@milkdown/plugin-frontmatter](./plugin-frontmatter.md) for the node, the commands and `getFrontmatter`.
+
+This feature is **enabled by default**. Without it, the fences are thematic breaks and the YAML is text, so the frontmatter is lost when the document is written. Disable it when your documents can start with a thematic break that is followed by another `---` line later: with the feature on, the editor reads the text between them as a frontmatter, as GitHub does.
+
+```typescript
+interface FrontmatterFeatureConfig {
+  // The formats that the editor reads. The first one is the format of a
+  // new frontmatter. Default: ['yaml']
+  formats?: Array<'yaml' | 'toml'>
+  // The label above the editor of the frontmatter.
+  // Default: the 'block.frontmatter' text of the locale, 'Frontmatter'
+  label?: string
+}
+
+const crepe = new Crepe({
+  featureConfigs: {
+    [Crepe.Feature.Frontmatter]: {
+      formats: ['yaml', 'toml'],
+    },
+  },
+})
+```
+
+The frontmatter is a block at the start of the document. The editor keeps its text as it is and does not parse it. Read it with `getFrontmatter` and change it with `setFrontmatterCommand`, both from `@milkdown/kit/plugin/frontmatter`.
+
+- To add one, type `---` in the first paragraph of a document that has no frontmatter, or use the "Frontmatter" item of the slash menu. The item is not there when the document has a frontmatter. It is one step of the history, and it removes the empty block of the slash.
+- When the CodeMirror feature is on, which it is by default, the frontmatter is edited in CodeMirror, with the extensions and the theme of the code blocks. It is highlighted with the language of its format from the `languages` of the CodeMirror feature, such as YAML. A label above it says what it is, and shows the format when it is not YAML. When the CodeMirror feature is off, the frontmatter is a text block.
+- The keys work as in a code block. The arrow keys move the caret in and out. `Backspace` at the start of the first block of the body moves the caret to the end of the frontmatter, and in an empty frontmatter it removes it. Right after you type `---`, `Backspace` gives the `---` back.
+- The frontmatter has no block handle: it cannot move.
+- When the caret is in the frontmatter, the items of the top bar are disabled, and the heading selector shows "Frontmatter". The toolbar and the slash menu do not show there.
+- A document with a frontmatter and an empty body is empty for the placeholder in `doc` mode.
+
+With `CrepeBuilder`, add the feature with `frontmatter` from `@milkdown/crepe/feature/frontmatter`, and its styles with `@milkdown/crepe/theme/common/frontmatter.css`. Add the CodeMirror feature too to get the code editor.
 
 #### AI Feature
 

@@ -150,6 +150,10 @@ export function configureBlockHandle(
       // An inline formula is an atom: it is the node under the pointer, and
       // never a parent of the position. The handle belongs to its block.
       if (node.type.name === mathInlineId) return false
+      // The frontmatter can not move: it has to be the first child of the
+      // document, and a drop elsewhere makes it a code block. It gets no
+      // handle, and no button that adds a block after it.
+      if (node.type.name === 'frontmatter') return false
 
       const filter = findParent((node) =>
         ['table', 'blockquote'].includes(node.type.name)

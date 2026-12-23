@@ -46,6 +46,9 @@ describe('slash menu item in a list item', () => {
     ['divider', '- a\n  ***\n\nX\n'],
     ['image', '- a\n\n  ![1.00]()\n\nX\n'],
     ['math', '- a\n  $$\n  $$\n\nX\n'],
+    // The frontmatter goes to the start of the document, and the caret
+    // goes into it. The empty paragraph of the slash goes away.
+    ['frontmatter', '---\nX\n---\n\n- a\n'],
   ] as const
 
   test('has a case for every item of the menu', async () => {

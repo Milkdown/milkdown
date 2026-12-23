@@ -18,8 +18,15 @@ import {
 import { isInCodeBlock, isInList, withMeta } from '../../utils'
 import { CrepeFeature } from '../index'
 
+// The frontmatter is found by the name of its node, so the placeholder
+// works with and without the frontmatter feature.
+const FRONTMATTER = 'frontmatter'
+
+// A document is empty when its body is one empty block. The frontmatter
+// is not part of the body.
 function isDocEmpty(doc: Node) {
-  return doc.childCount <= 1 && !doc.firstChild?.content.size
+  const start = doc.firstChild?.type.name === FRONTMATTER ? 1 : 0
+  return doc.childCount - start <= 1 && !doc.maybeChild(start)?.content.size
 }
 
 function createPlaceholderDecoration(
@@ -32,6 +39,7 @@ function createPlaceholderDecoration(
   const $pos = selection.$anchor
   const node = $pos.parent
   if (node.content.size > 0) return null
+  if (node.type.name === FRONTMATTER) return null
 
   const inTable = findParent((node) => node.type.name === 'table')($pos)
   if (inTable) return null

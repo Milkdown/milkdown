@@ -204,6 +204,8 @@ describe('the exclude option', () => {
     expect(Object.keys(schema.nodes).sort()).toEqual([
       'bullet_list',
       'doc',
+      // The frontmatter is not a format of markdown, and stays.
+      'frontmatter',
       'list_item',
       'ordered_list',
       'paragraph',
@@ -218,6 +220,7 @@ describe('the exclude option', () => {
       'bullet-list',
       'ordered-list',
       'task-list',
+      'frontmatter',
     ])
   })
 
