@@ -64,6 +64,7 @@ The editor reads the options once, when it is created. Set them in `config`, bef
 - **Typing `---` at the start of the document makes a frontmatter.** Type it in the first paragraph, with no other text. In all other places, `---` stays a thematic break. Backspace right after the rule gives the typed text back.
 - **The cursor starts in the body.** After the editor is created, and after `replaceAll` with `flush`, the cursor is at the start of the body, not in the frontmatter.
 - **The body stays out of the frontmatter.** Backspace at the start of the body does not join the body into the frontmatter. The Backspace behaviours of a heading and of a list item run first. Backspace in an empty frontmatter removes it. A delete across the end of the frontmatter keeps the two sides apart.
+- **The frontmatter keeps its type.** A change that turns it into another block, such as `Mod-Alt-1` for a heading or `setBlockType` from a toolbar, does not apply. `frontmatterTypeGuardPlugin` refuses it. The whole change does not apply, also for the body blocks in the same selection.
 - **A pasted frontmatter becomes a code block**, with the format as the language. The frontmatter stays only when the paste replaces the whole document, or when the document is empty. A dropped frontmatter always becomes a code block.
 
 ## Read And Write The Frontmatter
@@ -161,10 +162,11 @@ textarea.addEventListener('input', () => {
 @frontmatterInputRule
 @frontmatterKeymap
 
-## Paste And Selection
+## Paste, Selection And Type
 
 @frontmatterPastePlugin
 @frontmatterBoundaryPlugin
 @frontmatterSelectionPlugin
 @frontmatterBodyStart
 @frontmatterBodySelection
+@frontmatterTypeGuardPlugin

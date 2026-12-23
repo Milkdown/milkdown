@@ -18,6 +18,14 @@ export function isInFrontmatter(selection: Selection) {
   return node.type.name === 'frontmatter'
 }
 
+/// Whether the range of the selection covers a part of the frontmatter,
+/// such as after select-all. The node is found by its name, so this works
+/// without the frontmatter feature too.
+export function touchesFrontmatter(selection: Selection) {
+  const first = selection.$from.doc.firstChild
+  return first?.type.name === 'frontmatter' && selection.from < first.nodeSize
+}
+
 export function isInList(selection: Selection) {
   const type = selection.$from.node(selection.$from.depth - 1)?.type
   return type?.name === 'list_item'

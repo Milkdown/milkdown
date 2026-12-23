@@ -1,9 +1,26 @@
 import '@testing-library/jest-dom/vitest'
 import { commandsCtx, editorViewCtx, schemaCtx } from '@milkdown/kit/core'
 import { blockConfig } from '@milkdown/kit/plugin/block'
-import { startDiffReviewCmd } from '@milkdown/kit/plugin/diff'
+import {
+  acceptAllDiffsCmd,
+  acceptDiffChunkCmd,
+  clearDiffReviewCmd,
+  diffPluginKey,
+  rejectDiffChunkCmd,
+  startDiffReviewCmd,
+} from '@milkdown/kit/plugin/diff'
+import {
+  endStreamingCmd,
+  pushChunkCmd,
+  startStreamingCmd,
+} from '@milkdown/kit/plugin/streaming'
+import { browser } from '@milkdown/kit/prose'
 import { undo } from '@milkdown/kit/prose/history'
-import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
+import {
+  AllSelection,
+  NodeSelection,
+  TextSelection,
+} from '@milkdown/kit/prose/state'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { CrepeConfig } from '../../core'
@@ -517,6 +534,50 @@ describe('frontmatter and the menus', () => {
     expect(crepe.getMarkdown()).toBe('---\ntitle: Hello\nb: 2\n---\n\nText\n')
   })
 
+  test('disables the block items of the top bar for a selection over the frontmatter', async () => {
+    const crepe = await create(
+      plain('---\na: 1\n---\n\n# head\n\ntext\n', {
+        [CrepeFeature.TopBar]: true,
+      })
+    )
+    const { ctx } = crepe.editor
+    const view = viewOf(crepe)
+    const items = getTopBarGroups(undefined, ctx).flatMap(
+      (group) => group.items
+    )
+    const disabled = () =>
+      items.filter((item) => item.disabled?.(ctx)).map((item) => item.key)
+    const selector = items.find((item) => item.key === 'heading-selector')!
+    const blockItems = [
+      'heading-selector',
+      'bullet-list',
+      'ordered-list',
+      'task-list',
+      'code-block',
+      'quote',
+    ]
+
+    // A selection of all: the block items are disabled, the marks are not.
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
+    expect(disabled()).toEqual(blockItems)
+    expect(selector.selector?.activeLabel(ctx)).toBe('Frontmatter')
+
+    // A selection from the text of the frontmatter into the body: all
+    // items are disabled.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3, 10))
+    )
+    expect(disabled()).toEqual(items.map((item) => item.key))
+    expect(selector.selector?.activeLabel(ctx)).toBe('Frontmatter')
+
+    // A selection in the body only: no item is disabled.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 9, 12))
+    )
+    expect(disabled()).toEqual([])
+    expect(selector.selector?.activeLabel(ctx)).toBe('Heading 1')
+  })
+
   test('shows no toolbar for a selection in the frontmatter', async () => {
     const crepe = await create(plain('---\ntitle: Hello\n---\n\nText\n', {}))
     const view = viewOf(crepe)
@@ -555,6 +616,165 @@ describe('frontmatter and the menus', () => {
       'data-show',
       'false'
     )
+  })
+})
+
+describe('frontmatter and the shortcuts of blocks', () => {
+  const create = useEditors()
+  const source = '---\ntitle: Hello\nb: 2\n---\n\nText\n'
+
+  // Press `Mod-Alt-1`, the shortcut of a heading, as the keymaps get it.
+  function pressHeading(builder: CrepeBuilder) {
+    const view = viewOf(builder)
+    const event = new KeyboardEvent('keydown', {
+      key: '1',
+      altKey: true,
+      ...(browser.mac ? { metaKey: true } : { ctrlKey: true }),
+    })
+    return view.someProp('handleKeyDown', (f) => f(view, event))
+  }
+
+  test.each([true, false])(
+    'keep the frontmatter, with CodeMirror %s',
+    async (codeMirror) => {
+      const error = vi.spyOn(console, 'error')
+      const crepe = await create(
+        crepeWith({
+          defaultValue: source,
+          features: {
+            [CrepeFeature.CodeMirror]: codeMirror,
+            [CrepeFeature.Latex]: codeMirror,
+            [CrepeFeature.TopBar]: true,
+          },
+        })
+      )
+      const view = viewOf(crepe)
+      const { doc } = view.state
+      const selections = [
+        TextSelection.create(doc, 3),
+        NodeSelection.create(doc, 0),
+      ]
+      for (const selection of selections) {
+        view.dispatch(view.state.tr.setSelection(selection))
+        expect(pressHeading(crepe)).toBe(true)
+        expect(view.state.doc.eq(doc)).toBe(true)
+      }
+
+      // The items of the top bar that turn a block into another one do
+      // nothing either, also when they run while they are disabled.
+      const { ctx } = crepe.editor
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 3)))
+      const items = getTopBarGroups(undefined, ctx).flatMap(
+        (group) => group.items
+      )
+      const selector = items.find((item) => item.key === 'heading-selector')!
+      selector.selector!.options.forEach((option) => option.onSelect(ctx))
+      items.find((item) => item.key === 'code-block')!.onRun?.(ctx)
+      expect(view.state.doc.eq(doc)).toBe(true)
+
+      expect(crepe.getMarkdown()).toBe(source)
+      expect(error).not.toHaveBeenCalled()
+      error.mockRestore()
+    }
+  )
+})
+
+describe('frontmatter and the changes of the AI feature', () => {
+  const create = useEditors()
+  const source = '---\ntitle: A\n---\n\nBody\n'
+  const ai = (defaultValue = source) =>
+    crepeWith({ defaultValue, features: { [CrepeFeature.AI]: true } })
+
+  // Above 500 blocks, the diff compares tokens. The change of the
+  // frontmatter into a heading is then a replace of the opening token of
+  // the node, not a replace of the node.
+  const body = Array.from({ length: 520 }, (_, i) => `p${i}`).join('\n\n')
+  const large = `---\na: 1\n---\n\n${body}\n`
+  const largeNext = `# a: 1\n\n${body}\n`
+
+  // Push the chunks of a stream. The timers are fake, so that each chunk
+  // is flushed at once.
+  function stream(builder: CrepeBuilder, chunks: string[]) {
+    const commands = builder.editor.ctx.get(commandsCtx)
+    vi.useFakeTimers()
+    try {
+      expect(commands.call(startStreamingCmd.key)).toBe(true)
+      for (const chunk of chunks) {
+        commands.call(pushChunkCmd.key, chunk)
+        vi.advanceTimersByTime(200)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  test.each([
+    '---\ntitle: B\n---\n\nBody\n',
+    '# title: A\n\nBody\n',
+    'title: A\n\nBody\n',
+  ])('accepts all changes of a diff to %j', async (next) => {
+    const crepe = await create(ai())
+    const commands = crepe.editor.ctx.get(commandsCtx)
+    expect(commands.call(startDiffReviewCmd.key, next)).toBe(true)
+    expect(commands.call(acceptAllDiffsCmd.key)).toBe(true)
+    commands.call(clearDiffReviewCmd.key)
+    expect(crepe.getMarkdown()).toBe(next)
+  })
+
+  test('accepts each change of a diff', async () => {
+    const crepe = await create(ai())
+    const commands = crepe.editor.ctx.get(commandsCtx)
+    const next = '# title: A\n\nBody\n'
+    commands.call(startDiffReviewCmd.key, next)
+    // The frontmatter is removed, then the heading is added.
+    expect(commands.call(acceptDiffChunkCmd.key, 0)).toBe(true)
+    expect(commands.call(acceptDiffChunkCmd.key, 0)).toBe(true)
+    expect(commands.call(acceptDiffChunkCmd.key, 0)).toBe(false)
+    commands.call(clearDiffReviewCmd.key)
+    expect(crepe.getMarkdown()).toBe(next)
+  })
+
+  test('rejects a change of a diff', async () => {
+    const crepe = await create(ai())
+    const commands = crepe.editor.ctx.get(commandsCtx)
+    commands.call(startDiffReviewCmd.key, '# title: A\n\nBody\n')
+    // The reject of the deletion of the frontmatter takes it out of the
+    // pending changes. The heading is then the first one.
+    expect(commands.call(rejectDiffChunkCmd.key, 0)).toBe(true)
+    expect(commands.call(rejectDiffChunkCmd.key, 0)).toBe(true)
+    expect(diffPluginKey.getState(viewOf(crepe).state)).toBeNull()
+    commands.call(clearDiffReviewCmd.key)
+    expect(crepe.getMarkdown()).toBe(source)
+  })
+
+  test('accepts each change of a diff on a large document', async () => {
+    const crepe = await create(ai(large))
+    const commands = crepe.editor.ctx.get(commandsCtx)
+    commands.call(startDiffReviewCmd.key, largeNext)
+    let count = 0
+    while (count < 5 && commands.call(acceptDiffChunkCmd.key, 0)) count++
+    expect(count).toBeGreaterThan(0)
+    commands.call(clearDiffReviewCmd.key)
+    expect(crepe.getMarkdown()).toBe(largeNext)
+  })
+
+  test.each([
+    [['# title', ': A\n\nBo', 'dy\n'], '# title: A\n\nBody\n'],
+    [['---\ntitle: B\n---\n', '\nBody\n'], '---\ntitle: B\n---\n\nBody\n'],
+  ])('streams %j over a frontmatter', async (chunks, result) => {
+    const crepe = await create(ai())
+    stream(crepe, chunks)
+    // The flushes of the stream gave the document already.
+    expect(crepe.getMarkdown()).toBe(result)
+    const commands = crepe.editor.ctx.get(commandsCtx)
+    expect(commands.call(endStreamingCmd.key, { diffReview: false })).toBe(true)
+    expect(crepe.getMarkdown()).toBe(result)
+  })
+
+  test('streams over a frontmatter of a large document', async () => {
+    const crepe = await create(ai(large))
+    stream(crepe, [largeNext])
+    expect(crepe.getMarkdown()).toBe(largeNext)
   })
 })
 
