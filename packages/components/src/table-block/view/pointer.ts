@@ -54,11 +54,10 @@ function createPointerMoveHandler(
     const closeToBoundaryTop = Math.abs(e.clientY - boundary.top) < 8
     const closeToBoundaryBottom = Math.abs(boundary.bottom - e.clientY) < 8
 
+    const closeToHorizontalBoundary =
+      rowIndex !== 0 && (closeToBoundaryTop || closeToBoundaryBottom)
     const closeToBoundary =
-      closeToBoundaryLeft ||
-      closeToBoundaryRight ||
-      closeToBoundaryTop ||
-      closeToBoundaryBottom
+      closeToBoundaryLeft || closeToBoundaryRight || closeToHorizontalBoundary
 
     const rowButtonGroup = rowHandle.querySelector<HTMLElement>('.button-group')
     const colButtonGroup = colHandle.querySelector<HTMLElement>('.button-group')
@@ -78,7 +77,7 @@ function createPointerMoveHandler(
 
       // display horizontal line handle
       // won't display if the row is the header row
-      if (rowIndex !== 0 && (closeToBoundaryTop || closeToBoundaryBottom))
+      if (closeToHorizontalBoundary)
         void showLineHandle(refs, 'row', index, closeToBoundaryTop)
       else xHandle.dataset.show = 'false'
 

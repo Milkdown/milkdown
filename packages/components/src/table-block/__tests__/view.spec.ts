@@ -1175,3 +1175,71 @@ describe('table block keyboard tools', () => {
     ).toBe(true)
   })
 })
+
+describe('table block pointer hover', () => {
+  function setCellRect(cell: Element, rect: DOMRectInit) {
+    const domRect = {
+      x: rect.x ?? 0,
+      y: rect.y ?? 0,
+      width: rect.width ?? 0,
+      height: rect.height ?? 0,
+      top: rect.y ?? 0,
+      left: rect.x ?? 0,
+      right: (rect.x ?? 0) + (rect.width ?? 0),
+      bottom: (rect.y ?? 0) + (rect.height ?? 0),
+      toJSON: () => ({}),
+    } as DOMRect
+    cell.getBoundingClientRect = () => domRect
+  }
+
+  function pointerMove(view: EditorView, clientX: number, clientY: number) {
+    const root = view.dom.querySelector(
+      '.milkdown-table-block'
+    )!.firstElementChild!
+    root.dispatchEvent(
+      new MouseEvent('pointermove', { bubbles: true, clientX, clientY })
+    )
+  }
+
+  const handleOf = (view: EditorView, role: string) =>
+    view.dom.querySelector<HTMLElement>(`[data-role="${role}"]`)!
+
+  it('keeps column and row handles visible near header row horizontal edges', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const view = await createEditor()
+    const headerCell = view.dom.querySelector('th')!
+    setCellRect(headerCell, { x: 0, y: 0, width: 100, height: 40 })
+    pointAt(view, findText(view, 'name'))
+
+    for (const clientY of [4, 36]) {
+      pointerMove(view, 50, clientY)
+      await vi.advanceTimersByTimeAsync(30)
+
+      expect(handleOf(view, 'col-drag-handle').dataset.show).toBe('true')
+      expect(handleOf(view, 'row-drag-handle').dataset.show).toBe('true')
+      expect(handleOf(view, 'x-line-drag-handle').dataset.show).toBe('false')
+      expect(handleOf(view, 'y-line-drag-handle').dataset.show).toBe('false')
+    }
+  })
+
+  it('still shows line handles on header vertical edges and body horizontal edges', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const view = await createEditor()
+    const headerCell = view.dom.querySelector('th')!
+    const bodyCell = view.dom.querySelector('td')!
+    setCellRect(headerCell, { x: 0, y: 0, width: 100, height: 40 })
+    setCellRect(bodyCell, { x: 0, y: 40, width: 100, height: 40 })
+
+    pointAt(view, findText(view, 'name'))
+    pointerMove(view, 4, 20)
+    await vi.advanceTimersByTimeAsync(30)
+    expect(handleOf(view, 'y-line-drag-handle').dataset.show).toBe('true')
+    expect(handleOf(view, 'col-drag-handle').dataset.show).toBe('false')
+
+    pointAt(view, findText(view, 'Alice'))
+    pointerMove(view, 50, 44)
+    await vi.advanceTimersByTimeAsync(30)
+    expect(handleOf(view, 'x-line-drag-handle').dataset.show).toBe('true')
+    expect(handleOf(view, 'col-drag-handle').dataset.show).toBe('false')
+  })
+})
