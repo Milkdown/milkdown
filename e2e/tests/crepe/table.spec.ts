@@ -156,6 +156,122 @@ test('should be able to drag and drop a row', async ({ page }) => {
   await expect(thirdCell).toContainText('First Cell')
 })
 
+const zoomedTable =
+  '| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 25 |\n'
+
+test('the drag preview and the drop line of a row fit the zoomed page', async ({
+  page,
+}) => {
+  await page.addStyleTag({ content: 'body { zoom: 1.5 }' })
+  const pom = new TablePageObjectModel(page)
+  await setMarkdown(page, zoomedTable)
+
+  await pom.cell(1, 0).hover()
+  await expect(pom.rowPicker()).toBeVisible()
+  const picker = (await pom.rowPicker().boundingBox())!
+  const row = (await pom.row(1).boundingBox())!
+  const x = picker.x + picker.width / 2
+  const y = picker.y + picker.height / 2
+
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y + 10, { steps: 5 })
+
+  const preview = pom.previewTable()
+  await expect(preview).toHaveAttribute('data-show', 'true')
+  await page.mouse.move(x, y + 20, { steps: 5 })
+  await expect
+    .poll(async () => {
+      const box = (await preview.boundingBox())!
+      return {
+        width: Math.abs(box.width - row.width) < 2,
+        height: Math.abs(box.height - row.height) < 2,
+        center: Math.abs(box.y + box.height / 2 - (y + 20)) < 5,
+      }
+    })
+    .toEqual({ width: true, height: true, center: true })
+  const dropLine = pom.tableBlock().locator('[data-role="x-line-drag-handle"]')
+  await expect(dropLine).toHaveAttribute('data-show', 'true')
+  const table = (await pom.editorTable().boundingBox())!
+  await expect
+    .poll(async () =>
+      Math.abs((await dropLine.boundingBox())!.width - table.width)
+    )
+    .toBeLessThan(2)
+  await page.mouse.up()
+})
+
+test('the drag preview and the drop line of a column fit the zoomed page', async ({
+  page,
+}) => {
+  await page.addStyleTag({ content: 'body { zoom: 1.5 }' })
+  const pom = new TablePageObjectModel(page)
+  await setMarkdown(page, zoomedTable)
+
+  await pom.cell(0, 1).hover()
+  await expect(pom.colPicker()).toBeVisible()
+  const picker = (await pom.colPicker().boundingBox())!
+  const column = (await pom.cell(0, 1).boundingBox())!
+  const table = (await pom.editorTable().boundingBox())!
+  const x = picker.x + picker.width / 2
+  const y = picker.y + picker.height / 2
+
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 10, y, { steps: 5 })
+
+  const preview = pom.previewTable()
+  await expect(preview).toHaveAttribute('data-show', 'true')
+  await page.mouse.move(x + 20, y, { steps: 5 })
+  await expect
+    .poll(async () => {
+      const box = (await preview.boundingBox())!
+      return {
+        width: Math.abs(box.width - column.width) < 2,
+        height: Math.abs(box.height - table.height) < 2,
+        center: Math.abs(box.x + box.width / 2 - (x + 20)) < 5,
+      }
+    })
+    .toEqual({ width: true, height: true, center: true })
+  const dropLine = pom.tableBlock().locator('[data-role="y-line-drag-handle"]')
+  await expect(dropLine).toHaveAttribute('data-show', 'true')
+  await expect
+    .poll(async () =>
+      Math.abs((await dropLine.boundingBox())!.height - table.height)
+    )
+    .toBeLessThan(2)
+  await page.mouse.up()
+})
+
+test('the add line is as long as the table when the page is zoomed', async ({
+  page,
+}) => {
+  await page.addStyleTag({ content: 'body { zoom: 1.5 }' })
+  const pom = new TablePageObjectModel(page)
+  await setMarkdown(page, zoomedTable)
+
+  const table = (await pom.editorTable().boundingBox())!
+  const cell = (await pom.cell(1, 1).boundingBox())!
+  const rowLine = pom.tableBlock().locator('[data-role="x-line-drag-handle"]')
+  const colLine = pom.tableBlock().locator('[data-role="y-line-drag-handle"]')
+
+  await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height - 3)
+  await expect(rowLine).toHaveAttribute('data-show', 'true')
+  await expect
+    .poll(async () =>
+      Math.abs((await rowLine.boundingBox())!.width - table.width)
+    )
+    .toBeLessThan(2)
+
+  await page.mouse.move(cell.x + cell.width - 3, cell.y + cell.height / 2)
+  await expect(colLine).toHaveAttribute('data-show', 'true')
+  await expect
+    .poll(async () =>
+      Math.abs((await colLine.boundingBox())!.height - table.height)
+    )
+    .toBeLessThan(2)
+})
+
 test('clicking a cell selects it, also when leaving a cell selection', async ({
   page,
 }) => {

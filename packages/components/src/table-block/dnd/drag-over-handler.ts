@@ -3,7 +3,7 @@ import { throttle } from 'lodash-es'
 
 import type { Refs } from '../view/types'
 
-import { getRelatedDOM } from '../view/utils'
+import { getCSSZoom, getRelatedDOM } from '../view/utils'
 import { getDragOverColumn, getDragOverRow } from './calc-drag-over'
 import { prepareDndContext } from './prepare-dnd-context'
 
@@ -27,12 +27,15 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
     const wrapperOffsetTop = (contentRoot.offsetParent as HTMLElement).offsetTop
     const wrapperOffsetLeft = (contentRoot.offsetParent as HTMLElement)
       .offsetLeft
+    const zoom = getCSSZoom(preview)
 
     if (info.type === 'col') {
-      const width = dom.col.getBoundingClientRect().width
-      const { left, width: fullWidth } = contentRoot.getBoundingClientRect()
+      const width = dom.col.getBoundingClientRect().width / zoom
+      const rootBoundary = contentRoot.getBoundingClientRect()
+      const left = rootBoundary.left / zoom
+      const fullWidth = rootBoundary.width / zoom
       const leftGap = wrapperOffsetLeft - left
-      const previewLeft = e.clientX + leftGap - width / 2
+      const previewLeft = e.clientX / zoom + leftGap - width / 2
 
       const [startX] = info.startCoords
       const direction = startX < e.clientX ? 'right' : 'left'
@@ -50,7 +53,8 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
       const dragOverColumn = getDragOverColumn(contentRoot, e.clientX)
       if (dragOverColumn) {
         const [col, index] = dragOverColumn
-        const yHandleWidth = yHandle.getBoundingClientRect().width
+        const handleZoom = getCSSZoom(yHandle)
+        const yHandleWidth = yHandle.getBoundingClientRect().width / handleZoom
         const contentBoundary = content.getBoundingClientRect()
         info.endIndex = index
 
@@ -61,7 +65,7 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
           .then(({ x }) => {
             yHandle.dataset.show = 'true'
             Object.assign(yHandle.style, {
-              height: `${contentBoundary.height}px`,
+              height: `${contentBoundary.height / handleZoom}px`,
               left: `${x}px`,
               top: `${wrapperOffsetTop}px`,
             })
@@ -69,11 +73,13 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
           .catch(console.error)
       }
     } else if (info.type === 'row') {
-      const height = dom.row.getBoundingClientRect().height
-      const { top, height: fullHeight } = contentRoot.getBoundingClientRect()
+      const height = dom.row.getBoundingClientRect().height / zoom
+      const rootBoundary = contentRoot.getBoundingClientRect()
+      const top = rootBoundary.top / zoom
+      const fullHeight = rootBoundary.height / zoom
 
       const topGap = wrapperOffsetTop - top
-      const previewTop = e.clientY + topGap - height / 2
+      const previewTop = e.clientY / zoom + topGap - height / 2
 
       const [_, startY] = info.startCoords
       const direction = startY < e.clientY ? 'down' : 'up'
@@ -91,7 +97,9 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
       const dragOverRow = getDragOverRow(contentRoot, e.clientY)
       if (dragOverRow) {
         const [row, index] = dragOverRow
-        const xHandleHeight = xHandle.getBoundingClientRect().height
+        const handleZoom = getCSSZoom(xHandle)
+        const xHandleHeight =
+          xHandle.getBoundingClientRect().height / handleZoom
         const contentBoundary = content.getBoundingClientRect()
         info.endIndex = index
 
@@ -102,7 +110,7 @@ export function createDragOverHandler(refs: Refs): (e: DragEvent) => void {
           .then(({ y }) => {
             xHandle.dataset.show = 'true'
             Object.assign(xHandle.style, {
-              width: `${contentBoundary.width}px`,
+              width: `${contentBoundary.width / handleZoom}px`,
               top: `${y}px`,
             })
           })

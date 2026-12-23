@@ -1,3 +1,5 @@
+import { getCSSZoom } from '../view/utils'
+
 export function clearPreview(previewRoot: HTMLElement) {
   while (previewRoot.firstChild) previewRoot.removeChild(previewRoot.firstChild)
 }
@@ -12,16 +14,17 @@ export function renderPreview(
   const { width: tableWidth, height: tableHeight } = tableContent
     .querySelector('tbody')!
     .getBoundingClientRect()
+  const zoom = getCSSZoom(preview)
   if (axis === 'y') {
     const rows = tableContent.querySelectorAll('tr')
     const row = rows[index]
     if (!row) return
 
     previewRoot.appendChild(row.cloneNode(true))
-    const height = row.getBoundingClientRect().height
+    const height = row.getBoundingClientRect().height / zoom
 
     Object.assign(preview.style, {
-      width: `${tableWidth}px`,
+      width: `${tableWidth / zoom}px`,
       height: `${height}px`,
     })
 
@@ -38,7 +41,7 @@ export function renderPreview(
       const col = row.children[index]
       if (!col) return
 
-      if (width === undefined) width = col.getBoundingClientRect().width
+      if (width === undefined) width = col.getBoundingClientRect().width / zoom
 
       const tr = col.parentElement!.cloneNode(false)
       const clone = col.cloneNode(true)
@@ -48,7 +51,7 @@ export function renderPreview(
 
     Object.assign(preview.style, {
       width: `${width}px`,
-      height: `${tableHeight}px`,
+      height: `${tableHeight / zoom}px`,
     })
 
     preview.dataset.show = 'true'

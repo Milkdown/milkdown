@@ -55,6 +55,37 @@ export function findPointerIndex(
   }
 }
 
+/// The CSS zoom that applies to the inline styles of `element`.
+/// `getBoundingClientRect` and pointer events give zoomed pixels, but an
+/// inline style takes pixels before the zoom. Divide by this value before
+/// you put a measured size in a style of `element`.
+///
+/// The zoom comes from the parent of `element`. An element with
+/// `display: none` has no box and always gives 1, and the drag preview is
+/// hidden when its size is measured.
+///
+/// Some browsers do not have `currentCSSZoom`, for example WebKit on Linux.
+/// Then the zoom is the rendered size of the parent divided by its layout
+/// size. This value also includes a `transform: scale()` on an ancestor.
+/// CSS zoom is the same on the two axes. If the two axes do not agree, for
+/// example with `transform: scaleX(2)` or a rotation, the result is 1.
+export function getCSSZoom(element: Element): number {
+  const target = element.parentElement ?? element
+  const cssZoom: number | undefined = target.currentCSSZoom
+  if (cssZoom !== undefined) return cssZoom
+
+  if (!(target instanceof HTMLElement)) return 1
+  const { offsetWidth, offsetHeight } = target
+  if (offsetWidth === 0 || offsetHeight === 0) return 1
+  const rect = target.getBoundingClientRect()
+  const zoomX = rect.width / offsetWidth
+  const zoomY = rect.height / offsetHeight
+  // The offset sizes are rounded, so allow a small difference.
+  if (!Number.isFinite(zoomX) || zoomX <= 0) return 1
+  if (Math.abs(zoomX - zoomY) > 0.05) return 1
+  return zoomX
+}
+
 export function getRelatedDOM(
   contentWrapperRef: Ref<HTMLElement | undefined>,
   [rowIndex, columnIndex]: CellIndex
@@ -212,17 +243,18 @@ export function showLineHandle(
   const contentBoundary = content.getBoundingClientRect()
   handle.dataset.displayType = 'tool'
   const handleBoundary = handle.getBoundingClientRect()
+  const zoom = getCSSZoom(handle)
 
   if (type === 'col') {
     lineHoverIndex.value[1] = before ? colIndex : colIndex + 1
     return computePosition(dom.col, handle, {
       placement: before ? 'left' : 'right',
-      middleware: [offset(before ? -1 * handleBoundary.width : 0)],
+      middleware: [offset(before ? (-1 * handleBoundary.width) / zoom : 0)],
     })
       .then(({ x }) => {
         handle.dataset.show = 'true'
         Object.assign(handle.style, {
-          height: `${contentBoundary.height}px`,
+          height: `${contentBoundary.height / zoom}px`,
           left: `${x}px`,
         })
       })
@@ -232,12 +264,12 @@ export function showLineHandle(
   lineHoverIndex.value[0] = before ? rowIndex : rowIndex + 1
   return computePosition(dom.row, handle, {
     placement: before ? 'top' : 'bottom',
-    middleware: [offset(before ? -1 * handleBoundary.height : 0)],
+    middleware: [offset(before ? (-1 * handleBoundary.height) / zoom : 0)],
   })
     .then(({ y }) => {
       handle.dataset.show = 'true'
       Object.assign(handle.style, {
-        width: `${contentBoundary.width}px`,
+        width: `${contentBoundary.width / zoom}px`,
         top: `${y}px`,
       })
     })
