@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test'
 
-import { focusEditor, getMarkdown, setMarkdown, waitNextFrame } from '../misc'
+import {
+  focusEditor,
+  getMarkdown,
+  pressLineEnd,
+  setMarkdown,
+  waitNextFrame,
+} from '../misc'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/plugin-automd/')
@@ -143,7 +149,7 @@ test.describe('code block', () => {
       await focusEditor(page)
       await setMarkdown(page, `\`\`\`\n${line}\n\nmore\n\`\`\`\n`)
       await page.locator('.editor pre code').click()
-      await page.keyboard.press('End')
+      await pressLineEnd(page)
       await page.keyboard.type('z')
       await waitNextFrame(page)
       await waitNextFrame(page)

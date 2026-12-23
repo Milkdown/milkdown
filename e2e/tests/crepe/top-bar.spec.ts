@@ -23,7 +23,7 @@ test('runs a top bar button from the keyboard', async ({ page }) => {
   expect((await getMarkdown(page)).trim()).toBe('text')
 })
 
-test('selects a heading from the keyboard', async ({ page }) => {
+test('selects a heading from the keyboard', async ({ page, browserName }) => {
   await setMarkdown(page, 'text')
   await focusEditor(page)
   await waitNextFrame(page)
@@ -33,10 +33,16 @@ test('selects a heading from the keyboard', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
+  // WebKit on macOS does not move the focus to a button with Tab, the
+  // same as Safari. Option-Tab does.
+  const tab =
+    browserName === 'webkit' && process.platform === 'darwin'
+      ? 'Alt+Tab'
+      : 'Tab'
   // Paragraph, then Heading 1, then Heading 2.
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(tab)
+  await page.keyboard.press(tab)
+  await page.keyboard.press(tab)
   await page.keyboard.press('Enter')
   await waitNextFrame(page)
   expect((await getMarkdown(page)).trim()).toBe('## text')
