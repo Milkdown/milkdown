@@ -318,9 +318,12 @@ export class SerializerState extends Stack<
     this.#markFloors.pop()
     const element = this.close()
 
+    // Only parent nodes are closed here, and an mdast parent must always
+    // carry a children array, even when nothing was serialized into it
+    // (e.g. an empty table cell, an empty heading or an empty document).
     return this.#addNodeAndPush(
       element.type,
-      element.children,
+      element.children ?? [],
       element.value,
       element.props
     )
@@ -434,10 +437,6 @@ export class SerializerState extends Stack<
     let doc: MarkdownNode | null = null
     do doc = this.#closeNodeAndPush()
     while (this.size())
-
-    // An mdast root must always carry a children array, even when nothing
-    // was serialized (e.g. a document of only empty paragraphs).
-    if (!doc.children) doc.children = []
 
     return doc
   }
