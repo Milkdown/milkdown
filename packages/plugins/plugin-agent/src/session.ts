@@ -27,6 +27,7 @@ import {
   defaultMaxWriteChars,
 } from './agent-config'
 import { createBlockSerializer } from './format'
+import { buildToolSpecs } from './tool-builder'
 import { readTools, writeTools } from './tools'
 
 /// The smallest value of `AgentConfig.maxReadChars`.
@@ -68,8 +69,11 @@ withMeta(agentSessionCtx, {
 /// `agentSessionActive`. This is an error of the host, not of the model.
 /// Call `dispose` on the active session first.
 ///
-/// The session reads `maxReadChars`, `maxWriteChars` and `history` from
-/// `agentConfig` when you create it, and `canUse` at each call.
+/// The session reads `maxReadChars`, `maxWriteChars`, `history` and
+/// `buildTools` from `agentConfig` when you create it, and `canUse` at
+/// each call. An error of `buildTools`, such as a duplicate tool name,
+/// is an error of the host: this function throws it, and no session
+/// starts.
 export function createAgentSession(options: AgentSessionOptions) {
   const mode = (options as Partial<AgentSessionOptions> | undefined)?.mode
   if (mode !== 'direct')
@@ -166,10 +170,13 @@ export function openSession(
     ctx.isInjected(agentSessionCtx.key) &&
     ctx.get(agentSessionCtx.key) === session
 
+  let specs = factories.map((factory) => factory(context))
+  if (config.buildTools)
+    specs = buildToolSpecs(specs, context, isActive, config.buildTools)
   const tools: AgentTool[] = []
   const byName = new Map<string, AgentTool>()
-  for (const factory of factories) {
-    const tool = wrap(factory(context))
+  for (const spec of specs) {
+    const tool = wrap(spec)
     tools.push(tool)
     byName.set(tool.name, tool)
   }
@@ -214,7 +221,8 @@ export function openSession(
         }
       },
     }
-    return tool
+    // A frozen tool cannot change after the session lists it.
+    return Object.freeze(tool)
   }
 
   function check({
@@ -234,7 +242,7 @@ export function openSession(
   }
 
   const session: AgentSession = {
-    tools,
+    tools: Object.freeze(tools),
     call: async (name, input, options) => {
       const tool = byName.get(name)
       if (!tool) {
@@ -243,7 +251,7 @@ export function openSession(
         const names = tools.map((item) => item.name).join(', ')
         return fail(
           'unknown_tool',
-          `No tool has the name "${name}". The tools are: ${names}.`
+          `No tool has the name "${name}". ${names ? `The tools are: ${names}.` : 'The session has no tools.'}`
         )
       }
       return tool.execute(input, options)

@@ -1,0 +1,436 @@
+import type { Editor } from '@milkdown/core'
+
+import { editorViewCtx, serializerCtx } from '@milkdown/core'
+import { describe, expect, it, vi } from 'vitest'
+
+import type {
+  AgentToolDefinition,
+  AgentToolRunContext,
+  AgentToolsBuilder,
+  JSONSchema,
+} from '..'
+
+import {
+  agentSessionCtx,
+  createAgentSession,
+  resolveBlockRef,
+  toAnthropicTools,
+} from '..'
+import { content, createEditor, createSession, failure } from './helpers'
+
+const builtIn = [
+  'get_outline',
+  'read_document',
+  'search_document',
+  'get_selection',
+  'edit_block',
+  'replace_blocks',
+  'insert_blocks',
+  'delete_blocks',
+]
+
+/// A read tool that gives the markdown of the full document.
+const wordCount: AgentToolDefinition = {
+  name: 'count_words',
+  description: 'Count the words of the document.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  readOnly: true,
+  run: (_input, { ctx }) => {
+    const view = ctx.get(editorViewCtx)
+    const markdown = ctx.get(serializerCtx)(view.state.doc)
+    const words = markdown.split(/\s+/).filter(Boolean).length
+    return { ok: true, content: `The document has ${words} words.` }
+  },
+}
+
+/// A write tool that appends a paragraph after a block.
+const appendNote: AgentToolDefinition = {
+  name: 'append_note',
+  description: 'Add a note after a block.',
+  inputSchema: {
+    type: 'object',
+    properties: { after: { type: 'string' } },
+    required: ['after'],
+    additionalProperties: false,
+  },
+  readOnly: false,
+  run: (input, { ctx, dispatch }) => {
+    const { after } = input as { after: string }
+    const { state } = ctx.get(editorViewCtx)
+    const block = resolveBlockRef(state, after)
+    if (!block)
+      return {
+        ok: false,
+        error: { code: 'unknown_block', message: `No block ${after}.` },
+      }
+    const note = state.schema.nodes.paragraph!.create(
+      null,
+      state.schema.text('Note')
+    )
+    const tr = state.tr.insert(block.pos + block.node.nodeSize, note)
+    if (!dispatch(tr))
+      return {
+        ok: false,
+        error: { code: 'editor_locked', message: 'The editor is locked.' },
+      }
+    return { ok: true, content: `Added a note after ${after}.` }
+  },
+}
+
+describe('agentConfig.buildTools', () => {
+  it('starts with the tools of the package', async () => {
+    const build = vi.fn((builder: AgentToolsBuilder) => {
+      for (const name of builtIn) expect(builder.has(name)).toBe(true)
+      expect(builder.has('count_words')).toBe(false)
+    })
+    const { session } = await createSession('Text', { buildTools: build })
+    expect(build).toHaveBeenCalledTimes(1)
+    expect(session.tools.map((tool) => tool.name)).toEqual(builtIn)
+  })
+
+  it('removes and filters tools', async () => {
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder
+          .remove('get_selection')
+          .remove('no_such_tool')
+          .filter((tool) => tool.readOnly || tool.name === 'edit_block')
+      },
+    })
+    expect(session.tools.map((tool) => tool.name)).toEqual([
+      'get_outline',
+      'read_document',
+      'search_document',
+      'edit_block',
+    ])
+    const error = failure(await session.call('delete_blocks', { from: 'b1' }))
+    expect(error.code).toBe('unknown_tool')
+    expect(error.message).toContain(
+      'The tools are: get_outline, read_document, search_document, edit_block.'
+    )
+  })
+
+  it('can remove all tools', async () => {
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.filter(() => false)
+      },
+    })
+    expect(session.tools).toEqual([])
+    expect(failure(await session.call('read_document', {})).message).toBe(
+      'No tool has the name "read_document". The session has no tools.'
+    )
+  })
+
+  it('adds a tool of the host after the other tools', async () => {
+    const { session } = await createSession('One two three', {
+      buildTools: (builder) => {
+        builder.add(wordCount)
+      },
+    })
+    const tool = session.tools[session.tools.length - 1]!
+    expect(tool).toMatchObject({
+      name: 'count_words',
+      description: 'Count the words of the document.',
+      inputSchema: wordCount.inputSchema,
+      readOnly: true,
+    })
+    expect(content(await session.call('count_words', {}))).toBe(
+      'The document has 3 words.'
+    )
+    expect(content(await tool.execute({}))).toBe('The document has 3 words.')
+  })
+
+  it('runs a write tool with the history adapter', async () => {
+    const beginWrite = vi.fn()
+    const endWrite = vi.fn()
+    const { editor, session } = await createSession('First\n\nSecond', {
+      history: { beginWrite, endWrite },
+      buildTools: (builder) => {
+        builder.add(appendNote)
+      },
+    })
+    expect(content(await session.call('append_note', { after: 'b1' }))).toBe(
+      'Added a note after b1.'
+    )
+    expect(beginWrite).toHaveBeenCalledTimes(1)
+    expect(endWrite).toHaveBeenCalledTimes(1)
+    const markdown = editor.action((ctx) =>
+      ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)
+    )
+    expect(markdown).toBe('First\n\nNote\n\nSecond\n')
+  })
+
+  it('runs the checks of the session for a tool of the host', async () => {
+    const run = vi.fn(wordCount.run)
+    const canUse = vi.fn(() => false)
+    const { session } = await createSession('Text', {
+      canUse,
+      buildTools: (builder) => {
+        builder.add({ ...wordCount, run })
+      },
+    })
+    expect(failure(await session.call('count_words', {})).code).toBe('denied')
+    expect(canUse).toHaveBeenCalledWith(
+      session.tools[session.tools.length - 1],
+      {}
+    )
+
+    canUse.mockReturnValue(true)
+    const controller = new AbortController()
+    controller.abort()
+    const aborted = await session.call(
+      'count_words',
+      {},
+      { signal: controller.signal }
+    )
+    expect(failure(aborted).code).toBe('aborted')
+
+    session.dispose()
+    expect(failure(await session.call('count_words', {})).code).toBe(
+      'session_closed'
+    )
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('gives the signal of the call to the tool', async () => {
+    const run = vi.fn(wordCount.run)
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({ ...wordCount, run })
+      },
+    })
+    const { signal } = new AbortController()
+    await session.call('count_words', {}, { signal })
+    expect(run.mock.calls[0]![1].signal).toBe(signal)
+  })
+
+  it('turns an error of a tool of the host into an internal_error', async () => {
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder
+          .add({
+            ...wordCount,
+            name: 'throws',
+            run: () => {
+              throw new Error('upload failed')
+            },
+          })
+          .add({
+            ...wordCount,
+            name: 'bad_result',
+            run: () => 'text' as never,
+          })
+          .add({
+            ...appendNote,
+            name: 'read_only_write',
+            readOnly: true,
+          })
+      },
+    })
+    const thrown = failure(await session.call('throws', {}))
+    expect(thrown.code).toBe('internal_error')
+    expect(thrown.message).toContain('upload failed')
+
+    const bad = failure(await session.call('bad_result', {}))
+    expect(bad.code).toBe('internal_error')
+    expect(bad.message).toContain('did not return a result')
+
+    const readOnly = failure(
+      await session.call('read_only_write', { after: 'b1' })
+    )
+    expect(readOnly.code).toBe('internal_error')
+    expect(readOnly.message).toContain('readOnly: true')
+  })
+
+  it('throws for a duplicate name, and starts no session', async () => {
+    const { editor } = await createEditor('Text', {
+      buildTools: (builder) => {
+        builder.add({ ...wordCount, name: 'read_document' })
+      },
+    })
+    expect(() => editor.action(createAgentSession({ mode: 'direct' }))).toThrow(
+      new TypeError(
+        'The session already has a tool with the name "read_document". Each tool needs a different name.'
+      )
+    )
+    expect(editor.ctx.get(agentSessionCtx.key)).toBeNull()
+  })
+
+  it('throws for a second tool with the same name', async () => {
+    const { editor } = await createEditor('Text', {
+      buildTools: (builder) => {
+        builder.add(wordCount).add(wordCount)
+      },
+    })
+    expect(() => editor.action(createAgentSession({ mode: 'direct' }))).toThrow(
+      TypeError
+    )
+  })
+
+  it('throws for a definition that is not valid', async () => {
+    const cases: [Partial<AgentToolDefinition>, string][] = [
+      [{ name: 'has space' }, '"name" must match'],
+      [{ name: 'x'.repeat(65) }, '"name" must match'],
+      [{ inputSchema: { type: 'string' } }, '"inputSchema" must be'],
+      [{ readOnly: 'yes' as never }, '"readOnly" must be'],
+      [{ run: undefined }, '"run" must be a function'],
+    ]
+    for (const [change, message] of cases) {
+      const { editor } = await createEditor('Text', {
+        buildTools: (builder) => {
+          builder.add({ ...wordCount, ...change } as AgentToolDefinition)
+        },
+      })
+      expect(() =>
+        editor.action(createAgentSession({ mode: 'direct' }))
+      ).toThrow(message)
+    }
+  })
+
+  it('throws when the builder is used after the callback', async () => {
+    let saved: AgentToolsBuilder | undefined
+    await createSession('Text', {
+      buildTools: (builder) => {
+        saved = builder
+      },
+    })
+    expect(() => saved!.add(wordCount)).toThrow(
+      'AgentToolsBuilder.add was called after agentConfig.buildTools returned.'
+    )
+    expect(() => saved!.has('read_document')).toThrow(TypeError)
+  })
+})
+
+describe('the dispatch of a host tool', () => {
+  /// A write tool that waits for `gate`, then appends a note.
+  function waitingTool(
+    gate: Promise<void>,
+    kept: { dispatch?: () => boolean }
+  ) {
+    return {
+      ...appendNote,
+      name: 'wait_and_write',
+      run: async (_input: unknown, context: AgentToolRunContext) => {
+        const write = () => {
+          const { state } = context.ctx.get(editorViewCtx)
+          const note = state.schema.nodes.paragraph!.create(
+            null,
+            state.schema.text('Late')
+          )
+          return context.dispatch(state.tr.insert(state.doc.content.size, note))
+        }
+        kept.dispatch = write
+        await gate
+        write()
+        return { ok: true as const, content: 'Wrote the note.' }
+      },
+    } satisfies AgentToolDefinition
+  }
+
+  const markdownOf = (editor: Editor) =>
+    editor.action((ctx) =>
+      ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)
+    )
+
+  it('throws after the session is disposed during the call', async () => {
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add(waitingTool(gate, {}))
+      },
+    })
+    const pending = session.call('wait_and_write', {})
+    session.dispose()
+    open()
+    const error = failure(await pending)
+    expect(error.code).toBe('internal_error')
+    expect(error.message).toContain('The agent session is closed')
+    expect(markdownOf(editor)).toBe('Text\n')
+  })
+
+  it('throws after the call has ended', async () => {
+    const kept: { dispatch?: () => boolean } = {}
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add(waitingTool(Promise.resolve(), kept))
+      },
+    })
+    expect(content(await session.call('wait_and_write', {}))).toBe(
+      'Wrote the note.'
+    )
+    expect(markdownOf(editor)).toBe('Text\n\nLate\n')
+    expect(() => kept.dispatch!()).toThrow(
+      'The call of wait_and_write has ended, so it cannot change the document.'
+    )
+    expect(markdownOf(editor)).toBe('Text\n\nLate\n')
+  })
+})
+
+describe('the tool list of a session', () => {
+  it('throws for an async buildTools, and starts no session', async () => {
+    const { editor } = await createEditor('Text', {
+      buildTools: async (builder) => {
+        builder.add(wordCount)
+      },
+    })
+    expect(() => editor.action(createAgentSession({ mode: 'direct' }))).toThrow(
+      new TypeError(
+        'agentConfig.buildTools must be synchronous. It returned a promise. Add the tools before the callback returns.'
+      )
+    )
+    expect(editor.ctx.get(agentSessionCtx.key)).toBeNull()
+  })
+
+  it('keeps the fields of a definition from the time of add', async () => {
+    const definition = { ...wordCount }
+    const { session } = await createSession('One two', {
+      buildTools: (builder) => {
+        builder.add(definition)
+      },
+    })
+    Object.assign(definition, {
+      description: 'Changed.',
+      run: () => ({ ok: true, content: 'Changed.' }),
+    })
+    const tool = session.tools.find((item) => item.name === 'count_words')!
+    expect(tool.description).toBe('Count the words of the document.')
+    expect(content(await session.call('count_words', {}))).toBe(
+      'The document has 2 words.'
+    )
+  })
+
+  it('freezes the list and each tool', async () => {
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add(wordCount)
+      },
+    })
+    expect(Object.isFrozen(session.tools)).toBe(true)
+    for (const tool of session.tools) expect(Object.isFrozen(tool)).toBe(true)
+    expect(() => {
+      ;(session.tools[0] as { name: string }).name = 'other'
+    }).toThrow(TypeError)
+  })
+
+  it('accepts a schema with other keywords', async () => {
+    const inputSchema: JSONSchema = {
+      type: 'object',
+      properties: {
+        size: { type: ['integer', 'null'], default: null },
+        url: { type: 'string', format: 'uri' },
+        mode: { anyOf: [{ const: 'a' }, { const: 'b' }] },
+      },
+      additionalProperties: false,
+    }
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({ ...wordCount, inputSchema })
+      },
+    })
+    const tool = session.tools.find((item) => item.name === 'count_words')!
+    expect(tool.inputSchema).toBe(inputSchema)
+    expect(toAnthropicTools([tool])[0]!.input_schema).toEqual(inputSchema)
+  })
+})
