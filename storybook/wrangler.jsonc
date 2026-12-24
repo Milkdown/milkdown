@@ -4,4 +4,13 @@
   "assets": {
     "directory": "./storybook-static",
   },
+  "routes": [
+    {
+      "pattern": "storybook.milkdown.dev",
+      "custom_domain": true,
+    },
+  ],
+  // Keep the workers.dev subdomain on, because the preview URLs of pull requests use it.
+  "workers_dev": true,
+  "preview_urls": true,
 }
