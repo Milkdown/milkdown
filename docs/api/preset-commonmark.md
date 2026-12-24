@@ -317,6 +317,8 @@ the plugin is checked by the compiler.
 
 @hardbreakClearMarkPlugin
 
+@codeLineEndPlugin
+
 ---
 
 # Remark Plugins
