@@ -713,6 +713,25 @@ importers:
         specifier: workspace:*
         version: link:../utils
 
+  packages/plugins/plugin-agent:
+    dependencies:
+      '@milkdown/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@milkdown/ctx':
+        specifier: workspace:*
+        version: link:../../ctx
+      '@milkdown/prose':
+        specifier: workspace:*
+        version: link:../../prose
+      '@milkdown/utils':
+        specifier: workspace:*
+        version: link:../../utils
+    devDependencies:
+      '@milkdown/preset-commonmark':
+        specifier: workspace:*
+        version: link:../preset-commonmark
+
   packages/plugins/plugin-automd:
     dependencies:
       '@milkdown/core':

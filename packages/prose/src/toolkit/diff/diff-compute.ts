@@ -153,6 +153,19 @@ function nodeSignature(
   return sig
 }
 
+/// Make a function that returns a signature of a node. Two nodes have
+/// the same signature when they have the same content, marks and attrs.
+/// The comparison is deep. It skips the attrs in `ignoreAttrs` at each
+/// level, and an attr with its default value is the same as an attr that
+/// is not set. The function keeps the signature of each node in a cache.
+export function createNodeSignature(
+  ignoreAttrs?: DiffIgnoreAttrs
+): (node: Node) => string {
+  const encoder = createDiffEncoder(ignoreAttrs)
+  const cache = new WeakMap<Node, string>()
+  return (node) => nodeSignature(node, encoder, cache)
+}
+
 interface TopChild {
   node: Node
   offset: number // offset inside parent content (before the child)

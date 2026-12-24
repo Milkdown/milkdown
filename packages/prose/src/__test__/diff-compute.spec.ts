@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { Schema } from '../model'
-import { computeDocDiff } from '../toolkit/diff'
+import { computeDocDiff, createNodeSignature } from '../toolkit/diff'
 
 const schema = new Schema({
   nodes: {
@@ -1076,5 +1076,31 @@ describe('computeDocDiff - range option, ancestor attrs precondition', () => {
     expect(() =>
       computeDocDiff(oldDoc, newDoc, { range: { from: 1, to: 7 } })
     ).toThrow(RangeError)
+  })
+})
+
+describe('createNodeSignature', () => {
+  const heading = (level: number, text: string) =>
+    schema.nodes.heading!.create({ level }, schema.text(text))
+  const doc = (...blocks: ReturnType<typeof heading>[]) =>
+    schema.nodes.doc!.create(null, blocks)
+
+  it('gives the same signature to equal nodes', () => {
+    const signature = createNodeSignature()
+    expect(signature(doc(heading(1, 'a')))).toBe(
+      signature(doc(heading(1, 'a')))
+    )
+    expect(signature(doc(heading(1, 'a')))).not.toBe(
+      signature(doc(heading(1, 'b')))
+    )
+  })
+
+  it('skips the ignored attrs in nested nodes', () => {
+    const plain = createNodeSignature()
+    const ignore = createNodeSignature({ heading: ['level'] })
+    const one = doc(heading(1, 'a'))
+    const two = doc(heading(2, 'a'))
+    expect(plain(one)).not.toBe(plain(two))
+    expect(ignore(one)).toBe(ignore(two))
   })
 })
