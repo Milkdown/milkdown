@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DiffState } from '../types'
 
-import { isPendingRange } from '../__internal__/pending-range'
+import { acceptDiffRange } from '../diff-commands'
 import {
   createDiffPlugin,
   diffPluginKey,
@@ -381,41 +381,45 @@ describe('collaborative review', () => {
       doc(p(text('extra')), p(text('first')), p(text('second')))
     )
     const current = diffPluginKey.getState(next)!
-    expect(isPendingRange(next.doc, current, old.changes[0]!, 'accept')).toBe(
-      false
-    )
+    expect(acceptDiffRange(old.changes[0])(next)).toBe(false)
     const merged = { fromA: 7, toA: 14, fromB: 7, toB: 12 }
-    expect(isPendingRange(next.doc, current, merged, 'accept')).toBe(false)
-    expect(
-      isPendingRange(next.doc, current, current.changes[0]!, 'accept')
-    ).toBe(true)
-    expect(
-      isPendingRange(
-        next.doc,
-        current,
-        { ...merged, newDoc: current.newDoc },
-        'accept'
-      )
-    ).toBe(true)
-    expect(
-      isPendingRange(
-        next.doc,
-        current,
-        { ...merged, newDoc: old.newDoc },
-        'reject'
-      )
-    ).toBe(false)
+    expect(acceptDiffRange(merged)(next)).toBe(false)
+    expect(acceptDiffRange(current.changes[0])(next)).toBe(true)
+    expect(acceptDiffRange({ ...merged, newDoc: current.newDoc })(next)).toBe(
+      true
+    )
+    expect(acceptDiffRange({ ...merged, newDoc: old.newDoc })(next)).toBe(false)
   })
 
-  it('can reject but cannot accept a block containing a rejected edit', () => {
-    const state = review(doc(p(text('XfirstY')), p(text('second'))))
+  it('refuses confirmation from a closed review at the same positions', () => {
+    const state = review()
+    const old = diffPluginKey.getState(state)!
+    const incoming = receive(state, doc(p(text('other')), p(text('second'))))
+    expect(diffPluginKey.getState(incoming)).toBeNull()
+    const newDoc = doc(p(text('xyz')), p(text('second')))
+    const next = incoming.apply(
+      incoming.tr.setMeta(diffPluginKey, { type: 'start', newDoc })
+    )
+    const block = { fromA: 0, toA: 7, fromB: 0, toB: 5 }
+    expect(acceptDiffRange({ ...block, newDoc: old.newDoc })(next)).toBe(false)
+    expect(acceptDiffRange({ ...block, newDoc })(next)).toBe(true)
+  })
+
+  it('accepts only pending edits inside a partially rejected block', () => {
+    const state = review(doc(p(text('XfirstY')), p(text('other'))))
     const next = state.apply(
       state.tr.setMeta(diffPluginKey, { type: 'reject', fromB: 1, toB: 2 })
     )
     const current = diffPluginKey.getState(next)!
     const block = { fromA: 0, toA: 7, fromB: 0, toB: 9, newDoc: current.newDoc }
-    expect(isPendingRange(next.doc, current, block, 'accept')).toBe(false)
-    expect(isPendingRange(next.doc, current, block, 'reject')).toBe(true)
+    let result = next
+    expect(
+      acceptDiffRange(block)(next, (tr) => {
+        result = next.apply(tr)
+      })
+    ).toBe(true)
+    expect(result.doc.eq(doc(p(text('firstY')), p(text('second'))))).toBe(true)
+    expect(getPendingChanges(diffPluginKey.getState(result)!)).toHaveLength(1)
   })
 
   it('keeps local edits locked but preserves a remote edit on accept', () => {
@@ -425,7 +429,17 @@ describe('collaborative review', () => {
     const next = receive(state, incoming)
     expect(next.doc.eq(incoming)).toBe(true)
     const target = diffPluginKey.getState(next)!.newDoc
-    expect(target.eq(doc(p(text('new')), p(text('remote'))))).toBe(true)
+    const expected = doc(p(text('new')), p(text('remote')))
+    expect(target.eq(expected)).toBe(true)
+    let result = next
+    const range = { fromA: 0, toA: 7, fromB: 0, toB: 5, newDoc: target }
+    expect(
+      acceptDiffRange(range)(next, (tr) => {
+        result = next.apply(tr)
+      })
+    ).toBe(true)
+    expect(result.doc.eq(expected)).toBe(true)
+    expect(diffPluginKey.getState(result)).toBeNull()
   })
 
   it('moves the proposal when a collaborator inserts a block before it', () => {

@@ -1,14 +1,18 @@
 import type { Node } from '@milkdown/prose/model'
-import type { Transaction } from '@milkdown/prose/state'
+import type { Command, Transaction } from '@milkdown/prose/state'
 
 import { parserCtx } from '@milkdown/core'
 import { $command } from '@milkdown/utils'
 
 import type { DiffAction, DiffRange, DiffState } from './types'
 
-import { isPendingRange } from './__internal__/pending-range'
+import { containsChange, isPendingRange } from './__internal__/pending-range'
 import { withMeta } from './__internal__/with-meta'
-import { diffPluginKey, getPendingChanges } from './diff-plugin'
+import {
+  diffPluginKey,
+  getPendingChanges,
+  isChangeRejected,
+} from './diff-plugin'
 
 /**
  * Apply pending (non-rejected) changes from last to first.
@@ -17,11 +21,13 @@ import { diffPluginKey, getPendingChanges } from './diff-plugin'
  */
 function applyPendingChanges(
   tr: Transaction,
-  diffState: DiffState
+  diffState: DiffState,
+  range?: DiffRange
 ): Transaction {
   const pending = getPendingChanges(diffState)
   for (let i = pending.length - 1; i >= 0; i--) {
     const change = pending[i]!
+    if (range && !containsChange(range, change)) continue
     const newContent = diffState.newDoc.slice(change.fromB, change.toB)
     tr = tr.replace(change.fromA, change.toA, newContent)
   }
@@ -148,31 +154,41 @@ withMeta(rejectDiffChunkCmd, {
   group: 'Diff',
 })
 
-/// Accept a diff by explicit range. Used for merged custom block changes
-/// (tables, image-blocks, code blocks) where multiple sub-changes are
-/// grouped into a single visual change.
-export const acceptDiffRangeCmd = $command('AcceptDiffRange', () => {
-  return (range?: DiffRange) => (state, dispatch) => {
+/// @internal
+export function acceptDiffRange(range?: DiffRange): Command {
+  return (state, dispatch) => {
     if (!range) return false
-
     const diffState = diffPluginKey.getState(state)
-    if (!diffState || !isPendingRange(state.doc, diffState, range, 'accept'))
-      return false
+    if (!diffState || !isPendingRange(state.doc, diffState, range)) return false
 
     if (dispatch) {
-      const newContent = diffState.newDoc.slice(range.fromB, range.toB)
-      let tr = state.tr.replace(range.fromA, range.toA, newContent)
-
-      tr = tr.setMeta(diffPluginKey, {
-        type: 'acceptRange',
-        range,
-      } satisfies DiffAction)
-
-      dispatch(tr)
+      // A custom block can span a rejected edit. Apply only its pending
+      // changes in that case, just as Accept All does for the whole doc.
+      const tr = isChangeRejected(range, diffState.rejectedRanges)
+        ? applyPendingChanges(state.tr, diffState, range)
+        : state.tr.replace(
+            range.fromA,
+            range.toA,
+            diffState.newDoc.slice(range.fromB, range.toB)
+          )
+      dispatch(
+        tr.setMeta(diffPluginKey, {
+          type: 'acceptRange',
+          range,
+        } satisfies DiffAction)
+      )
     }
     return true
   }
-})
+}
+
+/// Accept a diff by explicit range. Used for merged custom block changes
+/// (tables, image-blocks, code blocks) where multiple sub-changes are
+/// grouped into a single visual change.
+export const acceptDiffRangeCmd = $command(
+  'AcceptDiffRange',
+  () => acceptDiffRange
+)
 
 withMeta(acceptDiffRangeCmd, {
   displayName: 'Command<acceptDiffRange>',
@@ -185,8 +201,7 @@ export const rejectDiffRangeCmd = $command('RejectDiffRange', () => {
     if (!range) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState || !isPendingRange(state.doc, diffState, range, 'reject'))
-      return false
+    if (!diffState || !isPendingRange(state.doc, diffState, range)) return false
 
     if (dispatch) {
       const tr = state.tr.setMeta(diffPluginKey, {

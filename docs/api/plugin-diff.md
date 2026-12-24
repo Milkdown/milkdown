@@ -78,6 +78,14 @@ editor.action(callCommand(rejectDiffChunkCmd.key, 0))
 
 The diff automatically deactivates and unlocks the editor when all changes have been resolved.
 
+### Collaborative review
+
+When a collaborator edits a separate block, the review moves with the document. Overlapping or ambiguous edits can end the review. A content change after a rejection also ends the review to keep rejected edits out of the document.
+
+For custom controls, capture `diffState.newDoc` when displaying a suggestion and include it as `newDoc` in the range passed to `acceptDiffRangeCmd` or `rejectDiffRangeCmd`. If the target has changed, the command returns `false`. Refresh the controls and let the user review the current suggestion.
+
+Coordinates alone cannot identify a suggestion across reviews. After a rebase, pass the captured target or the current change object from `getPendingChanges`. The built-in controls include the target automatically.
+
 ## Plugin Configuration
 
 ```typescript
