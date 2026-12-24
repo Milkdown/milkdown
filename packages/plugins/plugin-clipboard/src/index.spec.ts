@@ -324,6 +324,27 @@ describe('handlePaste of markdown as plain text', () => {
     await editor.destroy()
   })
 
+  it('adds no title to an image that has none', async () => {
+    const editor = Editor.make()
+      .config((ctx) => ctx.set(defaultValueCtx, 'hello '))
+      .use(commonmark)
+      .use(clipboard)
+    await editor.create()
+    const view = editor.ctx.get(editorViewCtx)
+    const event = {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/plain' ? '![a](b.png)' : ''),
+      },
+    } as unknown as ClipboardEvent
+    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+    const images: unknown[] = []
+    view.state.doc.descendants((node) => {
+      if (node.type.name === 'image') images.push(node.attrs)
+    })
+    expect(images).toEqual([{ src: 'b.png', alt: 'a', title: '' }])
+    await editor.destroy()
+  })
+
   it('keeps a heading in the middle of a paragraph', async () => {
     expect(await paste('hello world', 6, '# Title')).toEqual([
       ['paragraph', 'hello '],

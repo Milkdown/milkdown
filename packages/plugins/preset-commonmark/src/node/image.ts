@@ -41,7 +41,7 @@ export const imageSchema = $nodeSchema('image', (ctx) => {
           return {
             src: dom.getAttribute('src') || '',
             alt: dom.getAttribute('alt') || '',
-            title: dom.getAttribute('title') || dom.getAttribute('alt') || '',
+            title: dom.getAttribute('title') || '',
           }
         },
       },

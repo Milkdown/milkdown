@@ -1,4 +1,5 @@
-import { editorViewCtx } from '@milkdown/core'
+import { editorViewCtx, schemaCtx, serializerCtx } from '@milkdown/core'
+import { DOMParser } from '@milkdown/prose/model'
 import { describe, expect, it } from 'vitest'
 
 import { roundTrip, withEditor } from './test-utils'
@@ -32,5 +33,29 @@ describe('an image without a title', () => {
 
   it('keeps a title that the markdown does carry', async () => {
     expect(await roundTrip('![a](b.png "t")\n')).toBe('![a](b.png "t")\n')
+  })
+
+  describe('from HTML', () => {
+    const fromHtml = (html: string) =>
+      withEditor('', (editor) =>
+        editor.action((ctx) => {
+          const dom = document.createElement('div')
+          dom.innerHTML = html
+          const doc = DOMParser.fromSchema(ctx.get(schemaCtx)).parse(dom)
+          return ctx.get(serializerCtx)(doc)
+        })
+      )
+
+    it('does not take the alt text as the title', async () => {
+      expect(await fromHtml('<p><img src="b.png" alt="a"></p>')).toBe(
+        '![a](b.png)\n'
+      )
+    })
+
+    it('keeps the title of the tag', async () => {
+      expect(await fromHtml('<p><img src="b.png" alt="a" title="t"></p>')).toBe(
+        '![a](b.png "t")\n'
+      )
+    })
   })
 })
