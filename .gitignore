@@ -34,3 +34,6 @@ storybook-static
 .claude/worktrees
 .claude/settings.local.json
 CLAUDE.local.md
+
+# wrangler
+.wrangler
