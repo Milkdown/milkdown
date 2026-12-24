@@ -1,0 +1,260 @@
+import type { Transaction } from '@milkdown/prose/state'
+
+import {
+  commandsCtx,
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+} from '@milkdown/core'
+import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
+import { commonmark } from '@milkdown/preset-commonmark'
+import { TextSelection } from '@milkdown/prose/state'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  undo,
+  yXmlFragmentToProseMirrorRootNode,
+  ySyncPluginKey,
+} from 'y-prosemirror'
+import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector } from 'yjs'
+
+import {
+  acceptAllDiffsCmd,
+  acceptDiffChunkCmd,
+  diff,
+  diffConfig,
+  diffPluginKey,
+  getPendingChanges,
+  rejectDiffChunkCmd,
+  startDiffReviewCmd,
+} from '..'
+
+// These tests use two real Yjs docs and `y-prosemirror`. The tests in
+// `diff-plugin.spec.ts` use a stand-in sync plugin. The sync plugin of
+// `y-prosemirror` writes the editor doc to the shared doc at each view
+// update, so a remote change that the editor rejects is lost for all
+// peers.
+
+const editors: Editor[] = []
+
+afterEach(async () => {
+  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
+})
+
+/// The remote changes of `y-prosemirror`.
+const isRemote = (tr: Transaction) =>
+  tr.getMeta(ySyncPluginKey)?.isChangeOrigin === true
+
+interface Peer {
+  editor: Editor
+  ydoc: Doc
+  /// The reasons that `onReviewInvalidated` got.
+  reasons: string[]
+}
+
+/// Make an editor with commonmark, collab and diff, bound to `ydoc`.
+async function createPeer(
+  ydoc: Doc,
+  isRemoteTransaction?: (tr: Transaction) => boolean
+): Promise<Peer> {
+  const reasons: string[] = []
+  const editor = Editor.make().config((ctx) => {
+    ctx.set(defaultValueCtx, '')
+    ctx.update(diffConfig.key, (prev) => ({
+      ...prev,
+      isRemoteTransaction,
+      onReviewInvalidated: (reason) => reasons.push(reason),
+    }))
+  })
+  editor.use(commonmark).use(collab).use(diff)
+  await editor.create()
+  editors.push(editor)
+  editor.ctx.get(collabServiceCtx).bindDoc(ydoc).connect()
+  return { editor, ydoc, reasons }
+}
+
+const viewOf = (editor: Editor) => editor.ctx.get(editorViewCtx)
+const textOf = (editor: Editor) => viewOf(editor).state.doc.textContent
+const diffStateOf = (editor: Editor) =>
+  diffPluginKey.getState(viewOf(editor).state)
+const call = (editor: Editor, key: any, payload?: unknown): boolean =>
+  editor.ctx.get(commandsCtx).call(key, payload)
+
+/// The text of the shared fragment of `ydoc`.
+const sharedTextOf = (editor: Editor, ydoc: Doc) =>
+  yXmlFragmentToProseMirrorRootNode(
+    ydoc.getXmlFragment('prosemirror'),
+    viewOf(editor).state.schema
+  ).textContent
+
+/// Send the updates of each doc to the other doc, with no network.
+function sync(a: Peer, b: Peer) {
+  applyUpdate(b.ydoc, encodeStateAsUpdate(a.ydoc, encodeStateVector(b.ydoc)))
+  applyUpdate(a.ydoc, encodeStateAsUpdate(b.ydoc, encodeStateVector(a.ydoc)))
+}
+
+/// Two peers that share `markdown`. Peer A has the hook, if given.
+async function createPeers(
+  markdown: string,
+  isRemoteTransaction?: (tr: Transaction) => boolean
+) {
+  const a = await createPeer(new Doc(), isRemoteTransaction)
+  a.editor.ctx.get(collabServiceCtx).applyTemplate(markdown)
+  const b = await createPeer(new Doc())
+  sync(a, b)
+  return { a, b }
+}
+
+/// Expect `text` in both editors and in both shared docs.
+function expectEverywhere(peers: Peer[], text: string) {
+  for (const { editor, ydoc } of peers) {
+    expect(textOf(editor)).toBe(text)
+    expect(sharedTextOf(editor, ydoc)).toBe(text)
+  }
+}
+
+/// Type `text` at `pos` in the editor.
+function typeAt(editor: Editor, pos: number, text: string) {
+  const view = viewOf(editor)
+  view.dispatch(view.state.tr.insertText(text, pos))
+}
+
+/// Dispatch a transaction that only moves the selection.
+function moveSelection(editor: Editor, pos: number) {
+  const view = viewOf(editor)
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
+  )
+}
+
+/// The pending changes of the review: the range of the current doc,
+/// the text that the change removes and the text that it adds.
+function pendingOf(editor: Editor) {
+  const state = diffStateOf(editor)!
+  const doc = viewOf(editor).state.doc
+  return getPendingChanges(state).map((c) => [
+    c.fromA,
+    c.toA,
+    doc.textBetween(c.fromA, c.toA),
+    state.newDoc.textBetween(c.fromB, c.toB),
+  ])
+}
+
+describe('diff review with y-prosemirror', () => {
+  it('without the hook, the next view update removes a remote change on all peers', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld')
+    call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
+    expect(diffStateOf(a.editor)?.active).toBe(true)
+
+    typeAt(b.editor, 1, 'Remote ')
+    sync(a, b)
+    // The plugin rejects the remote change, so the editor of A does not
+    // show it. The shared doc of A has it.
+    expect(textOf(a.editor)).toBe('HelloWorld')
+    expect(sharedTextOf(a.editor, a.ydoc)).toBe('Remote HelloWorld')
+
+    // A selection change makes the sync plugin write the editor doc of A
+    // to the shared doc.
+    moveSelection(a.editor, 2)
+    sync(a, b)
+    expectEverywhere([a, b], 'HelloWorld')
+  })
+
+  it('with the hook, a remote change stays in both docs and both editors', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
+
+    typeAt(b.editor, 1, 'Remote ')
+    sync(a, b)
+    expect(textOf(a.editor)).toBe('Remote HelloWorld')
+    // The target has the remote change too, so the only pending change
+    // is the change of the review, at its new place.
+    expect(pendingOf(a.editor)).toEqual([[20, 20, '', ' changed']])
+
+    moveSelection(a.editor, 2)
+    sync(a, b)
+    expectEverywhere([a, b], 'Remote HelloWorld')
+    expect(a.reasons).toEqual([])
+  })
+
+  it('with the hook, a local edit is still rejected', async () => {
+    const { a } = await createPeers('Hello\n\nWorld', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
+    typeAt(a.editor, 1, 'Local ')
+    expect(textOf(a.editor)).toBe('HelloWorld')
+  })
+
+  it('keeps a remote change on accept all', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
+    typeAt(b.editor, 1, 'Remote ')
+    sync(a, b)
+
+    expect(call(a.editor, acceptAllDiffsCmd.key)).toBe(true)
+    sync(a, b)
+    expectEverywhere([a, b], 'Remote HelloWorld changed')
+  })
+
+  it('syncs the accept of one chunk after a remote change to the peer', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
+    typeAt(b.editor, 1, 'Remote ')
+    sync(a, b)
+
+    expect(call(a.editor, acceptDiffChunkCmd.key, 0)).toBe(true)
+    sync(a, b)
+    expectEverywhere([a, b], 'Remote HelloWorld changed')
+    expect(diffStateOf(a.editor)).toBeNull()
+  })
+
+  it('ends the review on a remote edit in the block of a change', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello there\n\nWorld changed')
+    typeAt(b.editor, 1, 'Remote ')
+    sync(a, b)
+    expect(diffStateOf(a.editor)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+    moveSelection(a.editor, 2)
+    sync(a, b)
+    expectEverywhere([a, b], 'Remote HelloWorld')
+  })
+
+  it('ends the review when a remote change resolves the last change', async () => {
+    const { a, b } = await createPeers('Hello', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello world')
+    typeAt(b.editor, 6, ' world')
+    sync(a, b)
+    expect(textOf(a.editor)).toBe('Hello world')
+    expect(diffStateOf(a.editor)).toBeNull()
+  })
+
+  it('ends the review after a reject and keeps the remote change', async () => {
+    const { a, b } = await createPeers('Alpha\n\nBeta\n\nGamma', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Alpha\n\nBeta changed\n\nGamma!')
+    expect(call(a.editor, rejectDiffChunkCmd.key, 0)).toBe(true)
+    expect(diffStateOf(a.editor)?.active).toBe(true)
+
+    typeAt(b.editor, 1, 'Remote ')
+    sync(a, b)
+    expect(diffStateOf(a.editor)).toBeNull()
+    expect(a.reasons).toEqual(['rejected-changes'])
+    moveSelection(a.editor, 2)
+    sync(a, b)
+    expectEverywhere([a, b], 'Remote AlphaBetaGamma')
+  })
+
+  // The docs tell the host to disable the Yjs undo during a review. The
+  // plugin blocks the undo keys, but a direct call of `undo` changes the
+  // shared doc first.
+  it('known limit: a direct Yjs undo of an accept drops that change from the review', async () => {
+    const { a } = await createPeers('Hello\n\nWorld', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello there\n\nWorld changed')
+    expect(call(a.editor, acceptDiffChunkCmd.key, 0)).toBe(true)
+    expect(textOf(a.editor)).toBe('Hello thereWorld')
+
+    expect(undo(viewOf(a.editor).state)).toBe(true)
+    expect(textOf(a.editor)).toBe('HelloWorld')
+    // The plugin takes the undo as a remote edit and moves the target.
+    // The undone change is not pending again.
+    expect(pendingOf(a.editor)).toEqual([[13, 13, '', ' changed']])
+  })
+})
