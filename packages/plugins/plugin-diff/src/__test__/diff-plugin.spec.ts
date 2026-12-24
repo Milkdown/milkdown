@@ -528,3 +528,46 @@ describe('collaborative review', () => {
     expect(diffPluginKey.getState(next)).toBeNull()
   })
 })
+
+describe('the version of captured units', () => {
+  it('keeps a unit valid after a reject of another unit', async () => {
+    const editor = await createEditor('one\n\ntwo\n\nthree\n\nfour')
+    try {
+      call(
+        editor,
+        startDiffReviewFromDocCmd.key,
+        parse(editor, 'ONE\n\ntwo\n\nTHREE\n\nFOUR')
+      )
+      const units = getPendingUnits(diffStateOf(editor)!)
+      const version = diffStateOf(editor)!.version
+      expect(call(editor, rejectDiffRangeCmd.key, units[0])).toBe(true)
+      expect(diffStateOf(editor)!.version).toBe(version)
+      expect(call(editor, acceptDiffRangeCmd.key, units[1])).toBe(true)
+      expect(
+        viewOf(editor).state.doc.eq(
+          parse(editor, 'one\n\ntwo\n\nTHREE\n\nfour')
+        )
+      ).toBe(true)
+    } finally {
+      await editor.destroy()
+    }
+  })
+
+  it('rejects a unit that an accept made stale', async () => {
+    const editor = await createEditor('one\n\ntwo\n\nthree')
+    try {
+      call(
+        editor,
+        startDiffReviewFromDocCmd.key,
+        parse(editor, 'one extra text\n\ntwo\n\nTHREE')
+      )
+      const units = getPendingUnits(diffStateOf(editor)!)
+      expect(call(editor, acceptDiffRangeCmd.key, units[0])).toBe(true)
+      const accepted = viewOf(editor).state.doc
+      expect(call(editor, acceptDiffRangeCmd.key, units[1])).toBe(false)
+      expect(viewOf(editor).state.doc.eq(accepted)).toBe(true)
+    } finally {
+      await editor.destroy()
+    }
+  })
+})

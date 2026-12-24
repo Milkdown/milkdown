@@ -143,7 +143,7 @@ editor.config((ctx) => {
 
 The review can continue when the incoming edits are in blocks entirely before or entirely after the proposed changes. A single update that edits both sides of a suggestion counts as a conflict, even if it leaves the suggested block untouched. Each incoming content change can trigger a full document diff. Overlapping or ambiguous edits end the review with `conflict`. An edit after a rejection ends it with `rejected-changes` to avoid restoring rejected suggestions.
 
-The built-in range controls and units returned by `getPendingUnits` capture `diffState.version`. Include that version in custom accept or reject ranges so stale commands return `false`. For delayed index or bulk commands, check the version before dispatch.
+Units returned by `getPendingUnits` capture `diffState.version`. Include that version in custom accept or reject ranges so stale commands return `false`. The version changes when the document changes, for example after an accept or a sync. A reject does not change the document, so units that you read before a reject stay valid. After an accept, read the units again. A range without a version is not checked. Make sure that its positions are current. For delayed index or bulk commands, check the version before dispatch.
 
 During collaborative review, the plugin intercepts undo and redo shortcuts. Disable direct Yjs undo and redo controls while `diffPluginKey.getState(view.state)?.active` is true. Yjs changes the shared document before the editor can filter the transaction.
 

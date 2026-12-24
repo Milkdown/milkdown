@@ -401,7 +401,9 @@ export function createDiffPlugin(config: DiffConfig) {
 
         // Auto-deactivate when all changes have been resolved
         if (result.active && getPendingChanges(result).length === 0) return null
-        return result === value ? result : { ...result, version: ++version }
+        // Only a doc change moves the ranges of the pending units. A
+        // reject keeps them, so a unit read before it can still apply.
+        return tr.docChanged ? { ...result, version: ++version } : result
       },
     },
     filterTransaction(tr, editorState) {
