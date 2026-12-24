@@ -1,9 +1,8 @@
 import type { DefaultValue } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
-import type { DecorationAttrs } from '@milkdown/prose/view'
 import type { Awareness } from 'y-protocols/awareness'
-import type { Doc, PermanentUserData, XmlFragment } from 'yjs'
+import type { Doc, XmlFragment } from 'yjs'
 
 import {
   editorViewCtx,
@@ -16,7 +15,7 @@ import { ctxNotBind, missingYjsDoc } from '@milkdown/exception'
 import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import {
-  prosemirrorToYDoc,
+  prosemirrorToYXmlFragment,
   redo,
   undo,
   yCursorPlugin,
@@ -27,34 +26,32 @@ import {
   yUndoPlugin,
   yUndoPluginKey,
 } from 'y-prosemirror'
-import { applyUpdate, encodeStateAsUpdate } from 'yjs'
+
+// The option types below come from the types of `y-prosemirror`.
+// Do not copy the fields here. Then new options of the library are
+// available without a change in this file.
+// The exported types are interfaces, so the API docs and the
+// declaration files show their names and not the inlined fields.
+type SyncPluginOpts = NonNullable<Parameters<typeof ySyncPlugin>[1]>
+type SyncColorDef = NonNullable<SyncPluginOpts['colors']>[number]
+type CursorPluginOpts = NonNullable<Parameters<typeof yCursorPlugin>[1]>
+type UndoPluginOpts = NonNullable<Parameters<typeof yUndoPlugin>[0]>
 
 /// @internal
-export interface ColorDef {
-  light: string
-  dark: string
-}
+/// A color pair for the `colors` and `colorMapping` sync options.
+export interface ColorDef extends SyncColorDef {}
 
 /// @internal
-export interface YSyncOpts {
-  colors?: Array<ColorDef>
-  colorMapping?: Map<string, ColorDef>
-  permanentUserData?: PermanentUserData | null
-}
+/// The options of `ySyncPlugin` in `y-prosemirror`.
+export interface YSyncOpts extends SyncPluginOpts {}
 
 /// @internal
-export interface yCursorOpts {
-  cursorBuilder?: (arg: any) => HTMLElement
-  selectionBuilder?: (arg: any) => DecorationAttrs
-  getSelection?: (arg: any) => any
-}
+/// The options of `yCursorPlugin` in `y-prosemirror`.
+export interface yCursorOpts extends CursorPluginOpts {}
 
 /// @internal
-export interface yUndoOpts {
-  protectedNodes?: Set<string>
-  trackedOrigins?: any[]
-  undoManager?: any
-}
+/// The options of `yUndoPlugin` in `y-prosemirror`.
+export interface yUndoOpts extends UndoPluginOpts {}
 
 /// Options for the collab service.
 export interface CollabServiceOptions {
@@ -80,6 +77,19 @@ const collabPluginKeys = [
   yCursorPluginKey,
   yUndoPluginKey,
 ]
+
+/// Return true when the document has no text and no leaf or atom node.
+/// Empty blocks, such as an empty paragraph, do not count as content.
+function isEmptyDoc(doc: Node): boolean {
+  let empty = true
+  doc.descendants((node) => {
+    if (!empty) return false
+    // A text node is a leaf, and ProseMirror never keeps an empty text node.
+    if (node.isLeaf || node.isAtom) empty = false
+    return empty
+  })
+  return empty
+}
 
 /// The collab service is used to manage the collaboration plugins.
 /// It is used to provide the collaboration plugins to the editor.
@@ -110,7 +120,9 @@ export class CollabService {
   #createPlugins(): Plugin[] {
     if (!this.#xmlFragment) throw missingYjsDoc()
     const { ySyncOpts, yUndoOpts } = this.#options
-    const plugins = [
+    // `ySyncPlugin` and `yCursorPlugin` return `any` in the types of
+    // `y-prosemirror`. The annotation keeps the array typed as `Plugin[]`.
+    const plugins: Plugin[] = [
       ySyncPlugin(this.#xmlFragment, ySyncOpts),
       yUndoPlugin(yUndoOpts),
       new Plugin({
@@ -127,11 +139,7 @@ export class CollabService {
     if (this.#awareness) {
       const { yCursorOpts, yCursorStateField } = this.#options
       plugins.push(
-        yCursorPlugin(
-          this.#awareness,
-          yCursorOpts as Required<yCursorOpts>,
-          yCursorStateField
-        )
+        yCursorPlugin(this.#awareness, yCursorOpts, yCursorStateField)
       )
     }
 
@@ -148,6 +156,41 @@ export class CollabService {
     view.updateState(newState)
   }
 
+  /// @internal
+  #withoutCollabPlugins(plugins: Plugin[]): Plugin[] {
+    return plugins.filter(
+      (plugin) =>
+        !plugin.spec.key || !collabPluginKeys.includes(plugin.spec.key)
+    )
+  }
+
+  /// @internal
+  /// Apply a new value at once when the service is connected.
+  /// It removes the collab plugins, creates new ones and updates the view once.
+  /// The old plugin views are destroyed, so the old binding is released.
+  /// When the service is not connected, it does nothing.
+  #reconnect() {
+    if (!this.#connected) return
+    if (!this.#ctx) throw ctxNotBind()
+
+    const prosePlugins = this.#withoutCollabPlugins(
+      this.#ctx.get(prosePluginsCtx)
+    )
+    const plugins = prosePlugins.concat(this.#createPlugins())
+    this.#ctx.set(prosePluginsCtx, plugins)
+
+    // Two reconfigures are necessary. `reconfigure` keeps the state field
+    // of a plugin key that is in the old and in the new set. The new collab
+    // plugins use the same keys, so one reconfigure keeps the old sync,
+    // undo and cursor state. The first reconfigure drops these fields,
+    // and the second one initializes them again from the new plugins.
+    const view = this.#ctx.get(editorViewCtx)
+    const newState = view.state
+      .reconfigure({ plugins: prosePlugins })
+      .reconfigure({ plugins })
+    view.updateState(newState)
+  }
+
   /// Bind the context to the service.
   bindCtx(ctx: Ctx) {
     this.#ctx = ctx
@@ -155,46 +198,71 @@ export class CollabService {
   }
 
   /// Bind the document to the service.
+  /// The service uses the `prosemirror` fragment of the document.
+  /// If the service is connected, it reconnects at once to the new fragment.
+  /// If the fragment does not change, it does nothing.
   bindDoc(doc: Doc) {
-    this.#xmlFragment = doc.getXmlFragment('prosemirror')
-    return this
+    return this.bindXmlFragment(doc.getXmlFragment('prosemirror'))
   }
 
   /// Bind the Yjs XmlFragment to the service.
+  /// If the service is connected, it reconnects at once to the new fragment.
+  /// If the fragment does not change, it does nothing.
   bindXmlFragment(xmlFragment: XmlFragment) {
+    if (this.#xmlFragment === xmlFragment) return this
     this.#xmlFragment = xmlFragment
+    this.#reconnect()
     return this
   }
 
   /// Set the options of the service.
+  /// The service keeps a shallow copy of the options.
+  /// If the service is connected, it reconnects at once with the new options.
   setOptions(options: CollabServiceOptions) {
-    this.#options = options
+    this.#options = { ...options }
+    this.#reconnect()
     return this
   }
 
   /// Merge some options to the service.
   /// The options will be merged to the existing options.
-  /// THe options should be partial of the `CollabServiceOptions`.
+  /// The options should be partial of the `CollabServiceOptions`.
+  /// The service keeps a new shallow copy. It does not change the given objects.
+  /// If the service is connected, it reconnects at once with the new options.
   mergeOptions(options: Partial<CollabServiceOptions>) {
-    Object.assign(this.#options, options)
+    this.#options = { ...this.#options, ...options }
+    this.#reconnect()
     return this
   }
 
   /// Set the awareness of the service.
+  /// If the service is connected, it reconnects at once with the new awareness.
+  /// If the awareness does not change, it does nothing.
   setAwareness(awareness: Awareness) {
+    if (this.#awareness === awareness) return this
     this.#awareness = awareness
+    this.#reconnect()
     return this
   }
 
-  /// Apply the template to the document.
+  /// Apply the template to the bound fragment.
+  /// The template replaces the content of the bound fragment only.
+  /// Other shared types of the document do not change.
+  /// When the fragment is in a document, the change is one Yjs transaction.
+  /// The transaction has no origin, so the default collab undo manager does not track it.
+  /// If you do not give a condition, the template applies only when the fragment is empty.
+  /// The fragment is empty when it has no text and no leaf or atom node, such as an image.
+  /// A block with no content is empty, even when it has attributes.
+  /// Examples are an empty paragraph and an empty table.
+  /// If such a block is content in your schema, give a condition.
+  /// When the fragment is not in a document, the condition always gets an empty node.
   applyTemplate(
     template: DefaultValue,
     condition?: (yDocNode: Node, templateNode: Node) => boolean
   ) {
     if (!this.#ctx) throw ctxNotBind()
     if (!this.#xmlFragment) throw missingYjsDoc()
-    const conditionFn =
-      condition || ((yDocNode) => yDocNode.textContent.length === 0)
+    const conditionFn = condition || isEmptyDoc
 
     const node = this.#valueToNode(template)
     const schema = this.#ctx.get(schemaCtx)
@@ -205,20 +273,25 @@ export class CollabService {
 
     if (node && conditionFn(yDocNode, node)) {
       const fragment = this.#xmlFragment
-      fragment.delete(0, fragment.length)
-      const templateDoc = prosemirrorToYDoc(node)
-      const template = encodeStateAsUpdate(templateDoc)
-      if (fragment.doc) applyUpdate(fragment.doc, template)
-      templateDoc.destroy()
+      // `prosemirrorToYXmlFragment` expects an empty fragment,
+      // so remove the old content first in the same transaction.
+      const fill = () => {
+        fragment.delete(0, fragment.length)
+        prosemirrorToYXmlFragment(node, fragment)
+      }
+      if (fragment.doc) fragment.doc.transact(fill)
+      else fill()
     }
 
     return this
   }
 
   /// Connect the service.
-  connect() {
+  /// If the service is already connected, it does nothing.
+  /// It always returns the service, so you can chain calls.
+  connect(): this {
     if (!this.#ctx) throw ctxNotBind()
-    if (this.#connected) return
+    if (this.#connected) return this
 
     const prosePlugins = this.#ctx.get(prosePluginsCtx)
     const collabPlugins = this.#createPlugins()
@@ -235,11 +308,7 @@ export class CollabService {
     if (!this.#ctx) throw ctxNotBind()
     if (!this.#connected) return this
 
-    const prosePlugins = this.#ctx.get(prosePluginsCtx)
-    const plugins = prosePlugins.filter(
-      (plugin) =>
-        !plugin.spec.key || !collabPluginKeys.includes(plugin.spec.key)
-    )
+    const plugins = this.#withoutCollabPlugins(this.#ctx.get(prosePluginsCtx))
 
     this.#flushEditor(plugins)
     this.#connected = false
