@@ -81,3 +81,33 @@ test('does not exit a mark when Right points into right-to-left text', async ({
     await paragraph.locator('strong').textContent()
   )
 })
+
+test('exits trailing formatting with the native caret', async ({ page }) => {
+  await page.goto('/crepe/?native-cursor')
+  await setMarkdown(page, '**word**')
+  await select(page, 5)
+  await expect(page.locator('.editor')).not.toHaveClass(
+    /virtual-cursor-enabled/
+  )
+  await page.keyboard.press('ArrowRight')
+  await waitNextFrame(page)
+  await page.keyboard.type(' plain')
+
+  expect(await getMarkdown(page)).toBe('**word** plain\n')
+})
+
+test('allows navigation after native caret exits formatting', async ({
+  page,
+}) => {
+  await page.goto('/crepe/?native-cursor')
+  await setMarkdown(page, '**word**\n\nnext')
+  await select(page, 5)
+
+  const head = () => page.evaluate(() => window.__view__.state.selection.head)
+  await page.keyboard.press('ArrowRight')
+  await waitNextFrame(page)
+  expect(await head()).toBe(5)
+
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(head).toBe(7)
+})
