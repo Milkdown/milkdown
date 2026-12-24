@@ -202,7 +202,10 @@ withMeta(startDiffReviewFromDocCmd, {
 })
 
 /// Accept a single pending change by index. The index is in the list of
-/// `getPendingChanges`.
+/// `getPendingChanges`. A reject removes a change from that list, so an
+/// index that you keep can then name a different change. The version of
+/// the diff state does not show this. For a delayed action, keep the unit
+/// from `getPendingUnits` and use `acceptDiffRangeCmd`.
 ///
 /// The command accepts the whole unit of the change, as one replace. See
 /// `getPendingUnits`. It returns `false` and changes nothing when the
@@ -251,7 +254,9 @@ withMeta(acceptDiffChunkCmd, {
 
 /// Reject a single pending change by index. The index is in the list of
 /// `getPendingChanges`. The plugin rejects the whole unit of the change.
-/// See `getPendingUnits`.
+/// See `getPendingUnits`. As for `acceptDiffChunkCmd`, an index that you
+/// keep can name a different change after a reject. For a delayed action,
+/// keep the unit and use `rejectDiffRangeCmd`.
 export const rejectDiffChunkCmd = $command('RejectDiffChunk', () => {
   return (changeIndex?: number) => (state, dispatch) => {
     if (changeIndex == null) return false

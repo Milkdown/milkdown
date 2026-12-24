@@ -4,7 +4,7 @@ import type { Transaction } from '@milkdown/prose/state'
 
 /// The diff plugin state.
 export interface DiffState {
-  /** Changes when the review starts or the pending changes change. */
+  /** Changes when the review starts, when the doc changes, and after a sync moves the review. A reject does not change it. */
   version?: number
   /** The target (new) document that we're diffing toward */
   newDoc: Node

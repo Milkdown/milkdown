@@ -47,12 +47,29 @@ type ChangeKey = (
 // ranges, in the document under review. The key also names the layout.
 // An edit of the old document can keep the ranges but change the layout
 // from inline to block. Then the widget needs a new element and a new side.
-function changeKeysFor(version: number | undefined): ChangeKey {
-  return (kind, isBlock, change) =>
-    `${kind}-${isBlock ? 'block' : 'inline'}-${version}-${change.fromA}-${change.toA}-${change.fromB}-${change.toB}`
+//
+// The review id comes from the target doc. A new review or a sync that
+// moves the review gives a new target, so its widgets are made again. An
+// accept or a reject keeps the target, so the widgets of the other changes
+// keep their DOM. Each plugin instance makes its own ids, so editors share
+// no state.
+function createChangeKeys(): (newDoc: Node) => ChangeKey {
+  const reviewIds = new WeakMap<Node, number>()
+  let nextReviewId = 0
+
+  return (newDoc) => {
+    let reviewId = reviewIds.get(newDoc)
+    if (reviewId === undefined) {
+      reviewId = nextReviewId++
+      reviewIds.set(newDoc, reviewId)
+    }
+    return (kind, isBlock, change) =>
+      `${kind}-${isBlock ? 'block' : 'inline'}-${reviewId}-${change.fromA}-${change.toA}-${change.fromB}-${change.toB}`
+  }
 }
 
 export const diffDecorationPlugin = $prose((ctx) => {
+  const changeKeysFor = createChangeKeys()
   return new Plugin<DecorationSet>({
     key: diffDecorationKey,
     state: {
@@ -68,7 +85,7 @@ export const diffDecorationPlugin = $prose((ctx) => {
             ctx,
             newState.doc,
             diffState,
-            changeKeysFor(diffState.version),
+            changeKeysFor(diffState.newDoc),
             // Read each time, so the labels follow a change of the config.
             ctx.get(diffComponentConfig.key)
           )
@@ -117,7 +134,6 @@ withMeta(diffDecorationPlugin, {
 // ---------------------------------------------------------------------------
 
 interface CrossBoundaryOptions {
-  version?: number
   doc: Node
   newDoc: Node
   segments: ChangeSegment[]
@@ -133,7 +149,6 @@ interface CrossBoundaryOptions {
 /// Render a cross-boundary change as a separate inline decoration and
 /// block decoration.
 function addCrossBoundaryDecorations({
-  version,
   doc,
   newDoc,
   segments,
@@ -187,7 +202,6 @@ function addCrossBoundaryDecorations({
     : change.toA
   const controlsPos = snapToBlockBoundary(doc, lastSegEnd)
   const controls = createControlsWidget({
-    version,
     commands,
     isBlockLevel: true,
     change,
@@ -282,7 +296,6 @@ function buildDecorations(
       const segments = splitCrossBoundaryChange(doc, diffState.newDoc, change)
       if (segments) {
         addCrossBoundaryDecorations({
-          version: diffState.version,
           doc,
           newDoc: diffState.newDoc,
           segments,
@@ -331,7 +344,6 @@ function buildDecorations(
     }
 
     const controls = createControlsWidget({
-      version: diffState.version,
       commands,
       isBlockLevel,
       change,
@@ -413,7 +425,6 @@ function controlsKey(
 }
 
 interface ControlsWidgetOptions {
-  version?: number
   commands: CommandManager
   isBlockLevel: boolean
   change: MergedChange
@@ -424,7 +435,6 @@ interface ControlsWidgetOptions {
 }
 
 function createControlsWidget({
-  version,
   commands,
   isBlockLevel,
   change,
@@ -441,9 +451,11 @@ function createControlsWidget({
     e.preventDefault()
     e.stopPropagation()
     // A range-based command covers both a custom block and a split
-    // cross-boundary change.
+    // cross-boundary change. The range has no version: each doc change
+    // and each action makes the widgets again, and a widget keeps its DOM
+    // only when its key, and so its change, is the same. So the change in
+    // this closure is always a current one.
     const range = {
-      version,
       fromA: change.fromA,
       toA: change.toA,
       fromB: change.fromB,

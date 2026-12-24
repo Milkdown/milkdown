@@ -13,6 +13,7 @@ import {
   acceptDiffRangeCmd,
   diff,
   diffPluginKey,
+  getPendingUnits,
   rejectDiffRangeCmd,
   startDiffReviewCmd,
 } from '@milkdown/plugin-diff'
@@ -21,6 +22,7 @@ import { gfm } from '@milkdown/preset-gfm'
 import { getMarkdown } from '@milkdown/utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { DIFF_CLASS_PREFIX } from '../config'
 import { chunksOf as diffChunksOf } from '../diff-decoration-plugin'
 import { diffComponent } from '../index'
 
@@ -357,6 +359,34 @@ describe('fuzz: the chunks of the diff component', () => {
           expect(markdownOf(editor), label).toBe(meaningOf(editor, target))
         await editors.pop()!.destroy()
       }
+    }
+  )
+})
+
+describe('the DOM of the controls', () => {
+  const controlsOf = (editor: Editor) => [
+    ...editor.ctx
+      .get(editorViewCtx)
+      .dom.querySelectorAll(`.${DIFF_CLASS_PREFIX}-controls`),
+  ]
+
+  it.each(['reject', 'accept'] as const)(
+    'stays for the other changes after a %s of the last change',
+    async (action) => {
+      const editor = await review(
+        'one\n\ntwo\n\nthree',
+        'ONE\n\nTWO\n\nTHREE',
+        { ui: true }
+      )
+      const before = controlsOf(editor)
+      expect(before).toHaveLength(3)
+      const units = getPendingUnits(diffPluginKey.getState(stateOf(editor))!)
+      const command =
+        action === 'accept' ? acceptDiffRangeCmd : rejectDiffRangeCmd
+      expect(call(editor, command.key, units[2])).toBe(true)
+      const after = controlsOf(editor)
+      expect(after).toHaveLength(2)
+      expect(after.every((el, i) => el === before[i])).toBe(true)
     }
   )
 })
