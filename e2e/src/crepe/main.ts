@@ -14,6 +14,13 @@ globalThis.__setCodeMirrorTheme__ = setCodeMirrorTheme
 setup(async () => {
   const crepe = new Crepe({
     root: '#app',
+    featureConfigs: {
+      [Crepe.Feature.Cursor]: {
+        virtual: !new URLSearchParams(window.location.search).has(
+          'native-cursor'
+        ),
+      },
+    },
   })
   globalThis.__crepe__ = crepe
   if (globalThis.__beforeCrepeCreate__) {
