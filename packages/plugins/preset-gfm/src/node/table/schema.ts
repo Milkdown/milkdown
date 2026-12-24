@@ -1,6 +1,7 @@
 import type { Node, NodeType, TagParseRule } from '@milkdown/prose/model'
 import type { MarkdownNode, SerializerState } from '@milkdown/transformer'
 
+import { trimTrailingBreaks } from '@milkdown/preset-commonmark'
 import { tableNodes } from '@milkdown/prose/tables'
 import { $nodeSchema } from '@milkdown/utils'
 
@@ -12,9 +13,10 @@ import { withMeta } from '../../__internal__'
 /// empty-line placeholder out of a table cell. The parse runners mirror
 /// this and wrap the flat cell content in a paragraph.
 ///
-/// Like `serializeText` in the paragraph runner, a trailing hardbreak is
-/// dropped: mdast renders it as a trailing space inside a cell, which
-/// the next parse trims, so keeping it makes consecutive saves diverge.
+/// As in a paragraph, `trimTrailingBreaks` drops the breaks at the end of
+/// the cell, and the blank text after them. mdast renders a break as a
+/// space inside a cell, which the next parse trims, so keeping it makes
+/// consecutive saves diverge.
 /// Cells that are not a single paragraph (schema-invalid but loadable
 /// from JSON documents) are serialized as-is instead of losing children.
 function serializeCellContent(state: SerializerState, node: Node) {
@@ -23,12 +25,7 @@ function serializeCellContent(state: SerializerState, node: Node) {
     state.next(node.content)
     return
   }
-  const last = paragraph.lastChild
-  const content =
-    last?.type.name === 'hardbreak'
-      ? paragraph.content.cut(0, paragraph.content.size - last.nodeSize)
-      : paragraph.content
-  state.next(content)
+  state.next(trimTrailingBreaks(paragraph.content))
 }
 
 const originalSchema = tableNodes({

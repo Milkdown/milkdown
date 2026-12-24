@@ -4,6 +4,8 @@ import { $command, $nodeAttr, $nodeSchema, $useKeymap } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__'
 
+export { trimTrailingBreaks } from '../__internal__'
+
 /// HTML attributes for the hardbreak node.
 ///
 /// Default value:
