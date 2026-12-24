@@ -46,13 +46,14 @@
     "@milkdown/prose": "workspace:*"
   },
   "devDependencies": {
-    "y-prosemirror": "^1.2.15",
-    "y-protocols": "^1.0.6",
-    "yjs": "^13.6.23"
+    "@milkdown/preset-commonmark": "workspace:*",
+    "y-prosemirror": "^1.3.7",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
   },
   "peerDependencies": {
-    "y-prosemirror": "*",
-    "y-protocols": "*",
-    "yjs": "*"
+    "y-prosemirror": "^1.2.12",
+    "y-protocols": "^1.0.5",
+    "yjs": "^13.5.50"
   }
 }
