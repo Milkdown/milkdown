@@ -132,13 +132,20 @@ jobs:
         id: deploy
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         if: ${{ steps.check-account-id.outputs.deploy == 'true' && github.event_name != 'merge_group' }}
-        continue-on-error: true
+        # A failed preview must not block a pull request. A failed deployment of main must fail CI.
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: storybook
           command: ${{ github.event_name == 'pull_request' && format('versions upload --preview-alias pr-{0}', github.event.pull_request.number) || 'deploy' }}
         timeout-minutes: 10
+
+      - name: Report failed preview
+        if: ${{ steps.deploy.outcome == 'failure' }}
+        run: |
+          echo "::warning title=Storybook preview::The deployment of the Storybook preview failed. Examine the log of the deploy step."
+          echo "The deployment of the Storybook preview failed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report deployment URL
         if: ${{ steps.deploy.outputs.deployment-url != '' }}
