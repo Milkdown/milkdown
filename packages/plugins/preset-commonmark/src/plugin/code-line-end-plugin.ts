@@ -9,34 +9,80 @@ import { changedRanges, withMeta } from '../__internal__'
 const lineEnd = /\r\n?/g
 
 // See `normalize`.
-const MAX_LINE_END_STEPS = 64
+const MAX_SINGLE_STEPS = 64
 
-// Call `found` for each text with a `\r` in the code blocks of the range.
-function eachText(
+interface LineEnd {
+  // The position of the `\r`.
+  pos: number
+  // Whether a `\n` follows the `\r`. Then the `\r` goes.
+  crlf: boolean
+}
+
+// Call `found` for each code block in the range that holds a `\r`.
+function eachCodeBlock(
   doc: Node,
   from: number,
   to: number,
-  found: (pos: number, text: Node) => void
+  found: (pos: number, node: Node) => void
 ) {
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true
     // By the name, so that a schema without a code block keeps this plugin.
-    if (node.type.name !== 'code_block') return false
-
-    node.forEach((child, offset) => {
-      if (child.isText && child.text!.includes('\r'))
-        found(pos + 1 + offset, child)
-    })
+    if (node.type.name === 'code_block' && node.textContent.includes('\r'))
+      found(pos, node)
     return false
   })
 }
 
 const hasLineEnd = (doc: Node, from: number, to: number) => {
   let found = false
-  eachText(doc, from, to, () => {
+  eachCodeBlock(doc, from, to, () => {
     found = true
   })
   return found
+}
+
+// The line ends of a code block, from its whole text. A `\r\n` can span two
+// texts with different marks.
+function lineEndsOf(pos: number, node: Node): LineEnd[] {
+  // Then the offset of a character in the text is its offset in the block.
+  let textOnly = true
+  node.forEach((child) => {
+    if (!child.isText) textOnly = false
+  })
+  if (!textOnly) return []
+
+  return [...node.textContent.matchAll(lineEnd)].map((match) => ({
+    pos: pos + 1 + match.index!,
+    crlf: match[0].length === 2,
+  }))
+}
+
+// The ranges, sorted, with each overlap merged.
+function merge(ranges: readonly (readonly [number, number])[]) {
+  const merged: [number, number][] = []
+  ;[...ranges]
+    .sort((a, b) => a[0] - b[0])
+    .forEach(([from, to]) => {
+      const last = merged.at(-1)
+      if (last && from <= last[1]) last[1] = Math.max(last[1], to)
+      else merged.push([from, to])
+    })
+  return merged
+}
+
+// The index of the merged range that holds the character at `pos`, or -1.
+function rangeOf(merged: readonly [number, number][], pos: number) {
+  let low = 0
+  let high = merged.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    const [from, to] = merged[mid]!
+    if (pos >= to) low = mid + 1
+    else if (pos < from) high = mid
+    else return mid
+  }
+  return -1
 }
 
 // The number of the sorted positions that are before `pos`.
@@ -51,65 +97,85 @@ function countBefore(sorted: readonly number[], pos: number) {
   return low
 }
 
+// Replace the span from the first line end of the group to its last in one
+// step. Each text in the span keeps its marks.
+function replaceGroup(state: EditorState, tr: Transaction, group: LineEnd[]) {
+  const from = group[0]!.pos
+  const to = group.at(-1)!.pos + 1
+  const drop = new Set(group.filter((end) => end.crlf).map((end) => end.pos))
+  const content: Node[] = []
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isText) return true
+    let text = ''
+    const end = Math.min(to, pos + node.nodeSize)
+    for (let at = Math.max(from, pos); at < end; at++) {
+      const char = node.text![at - pos]!
+      if (char !== '\r') text += char
+      else if (!drop.has(at)) text += '\n'
+    }
+    if (text) content.push(state.schema.text(text, node.marks))
+    return false
+  })
+  tr.replaceWith(from, to, content)
+}
+
 // Replace each `\r\n` and `\r` in the code blocks of the ranges with `\n`.
+//
+// A step keeps a copy of the document, so the steps must be few. A step must
+// also not span text that the change did not make, or history loses the
+// changes in that text. Thus the line ends of each changed range share one
+// step: the change made all the text of the range. A line end outside the
+// changed ranges, such as in a block that became a code block, gets its own
+// step. After `MAX_SINGLE_STEPS` of these, one step spans each code block.
 function normalize(
   state: EditorState,
   ranges: readonly (readonly [number, number])[]
 ): Transaction | undefined {
-  const texts = new Map<number, Node>()
-  ranges.forEach(([from, to]) =>
-    eachText(state.doc, from, to, (pos, text) => texts.set(pos, text))
+  const merged = merge(ranges)
+  // By position, because two ranges can touch one code block.
+  const codeBlocks = new Map<number, Node>()
+  merged.forEach(([from, to]) =>
+    eachCodeBlock(state.doc, from, to, (pos, node) => codeBlocks.set(pos, node))
   )
-  if (!texts.size) return
-
-  const { tr, schema, selection } = state
-  const found = [...texts]
-    .sort(([a], [b]) => b - a)
-    .map(([pos, text]) => ({
-      pos,
-      text,
-      matches: [...text.text!.matchAll(lineEnd)],
-    }))
-  // A step for each line end keeps the other text mapped, which history
-  // needs. But each step keeps a copy of the document. Thus, after
-  // `MAX_LINE_END_STEPS` line ends, one step for each text replaces the span
-  // from its first line end to its last.
-  const count = found.reduce((sum, { matches }) => sum + matches.length, 0)
-  const stepEach = count <= MAX_LINE_END_STEPS
-
-  // The `\r` of each `\r\n` goes, and a `\r` alone becomes `\n`. Thus only
-  // the removed `\r` move the positions after them back.
-  const removed: number[] = []
-  // From the end, so that a change does not move the next positions.
-  found.forEach(({ pos, text, matches }) => {
-    matches.forEach((match) => {
-      if (match[0] === '\r\n') removed.push(pos + match.index!)
+  const blocks = [...codeBlocks].map(([pos, node]) => {
+    const byRange = new Map<number, LineEnd[]>()
+    const outside: LineEnd[] = []
+    lineEndsOf(pos, node).forEach((end) => {
+      const index = rangeOf(merged, end.pos)
+      if (index < 0) outside.push(end)
+      else {
+        const group = byRange.get(index)
+        if (group) group.push(end)
+        else byRange.set(index, [end])
+      }
     })
-    if (stepEach) {
-      matches.reverse().forEach((match) => {
-        const at = pos + match.index!
-        if (match[0] === '\r\n') tr.delete(at, at + 1)
-        else tr.insertText('\n', at, at + 1)
-      })
-      return
-    }
-    const first = matches[0]!.index!
-    const last = matches.at(-1)!
-    const end = last.index! + last[0].length
-    tr.replaceWith(
-      pos + first,
-      pos + end,
-      schema.text(
-        text.text!.slice(first, end).replace(lineEnd, '\n'),
-        text.marks
-      )
-    )
+    return { inRanges: [...byRange.values()], outside }
   })
 
+  const outsideCount = blocks.reduce((sum, b) => sum + b.outside.length, 0)
+  const groups = blocks.flatMap(({ inRanges, outside }) => {
+    if (outsideCount <= MAX_SINGLE_STEPS)
+      return [...inRanges, ...outside.map((end) => [end])]
+    const all = [...inRanges.flat(), ...outside].sort((a, b) => a.pos - b.pos)
+    return all.length ? [all] : []
+  })
+  if (!groups.length) return
+
+  const { tr, selection } = state
+  // From the end, so that a change does not move the next positions.
+  groups
+    .sort((a, b) => b[0]!.pos - a[0]!.pos)
+    .forEach((group) => replaceGroup(state, tr, group))
+
   // A replace of a span moves a cursor in it to its end. Put the cursor
-  // where it was in the text.
+  // where it was in the text. Only a removed `\r` moves the positions after
+  // it, because a `\r` alone becomes a `\n` of the same size.
   if (selection instanceof TextSelection) {
-    removed.sort((a, b) => a - b)
+    const removed = groups
+      .flat()
+      .filter((end) => end.crlf)
+      .map((end) => end.pos)
+      .sort((a, b) => a - b)
     const map = (pos: number) => pos - countBefore(removed, pos)
     tr.setSelection(
       TextSelection.create(tr.doc, map(selection.anchor), map(selection.head))

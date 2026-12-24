@@ -1,3 +1,5 @@
+import type { Node, Schema } from '@milkdown/prose/model'
+
 import {
   defaultValueCtx,
   Editor,
@@ -9,7 +11,12 @@ import { TextSelection } from '@milkdown/prose/state'
 import { $prose, callCommand, getMarkdown } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
-import { commonmark, turnIntoTextCommand, wrapInHeadingCommand } from '..'
+import {
+  codeBlockSchema,
+  commonmark,
+  turnIntoTextCommand,
+  wrapInHeadingCommand,
+} from '..'
 import { withEditor } from './test-utils'
 
 const historyPlugin = $prose(() => history())
@@ -180,6 +187,28 @@ describe('the line ends of a code block', () => {
     }
   )
 
+  it('keep an earlier change for undo between many new line ends', async () => {
+    const many = Array.from({ length: 100 }, () => 'X').join('\r\n')
+    const doc = await withEditor(
+      '```\nabcd\n```\n',
+      (editor) => {
+        const view = viewOf(editor)
+        // `Z` between `b` and `c`, with history.
+        view.dispatch(view.state.tr.insertText('Z', 3))
+        // Line ends on the two sides of `Z`, in one change without history.
+        const tr = view.state.tr.insertText(many, 2)
+        tr.insertText(many, tr.mapping.map(4))
+        view.dispatch(tr.setMeta('addToHistory', false))
+        undo(view.state, view.dispatch)
+        return view.state.doc.textContent
+      },
+      commonmark,
+      historyPlugin
+    )
+    const lines = many.replace(/\r\n/g, '\n')
+    expect(doc).toBe(`a${lines}b${lines}cd`)
+  })
+
   it('stay in a paragraph', async () => {
     const doc = await withEditor('x\n', (editor) => {
       const view = viewOf(editor)
@@ -197,5 +226,65 @@ describe('the line ends of a code block', () => {
       return view.state.doc.toString()
     })
     expect(doc).toBe('doc(heading("a", hardbreak, "b"))')
+  })
+})
+
+// A code block of an extended schema can hold marks.
+describe('the line ends of a code block with marks', () => {
+  const withMarks = codeBlockSchema.extendSchema((prev) => (ctx) => ({
+    ...prev(ctx),
+    marks: '_',
+  }))
+
+  const insert = (
+    markdown: string,
+    pos: number,
+    make: (schema: Schema) => Node[]
+  ) =>
+    withEditor(
+      markdown,
+      (editor) => {
+        const view = viewOf(editor)
+        view.dispatch(view.state.tr.insert(pos, make(view.state.schema)))
+        return view.state.doc.toString()
+      },
+      commonmark,
+      withMarks
+    )
+  const strong = (schema: Schema) => [schema.marks.strong!.create()]
+
+  it.each<[string, (schema: Schema) => Node[], string]>([
+    [
+      'a mark before',
+      (schema) => [schema.text('a\r', strong(schema)), schema.text('\nb')],
+      'doc(code_block(strong("a"), "\\nb"))',
+    ],
+    [
+      'a mark after',
+      (schema) => [schema.text('a\r'), schema.text('\nb', strong(schema))],
+      'doc(code_block("a", strong("\\nb")))',
+    ],
+  ])(
+    'make one line end of a CRLF across texts with %s',
+    async (_, make, doc) => {
+      expect(await insert('```\n```\n', 1, make)).toBe(doc)
+    }
+  )
+
+  it('make one line end of a new `\r` before an old `\n`', async () => {
+    const doc = await insert('```\na\nb\n```\n', 2, (schema) => [
+      schema.text('\r', strong(schema)),
+    ])
+    expect(doc).toBe('doc(code_block("a\\nb"))')
+  })
+
+  // A link does not grow at its end. The `\n` must keep it anyway.
+  it('keep the mark of a `\r` alone at the end of a link', async () => {
+    const doc = await insert('```\nb\n```\n', 1, (schema) => [
+      schema.text('a\r', [
+        schema.marks.link!.create({ href: 'https://example.com' }),
+      ]),
+    ])
+    expect(doc).toContain('link("a\\n")')
   })
 })
