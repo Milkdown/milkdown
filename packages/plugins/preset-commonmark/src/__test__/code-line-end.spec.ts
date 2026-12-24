@@ -209,6 +209,22 @@ describe('the line ends of a code block', () => {
     expect(doc).toBe(`a${lines}b${lines}cd`)
   })
 
+  it('make one step for more than 64 changed ranges', async () => {
+    const steps = await withEditor(
+      `\`\`\`\n${'xx'.repeat(100)}\n\`\`\`\n`,
+      (editor) => {
+        const { state } = viewOf(editor)
+        const { tr } = state
+        // A CRLF after each `xx`, from the end: 100 ranges.
+        for (let pos = 201; pos > 1; pos -= 2) tr.insertText('\r\n', pos)
+        const { state: next, transactions } = state.applyTransaction(tr)
+        expect(next.doc.textContent).toBe('xx\n'.repeat(100))
+        return transactions[1]!.steps.length
+      }
+    )
+    expect(steps).toBe(1)
+  })
+
   it('stay in a paragraph', async () => {
     const doc = await withEditor('x\n', (editor) => {
       const view = viewOf(editor)
@@ -286,5 +302,45 @@ describe('the line ends of a code block with marks', () => {
       ]),
     ])
     expect(doc).toContain('link("a\\n")')
+  })
+
+  // An extended schema can let a code block hold other inline nodes.
+  const withInline = codeBlockSchema.extendSchema((prev) => (ctx) => ({
+    ...prev(ctx),
+    content: 'inline*',
+    marks: '_',
+  }))
+
+  it.each<[string, (schema: Schema) => Node[], string]>([
+    [
+      'line ends in the texts around it',
+      (schema) => [
+        schema.text('a\r\nb'),
+        schema.nodes.hardbreak!.create(),
+        schema.text('c\rd'),
+      ],
+      'doc(code_block("a\\nb", hardbreak, "c\\nd"))',
+    ],
+    [
+      'a `\r` before it and a `\n` after it',
+      (schema) => [
+        schema.text('a\r'),
+        schema.nodes.hardbreak!.create(),
+        schema.text('\nb'),
+      ],
+      'doc(code_block("a\\n", hardbreak, "\\nb"))',
+    ],
+  ])('keep another inline node, with %s', async (_, make, expected) => {
+    const doc = await withEditor(
+      '```\n```\n',
+      (editor) => {
+        const view = viewOf(editor)
+        view.dispatch(view.state.tr.insert(1, make(view.state.schema)))
+        return view.state.doc.toString()
+      },
+      commonmark,
+      withInline
+    )
+    expect(doc).toBe(expected)
   })
 })

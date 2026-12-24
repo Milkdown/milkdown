@@ -9,7 +9,7 @@ import { changedRanges, withMeta } from '../__internal__'
 const lineEnd = /\r\n?/g
 
 // See `normalize`.
-const MAX_SINGLE_STEPS = 64
+const MAX_STEPS = 64
 
 interface LineEnd {
   // The position of the `\r`.
@@ -42,20 +42,31 @@ const hasLineEnd = (doc: Node, from: number, to: number) => {
   return found
 }
 
-// The line ends of a code block, from its whole text. A `\r\n` can span two
-// texts with different marks.
+// The line ends of a code block. Each run of texts is one string, so that a
+// `\r\n` across two texts with different marks is one line end. Another
+// inline node ends a run.
 function lineEndsOf(pos: number, node: Node): LineEnd[] {
-  // Then the offset of a character in the text is its offset in the block.
-  let textOnly = true
-  node.forEach((child) => {
-    if (!child.isText) textOnly = false
+  const ends: LineEnd[] = []
+  let run = ''
+  let runStart = 0
+  const flush = () => {
+    for (const match of run.matchAll(lineEnd))
+      ends.push({
+        pos: pos + 1 + runStart + match.index!,
+        crlf: match[0].length === 2,
+      })
+    run = ''
+  }
+  node.forEach((child, offset) => {
+    if (!child.isText) {
+      flush()
+      return
+    }
+    if (!run) runStart = offset
+    run += child.text
   })
-  if (!textOnly) return []
-
-  return [...node.textContent.matchAll(lineEnd)].map((match) => ({
-    pos: pos + 1 + match.index!,
-    crlf: match[0].length === 2,
-  }))
+  flush()
+  return ends
 }
 
 // The ranges, sorted, with each overlap merged.
@@ -98,23 +109,27 @@ function countBefore(sorted: readonly number[], pos: number) {
 }
 
 // Replace the span from the first line end of the group to its last in one
-// step. Each text in the span keeps its marks.
+// step. Each text in the span keeps its marks, and another inline node stays
+// as it is.
 function replaceGroup(state: EditorState, tr: Transaction, group: LineEnd[]) {
   const from = group[0]!.pos
   const to = group.at(-1)!.pos + 1
   const drop = new Set(group.filter((end) => end.crlf).map((end) => end.pos))
   const content: Node[] = []
-  state.doc.nodesBetween(from, to, (node, pos) => {
-    if (!node.isText) return true
+  let at = from
+  state.doc.slice(from, to).content.forEach((node) => {
+    if (!node.isText) {
+      content.push(node)
+      at += node.nodeSize
+      return
+    }
     let text = ''
-    const end = Math.min(to, pos + node.nodeSize)
-    for (let at = Math.max(from, pos); at < end; at++) {
-      const char = node.text![at - pos]!
+    for (const char of node.text!) {
       if (char !== '\r') text += char
       else if (!drop.has(at)) text += '\n'
+      at++
     }
     if (text) content.push(state.schema.text(text, node.marks))
-    return false
   })
   tr.replaceWith(from, to, content)
 }
@@ -126,7 +141,7 @@ function replaceGroup(state: EditorState, tr: Transaction, group: LineEnd[]) {
 // changes in that text. Thus the line ends of each changed range share one
 // step: the change made all the text of the range. A line end outside the
 // changed ranges, such as in a block that became a code block, gets its own
-// step. After `MAX_SINGLE_STEPS` of these, one step spans each code block.
+// step. Above `MAX_STEPS` steps, one step spans each code block.
 function normalize(
   state: EditorState,
   ranges: readonly (readonly [number, number])[]
@@ -152,10 +167,12 @@ function normalize(
     return { inRanges: [...byRange.values()], outside }
   })
 
-  const outsideCount = blocks.reduce((sum, b) => sum + b.outside.length, 0)
+  const steps = blocks.reduce(
+    (sum, b) => sum + b.inRanges.length + b.outside.length,
+    0
+  )
   const groups = blocks.flatMap(({ inRanges, outside }) => {
-    if (outsideCount <= MAX_SINGLE_STEPS)
-      return [...inRanges, ...outside.map((end) => [end])]
+    if (steps <= MAX_STEPS) return [...inRanges, ...outside.map((end) => [end])]
     const all = [...inRanges.flat(), ...outside].sort((a, b) => a.pos - b.pos)
     return all.length ? [all] : []
   })
