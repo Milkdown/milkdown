@@ -1,0 +1,171 @@
+import type { JSONSchema } from '../types'
+import type { Block, ToolContext, ToolFactory } from './context'
+
+import { checkObject } from '../__internal__/input'
+import { ok } from '../__internal__/result'
+import {
+  blockSeparator,
+  cutText,
+  dataDescription,
+  formatBlock,
+  formatMarker,
+  formatResult,
+} from '../format'
+import { getBlocks, invalidInput } from './context'
+
+const name = 'get_outline'
+
+/// The number of blocks to list for a document without headings.
+const previewBlocks = 10
+/// The number of characters of markdown in the preview of a block.
+const previewChars = 80
+
+const inputSchema: JSONSchema = {
+  type: 'object',
+  properties: {},
+  additionalProperties: false,
+}
+
+/// The tool that returns the heading tree of the document.
+export const getOutline: ToolFactory = (context) => ({
+  name,
+  readOnly: true,
+  inputSchema,
+  description: [
+    'Get the outline of the document: the tree of its top-level headings.',
+    `Each line has the ref of a heading, such as ${formatMarker('b7')}, the Markdown of the heading, and the size of its section.`,
+    'A section starts at its heading and ends before the next heading of the same or a higher level.',
+    'The size counts in the same way as max_chars of read_document: the characters of the blocks and of their markers.',
+    'Indentation shows the tree. Headings inside other blocks, such as in a list or a quote, are not in the outline.',
+    'For a document without headings, the result lists the first blocks with a short preview.',
+    'The first status line gives the number of blocks, the total size, and the refs of the first and the last block.',
+    dataDescription,
+  ].join(' '),
+  run: (raw) => {
+    const input = checkObject(raw, inputSchema)
+    if (!input.ok) return invalidInput(name, input.error)
+
+    const blocks = getBlocks(context.getState())
+    // `prefix[i]` is the size of the blocks before index `i`, without
+    // separators.
+    const prefix = [0]
+    for (const block of blocks) {
+      const size = formatBlock(
+        block.ref,
+        context.serializeBlock(block.node)
+      ).length
+      prefix.push(prefix[prefix.length - 1]! + size)
+    }
+    const sizeOf = (start: number, end: number) =>
+      prefix[end]! -
+      prefix[start]! +
+      blockSeparator.length * Math.max(0, end - start - 1)
+
+    const headings = blocks.filter((block) => headingLevel(block) > 0)
+    const first = blocks[0]!
+    const last = blocks[blocks.length - 1]!
+    const summary = `The document has ${count(blocks.length, 'block')} (${span(first, last)}) and ${sizeOf(0, blocks.length)} characters.`
+
+    if (headings.length === 0)
+      return ok(listBlocks(context, blocks, summary, sizeOf))
+
+    const status = [`${summary} It has ${count(headings.length, 'heading')}.`]
+    const firstHeading = headings[0]!
+    if (firstHeading.index > 0)
+      status.push(
+        `Before the first heading: ${count(firstHeading.index, 'block')} (${span(first, blocks[firstHeading.index - 1]!)}), ${sizeOf(0, firstHeading.index)} characters.`
+      )
+
+    // For each heading: the depth in the tree and the index of the block
+    // after its section. A stack holds the open headings.
+    const depths: number[] = []
+    const ends: number[] = []
+    const open: number[] = []
+    for (const [i, heading] of headings.entries()) {
+      const level = headingLevel(heading)
+      while (
+        open.length > 0 &&
+        headingLevel(headings[open[open.length - 1]!]!) >= level
+      )
+        ends[open.pop()!] = heading.index
+      depths[i] = open.length
+      open.push(i)
+    }
+    for (const i of open) ends[i] = blocks.length
+
+    const lines: string[] = []
+    const full: Block[] = []
+    const partial: Block[] = []
+    let used = 0
+    for (const [i, heading] of headings.entries()) {
+      const depth = depths[i]!
+      const end = ends[i]!
+      const markdown = context.serializeBlock(heading.node)
+      const text = markdown.replace(/\n/g, ' ')
+      const line = `${'  '.repeat(depth)}${formatMarker(heading.ref)} ${text} (${sizeOf(heading.index, end)} characters, ${count(end - heading.index, 'block')})`
+      if (used + line.length + 1 > context.maxReadChars) {
+        status.push(
+          `The outline stopped at the limit of ${context.maxReadChars} characters after ${count(lines.length, 'heading')}. The headings from ${heading.ref} on are not shown. Call read_document with {"from": "${heading.ref}"} to read the content of the blocks from that ref.`
+        )
+        break
+      }
+      lines.push(line)
+      // A heading with a newline is not shown as its exact markdown.
+      if (text === markdown) full.push(heading)
+      else partial.push(heading)
+      used += line.length + 1
+    }
+    context.markRead(full, { full: true })
+    context.markRead(partial, { full: false })
+
+    return ok(formatResult(status, lines.join('\n')))
+  },
+})
+
+/// The level of a heading block, or 0 when the block is not a heading.
+function headingLevel(block: Block): number {
+  const { node } = block
+  if (node.type.name !== 'heading') return 0
+  const { level } = node.attrs
+  return typeof level === 'number' && level > 0 ? level : 0
+}
+
+function span(first: Block, last: Block) {
+  return first === last ? first.ref : `${first.ref} to ${last.ref}`
+}
+
+function count(value: number, noun: string) {
+  return `${value} ${noun}${value === 1 ? '' : 's'}`
+}
+
+/// The outline of a document without headings: the first blocks with a
+/// preview of each one.
+function listBlocks(
+  context: ToolContext,
+  blocks: readonly Block[],
+  summary: string,
+  sizeOf: (start: number, end: number) => number
+): string {
+  const shown = blocks.slice(0, previewBlocks)
+  const full: Block[] = []
+  const partial: Block[] = []
+  const lines = shown.map((block) => {
+    const markdown = context.serializeBlock(block.node)
+    const preview = cutText(markdown, previewChars)
+    const cut = preview.length < markdown.length
+    if (cut) partial.push(block)
+    else full.push(block)
+    return `${formatMarker(block.ref)} ${block.node.type.name}, ${sizeOf(block.index, block.index + 1)} characters: ${JSON.stringify(preview)}${cut ? '…' : ''}`
+  })
+  context.markRead(full, { full: true })
+  context.markRead(partial, { full: false })
+
+  const status = [`${summary} It has no headings.`]
+  const next = blocks[shown.length]
+  status.push(
+    next
+      ? `The first ${shown.length} blocks follow. Call read_document to read the blocks, or call it with {"from": "${next.ref}"} to read the content of the blocks from that ref.`
+      : 'All blocks follow. Call read_document to read the blocks.'
+  )
+  return formatResult(status, lines.join('\n'))
+}

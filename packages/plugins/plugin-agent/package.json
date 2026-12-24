@@ -41,10 +41,12 @@
   "dependencies": {
     "@milkdown/core": "workspace:*",
     "@milkdown/ctx": "workspace:*",
+    "@milkdown/exception": "workspace:*",
     "@milkdown/prose": "workspace:*",
     "@milkdown/utils": "workspace:*"
   },
   "devDependencies": {
-    "@milkdown/preset-commonmark": "workspace:*"
+    "@milkdown/preset-commonmark": "workspace:*",
+    "@milkdown/preset-gfm": "workspace:*"
   }
 }
