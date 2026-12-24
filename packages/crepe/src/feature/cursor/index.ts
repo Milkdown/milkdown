@@ -19,7 +19,8 @@ interface CursorConfig {
 }
 export type CursorFeatureConfig = Partial<CursorConfig>
 
-const paragraphEndMarks = new Set(['strong', 'emphasis', 'strike_through'])
+const isParagraphEndMark = (name: string): boolean =>
+  name === 'strong' || name === 'emphasis' || name === 'strike_through'
 
 const paragraphEndCursor = $prose(
   () =>
@@ -58,7 +59,7 @@ const paragraphEndCursor = $prose(
           const marks = storedMarks ?? $cursor.marks()
           const remaining = marks.filter(
             (mark) =>
-              !paragraphEndMarks.has(mark.type.name) ||
+              !isParagraphEndMark(mark.type.name) ||
               !mark.isInSet(nodeBefore.marks)
           )
           if (
@@ -67,8 +68,8 @@ const paragraphEndCursor = $prose(
           )
             return false
 
-          // The virtual cursor needs a node on each side of a mark boundary.
-          // At a paragraph end, set the marks without moving the selection.
+          // There is no text after the mark to place the caret in.
+          // Set the marks for the next insertion at the same position.
           view.dispatch(view.state.tr.setStoredMarks(remaining))
           return true
         },
@@ -92,6 +93,7 @@ export const cursor: DefineFeature<CursorFeatureConfig> = (editor, config) => {
       }))
     })
     .use(cursorPlugin)
+    .use(paragraphEndCursor)
 
   if (config?.virtual === false) {
     return
@@ -110,5 +112,5 @@ export const cursor: DefineFeature<CursorFeatureConfig> = (editor, config) => {
     displayName: 'Prose<virtualCursor>',
     group: 'Cursor',
   })
-  editor.use(paragraphEndCursor).use(virtualCursorPlugin)
+  editor.use(virtualCursorPlugin)
 }
