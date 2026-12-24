@@ -32,7 +32,7 @@ export interface DiffConfig {
 
 /// A position range in both old and new documents.
 export interface DiffRange {
-  /** Pass the target at selection time. Required after a rebase unless passing a current Change object. */
+  /** Pass the target at selection time. Required after a rebase unless passing a current change or unit object. */
   newDoc?: Node
   fromA: number
   toA: number

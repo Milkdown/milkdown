@@ -289,7 +289,11 @@ withMeta(rejectDiffChunkCmd, {
 // After a sync, the same coordinates can point at a different suggestion.
 function isCurrentRange(state: DiffState, range: DiffRange) {
   if (range.newDoc) return range.newDoc === state.newDoc
-  return !state.rebased || state.changes.some((change) => change === range)
+  return (
+    !state.rebased ||
+    state.changes.some((change) => change === range) ||
+    getPendingUnits(state).some((unit) => unit === range)
+  )
 }
 
 /// Accept a diff by explicit range. Used for merged custom block changes

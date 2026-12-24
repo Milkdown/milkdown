@@ -129,9 +129,11 @@ When a collaborator edits a separate block, the review moves with the document. 
 
 For custom controls, capture `diffState.newDoc` when displaying a suggestion and include it as `newDoc` in the range passed to `acceptDiffRangeCmd` or `rejectDiffRangeCmd`. If the target has changed, the command returns `false`. Refresh the controls and let the user review the current suggestion.
 
-Coordinates alone cannot identify a suggestion across reviews. After a rebase, pass the captured target or the current change object from `getPendingChanges`. The built-in controls include the target automatically.
+Coordinates alone cannot identify a suggestion across reviews. After a rebase, pass the captured target, a current change from `getPendingChanges`, or a current unit from `getPendingUnits`. Pass the object itself if you omit the target. The built-in controls include the target automatically.
 
-Index-based commands and Accept All act on the current review. If your control waits for confirmation, capture the result of `diffPluginKey.getState(view.state)` before opening the dialog. Check that the same review object is still active before dispatching. If it changed, refresh the dialog instead of applying the old confirmation.
+Index-based commands and Accept All act on the current review. Even a target document can be reused across reviews. For any command that waits for confirmation, capture the result of `diffPluginKey.getState(view.state)` before opening the dialog. Check that the same review object is still active before dispatching. If it changed, refresh the dialog instead of applying the old confirmation.
+
+The review intercepts the collaboration history shortcuts. If a custom toolbar invokes Yjs undo or redo directly, disable those actions while `diffPluginKey.getState(view.state)?.active` is true. Yjs updates the shared document before the editor can filter the transaction.
 
 ## Plugin Configuration
 

@@ -15,6 +15,7 @@ import {
   createDiffPlugin,
   diffPluginKey,
   getPendingChanges,
+  getPendingUnits,
   isChangeRejected,
 } from '../diff-plugin'
 import { call, createEditor, diffStateOf, parse, viewOf } from './test-utils'
@@ -414,6 +415,38 @@ describe('collaborative review', () => {
       await editor.destroy()
     }
   })
+
+  it.each(['accept', 'reject'])(
+    'allows %s only for a current unit after sync',
+    async (action) => {
+      const editor = await createEditor('first\n\nsecond')
+      try {
+        const view = viewOf(editor)
+        view.updateState(
+          view.state.reconfigure({ plugins: [...view.state.plugins, sync] })
+        )
+        call(
+          editor,
+          startDiffReviewFromDocCmd.key,
+          parse(editor, 'FIRST\n\nsecond')
+        )
+        const old = getPendingUnits(diffStateOf(editor)!)[0]!
+        const incoming = parse(editor, 'first\n\nremote')
+        view.updateState(receive(view.state, incoming))
+        const current = getPendingUnits(diffStateOf(editor)!)[0]!
+        const command =
+          action === 'accept' ? acceptDiffRangeCmd : rejectDiffRangeCmd
+        expect(call(editor, command.key, old)).toBe(false)
+        expect(call(editor, command.key, current)).toBe(true)
+        const expected =
+          action === 'accept' ? parse(editor, 'FIRST\n\nremote') : incoming
+        expect(view.state.doc.eq(expected)).toBe(true)
+        expect(diffStateOf(editor)).toBeNull()
+      } finally {
+        await editor.destroy()
+      }
+    }
+  )
 
   it('moves the proposal when a collaborator inserts a block before it', () => {
     const incoming = doc(p(text('extra')), p(text('first')), p(text('second')))
