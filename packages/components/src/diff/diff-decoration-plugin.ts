@@ -47,25 +47,12 @@ type ChangeKey = (
 // ranges, in the document under review. The key also names the layout.
 // An edit of the old document can keep the ranges but change the layout
 // from inline to block. Then the widget needs a new element and a new side.
-//
-// Each plugin instance makes its own review ids, so editors share no state.
-function createChangeKeys(): (newDoc: Node) => ChangeKey {
-  const reviewIds = new WeakMap<Node, number>()
-  let nextReviewId = 0
-
-  return (newDoc) => {
-    let reviewId = reviewIds.get(newDoc)
-    if (reviewId === undefined) {
-      reviewId = nextReviewId++
-      reviewIds.set(newDoc, reviewId)
-    }
-    return (kind, isBlock, change) =>
-      `${kind}-${isBlock ? 'block' : 'inline'}-${reviewId}-${change.fromA}-${change.toA}-${change.fromB}-${change.toB}`
-  }
+function changeKeysFor(version: number | undefined): ChangeKey {
+  return (kind, isBlock, change) =>
+    `${kind}-${isBlock ? 'block' : 'inline'}-${version}-${change.fromA}-${change.toA}-${change.fromB}-${change.toB}`
 }
 
 export const diffDecorationPlugin = $prose((ctx) => {
-  const changeKeysFor = createChangeKeys()
   return new Plugin<DecorationSet>({
     key: diffDecorationKey,
     state: {
@@ -81,7 +68,7 @@ export const diffDecorationPlugin = $prose((ctx) => {
             ctx,
             newState.doc,
             diffState,
-            changeKeysFor(diffState.newDoc),
+            changeKeysFor(diffState.version),
             // Read each time, so the labels follow a change of the config.
             ctx.get(diffComponentConfig.key)
           )
@@ -130,6 +117,7 @@ withMeta(diffDecorationPlugin, {
 // ---------------------------------------------------------------------------
 
 interface CrossBoundaryOptions {
+  version?: number
   doc: Node
   newDoc: Node
   segments: ChangeSegment[]
@@ -145,6 +133,7 @@ interface CrossBoundaryOptions {
 /// Render a cross-boundary change as a separate inline decoration and
 /// block decoration.
 function addCrossBoundaryDecorations({
+  version,
   doc,
   newDoc,
   segments,
@@ -198,7 +187,7 @@ function addCrossBoundaryDecorations({
     : change.toA
   const controlsPos = snapToBlockBoundary(doc, lastSegEnd)
   const controls = createControlsWidget({
-    newDoc,
+    version,
     commands,
     isBlockLevel: true,
     change,
@@ -293,6 +282,7 @@ function buildDecorations(
       const segments = splitCrossBoundaryChange(doc, diffState.newDoc, change)
       if (segments) {
         addCrossBoundaryDecorations({
+          version: diffState.version,
           doc,
           newDoc: diffState.newDoc,
           segments,
@@ -341,7 +331,7 @@ function buildDecorations(
     }
 
     const controls = createControlsWidget({
-      newDoc: diffState.newDoc,
+      version: diffState.version,
       commands,
       isBlockLevel,
       change,
@@ -423,7 +413,7 @@ function controlsKey(
 }
 
 interface ControlsWidgetOptions {
-  newDoc: Node
+  version?: number
   commands: CommandManager
   isBlockLevel: boolean
   change: MergedChange
@@ -434,7 +424,7 @@ interface ControlsWidgetOptions {
 }
 
 function createControlsWidget({
-  newDoc,
+  version,
   commands,
   isBlockLevel,
   change,
@@ -453,7 +443,7 @@ function createControlsWidget({
     // A range-based command covers both a custom block and a split
     // cross-boundary change.
     const range = {
-      newDoc,
+      version,
       fromA: change.fromA,
       toA: change.toA,
       fromB: change.fromB,

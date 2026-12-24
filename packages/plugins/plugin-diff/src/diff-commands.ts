@@ -286,16 +286,6 @@ withMeta(rejectDiffChunkCmd, {
   group: 'Diff',
 })
 
-// After a sync, the same coordinates can point at a different suggestion.
-function isCurrentRange(state: DiffState, range: DiffRange) {
-  if (range.newDoc) return range.newDoc === state.newDoc
-  return (
-    !state.rebased ||
-    state.changes.some((change) => change === range) ||
-    getPendingUnits(state).some((unit) => unit === range)
-  )
-}
-
 /// Accept a diff by explicit range. Used for merged custom block changes
 /// (tables, image-blocks, code blocks) where multiple sub-changes are
 /// grouped into a single visual change.
@@ -312,7 +302,11 @@ export const acceptDiffRangeCmd = $command('AcceptDiffRange', () => {
     if (!input) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState || !isCurrentRange(diffState, input)) return false
+    if (
+      !diffState ||
+      (input.version != null && input.version !== diffState.version)
+    )
+      return false
 
     const range = acceptableRange(diffState, state.doc, input)
     if (!range) return false
@@ -345,7 +339,11 @@ export const rejectDiffRangeCmd = $command('RejectDiffRange', () => {
     if (!range) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState || !isCurrentRange(diffState, range)) return false
+    if (
+      !diffState ||
+      (range.version != null && range.version !== diffState.version)
+    )
+      return false
 
     if (dispatch) {
       const tr = state.tr.setMeta(diffPluginKey, {

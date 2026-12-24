@@ -58,7 +58,7 @@ export const trailingPlugin = $prose((ctx) => {
         return shouldAppend(lastNode, state)
       },
     },
-    appendTransaction: (transactions, _, state) => {
+    appendTransaction: (_, __, state) => {
       const { doc, tr } = state
       const nodeType = getNode?.(state)
       const shouldInsertNodeAtEnd = plugin.getState(state)
@@ -66,10 +66,7 @@ export const trailingPlugin = $prose((ctx) => {
 
       if (!shouldInsertNodeAtEnd || !nodeType) return
 
-      // ProseMirror sets appendedTransaction only after transaction filters run.
-      return tr
-        .insert(endPosition, nodeType)
-        .setMeta('milkdownTrailingOrigin', transactions[0])
+      return tr.insert(endPosition, nodeType)
     },
   })
 

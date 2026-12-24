@@ -1,10 +1,11 @@
 import type { Change } from '@milkdown/prose/changeset'
 import type { Node } from '@milkdown/prose/model'
+import type { Transaction } from '@milkdown/prose/state'
 
 /// The diff plugin state.
 export interface DiffState {
-  /** After synchronization, explicit ranges must identify their target. */
-  rebased?: boolean
+  /** Changes when the review starts or the pending changes change. */
+  version?: number
   /** The target (new) document that we're diffing toward */
   newDoc: Node
   /** Current changes between current doc and newDoc (recomputed on doc change) */
@@ -26,14 +27,18 @@ export interface DiffState {
 
 /// Configuration options for the diff plugin.
 export interface DiffConfig {
+  /** Allow selected transactions through the review lock. Defaults to blocking document changes. */
+  isRemoteTransaction?: (tr: Transaction) => boolean
+  /** Called after a remote edit interrupts a review in the editor view. */
+  onReviewInvalidated?: (reason: 'conflict' | 'rejected-changes') => void
   /** Map of node type names to attribute keys to ignore when diffing */
   ignoreAttrs: Record<string, string[]>
 }
 
 /// A position range in both old and new documents.
 export interface DiffRange {
-  /** Pass the target at selection time. Required after a rebase unless passing a current change or unit object. */
-  newDoc?: Node
+  /** Capture the review version when displaying a range to reject stale actions. */
+  version?: number
   fromA: number
   toA: number
   fromB: number

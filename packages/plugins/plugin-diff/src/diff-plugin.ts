@@ -1,7 +1,7 @@
 import type { ComputeDocDiffOptions } from '@milkdown/prose'
 import type { Change } from '@milkdown/prose/changeset'
 import type { Node } from '@milkdown/prose/model'
-import type { EditorState, Transaction } from '@milkdown/prose/state'
+import type { EditorState } from '@milkdown/prose/state'
 import type { Mapping } from '@milkdown/prose/transform'
 
 import { computeDocDiff } from '@milkdown/prose'
@@ -19,7 +19,10 @@ import type {
 } from './types'
 
 import { rebaseTarget } from './__internal__/rebase'
-import { settleTrailingPlaceholder } from './__internal__/trailing-placeholder'
+import {
+  settleTrailingPlaceholder,
+  trailingEmptyBlockStart,
+} from './__internal__/trailing-placeholder'
 import { withMeta } from './__internal__/with-meta'
 import { diffConfig } from './diff-config'
 import { groupDiffUnits } from './units'
@@ -249,6 +252,11 @@ export const diffPlugin = $prose((ctx) =>
 )
 
 export function createDiffPlugin(config: DiffConfig) {
+  let version = 0
+  const interruptions = new WeakMap<
+    EditorState,
+    'conflict' | 'rejected-changes'
+  >()
   // A review with no change has nothing to accept or reject, and it
   // would only lock the editor. Do not start it.
   const startReview = (doc: Node, newDoc: Node): DiffState | null => {
@@ -257,20 +265,36 @@ export function createDiffPlugin(config: DiffConfig) {
     })
     if (changes.length === 0) return null
     const units = groupDiffUnits(doc, newDoc, changes)
-    return { newDoc, changes, units, rejectedRanges: [], active: true }
+    return {
+      version: ++version,
+      newDoc,
+      changes,
+      units,
+      rejectedRanges: [],
+      active: true,
+    }
   }
 
   return new Plugin<DiffState | null>({
     key: diffPluginKey,
-    props: {
-      // The collab keymap runs after this plugin. Once Yjs has changed,
-      // filtering its synchronization transaction would be too late.
-      handleKeyDown: keydownHandler({
-        'Mod-z': reviewing,
-        'Mod-y': reviewing,
-        'Mod-Shift-z': reviewing,
-      }),
-    },
+    props: config.isRemoteTransaction
+      ? {
+          // The collab keymap runs after this plugin. Once Yjs has changed,
+          // filtering its synchronization transaction would be too late.
+          handleKeyDown: keydownHandler({
+            'Mod-z': reviewing,
+            'Mod-y': reviewing,
+            'Mod-Shift-z': reviewing,
+          }),
+        }
+      : {},
+    view: () => ({
+      update(view, prev) {
+        if (!diffPluginKey.getState(prev)) return
+        const reason = interruptions.get(view.state)
+        if (reason) config.onReviewInvalidated?.(reason)
+      },
+    }),
     state: {
       init: () => null,
       apply(tr, value, oldEditorState, newEditorState) {
@@ -279,6 +303,10 @@ export function createDiffPlugin(config: DiffConfig) {
         if (!value) {
           if (action?.type === 'start')
             return startReview(newEditorState.doc, action.newDoc)
+          if (tr.getMeta('appendedTransaction')) {
+            const reason = interruptions.get(oldEditorState)
+            if (reason) interruptions.set(newEditorState, reason)
+          }
           return null
         }
 
@@ -286,16 +314,34 @@ export function createDiffPlugin(config: DiffConfig) {
           if (oldEditorState.doc.eq(newEditorState.doc)) return value
           // Rejected ranges refer to the old target. A fresh review
           // must never offer a rejected change again.
-          if (value.rejectedRanges.length) return null
+          if (value.rejectedRanges.length) {
+            interruptions.set(newEditorState, 'rejected-changes')
+            return null
+          }
+          // Markdown can already omit the editor's trailing placeholders.
+          // Removing just those blocks then leaves the target unchanged.
+          const incoming = newEditorState.doc
+          if (
+            incoming.content.size < oldEditorState.doc.content.size &&
+            incoming.content.size ===
+              trailingEmptyBlockStart(oldEditorState.doc) &&
+            trailingEmptyBlockStart(value.newDoc) ===
+              value.newDoc.content.size &&
+            oldEditorState.doc.cut(0, incoming.content.size).eq(incoming)
+          )
+            return startReview(incoming, value.newDoc)
+
           const target = rebaseTarget(
             oldEditorState.doc,
             newEditorState.doc,
             value.newDoc,
             config.ignoreAttrs
           )
-          const review = target && startReview(newEditorState.doc, target)
-          if (review) review.rebased = true
-          return review
+          if (!target) {
+            interruptions.set(newEditorState, 'conflict')
+            return null
+          }
+          return startReview(newEditorState.doc, target)
         }
 
         // If document changed (from accept), recompute diff
@@ -353,7 +399,7 @@ export function createDiffPlugin(config: DiffConfig) {
 
         // Auto-deactivate when all changes have been resolved
         if (result.active && getPendingChanges(result).length === 0) return null
-        return result
+        return result === value ? result : { ...result, version: ++version }
       },
     },
     filterTransaction(tr, editorState) {
@@ -364,12 +410,7 @@ export function createDiffPlugin(config: DiffConfig) {
 
       if (!tr.docChanged) return true
 
-      // y-prosemirror has already applied this change to the shared
-      // document. Dropping it here would leave the editor out of sync.
-      const origin: Transaction = tr.getMeta('milkdownTrailingOrigin') ?? tr
-      return editorState.plugins.some(
-        (plugin) => origin.getMeta(plugin)?.isChangeOrigin === true
-      )
+      return config.isRemoteTransaction?.(tr) ?? false
     },
   })
 }

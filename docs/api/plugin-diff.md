@@ -125,15 +125,27 @@ Known limits:
 
 ### Collaborative review
 
-When a collaborator edits a separate block, the review moves with the document. Overlapping or ambiguous edits can end the review. A content change after a rejection also ends the review to keep rejected edits out of the document.
+By default, review locks document edits. To allow incoming changes, identify synchronization transactions in your integration. For example, with y-prosemirror:
 
-For custom controls, capture `diffState.newDoc` when displaying a suggestion and include it as `newDoc` in the range passed to `acceptDiffRangeCmd` or `rejectDiffRangeCmd`. If the target has changed, the command returns `false`. Refresh the controls and let the user review the current suggestion.
+```typescript
+import { diffConfig } from '@milkdown/kit/plugin/diff'
+import { ySyncPluginKey } from 'y-prosemirror'
 
-Coordinates alone cannot identify a suggestion across reviews. After a rebase, pass the captured target, a current change from `getPendingChanges`, or a current unit from `getPendingUnits`. Pass the object itself if you omit the target. The built-in controls include the target automatically.
+editor.config((ctx) => {
+  ctx.update(diffConfig.key, (config) => ({
+    ...config,
+    isRemoteTransaction: (tr) =>
+      tr.getMeta(ySyncPluginKey)?.isChangeOrigin === true,
+    onReviewInvalidated: (reason) => console.warn('Review interrupted', reason),
+  }))
+})
+```
 
-Index-based commands and Accept All act on the current review. Even a target document can be reused across reviews. For any command that waits for confirmation, capture the result of `diffPluginKey.getState(view.state)` before opening the dialog. Check that the same review object is still active before dispatching. If it changed, refresh the dialog instead of applying the old confirmation.
+Edits to separate blocks preserve suggestions. Each incoming content change can trigger a full document diff. Overlapping or ambiguous edits end the review with `conflict`. An edit after a rejection ends it with `rejected-changes` to avoid restoring rejected suggestions.
 
-The review intercepts the collaboration history shortcuts. If a custom toolbar invokes Yjs undo or redo directly, disable those actions while `diffPluginKey.getState(view.state)?.active` is true. Yjs updates the shared document before the editor can filter the transaction.
+The built-in range controls capture `diffState.version`. Include that version in custom accept or reject ranges so stale commands return `false`. For delayed index or bulk commands, check the version before dispatch.
+
+During collaborative review, the plugin intercepts undo and redo shortcuts. Disable direct Yjs undo and redo controls while `diffPluginKey.getState(view.state)?.active` is true. Yjs changes the shared document before the editor can filter the transaction.
 
 ## Plugin Configuration
 
