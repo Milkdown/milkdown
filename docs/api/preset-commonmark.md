@@ -319,6 +319,8 @@ the plugin is checked by the compiler.
 
 @codeLineEndPlugin
 
+@headingBreakPlugin
+
 ---
 
 # Remark Plugins
