@@ -674,7 +674,9 @@ describe('change the service while it is connected', () => {
       const after = undoManagerOf(editor)
       expect(after).not.toBe(before)
       expect(after?.undoStack.length).toBe(0)
-      expect(undo(viewOf(editor).state)).toBe(false)
+      undo(viewOf(editor).state)
+      expect(textOf(editor)).toBe('Second')
+      expect(fragmentText(editor, first)).toBe('First!')
 
       before.stopCapturing()
       changeAsSyncPlugin(first)
