@@ -1,4 +1,5 @@
 import type { Editor } from '@milkdown/core'
+import type { Awareness } from 'y-protocols/awareness'
 import type { Doc } from 'yjs'
 
 import { TextSelection } from '@milkdown/prose/state'
@@ -21,7 +22,6 @@ import {
   yXmlFragmentToProseMirrorRootNode,
 } from 'y-prosemirror'
 import {
-  Awareness,
   applyAwarenessUpdate,
   encodeAwarenessUpdate,
 } from 'y-protocols/awareness'
@@ -35,7 +35,14 @@ import {
 
 import type { CollabServiceOptions } from '../collab-service'
 
-import { createEditor, serviceOf, syncDocs, textOf, viewOf } from './test-utils'
+import {
+  createAwareness,
+  createEditor,
+  serviceOf,
+  syncDocs,
+  textOf,
+  viewOf,
+} from './test-utils'
 
 /// Make a doc whose fragment holds one paragraph with `text`.
 function docWithText(editor: Editor, text: string) {
@@ -194,7 +201,7 @@ describe('change the service while it is connected', () => {
     it('computes the local cursor against the new doc', () => {
       const first = docWithText(editor, 'First')
       const second = docWithText(editor, 'Second')
-      const awareness = new Awareness(first)
+      const awareness = createAwareness(first)
       serviceOf(editor)
         .bindDoc(first)
         .setAwareness(awareness)
@@ -210,8 +217,8 @@ describe('change the service while it is connected', () => {
       const local = docWithText(editor, 'Second')
       const remote = new YDoc()
       onTestFinished(syncDocs(local, remote))
-      const localAwareness = new Awareness(local)
-      const remoteAwareness = new Awareness(remote)
+      const localAwareness = createAwareness(local)
+      const remoteAwareness = createAwareness(remote)
       serviceOf(editor)
         .bindDoc(first)
         .setAwareness(localAwareness)
@@ -298,14 +305,14 @@ describe('change the service while it is connected', () => {
       const service = serviceOf(editor).bindDoc(doc).connect()
       expect(yCursorPluginKey.getState(viewOf(editor).state)).toBeUndefined()
 
-      const awareness = new Awareness(doc)
+      const awareness = createAwareness(doc)
       expect(service.setAwareness(awareness)).toBe(service)
       expect(yCursorPluginKey.getState(viewOf(editor).state)).toBeDefined()
     })
 
     it('writes the cursor to the new awareness when the selection changes', () => {
       const doc = docWithText(editor, 'Hello')
-      const awareness = new Awareness(doc)
+      const awareness = createAwareness(doc)
       serviceOf(editor).bindDoc(doc).connect().setAwareness(awareness)
       expect(awareness.getLocalState()?.cursor).toBeUndefined()
 
@@ -315,8 +322,8 @@ describe('change the service while it is connected', () => {
 
     it('does not use the old awareness after a change', () => {
       const doc = docWithText(editor, 'Hello')
-      const first = new Awareness(doc)
-      const second = new Awareness(doc)
+      const first = createAwareness(doc)
+      const second = createAwareness(doc)
       const service = serviceOf(editor).bindDoc(doc).setAwareness(first)
       service.connect()
       focusAndSelect(editor)
@@ -332,7 +339,7 @@ describe('change the service while it is connected', () => {
 
     it('does not reconnect when the awareness is the same', () => {
       const doc = docWithText(editor, 'Hello')
-      const awareness = new Awareness(doc)
+      const awareness = createAwareness(doc)
       const service = serviceOf(editor)
         .bindDoc(doc)
         .setAwareness(awareness)
@@ -347,7 +354,7 @@ describe('change the service while it is connected', () => {
   describe('setOptions and mergeOptions', () => {
     it('uses the new options of setOptions at once', () => {
       const doc = docWithText(editor, 'Hello')
-      const awareness = new Awareness(doc)
+      const awareness = createAwareness(doc)
       const service = serviceOf(editor)
         .bindDoc(doc)
         .setAwareness(awareness)
@@ -364,7 +371,7 @@ describe('change the service while it is connected', () => {
 
     it('uses the new options of mergeOptions at once', () => {
       const doc = docWithText(editor, 'Hello')
-      const awareness = new Awareness(doc)
+      const awareness = createAwareness(doc)
       const service = serviceOf(editor)
         .bindDoc(doc)
         .setAwareness(awareness)
@@ -409,15 +416,20 @@ describe('change the service while it is connected', () => {
       expect(textOf(editor)).toBe('Hello')
     })
 
-    it('makes a new live undo manager after an options change', () => {
+    it('makes a new, working undo manager only when yUndoOpts changes', () => {
       const doc = docWithText(editor, 'Hello')
       const service = serviceOf(editor).bindDoc(doc).connect()
       const before = undoManagerOf(editor)
 
+      service.mergeOptions({})
+      expect(undoManagerOf(editor)).toBe(before)
+
       service.mergeOptions({ yUndoOpts: { protectedNodes: new Set() } })
-      expect(undoManagerOf(editor)).not.toBe(before)
+      const after = undoManagerOf(editor)
+      expect(after).not.toBe(before)
 
       typeAtEnd(editor, '!')
+      expect(after?.undoStack.length).toBe(1)
       expect(undo(viewOf(editor).state)).toBe(true)
       expect(textOf(editor)).toBe('Hello')
     })
@@ -430,6 +442,246 @@ describe('change the service while it is connected', () => {
       typeAtEnd(editor, '!')
       expect(fragmentText(editor, doc)).toBe('Hello!')
       expect(bindingObservers(doc)).toEqual({ deep: 1, afterAll: 1 })
+    })
+  })
+
+  describe('undo history on a reconnect', () => {
+    /// Type `text` at the end as a new undo step.
+    /// The undo manager merges edits in a short time into one step,
+    /// so stop the capture first.
+    function typeStep(text: string) {
+      undoManagerOf(editor)?.stopCapturing()
+      typeAtEnd(editor, text)
+    }
+
+    /// Make a change in the fragment of `doc` with the origin of the sync plugin.
+    /// A live default undo manager of this fragment records it.
+    function changeAsSyncPlugin(doc: Doc) {
+      const fragment = doc.getXmlFragment('prosemirror')
+      doc.transact(() => fragment.delete(0, 1), ySyncPluginKey)
+    }
+
+    const reconnects: [string, (doc: Doc) => void][] = [
+      [
+        'setAwareness',
+        (doc) => serviceOf(editor).setAwareness(createAwareness(doc)),
+      ],
+      ['mergeOptions({})', () => serviceOf(editor).mergeOptions({})],
+    ]
+
+    it.each(reconnects)(
+      'keeps the default undo manager and its history after %s',
+      (_, reconnect) => {
+        const doc = docWithText(editor, 'Hello')
+        serviceOf(editor).bindDoc(doc).connect()
+        const before = undoManagerOf(editor)
+        typeStep(' world')
+
+        reconnect(doc)
+        expect(undoManagerOf(editor)).toBe(before)
+        expect(before?.undoStack.length).toBe(1)
+
+        typeStep('!')
+        expect(before?.undoStack.length).toBe(2)
+
+        const view = viewOf(editor)
+        expect(undo(view.state)).toBe(true)
+        expect(textOf(editor)).toBe('Hello world')
+        expect(undo(view.state)).toBe(true)
+        expect(textOf(editor)).toBe('Hello')
+        expect(fragmentText(editor, doc)).toBe('Hello')
+
+        expect(redo(view.state)).toBe(true)
+        expect(textOf(editor)).toBe('Hello world')
+        expect(redo(view.state)).toBe(true)
+        expect(textOf(editor)).toBe('Hello world!')
+        expect(fragmentText(editor, doc)).toBe('Hello world!')
+      }
+    )
+
+    it('keeps the history when setOptions gets the same yUndoOpts object', () => {
+      const doc = docWithText(editor, 'Hello')
+      const yUndoOpts = { protectedNodes: new Set<string>() }
+      const service = serviceOf(editor)
+        .bindDoc(doc)
+        .setOptions({ yUndoOpts })
+        .connect()
+      const before = undoManagerOf(editor)
+      typeStep('!')
+
+      service.setOptions({ yUndoOpts })
+      expect(undoManagerOf(editor)).toBe(before)
+      typeStep('?')
+      expect(before?.undoStack.length).toBe(2)
+
+      const view = viewOf(editor)
+      expect(undo(view.state)).toBe(true)
+      expect(textOf(editor)).toBe('Hello!')
+      expect(undo(view.state)).toBe(true)
+      expect(textOf(editor)).toBe('Hello')
+    })
+
+    it.each([0, 1])(
+      'restores the same selection after %i reconnects when it undoes an edit from before them',
+      (reconnects) => {
+        const doc = docWithText(editor, 'Hello')
+        const service = serviceOf(editor).bindDoc(doc).connect()
+        typeStep(' world')
+
+        for (let i = 0; i < reconnects; i++) service.mergeOptions({})
+        const view = viewOf(editor)
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, 3))
+        )
+
+        expect(() => undo(view.state)).not.toThrow()
+        expect(textOf(editor)).toBe('Hello')
+        const { from, to } = view.state.selection
+        expect(from).toBe(3)
+        expect(to).toBe(3)
+
+        expect(() => redo(view.state)).not.toThrow()
+        expect(textOf(editor)).toBe('Hello world')
+      }
+    )
+
+    it.each([0, 20])(
+      'records one selection per stack item after %i reconnects',
+      (reconnects) => {
+        const doc = docWithText(editor, 'Hello')
+        const service = serviceOf(editor).bindDoc(doc).connect()
+        const undoManager = undoManagerOf(editor)!
+        for (let i = 0; i < reconnects; i++) service.mergeOptions({})
+        expect(undoManagerOf(editor)).toBe(undoManager)
+        // The service removes its temporary `on` property after each view.
+        expect(
+          Object.getOwnPropertyDescriptor(undoManager, 'on')
+        ).toBeUndefined()
+
+        // Type at the end of the text with the cursor there.
+        const view = viewOf(editor)
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, 6))
+        )
+        undoManager.stopCapturing()
+        view.dispatch(view.state.tr.insertText('!'))
+        expect(textOf(editor)).toBe('Hello!')
+
+        // Only the current binding writes a selection into the stack item.
+        const stackItem = undoManager.undoStack.at(-1)!
+        expect(stackItem.meta.size).toBe(1)
+        const binding = ySyncPluginKey.getState(view.state)?.binding
+        expect(stackItem.meta.has(binding)).toBe(true)
+
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))
+        )
+        expect(undo(view.state)).toBe(true)
+        expect(textOf(editor)).toBe('Hello')
+        // The selection is the same as without a reconnect. In y-prosemirror
+        // 1.3.7 the undo keeps the selection that is current when it starts.
+        expect(view.state.selection.from).toBe(1)
+
+        expect(redo(view.state)).toBe(true)
+        expect(textOf(editor)).toBe('Hello!')
+      }
+    )
+
+    it.each([
+      ['mergeOptions({})', () => serviceOf(editor).mergeOptions({})],
+      [
+        'setAwareness',
+        (doc: Doc) => serviceOf(editor).setAwareness(createAwareness(doc)),
+      ],
+    ])('keeps a user undo manager working after %s', (_, reconnect) => {
+      const doc = docWithText(editor, 'Hello')
+      const undoManager = userUndoManager(doc)
+      serviceOf(editor)
+        .bindDoc(doc)
+        .setOptions({ yUndoOpts: { undoManager } })
+        .connect()
+      typeStep(' world')
+
+      reconnect(doc)
+      expect(undoManagerOf(editor)).toBe(undoManager)
+      typeStep('!')
+      expect(undoManager.undoStack.length).toBe(2)
+
+      const view = viewOf(editor)
+      expect(undo(view.state)).toBe(true)
+      expect(textOf(editor)).toBe('Hello world')
+      expect(undo(view.state)).toBe(true)
+      expect(textOf(editor)).toBe('Hello')
+      expect(redo(view.state)).toBe(true)
+      expect(textOf(editor)).toBe('Hello world')
+    })
+
+    it('does not destroy a user undo manager when the fragment changes', () => {
+      const first = docWithText(editor, 'First')
+      const second = docWithText(editor, 'Second')
+      const undoManager = userUndoManager(first)
+      const service = serviceOf(editor)
+        .bindDoc(first)
+        .setOptions({ yUndoOpts: { undoManager } })
+        .connect()
+
+      service.bindDoc(second)
+      expect(undoManagerOf(editor)).toBe(undoManager)
+
+      service.bindDoc(first)
+      expect(undoManagerOf(editor)).toBe(undoManager)
+      typeStep('!')
+      expect(undoManager.undoStack.length).toBe(1)
+      expect(undo(viewOf(editor).state)).toBe(true)
+      expect(textOf(editor)).toBe('First')
+    })
+
+    it('makes a new default undo manager when the fragment changes', () => {
+      const first = docWithText(editor, 'First')
+      const second = docWithText(editor, 'Second')
+      const service = serviceOf(editor).bindDoc(first).connect()
+      const before = undoManagerOf(editor)!
+      typeStep('!')
+      expect(before.undoStack.length).toBe(1)
+
+      service.bindDoc(second)
+      const after = undoManagerOf(editor)
+      expect(after).not.toBe(before)
+      expect(after?.undoStack.length).toBe(0)
+      expect(undo(viewOf(editor).state)).toBe(false)
+
+      before.stopCapturing()
+      changeAsSyncPlugin(first)
+      expect(before.undoStack.length).toBe(1)
+    })
+
+    it('makes a new default undo manager when setOptions gets new yUndoOpts', () => {
+      const doc = docWithText(editor, 'Hello')
+      const service = serviceOf(editor).bindDoc(doc).connect()
+      const before = undoManagerOf(editor)!
+      typeStep('!')
+
+      service.setOptions({ yUndoOpts: { protectedNodes: new Set() } })
+      const after = undoManagerOf(editor)
+      expect(after).not.toBe(before)
+      expect(after?.undoStack.length).toBe(0)
+
+      before.stopCapturing()
+      changeAsSyncPlugin(doc)
+      expect(before.undoStack.length).toBe(1)
+    })
+
+    it('destroys the default undo manager on disconnect', () => {
+      const doc = docWithText(editor, 'Hello')
+      const service = serviceOf(editor).bindDoc(doc).connect()
+      const before = undoManagerOf(editor)!
+      typeStep('!')
+      expect(before.undoStack.length).toBe(1)
+
+      service.disconnect()
+      before.stopCapturing()
+      changeAsSyncPlugin(doc)
+      expect(before.undoStack.length).toBe(1)
     })
   })
 })
@@ -454,7 +706,7 @@ describe('change the service while it is not connected', () => {
     expect(service.bindXmlFragment(doc.getXmlFragment('prosemirror'))).toBe(
       service
     )
-    expect(service.setAwareness(new Awareness(doc))).toBe(service)
+    expect(service.setAwareness(createAwareness(doc))).toBe(service)
     expect(service.setOptions({})).toBe(service)
     expect(service.mergeOptions({})).toBe(service)
 
@@ -468,7 +720,7 @@ describe('change the service while it is not connected', () => {
   it('uses the new values on the next connect after a disconnect', () => {
     const first = docWithText(editor, 'First')
     const second = docWithText(editor, 'Second')
-    const awareness = new Awareness(second)
+    const awareness = createAwareness(second)
     const getSelection = spyGetSelection()
     const service = serviceOf(editor).bindDoc(first).connect()
     service.disconnect()
@@ -517,7 +769,7 @@ describe('own copy of the options', () => {
 
   it('does not use later changes of the object given to setOptions', () => {
     const doc = docWithText(editor, 'Hello')
-    const awareness = new Awareness(doc)
+    const awareness = createAwareness(doc)
     const options: CollabServiceOptions = {}
     serviceOf(editor).bindDoc(doc).setAwareness(awareness).setOptions(options)
     const getSelection = spyGetSelection()

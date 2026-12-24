@@ -107,6 +107,13 @@ describe('applyTemplate', () => {
     serviceOf(editor).applyTemplate(template)
     expect(textOf(editor)).toBe(templateText)
     expect(textOfFragment(editor, fragment)).toBe(templateText)
+
+    // The fragment was empty, so the selection stays at the start.
+    const { selection } = viewOf(editor).state
+    expect(selection.empty).toBe(true)
+    expect(selection.from).toBe(1)
+    expect(selection.$from.parent.textContent).toBe('Title')
+    expect(selection.$from.parentOffset).toBe(0)
   })
 
   it('sends the template to a synced doc', () => {

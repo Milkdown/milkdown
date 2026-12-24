@@ -2,6 +2,8 @@ import type { Doc } from 'yjs'
 
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
+import { onTestFinished } from 'vitest'
+import { Awareness } from 'y-protocols/awareness'
 import { applyUpdate, encodeStateAsUpdate } from 'yjs'
 
 import { collab, collabServiceCtx } from '..'
@@ -19,6 +21,15 @@ export async function createEditor(value = '') {
 export const serviceOf = (editor: Editor) => editor.ctx.get(collabServiceCtx)
 export const viewOf = (editor: Editor) => editor.ctx.get(editorViewCtx)
 export const textOf = (editor: Editor) => viewOf(editor).state.doc.textContent
+
+/// Make an awareness of `doc` and destroy it when the test is finished.
+/// An awareness starts an interval timer, and `destroy` stops it.
+/// Call it only inside a test.
+export function createAwareness(doc: Doc) {
+  const awareness = new Awareness(doc)
+  onTestFinished(() => awareness.destroy())
+  return awareness
+}
 
 /// Keep two docs in sync without a network provider.
 /// Each update of one doc goes to the other doc at once.
