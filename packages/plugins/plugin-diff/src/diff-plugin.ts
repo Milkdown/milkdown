@@ -163,9 +163,11 @@ export function getPendingUnits(state: DiffState): DiffUnit[] {
       const { fromA, toA, fromB, toB } = change
       return { fromA, toA, fromB, toB, changes: [change] }
     })
-  return units.filter((unit) =>
+  const pending = units.filter((unit) =>
     unit.changes.every((c) => !isChangeRejected(c, state.rejectedRanges))
   )
+  if (state.version == null) return pending
+  return pending.map((unit) => ({ ...unit, version: state.version }))
 }
 
 /// The rejected range for a change, with its ranges of both docs.

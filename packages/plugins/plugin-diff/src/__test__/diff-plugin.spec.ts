@@ -464,15 +464,14 @@ describe('collaborative review', () => {
           startDiffReviewFromDocCmd.key,
           parse(editor, 'FIRST\n\nsecond')
         )
-        const old = diffStateOf(editor)!.version
+        const old = getPendingUnits(diffStateOf(editor)!)[0]!
         const incoming = parse(editor, 'first\n\nremote')
         view.updateState(receive(view.state, incoming))
         const current = getPendingUnits(diffStateOf(editor)!)[0]!
         const command =
           action === 'accept' ? acceptDiffRangeCmd : rejectDiffRangeCmd
-        expect(call(editor, command.key, { ...current, version: old })).toBe(
-          false
-        )
+        expect(call(editor, command.key, old)).toBe(false)
+        expect(view.state.doc.eq(incoming)).toBe(true)
         expect(call(editor, command.key, current)).toBe(true)
         const expected =
           action === 'accept' ? parse(editor, 'FIRST\n\nremote') : incoming
