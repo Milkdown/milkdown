@@ -1,4 +1,5 @@
 import type { Node } from '@milkdown/prose/model'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 
 /// The configuration of the agent plugin.
 export interface AgentConfig {
@@ -11,6 +12,18 @@ export interface AgentConfig {
   /// as one call of `read_document`. The default is 20000. A session
   /// reads this value when you create it.
   maxReadChars?: number
+  /// The maximum number of characters that one write tool call can
+  /// write: `new_text` of `edit_block`, or `markdown` of
+  /// `replace_blocks` and `insert_blocks`. The default is 20000. A
+  /// session reads this value when you create it.
+  maxWriteChars?: number
+  /// The adapter to the undo history of the editor. A session calls it
+  /// for each change of the agent, so that each change is one undo
+  /// step. Without an adapter, the history of the editor groups the
+  /// changes of the agent as it groups all other transactions. Use
+  /// `proseHistoryAdapter` with `@milkdown/plugin-history`. A session
+  /// reads this value when you create it.
+  history?: AgentHistory
   /// The permission hook. A session calls it before each tool call, with
   /// the tool and the raw input of the model. When it returns `false`,
   /// the call does not run and its result is a `denied` error. Use it for
@@ -70,7 +83,8 @@ export interface JSONSchema {
 /// - `ambiguous_match`: the text to replace is in the block more than once.
 /// - `stale`: the block changed after the agent read it.
 /// - `parse_failed`: the markdown is not valid for this position.
-/// - `editor_locked`: a review of changes is in progress.
+/// - `editor_locked`: the editor does not accept changes now, for
+///   example during a review of changes or while text streams into it.
 /// - `denied`: `agentConfig.canUse` did not allow the call.
 /// - `aborted`: the signal of the call was aborted.
 /// - `session_closed`: the session is disposed, or its editor is destroyed.
@@ -124,8 +138,40 @@ export interface AgentTool<Input = unknown> {
   ) => Promise<AgentToolResult>
 }
 
+/// An adapter between an agent session and the undo history of the
+/// editor. For each change of the agent, the session calls `beginWrite`
+/// with the transaction of the change, dispatches the transaction that
+/// it returns, then calls `endWrite` with the state after the change.
+///
+/// For `prosemirror-history`, `beginWrite` closes the history on the
+/// transaction of the change, and `endWrite` returns a transaction that
+/// only closes the history. See `proseHistoryAdapter`. For the undo
+/// manager of Yjs, call `undoManager.stopCapturing()` in each method,
+/// return the transaction from `beginWrite` and nothing from
+/// `endWrite`.
+export interface AgentHistory {
+  /// Prepare the transaction of a change of the agent, so that the
+  /// change does not join the undo step of an earlier change. Return the
+  /// transaction to dispatch. When it returns nothing, the session
+  /// dispatches `tr`.
+  readonly beginWrite?: (tr: Transaction) => Transaction | void
+  /// End the undo step of the change, so that the next change, also one
+  /// of the user, does not join it. `state` is the state after the
+  /// change. When it returns a transaction, the session dispatches it.
+  /// This transaction must not change the document.
+  readonly endWrite?: (state: EditorState) => Transaction | null | void
+}
+
+/// The options of `createAgentSession`.
+export interface AgentSessionOptions {
+  /// How the tools change the document. `'direct'`: each write tool
+  /// changes the document at once, with one transaction for each call.
+  /// This is the only mode now.
+  mode: 'direct'
+}
+
 /// The tools of an agent for one editor. Get one with
-/// `editor.action(createAgentSession())`.
+/// `editor.action(createAgentSession({ mode: 'direct' }))`.
 export interface AgentSession {
   /// The tools of the session. Give them to the model.
   readonly tools: readonly AgentTool[]

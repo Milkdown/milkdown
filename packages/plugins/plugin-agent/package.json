@@ -46,6 +46,9 @@
     "@milkdown/utils": "workspace:*"
   },
   "devDependencies": {
+    "@milkdown/plugin-diff": "workspace:*",
+    "@milkdown/plugin-history": "workspace:*",
+    "@milkdown/plugin-trailing": "workspace:*",
     "@milkdown/preset-commonmark": "workspace:*",
     "@milkdown/preset-gfm": "workspace:*"
   }

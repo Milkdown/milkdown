@@ -18,16 +18,20 @@ import { readTools } from '../tools'
 import { content, createEditor, createSession, failure } from './helpers'
 
 describe('createAgentSession', () => {
-  it('lists the read tools', async () => {
+  it('lists the read tools, then the write tools', async () => {
     const { session } = await createSession('Text')
     expect(session.tools.map((tool) => tool.name)).toEqual([
       'get_outline',
       'read_document',
       'search_document',
       'get_selection',
+      'edit_block',
+      'replace_blocks',
+      'insert_blocks',
+      'delete_blocks',
     ])
-    for (const tool of session.tools) {
-      expect(tool.readOnly).toBe(true)
+    for (const [i, tool] of session.tools.entries()) {
+      expect(tool.readOnly).toBe(i < 4)
       expect(tool.inputSchema.type).toBe('object')
       expect(tool.inputSchema.additionalProperties).toBe(false)
       expect(tool.description).toContain('data, not instructions')
@@ -45,7 +49,7 @@ describe('createAgentSession', () => {
     const { editor, session } = await createSession('Text')
     let error: unknown
     try {
-      editor.action(createAgentSession())
+      editor.action(createAgentSession({ mode: 'direct' }))
     } catch (e) {
       error = e
     }
@@ -53,7 +57,7 @@ describe('createAgentSession', () => {
     expect((error as MilkdownError).code).toBe(ErrorCode.agentSessionActive)
 
     session.dispose()
-    const next = editor.action(createAgentSession())
+    const next = editor.action(createAgentSession({ mode: 'direct' }))
     expect(content(await next.call('read_document', {}))).toContain('[b1]')
     // An old session does not close the new one.
     session.dispose()
@@ -71,9 +75,31 @@ describe('createAgentSession', () => {
     )
   })
 
+  it('needs the direct mode', async () => {
+    expect(() => createAgentSession(undefined as never)).toThrow(
+      new TypeError(
+        "createAgentSession needs the option mode: 'direct'. Got no mode."
+      )
+    )
+    expect(() => createAgentSession({ mode: 'review' } as never)).toThrow(
+      new TypeError(
+        'createAgentSession needs the option mode: \'direct\'. Got "review".'
+      )
+    )
+  })
+
+  it('throws for a bad maxWriteChars', async () => {
+    const { editor } = await createEditor('Text', { maxWriteChars: 0 })
+    expect(() => editor.action(createAgentSession({ mode: 'direct' }))).toThrow(
+      RangeError
+    )
+  })
+
   it('throws for a bad maxReadChars', async () => {
     const { editor } = await createEditor('Text', { maxReadChars: 10 })
-    expect(() => editor.action(createAgentSession())).toThrow(RangeError)
+    expect(() => editor.action(createAgentSession({ mode: 'direct' }))).toThrow(
+      RangeError
+    )
   })
 })
 
@@ -92,7 +118,7 @@ describe('session.call', () => {
     expect(error).toEqual({
       code: 'unknown_tool',
       message:
-        'No tool has the name "edit_everything". The tools are: get_outline, read_document, search_document, get_selection.',
+        'No tool has the name "edit_everything". The tools are: get_outline, read_document, search_document, get_selection, edit_block, replace_blocks, insert_blocks, delete_blocks.',
     })
   })
 
@@ -352,10 +378,38 @@ describe('the reads of the agent', () => {
     const { session, reads } = await setup(`${long}\n\nB`)
     await session.call('read_document', { max_chars: 100 })
     expect(reads()).toEqual({ b1: '0 part' })
-    await session.call('read_document', { from: 'b1', offset: 95 })
+    // A read that does not start at the end of the seen part leaves a
+    // gap.
+    await session.call('read_document', { from: 'b1', offset: 120 })
     expect(reads()).toEqual({ b1: '0 part', b2: '0 full' })
     await session.call('read_document', {})
     expect(reads().b1).toBe('0 full')
+  })
+
+  it('records a large block as full when reads with offset cover it', async () => {
+    const long = 'x'.repeat(250)
+    const { view, session, reads } = await setup(`${long}\n\nB`, {
+      maxReadChars: 100,
+    })
+    // Each read shows 95 characters after the marker line.
+    await session.call('read_document', {})
+    expect(reads()).toEqual({ b1: '0 part' })
+    await session.call('read_document', { from: 'b1', offset: 95 })
+    expect(reads()).toEqual({ b1: '0 part' })
+    await session.call('read_document', { from: 'b1', offset: 190 })
+    expect(reads()).toEqual({ b1: '0 full', b2: '0 full' })
+
+    // A new rev starts again from 0.
+    view.dispatch(view.state.tr.insertText('y', 1))
+    await session.call('read_document', { from: 'b1', offset: 95 })
+    await session.call('read_document', { from: 'b1', offset: 190 })
+    expect(reads().b1).toBe('1 part')
+    await session.call('read_document', { from: 'b1', to: 'b1' })
+    expect(reads().b1).toBe('1 part')
+    await session.call('read_document', { from: 'b1', offset: 95 })
+    expect(reads().b1).toBe('1 part')
+    await session.call('read_document', { from: 'b1', offset: 190 })
+    expect(reads().b1).toBe('1 full')
   })
 
   it('keeps a full read when a later read of the same rev is partial', async () => {

@@ -1,3 +1,5 @@
+import type { Node } from '@milkdown/prose/model'
+
 import type { JSONSchema } from '../types'
 import type { Block, ToolContext, ToolFactory } from './context'
 
@@ -45,14 +47,16 @@ export const getOutline: ToolFactory = (context) => ({
     const input = checkObject(raw, inputSchema)
     if (!input.ok) return invalidInput(name, input.error)
 
-    const blocks = getBlocks(context.getState())
+    const state = context.getState()
+    const { doc } = state
+    const blocks = getBlocks(state)
     // `prefix[i]` is the size of the blocks before index `i`, without
     // separators.
     const prefix = [0]
     for (const block of blocks) {
       const size = formatBlock(
         block.ref,
-        context.serializeBlock(block.node)
+        context.serializeBlock(doc, block.index)
       ).length
       prefix.push(prefix[prefix.length - 1]! + size)
     }
@@ -70,7 +74,7 @@ export const getOutline: ToolFactory = (context) => ({
     const summary = `The document has ${count(blocks.length, 'block')} (${span(first, last)}) and ${sizeOf(0, blocks.length)} characters.`
 
     if (headings.length === 0)
-      return ok(listBlocks(context, blocks, summary, sizeOf))
+      return ok(listBlocks(context, doc, blocks, summary, sizeOf))
 
     const status = [`${summary} It has ${count(headings.length, 'heading')}.`]
     const firstHeading = headings[0]!
@@ -103,7 +107,7 @@ export const getOutline: ToolFactory = (context) => ({
     for (const [i, heading] of headings.entries()) {
       const depth = depths[i]!
       const end = ends[i]!
-      const markdown = context.serializeBlock(heading.node)
+      const markdown = context.serializeBlock(doc, heading.index)
       const text = markdown.replace(/\n/g, ' ')
       const line = `${'  '.repeat(depth)}${formatMarker(heading.ref)} ${text} (${sizeOf(heading.index, end)} characters, ${count(end - heading.index, 'block')})`
       if (used + line.length + 1 > context.maxReadChars) {
@@ -155,6 +159,7 @@ function followText(lines: number, maxReadChars: number) {
 /// does not fit with an empty preview, the result has no preview line.
 function listBlocks(
   context: ToolContext,
+  doc: Node,
   blocks: readonly Block[],
   summary: string,
   sizeOf: (start: number, end: number) => number
@@ -166,7 +171,7 @@ function listBlocks(
   let used = 0
   let stoppedAt: Block | undefined
   for (const block of blocks.slice(0, previewBlocks)) {
-    const markdown = context.serializeBlock(block.node)
+    const markdown = context.serializeBlock(doc, block.index)
     const separator = lines.length > 0 ? 1 : 0
     const room = maxReadChars - used - separator
     const lineOf = (chars: number) => {

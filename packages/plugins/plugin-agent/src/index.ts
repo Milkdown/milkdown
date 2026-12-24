@@ -7,6 +7,7 @@ import { agentSessionCtx } from './session'
 
 export * from './types'
 export { agentConfig } from './agent-config'
+export { proseHistoryAdapter } from './history'
 export {
   blockRefPlugin,
   getBlockRefAt,

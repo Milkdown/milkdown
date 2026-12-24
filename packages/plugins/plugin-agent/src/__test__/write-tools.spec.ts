@@ -1,0 +1,1064 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+import type { EditorView } from '@milkdown/prose/view'
+
+import { parserCtx, serializerCtx } from '@milkdown/core'
+import { diff, startDiffReviewCmd } from '@milkdown/plugin-diff'
+import { history } from '@milkdown/plugin-history'
+import { trailing } from '@milkdown/plugin-trailing'
+import { undo, undoDepth } from '@milkdown/prose/history'
+import { TextSelection } from '@milkdown/prose/state'
+import { callCommand } from '@milkdown/utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { AgentConfig } from '..'
+
+import { getBlockRefs, proseHistoryAdapter, resolveBlockRef } from '..'
+import { openSession } from '../session'
+import { readTools, writeTools } from '../tools'
+import { content, createEditor, failure } from './helpers'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+async function setup(
+  value: string,
+  config: Partial<AgentConfig> = {},
+  plugins: MilkdownPlugin[] = []
+) {
+  const { editor, view } = await createEditor(value, config, plugins)
+  const { session, context } = editor.action((ctx) =>
+    openSession(ctx, [...readTools, ...writeTools])
+  )
+  const call = (name: string, input: unknown) => session.call(name, input)
+  const markdown = () => editor.ctx.get(serializerCtx)(view.state.doc)
+  const refs = () =>
+    getBlockRefs(view.state).map(({ ref, rev }) => `${ref}@${rev}`)
+  const reads = () =>
+    Object.fromEntries(
+      [...context.reads].map(([ref, { rev, full }]) => [
+        ref,
+        `${rev}${full ? ' full' : ' part'}`,
+      ])
+    )
+  const readAll = () => call('read_document', {})
+  return { editor, view, session, call, markdown, refs, reads, readAll }
+}
+
+/// Insert text at the start of the block with the ref `ref`.
+function typeIn(view: EditorView, ref: string, text: string) {
+  const block = resolveBlockRef(view.state, ref)!
+  view.dispatch(view.state.tr.insertText(text, block.pos + 1))
+}
+
+describe('edit_block', () => {
+  it('replaces the text in a block and keeps its ref', async () => {
+    const { call, markdown, refs, reads } = await setup(
+      '# Title\n\nHello **world**.\n\nEnd'
+    )
+    const result = await call('edit_block', {
+      block: 'b2',
+      old_text: '**world**',
+      new_text: '*there*',
+    })
+    expect(content(result)).toBe('Edited block b2.')
+    expect(markdown()).toBe('# Title\n\nHello *there*.\n\nEnd\n')
+    expect(refs()).toEqual(['b1@0', 'b2@1', 'b3@0'])
+    // The agent did not read the block before, so it does not know all
+    // of it now.
+    expect(reads()).toEqual({ b2: '1 part' })
+  })
+
+  it('records a full read only when the block had a full read before', async () => {
+    const { call, reads, readAll } = await setup('One. Two.\n\nEnd')
+    await readAll()
+    await call('edit_block', {
+      block: 'b1',
+      old_text: 'One. ',
+      new_text: 'One.\n\n',
+    })
+    expect(reads()).toEqual({ b1: '1 full', b3: '0 full', b2: '0 full' })
+  })
+
+  it('does not let an edit of an unread block pass the stale check', async () => {
+    const { call } = await setup('One. Two.\n\nEnd')
+    await call('edit_block', {
+      block: 'b1',
+      old_text: 'One. ',
+      new_text: 'One.\n\n',
+    })
+    expect(failure(await call('delete_blocks', { from: 'b1' })).code).toBe(
+      'stale'
+    )
+    expect(failure(await call('delete_blocks', { from: 'b3' })).code).toBe(
+      'stale'
+    )
+  })
+
+  it('edits a heading', async () => {
+    const { view, call, refs } = await setup('# Title\n\nText')
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'Title',
+          new_text: 'New title',
+        })
+      )
+    ).toBe('Edited block b1.')
+    // The heading plugin changes the id in the same dispatch.
+    expect(view.state.doc.child(0).attrs.id).toBe('new-title')
+    expect(refs()).toEqual(['b1@1', 'b2@0'])
+  })
+
+  it('changes only the part that differs, so the cursor stays', async () => {
+    const { view, call } = await setup('Hello world, and more text.')
+    // The cursor is after "more".
+    const cursor = 1 + 'Hello world, and more'.length
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, cursor))
+    )
+    const dispatch = vi.spyOn(view, 'dispatch')
+    await call('edit_block', {
+      block: 'b1',
+      old_text: 'Hello world',
+      new_text: 'Hi world',
+    })
+    const tr = dispatch.mock.calls[0]![0]
+    expect(tr.scrolledIntoView).toBe(false)
+    expect(tr.steps).toHaveLength(1)
+    expect(tr.steps[0]!.toJSON()).toMatchObject({ from: 2, to: 6 })
+    expect(view.state.selection.from).toBe(cursor - 3)
+    expect(view.state.doc.textBetween(1, view.state.selection.from)).toBe(
+      'Hi world, and more'
+    )
+  })
+
+  it('needs no earlier read', async () => {
+    const { call, reads } = await setup('One\n\nTwo')
+    expect(reads()).toEqual({})
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b2',
+          old_text: 'Two',
+          new_text: '2',
+        })
+      )
+    ).toBe('Edited block b2.')
+  })
+
+  it('returns no_match with the current markdown, and records a read', async () => {
+    const { call, reads } = await setup('Hello **world**.')
+    const error = failure(
+      await call('edit_block', {
+        block: 'b1',
+        old_text: 'Hello world',
+        new_text: 'Hi',
+      })
+    )
+    expect(error).toEqual({
+      code: 'no_match',
+      message: [
+        'old_text does not occur in block b1, and the document did not change. The block changed, or old_text is not an exact copy of its Markdown.',
+        'The current Markdown of the block follows. Copy old_text exactly from it, then call edit_block again.',
+        '',
+        '[b1]',
+        'Hello **world**.',
+      ].join('\n'),
+    })
+    expect(reads()).toEqual({ b1: '0 full' })
+  })
+
+  it('returns ambiguous_match with the number of matches', async () => {
+    const { call, markdown } = await setup('A cat and a cat.')
+    const error = failure(
+      await call('edit_block', {
+        block: 'b1',
+        old_text: 'cat',
+        new_text: 'dog',
+      })
+    )
+    expect(error).toEqual({
+      code: 'ambiguous_match',
+      message:
+        'old_text occurs 2 times in block b1, and the document did not change. It must occur exactly once. Add more of the text before or after the change to old_text, so that it occurs only once. Then call edit_block again.',
+    })
+    // Matches can overlap.
+    expect(
+      failure(
+        await call('edit_block', { block: 'b1', old_text: ' ', new_text: '' })
+      ).message
+    ).toContain('occurs 4 times')
+    expect(markdown()).toBe('A cat and a cat.\n')
+  })
+
+  it('splits a block into two blocks', async () => {
+    const { call, markdown, refs, reads } = await setup('One. Two.\n\nEnd')
+    const result = await call('edit_block', {
+      block: 'b1',
+      old_text: 'One. ',
+      new_text: 'One.\n\n',
+    })
+    expect(content(result)).toBe(
+      'Edited block b1.\nThe new Markdown makes 2 blocks: b1 and b3.'
+    )
+    expect(markdown()).toBe('One.\n\nTwo.\n\nEnd\n')
+    expect(refs()).toEqual(['b1@1', 'b3@0', 'b2@0'])
+    expect(reads()).toEqual({ b1: '1 part', b3: '0 part' })
+  })
+
+  it('deletes a block that becomes empty', async () => {
+    const { call, markdown, refs } = await setup('Keep\n\nRemove')
+    const result = await call('edit_block', {
+      block: 'b2',
+      old_text: 'Remove',
+      new_text: '',
+    })
+    expect(content(result)).toBe(
+      'Edited block b2.\nThe Markdown of the block is now empty, so the block is deleted. The ref b2 is no longer valid.'
+    )
+    expect(markdown()).toBe('Keep\n')
+    expect(refs()).toEqual(['b1@0'])
+  })
+
+  it('keeps one empty block when the only block becomes empty', async () => {
+    const { view, call, refs } = await setup('Only')
+    const result = await call('edit_block', {
+      block: 'b1',
+      old_text: 'Only',
+      new_text: '',
+    })
+    expect(content(result)).toBe(
+      'Edited block b1.\nThe Markdown of the block is now empty. A document needs at least one block, so the document now has one empty block: b1.'
+    )
+    expect(view.state.doc.childCount).toBe(1)
+    expect(view.state.doc.child(0).type.name).toBe('paragraph')
+    expect(refs()).toEqual(['b1@1'])
+  })
+
+  it('shows the stored form when the editor writes it in another way', async () => {
+    const { call } = await setup('Text')
+    const result = await call('edit_block', {
+      block: 'b1',
+      old_text: 'Text',
+      new_text: 'Title\n===\n\nLine  \nbreak',
+    })
+    expect(content(result)).toBe(
+      [
+        'Edited block b1.',
+        'The new Markdown makes 2 blocks: b1 and b2.',
+        'The editor stores this Markdown in a different form. The stored Markdown of the new blocks follows. Use it for old_text in the next edit_block call.',
+        '',
+        '[b1]',
+        '# Title',
+        '',
+        '[b2]',
+        'Line\\',
+        'break',
+      ].join('\n')
+    )
+  })
+
+  it('says when the block does not change', async () => {
+    const { call, refs } = await setup('Same')
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'Same',
+          new_text: 'Same',
+        })
+      )
+    ).toBe(
+      'Block b1 did not change: the new Markdown gives the same content as before.'
+    )
+    expect(refs()).toEqual(['b1@0'])
+  })
+
+  it('returns errors for a bad input', async () => {
+    const { call } = await setup('Text', { maxWriteChars: 10 })
+    expect(
+      failure(await call('edit_block', { block: 'b1', old_text: 'Text' }))
+        .message
+    ).toBe(
+      'Invalid input for edit_block: The input must have the property "new_text".'
+    )
+    expect(
+      failure(
+        await call('edit_block', { block: 'b1', old_text: '', new_text: 'x' })
+      ).message
+    ).toBe(
+      'Invalid input for edit_block: "old_text" must have at least 1 character.'
+    )
+    expect(
+      failure(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'Text',
+          new_text: 'x'.repeat(11),
+        })
+      )
+    ).toEqual({
+      code: 'invalid_input',
+      message:
+        'Invalid input for edit_block: "new_text" has 11 characters, more than the limit of 10. Split the change into several smaller calls.',
+    })
+    expect(
+      failure(
+        await call('edit_block', { block: 'b9', old_text: 'a', new_text: 'b' })
+      ).code
+    ).toBe('unknown_block')
+  })
+})
+
+describe('replace_blocks', () => {
+  it('returns stale for a block without a full read, then runs on the next call', async () => {
+    const { call, markdown, reads } = await setup('# Title\n\nOld text\n\nEnd')
+    const input = { from: 'b2', markdown: 'New text' }
+    const error = failure(await call('replace_blocks', input))
+    expect(error).toEqual({
+      code: 'stale',
+      message: [
+        'replace_blocks did not run, and the document did not change. You did not read block b2 in full at its current content. It changed after your last read, or you did not read it before, or you read only a part.',
+        'The current Markdown of this block follows. Make sure that your change is still correct for this content, then call replace_blocks again.',
+        '',
+        '[b2]',
+        'Old text',
+      ].join('\n'),
+    })
+    expect(markdown()).toBe('# Title\n\nOld text\n\nEnd\n')
+    expect(reads()).toEqual({ b2: '0 full' })
+
+    expect(content(await call('replace_blocks', input))).toBe(
+      'Replaced block b2 with 1 block: b2.'
+    )
+    expect(markdown()).toBe('# Title\n\nNew text\n\nEnd\n')
+    expect(reads()).toEqual({ b2: '1 full' })
+  })
+
+  it('shows only the blocks of the range that are stale', async () => {
+    const { call } = await setup('A\n\nB\n\nC')
+    await call('read_document', { from: 'b2', to: 'b2' })
+    const message = failure(
+      await call('replace_blocks', { from: 'b1', to: 'b3', markdown: 'X' })
+    ).message
+    expect(message.split('\n')[0]).toContain('the blocks b1 and b3')
+    expect(message.split('\n\n').slice(1)).toEqual(['[b1]\nA', '[b3]\nC'])
+  })
+
+  it('counts a partial read as stale', async () => {
+    const { call, reads } = await setup(`Apple ${'p'.repeat(100)}`)
+    await call('search_document', { query: 'apple' })
+    expect(reads()).toEqual({ b1: '0 part' })
+    expect(
+      failure(await call('replace_blocks', { from: 'b1', markdown: 'X' })).code
+    ).toBe('stale')
+  })
+
+  it('replaces a range with more or fewer blocks', async () => {
+    const { call, markdown, refs, readAll } = await setup('A\n\nB\n\nC\n\nD')
+    await readAll()
+    expect(
+      content(
+        await call('replace_blocks', {
+          from: 'b2',
+          to: 'b3',
+          markdown: 'X\n\nY\n\nZ',
+        })
+      )
+    ).toBe('Replaced blocks b2 to b3 with 3 blocks: b2, b3 and b5.')
+    expect(refs()).toEqual(['b1@0', 'b2@1', 'b3@1', 'b5@0', 'b4@0'])
+
+    expect(
+      content(
+        await call('replace_blocks', { from: 'b2', to: 'b5', markdown: 'Q' })
+      )
+    ).toBe(
+      'Replaced blocks b2 to b5 with 1 block: b2.\nThe refs b3 and b5 are no longer valid.'
+    )
+    expect(markdown()).toBe('A\n\nQ\n\nD\n')
+  })
+
+  it('returns errors for a bad input', async () => {
+    const { call, readAll } = await setup('A\n\nB', { maxWriteChars: 20 })
+    await readAll()
+    const message = async (input: unknown) =>
+      failure(await call('replace_blocks', input)).message
+    expect(await message({ from: 'b1', markdown: '' })).toBe(
+      'Invalid input for replace_blocks: "markdown" has no content. To delete blocks, call delete_blocks.'
+    )
+    expect(await message({ from: 'b1', markdown: ' \n\n ' })).toBe(
+      'Invalid input for replace_blocks: "markdown" has no content. To delete blocks, call delete_blocks.'
+    )
+    expect(await message({ from: 'b1', markdown: '[b1]\nNew' })).toBe(
+      'Invalid input for replace_blocks: "markdown" has the marker line [b1]. Markers are not part of the document. Remove the marker lines, then call replace_blocks again.'
+    )
+    expect(await message({ from: 'b2', to: 'b1', markdown: 'X' })).toBe(
+      'Invalid input for replace_blocks: "from" (b2) comes after "to" (b1) in the document. Swap the two refs.'
+    )
+    expect(await message({ from: 'b1', markdown: 'x'.repeat(21) })).toBe(
+      'Invalid input for replace_blocks: "markdown" has 21 characters, more than the limit of 20. Split the change into several smaller calls.'
+    )
+    expect(failure(await call('replace_blocks', { markdown: 'X' })).code).toBe(
+      'invalid_input'
+    )
+    expect(
+      failure(await call('replace_blocks', { from: 'b7', markdown: 'X' })).code
+    ).toBe('unknown_block')
+  })
+
+  it('replaces a block that is larger than the read limit after reads with offset', async () => {
+    const long = 'x'.repeat(150)
+    const { call, reads } = await setup(long, { maxReadChars: 100 })
+    const error = failure(
+      await call('replace_blocks', { from: 'b1', markdown: 'Short' })
+    )
+    expect(error.code).toBe('stale')
+    expect(error.message.split('\n')[2]).toBe(
+      'Block b1 does not fit in the limit of 100 characters. The result shows the characters 0 to 95 of its 150 characters of Markdown. To read the rest, call read_document with {"from": "b1", "offset": 95}. Then call replace_blocks again.'
+    )
+    expect(reads()).toEqual({ b1: '0 part' })
+    await call('read_document', { from: 'b1', offset: 95 })
+    expect(reads()).toEqual({ b1: '0 full' })
+    expect(
+      content(await call('replace_blocks', { from: 'b1', markdown: 'Short' }))
+    ).toBe('Replaced block b1 with 1 block: b1.')
+  })
+})
+
+describe('insert_blocks', () => {
+  it('inserts blocks after a block with new refs', async () => {
+    const { call, markdown, refs, reads } = await setup('A\n\nB')
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: 'X\n\nY' }))
+    ).toBe('Inserted 2 blocks after block b1: b3 and b4.')
+    expect(markdown()).toBe('A\n\nX\n\nY\n\nB\n')
+    expect(refs()).toEqual(['b1@0', 'b3@0', 'b4@0', 'b2@0'])
+    expect(reads()).toEqual({ b3: '0 full', b4: '0 full' })
+  })
+
+  it('inserts blocks at the start and after the last block', async () => {
+    const { call, markdown } = await setup('A')
+    expect(
+      content(await call('insert_blocks', { after: 'start', markdown: '# T' }))
+    ).toBe('Inserted 1 block at the start of the document: b2.')
+    expect(
+      content(await call('insert_blocks', { after: '[b1]', markdown: 'Z' }))
+    ).toBe('Inserted 1 block after block b1: b3.')
+    expect(markdown()).toBe('# T\n\nA\n\nZ\n')
+  })
+
+  it('returns errors for a bad input', async () => {
+    const { call } = await setup('A')
+    expect(
+      failure(await call('insert_blocks', { after: 'b1', markdown: '\n' }))
+        .message
+    ).toBe(
+      'Invalid input for insert_blocks: "markdown" has no content. Give the Markdown of at least one block.'
+    )
+    expect(
+      failure(await call('insert_blocks', { after: 'end', markdown: 'X' }))
+        .message
+    ).toBe(
+      'Invalid input for insert_blocks: "after" must be a block ref such as "b7". Got "end".'
+    )
+    expect(
+      failure(await call('insert_blocks', { after: 'b4', markdown: 'X' })).code
+    ).toBe('unknown_block')
+  })
+})
+
+describe('delete_blocks', () => {
+  it('returns stale without a full read, then deletes the range', async () => {
+    const { call, markdown, refs } = await setup('A\n\nB\n\nC\n\nD')
+    expect(
+      failure(await call('delete_blocks', { from: 'b2', to: 'b3' })).code
+    ).toBe('stale')
+    expect(content(await call('delete_blocks', { from: 'b2', to: 'b3' }))).toBe(
+      'Deleted blocks b2 to b3 (2 blocks).\nThe refs b2 and b3 are no longer valid.'
+    )
+    expect(markdown()).toBe('A\n\nD\n')
+    expect(refs()).toEqual(['b1@0', 'b4@0'])
+  })
+
+  it('deletes one block by default', async () => {
+    const { call, readAll, markdown } = await setup('A\n\nB')
+    await readAll()
+    expect(content(await call('delete_blocks', { from: 'b1' }))).toBe(
+      'Deleted block b1.\nThe ref b1 is no longer valid.'
+    )
+    expect(markdown()).toBe('B\n')
+  })
+
+  it('keeps one empty block when all blocks are deleted', async () => {
+    const { view, call, readAll, refs } = await setup('# A\n\nB\n\n- C')
+    await readAll()
+    expect(content(await call('delete_blocks', { from: 'b1', to: 'b3' }))).toBe(
+      'Deleted blocks b1 to b3 (3 blocks).\nThe refs b2 and b3 are no longer valid.\nA document must have one block, so the document now has one empty block: b1.'
+    )
+    expect(view.state.doc.toJSON()).toEqual({
+      type: 'doc',
+      content: [{ type: 'paragraph' }],
+    })
+    expect(refs()).toEqual(['b1@1'])
+
+    await readAll()
+    expect(content(await call('delete_blocks', { from: 'b1' }))).toBe(
+      'The document did not change: block b1 is the only block of the document, and it is already empty.'
+    )
+  })
+})
+
+describe('parse_failed', () => {
+  it('returns parse_failed when the parser throws or returns nothing', async () => {
+    const { editor, call } = await setup('A')
+    editor.ctx.set(parserCtx, () => {
+      throw new Error('Bad syntax')
+    })
+    expect(
+      failure(await call('insert_blocks', { after: 'b1', markdown: 'X' }))
+    ).toEqual({
+      code: 'parse_failed',
+      message:
+        'insert_blocks could not use the Markdown: the parser failed with the error "Bad syntax". The document did not change. Check the Markdown, then call insert_blocks again.',
+    })
+    editor.ctx.set(parserCtx, (() => null) as never)
+    expect(
+      failure(await call('replace_blocks', { from: 'b1', markdown: 'X' }))
+        .message
+    ).toBe(
+      'replace_blocks could not use the Markdown: the parser did not return a document. The document did not change. Check the Markdown, then call replace_blocks again.'
+    )
+  })
+
+  it('returns parse_failed for content that is not valid at the place', async () => {
+    const { editor, view, call, markdown } = await setup('A')
+    const { schema } = view.state
+    // Text cannot be a top-level block.
+    editor.ctx.set(parserCtx, () =>
+      schema.topNodeType.create(null, schema.text('X'))
+    )
+    expect(
+      failure(await call('insert_blocks', { after: 'b1', markdown: 'X' }))
+    ).toEqual({
+      code: 'parse_failed',
+      message:
+        'The Markdown gives content that cannot be at this place in the document. The document did not change. Write other Markdown, or call insert_blocks for another place.',
+    })
+    // A node with bad content.
+    editor.ctx.set(parserCtx, () =>
+      schema.topNodeType.create(null, schema.nodes.bullet_list!.create())
+    )
+    expect(
+      failure(await call('insert_blocks', { after: 'b1', markdown: 'X' }))
+        .message
+    ).toMatch(
+      /^insert_blocks could not use the Markdown: the parsed content is not valid in this editor \(.+\)\. The document did not change\./
+    )
+    expect(markdown()).toBe('A\n')
+  })
+})
+
+describe('a locked editor', () => {
+  it('returns editor_locked while a diff review is active', async () => {
+    const { editor, call, markdown, refs } = await setup('A\n\nB', {}, diff)
+    editor.action(callCommand(startDiffReviewCmd.key, 'A\n\nC'))
+    expect(
+      failure(
+        await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'Z' })
+      )
+    ).toEqual({
+      code: 'editor_locked',
+      message:
+        'The editor did not accept the change of edit_block, so the document did not change. The editor is locked now, for example while the user reviews other changes or while text streams into it. Do not try again now. Stop changing the document, and tell the user that the editor is locked.',
+    })
+    expect(
+      failure(await call('insert_blocks', { after: 'b1', markdown: 'X' })).code
+    ).toBe('editor_locked')
+    expect(markdown()).toBe('A\n\nB\n')
+    expect(refs()).toEqual(['b1@0', 'b2@0'])
+  })
+})
+
+describe('canUse on a write tool', () => {
+  it('returns denied and does not change the document', async () => {
+    const { call, markdown } = await setup('A', {
+      canUse: (tool) => tool.readOnly,
+    })
+    expect(
+      failure(await call('insert_blocks', { after: 'b1', markdown: 'X' })).code
+    ).toBe('denied')
+    expect((await call('read_document', {})).ok).toBe(true)
+    expect(markdown()).toBe('A\n')
+  })
+})
+
+describe('changes of other people', () => {
+  it('does not block a write when another block changed after the read', async () => {
+    const { view, call, readAll, markdown } = await setup('A\n\nB')
+    await readAll()
+    typeIn(view, 'b1', 'user ')
+    expect(
+      content(await call('replace_blocks', { from: 'b2', markdown: 'Agent' }))
+    ).toBe('Replaced block b2 with 1 block: b2.')
+    expect(markdown()).toBe('user A\n\nAgent\n')
+  })
+
+  it('returns stale once when the target block changed after the read', async () => {
+    const { view, call, readAll, markdown } = await setup('A\n\nB')
+    await readAll()
+    typeIn(view, 'b2', 'user ')
+    const error = failure(
+      await call('replace_blocks', { from: 'b2', markdown: 'Agent' })
+    )
+    expect(error.code).toBe('stale')
+    expect(error.message.split('\n\n')[1]).toBe('[b2]\nuser B')
+    expect(
+      content(await call('replace_blocks', { from: 'b2', markdown: 'Agent' }))
+    ).toBe('Replaced block b2 with 1 block: b2.')
+    expect(markdown()).toBe('A\n\nAgent\n')
+  })
+
+  it('keeps the refs and the reads after a full replace with the same nodes', async () => {
+    const { view, call, readAll, refs } = await setup('A\n\nB\n\nC')
+    await readAll()
+    // The shape of a remote change of y-prosemirror: one replace of the
+    // full document that keeps the unchanged node objects.
+    const { doc } = view.state
+    const nodes = [doc.child(0), view.state.schema.text('B2'), doc.child(2)]
+    const changed = view.state.schema.nodes.paragraph!.create(null, nodes[1])
+    view.dispatch(
+      view.state.tr.replaceWith(0, doc.content.size, [
+        nodes[0]!,
+        changed,
+        nodes[2]!,
+      ])
+    )
+    expect(refs()).toEqual(['b1@0', 'b2@1', 'b3@0'])
+    expect(
+      content(await call('replace_blocks', { from: 'b3', markdown: 'C2' }))
+    ).toBe('Replaced block b3 with 1 block: b3.')
+    expect(failure(await call('delete_blocks', { from: 'b2' })).code).toBe(
+      'stale'
+    )
+  })
+
+  it('checks the refs and the revs after canUse', async () => {
+    let change = () => {}
+    const { view, call, readAll, markdown } = await setup('A\n\nB', {
+      canUse: async () => {
+        change()
+        return true
+      },
+    })
+    await readAll()
+    change = () => typeIn(view, 'b2', 'user ')
+    expect(
+      failure(await call('replace_blocks', { from: 'b2', markdown: 'X' })).code
+    ).toBe('stale')
+
+    change = () => {
+      const block = resolveBlockRef(view.state, 'b1')!
+      view.dispatch(
+        view.state.tr.delete(block.pos, block.pos + block.node.nodeSize)
+      )
+    }
+    expect(
+      failure(
+        await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'Z' })
+      ).code
+    ).toBe('unknown_block')
+    expect(markdown()).toBe('user B\n')
+  })
+})
+
+describe('lists next to lists', () => {
+  async function setupLists(value: string) {
+    const test = await setup(value)
+    const { editor, view } = test
+    // Save and load the document as a host does: serialize the full
+    // document, then parse it again.
+    const reload = () =>
+      editor.ctx
+        .get(parserCtx)(editor.ctx.get(serializerCtx)(view.state.doc))
+        .children.map((node) => node.type.name)
+    const types = () => view.state.doc.children.map((node) => node.type.name)
+    // The body of a read without the marker lines, as a model copies it.
+    const copy = async () =>
+      content(await test.readAll())
+        .split('\n\n')
+        .slice(1)
+        .map((part) => part.replace(/^\[b\d+\]\n?/, ''))
+        .join('\n\n')
+    return { ...test, reload, types, copy }
+  }
+
+  it('writes a list after a list with the marker of the full document', async () => {
+    const { view, call, reload, types } = await setupLists('- a')
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: '- b' }))
+    ).toBe(
+      [
+        'Inserted 1 block after block b1: b2.',
+        'The editor stores this Markdown in a different form. The stored Markdown of the new blocks follows. Use it for old_text in the next edit_block call.',
+        '',
+        '[b2]',
+        '* b',
+      ].join('\n')
+    )
+    // The node keeps the marker of the input. Only the markdown differs.
+    expect(view.state.doc.child(1).attrs.marker).toBe('-')
+    expect(types()).toEqual(['bullet_list', 'bullet_list'])
+    expect(reload()).toEqual(types())
+  })
+
+  it('keeps two lists when the agent writes back what it read', async () => {
+    const { call, copy, reload, types, markdown, refs } =
+      await setupLists('- a')
+    await call('insert_blocks', { after: 'b1', markdown: '- b' })
+    expect(await copy()).toBe('- a\n\n* b')
+    expect(
+      content(
+        await call('replace_blocks', {
+          from: 'b1',
+          to: 'b2',
+          markdown: await copy(),
+        })
+      )
+    ).toBe('Replaced blocks b1 to b2 with 2 blocks: b1 and b2.')
+    // Only the marker attr of b2 changed, so the revs stay.
+    expect(refs()).toEqual(['b1@0', 'b2@0'])
+    expect(types()).toEqual(['bullet_list', 'bullet_list'])
+    expect(
+      content(
+        await call('replace_blocks', {
+          from: 'b1',
+          to: 'b2',
+          markdown: '- a\n\n* c',
+        })
+      )
+    ).toBe('Replaced blocks b1 to b2 with 2 blocks: b1 and b2.')
+    expect(types()).toEqual(['bullet_list', 'bullet_list'])
+    expect(reload()).toEqual(types())
+    expect(markdown()).toBe('- a\n\n* c\n')
+  })
+
+  it('keeps two ordered lists apart', async () => {
+    const { call, copy, reload, types } = await setupLists('1. a\n2. b')
+    const result = content(
+      await call('insert_blocks', { after: 'b1', markdown: '1. c' })
+    )
+    expect(result.split('\n\n')[1]).toBe('[b2]\n1) c')
+    expect(await copy()).toBe('1. a\n2. b\n\n1) c')
+    expect(types()).toEqual(['ordered_list', 'ordered_list'])
+    expect(reload()).toEqual(types())
+  })
+
+  it('keeps a list apart that an edit makes next to a list', async () => {
+    const { call, reload, types } = await setupLists('- a\n\nText')
+    const result = content(
+      await call('edit_block', {
+        block: 'b2',
+        old_text: 'Text',
+        new_text: '- b',
+      })
+    )
+    expect(result.split('\n\n')[1]).toBe('[b2]\n* b')
+    expect(types()).toEqual(['bullet_list', 'bullet_list'])
+    expect(reload()).toEqual(types())
+    // The agent can edit the list with the markdown that it got.
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b2',
+          old_text: '* b',
+          new_text: '* c',
+        })
+      )
+    ).toBe('Edited block b2.')
+  })
+
+  it('makes one list of two lists with the same marker in one markdown', async () => {
+    // This is how Markdown works, not a choice of the tool. The tool
+    // descriptions tell the model to use another marker.
+    const { call, types } = await setupLists('Text')
+    await call('insert_blocks', { after: 'b1', markdown: '- a\n\n- b' })
+    expect(types()).toEqual(['paragraph', 'bullet_list'])
+  })
+})
+
+describe('undo history', () => {
+  it('makes each write one undo step with proseHistoryAdapter', async () => {
+    const { view, call, markdown } = await setup(
+      'A',
+      { history: proseHistoryAdapter },
+      history
+    )
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'AB' })
+    await call('edit_block', { block: 'b1', old_text: 'AB', new_text: 'ABC' })
+    await call('insert_blocks', { after: 'b1', markdown: 'D' })
+    expect(markdown()).toBe('ABC\n\nD\n')
+    expect(undoDepth(view.state)).toBe(3)
+    undo(view.state, view.dispatch)
+    expect(markdown()).toBe('ABC\n')
+    undo(view.state, view.dispatch)
+    expect(markdown()).toBe('AB\n')
+    undo(view.state, view.dispatch)
+    expect(markdown()).toBe('A\n')
+  })
+
+  it('keeps a change of the user right after a write in its own step', async () => {
+    const { view, call, markdown } = await setup(
+      'A',
+      { history: proseHistoryAdapter },
+      history
+    )
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'AB' })
+    view.dispatch(view.state.tr.insertText('C', 3))
+    expect(markdown()).toBe('ABC\n')
+    expect(undoDepth(view.state)).toBe(2)
+    undo(view.state, view.dispatch)
+    expect(markdown()).toBe('AB\n')
+  })
+
+  it('without an adapter, joins a quick write next to a change of the user', async () => {
+    const { view, call, markdown } = await setup('A', {}, history)
+    view.dispatch(view.state.tr.insertText('B', 2))
+    await call('edit_block', { block: 'b1', old_text: 'AB', new_text: 'ABC' })
+    expect(undoDepth(view.state)).toBe(1)
+    undo(view.state, view.dispatch)
+    expect(markdown()).toBe('A\n')
+  })
+})
+
+describe('markdown in the context of the document', () => {
+  const footnote = 'See[^1] here.\n\n[^1]: The note.'
+
+  it('keeps a footnote reference when edit_block changes its block', async () => {
+    const { view, call, markdown } = await setup(footnote)
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'here',
+          new_text: 'there',
+        })
+      )
+    ).toBe('Edited block b1.')
+    expect(markdown()).toBe('See[^1] there.\n\n[^1]: The note.\n')
+    expect(view.state.doc.child(0).child(1).type.name).toBe(
+      'footnote_reference'
+    )
+  })
+
+  it('writes a reference to a definition in another block', async () => {
+    const { view, call, readAll } = await setup(footnote)
+    await call('insert_blocks', { after: 'b1', markdown: 'B[^1].' })
+    expect(view.state.doc.child(1).child(1).type.name).toBe(
+      'footnote_reference'
+    )
+    await readAll()
+    await call('replace_blocks', { from: 'b3', markdown: 'C[^1].' })
+    expect(view.state.doc.child(1).child(1).type.name).toBe(
+      'footnote_reference'
+    )
+  })
+
+  it('does not use a definition in the blocks that the call replaces', async () => {
+    const { view, call, readAll } = await setup(footnote)
+    await readAll()
+    await call('replace_blocks', { from: 'b2', markdown: 'Also[^1].' })
+    expect(view.state.doc.child(1).toJSON()).toEqual({
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Also[^1].' }],
+    })
+  })
+
+  it('parses the markdown alone when a code fence is not closed', async () => {
+    const { view, call } = await setup('A')
+    await call('insert_blocks', { after: 'b1', markdown: '```js\ncode' })
+    expect(view.state.doc.child(1).type.name).toBe('code_block')
+    expect(view.state.doc.child(1).textContent).toBe('code')
+  })
+
+  it('takes a token that is not in the document', async () => {
+    const { call, markdown } = await setup('milkdownagentend0')
+    await call('insert_blocks', {
+      after: 'b1',
+      markdown: 'milkdownagentend1',
+    })
+    expect(markdown()).toBe('milkdownagentend0\n\nmilkdownagentend1\n')
+  })
+
+  it('deletes a block when its new markdown gives no block', async () => {
+    const { call, markdown } = await setup('Hello\n\nEnd')
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'Hello',
+          new_text: '[r]: http://x',
+        })
+      )
+    ).toBe(
+      'Edited block b1.\nThe Markdown of the block is now empty, so the block is deleted. The ref b1 is no longer valid.'
+    )
+    expect(markdown()).toBe('End\n')
+  })
+
+  it('says when the markdown gives only an empty block', async () => {
+    const { call } = await setup('A')
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: '<br />' }))
+    ).toBe(
+      'Inserted 1 block after block b1: b2.\nThe Markdown gives no content, so the new block is empty.'
+    )
+  })
+
+  it('edits an empty paragraph through its markdown', async () => {
+    const { view, call, markdown } = await setup('A\n\n<br />\n\nB')
+    expect(view.state.doc.child(1).content.size).toBe(0)
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b2',
+          old_text: '<br />',
+          new_text: 'Text',
+        })
+      )
+    ).toBe('Edited block b2.')
+    expect(markdown()).toBe('A\n\nText\n\nB\n')
+  })
+})
+
+describe('a block that does not read back from its markdown', () => {
+  it('returns parse_failed for an edit, and replace_blocks writes it', async () => {
+    const { view, call, markdown } = await setup('ab\n\nEnd')
+    const { schema } = view.state
+    // A hard break at the end of a paragraph has no markdown form.
+    view.dispatch(view.state.tr.insert(3, schema.nodes.hardbreak!.create()))
+    const before = view.state.doc
+    const error = failure(
+      await call('edit_block', { block: 'b1', old_text: 'a', new_text: 'A' })
+    )
+    expect(error).toEqual({
+      code: 'parse_failed',
+      message: [
+        'Block b1 cannot be changed in part, and the document did not change. Its Markdown does not keep all of its content, so an edit would also change other parts of the block.',
+        'The Markdown of the block follows. If the change is still necessary, write the full block with replace_blocks.',
+        '',
+        '[b1]',
+        'ab',
+      ].join('\n'),
+    })
+    expect(view.state.doc).toBe(before)
+    expect(
+      content(await call('replace_blocks', { from: 'b1', markdown: 'Ab' }))
+    ).toBe('Replaced block b1 with 1 block: b1.')
+    expect(markdown()).toBe('Ab\n\nEnd\n')
+  })
+
+  it('returns parse_failed for a block with spaces at the end', async () => {
+    const { view, call } = await setup('End')
+    const { schema } = view.state
+    view.dispatch(
+      view.state.tr.insert(
+        0,
+        schema.nodes.paragraph!.create(null, schema.text('a  '))
+      )
+    )
+    expect(
+      failure(
+        await call('edit_block', { block: 'b2', old_text: 'a', new_text: 'b' })
+      ).code
+    ).toBe('parse_failed')
+  })
+})
+
+describe('marker lines in the markdown', () => {
+  it('rejects a marker line in any paragraph of the markdown', async () => {
+    const { call, readAll, markdown } = await setup('A\n\nB')
+    await readAll()
+    expect(
+      failure(
+        await call('replace_blocks', {
+          from: 'b1',
+          to: 'b2',
+          markdown: 'A\n\n[b2]\nB',
+        })
+      ).message
+    ).toBe(
+      'Invalid input for replace_blocks: "markdown" has the marker line [b2]. Markers are not part of the document. Remove the marker lines, then call replace_blocks again.'
+    )
+    expect(
+      failure(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'A',
+          new_text: 'A\n\n[b9]',
+        })
+      ).message
+    ).toBe(
+      'Invalid input for edit_block: "new_text" has the marker line [b9]. Markers are not part of the document. Remove the marker lines, then call edit_block again.'
+    )
+    expect(markdown()).toBe('A\n\nB\n')
+  })
+
+  it('allows a marker line in a code block', async () => {
+    const { call, markdown } = await setup('A')
+    await call('insert_blocks', {
+      after: 'b1',
+      markdown: '```\n[b1]\n```',
+    })
+    expect(markdown()).toBe('A\n\n```\n[b1]\n```\n')
+  })
+})
+
+describe('refs after an edit that adds a block before the old content', () => {
+  it('keeps the ref on the block with the old content', async () => {
+    const { call, refs } = await setup('B')
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'B',
+          new_text: 'X\n\nB',
+        })
+      )
+    ).toBe('Edited block b1.\nThe new Markdown makes 2 blocks: b2 and b1.')
+    expect(refs()).toEqual(['b2@0', 'b1@0'])
+  })
+})
+
+describe('plugins that add a block in the same dispatch', () => {
+  it('writes with proseHistoryAdapter and plugin-trailing', async () => {
+    const { view, call, markdown } = await setup(
+      '```\ncode\n```',
+      { history: proseHistoryAdapter },
+      [...history, ...trailing]
+    )
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'code',
+          new_text: 'more code',
+        })
+      )
+    ).toBe('Edited block b1.')
+    expect(markdown()).toBe('```\nmore code\n```\n')
+    expect(view.state.doc.lastChild!.type.name).toBe('paragraph')
+  })
+
+  it('reports and records only the blocks of the input', async () => {
+    const { view, call, reads } = await setup('A', {}, trailing)
+    expect(
+      content(
+        await call('insert_blocks', { after: 'b1', markdown: '```\ncode\n```' })
+      )
+    ).toBe('Inserted 1 block after block b1: b2.')
+    expect(view.state.doc.childCount).toBe(3)
+    expect(reads()).toEqual({ b2: '0 full' })
+  })
+})

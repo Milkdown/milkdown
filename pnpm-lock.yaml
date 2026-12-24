@@ -731,6 +731,15 @@ importers:
         specifier: workspace:*
         version: link:../../utils
     devDependencies:
+      '@milkdown/plugin-diff':
+        specifier: workspace:*
+        version: link:../plugin-diff
+      '@milkdown/plugin-history':
+        specifier: workspace:*
+        version: link:../plugin-history
+      '@milkdown/plugin-trailing':
+        specifier: workspace:*
+        version: link:../plugin-trailing
       '@milkdown/preset-commonmark':
         specifier: workspace:*
         version: link:../preset-commonmark

@@ -1,3 +1,5 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
@@ -7,11 +9,12 @@ import type { AgentSession, AgentToolResult, AgentConfig } from '..'
 
 import { agent, agentConfig, createAgentSession } from '..'
 
-/// Create an editor with commonmark, gfm and the agent plugin. The
-/// editor is destroyed when the test finishes.
+/// Create an editor with commonmark, gfm, the agent plugin and
+/// `plugins`. The editor is destroyed when the test finishes.
 export async function createEditor(
   value: string,
-  config: Partial<AgentConfig> = {}
+  config: Partial<AgentConfig> = {},
+  plugins: MilkdownPlugin[] = []
 ) {
   const editor = Editor.make()
     .config((ctx) => {
@@ -21,6 +24,7 @@ export async function createEditor(
     .use(commonmark)
     .use(gfm)
     .use(agent)
+    .use(plugins)
   await editor.create()
   onTestFinished(async () => {
     await editor.destroy()
@@ -34,7 +38,10 @@ export async function createSession(
   config: Partial<AgentConfig> = {}
 ): Promise<{ editor: Editor; session: AgentSession }> {
   const { editor } = await createEditor(value, config)
-  return { editor, session: editor.action(createAgentSession()) }
+  return {
+    editor,
+    session: editor.action(createAgentSession({ mode: 'direct' })),
+  }
 }
 
 /// The content of a result that must be a success.

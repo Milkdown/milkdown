@@ -1,4 +1,4 @@
-import { serializerCtx } from '@milkdown/core'
+import { parserCtx, serializerCtx } from '@milkdown/core'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -57,8 +57,8 @@ describe('the serializer of one block', () => {
     const serialize = createBlockSerializer(editor.ctx.get(serializerCtx))
     const { doc } = view.state
     expect(doc.childCount).toBe(markdown.length)
-    doc.forEach((node, _, index) => {
-      expect(serialize(node)).toBe(markdown[index])
+    doc.forEach((_, __, index) => {
+      expect(serialize(doc, index)).toBe(markdown[index])
     })
     // The full document is the same blocks with one blank line between
     // them, and a trailing newline.
@@ -67,11 +67,127 @@ describe('the serializer of one block', () => {
     )
   })
 
-  it('gives no markdown for an empty paragraph', async () => {
+  it('gives a list after a list the marker of the full document', async () => {
+    const { editor, view } = await createEditor('Text')
+    const parse = editor.ctx.get(parserCtx)
+    const serializer = editor.ctx.get(serializerCtx)
+    const block = (markdown: string) => parse(markdown).firstChild!
+    // Markdown cannot give two lists with the same marker next to each
+    // other, so make the nodes one by one.
+    const doc = view.state.schema.topNodeType.create(null, [
+      block('- a'),
+      block('- b'),
+      block('- c'),
+      block('Text'),
+      block('- d'),
+      block('1. e'),
+      block('1. f'),
+      block('+ g'),
+    ])
+    const serialize = createBlockSerializer(serializer)
+    const blocks = doc.children.map((_, index) => serialize(doc, index))
+    expect(blocks).toEqual([
+      '- a',
+      '* b',
+      '- c',
+      'Text',
+      '- d',
+      '1. e',
+      '1) f',
+      '+ g',
+    ])
+    expect(serializer(doc)).toBe(`${blocks.join('\n\n')}\n`)
+  })
+
+  it('gives each list of a long run the marker of the full document', async () => {
+    const { editor, view } = await createEditor('Text')
+    const parse = editor.ctx.get(parserCtx)
+    const serializer = editor.ctx.get(serializerCtx)
+    const block = (markdown: string) => parse(markdown).firstChild!
+    const runs = [
+      Array.from({ length: 40 }, (_, i) => block(`- a${i}`)),
+      Array.from({ length: 40 }, (_, i) => block(`1. a${i}`)),
+      [
+        '- a',
+        '* b',
+        '* c',
+        '- d',
+        '+ e',
+        '+ f',
+        '+ g',
+        '1. h',
+        '1. i',
+        '1) j',
+        '* k',
+        '* l',
+      ].map(block),
+    ]
+    for (const run of runs) {
+      const doc = view.state.schema.topNodeType.create(null, [
+        block('Text'),
+        ...run,
+      ])
+      const serialize = createBlockSerializer(serializer)
+      const blocks = doc.children.map((_, index) => serialize(doc, index))
+      expect(blocks.join('\n\n')).toBe(serializer(doc).slice(0, -1))
+      // Each block reads back as one block.
+      expect(parse(blocks.join('\n\n')).childCount).toBe(doc.childCount)
+    }
+  })
+
+  it('serializes each list of a long run a fixed number of times', async () => {
+    const { editor, view } = await createEditor('Text')
+    const parse = editor.ctx.get(parserCtx)
+    const serializer = editor.ctx.get(serializerCtx)
+    let calls = 0
+    const serialize = createBlockSerializer((doc) => {
+      calls++
+      return serializer(doc)
+    })
+    const list = parse('- a').firstChild!
+    const doc = view.state.schema.topNodeType.create(
+      null,
+      Array.from({ length: 1000 }, () => list.copy(list.content))
+    )
+    for (let i = 0; i < doc.childCount; i++) serialize(doc, i)
+    expect(calls).toBeLessThanOrEqual(2 * doc.childCount)
+    calls = 0
+    for (let i = 0; i < doc.childCount; i++) serialize(doc, i)
+    expect(calls).toBe(0)
+  })
+
+  it('keeps the result for a run of lists', async () => {
+    const { editor, view } = await createEditor('- a\n\n* b')
+    let calls = 0
+    const serializer = editor.ctx.get(serializerCtx)
+    const serialize = createBlockSerializer((doc) => {
+      calls++
+      return serializer(doc)
+    })
+    const { doc } = view.state
+    expect(serialize(doc, 1)).toBe('* b')
+    const first = calls
+    expect(serialize(doc, 1)).toBe('* b')
+    expect(calls).toBe(first)
+  })
+
+  it('gives an empty paragraph the markdown that reads back as it', async () => {
     const { editor, view } = await createEditor('Text')
     const serialize = createBlockSerializer(editor.ctx.get(serializerCtx))
-    const empty = view.state.schema.nodes.paragraph!.create()
-    expect(serialize(empty)).toBe('')
+    const { schema } = view.state
+    const doc = schema.topNodeType.create(
+      null,
+      schema.nodes.paragraph!.create()
+    )
+    // Alone, the serializer drops an empty paragraph at the end of a
+    // document. Before another block, it writes `<br />`.
+    expect(serialize(doc, 0)).toBe('<br />')
+    expect(editor.ctx.get(parserCtx)('<br />').toJSON()).toEqual({
+      type: 'doc',
+      content: [{ type: 'paragraph' }],
+    })
+    // A serializer without a form for the block gives no markdown.
+    expect(createBlockSerializer(() => '\n')(doc, 0)).toBe('')
   })
 
   it('keeps the result for a node object', async () => {
@@ -82,9 +198,9 @@ describe('the serializer of one block', () => {
       calls++
       return serializer(doc)
     })
-    const node = view.state.doc.child(0)
-    expect(serialize(node)).toBe('Text')
-    expect(serialize(node)).toBe('Text')
+    const { doc } = view.state
+    expect(serialize(doc, 0)).toBe('Text')
+    expect(serialize(doc, 0)).toBe('Text')
     expect(calls).toBe(1)
   })
 })

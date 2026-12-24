@@ -51,7 +51,7 @@ export const getSelection: ToolFactory = (context) => ({
 
     if (selection.empty) {
       const block = blocks[blockIndex(selection.$from, 'start', doc)]!
-      const markdown = context.serializeBlock(block.node)
+      const markdown = context.serializeBlock(doc, block.index)
       const formatted = formatBlock(block.ref, markdown)
       const body = cutText(formatted, context.maxReadChars)
       context.markRead([block], { full: body === formatted })
@@ -96,7 +96,7 @@ export const getSelection: ToolFactory = (context) => ({
       used += separator + part.length
       if (
         part === segment.markdown &&
-        part === context.serializeBlock(segment.block.node)
+        part === context.serializeBlock(doc, segment.block.index)
       )
         full.push(segment.block)
       else partial.push(segment.block)

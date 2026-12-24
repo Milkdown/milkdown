@@ -89,7 +89,8 @@ export const readDocument: ToolFactory = (context) => {
           '"offset" needs "from". Give the ref of the block that "offset" counts in.'
         )
 
-      const blocks = getBlocks(context.getState())
+      const state = context.getState()
+      const blocks = getBlocks(state)
       let first = blocks[0]!
       let last = blocks[blocks.length - 1]!
       if (from.value !== undefined) {
@@ -109,7 +110,7 @@ export const readDocument: ToolFactory = (context) => {
         )
 
       const start = offset.value ?? 0
-      const firstMarkdown = context.serializeBlock(first.node)
+      const firstMarkdown = context.serializeBlock(state.doc, first.index)
       if (start > 0 && start >= firstMarkdown.length)
         return invalidInput(
           name,
@@ -121,18 +122,23 @@ export const readDocument: ToolFactory = (context) => {
       const { body, shown, cut } = take(range, budget, (block) =>
         block === first
           ? firstMarkdown.slice(start)
-          : context.serializeBlock(block.node)
+          : context.serializeBlock(state.doc, block.index)
       )
 
-      // A block is a full read only when this result has all of it.
-      const partial = new Set<Block>()
-      if (start > 0) partial.add(first)
-      if (cut) partial.add(first)
+      // A block is a full read only when this result has all of it, or
+      // when this result and the reads before it cover all of it.
+      const partial = start > 0 || cut !== undefined
       context.markRead(
-        shown.filter((block) => !partial.has(block)),
+        shown.filter((block) => !partial || block !== first),
         { full: true }
       )
-      context.markRead(partial, { full: false })
+      if (partial)
+        context.markReadRange(
+          first,
+          start,
+          start + (cut ? cut.shown : firstMarkdown.length - start),
+          firstMarkdown.length
+        )
 
       const lastShown = shown[shown.length - 1]!
       const next = range[shown.length]
