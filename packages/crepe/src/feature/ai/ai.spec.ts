@@ -2,8 +2,14 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import {
+  acceptAllDiffsCmd,
+  acceptDiffChunkCmd,
+  acceptDiffRangeCmd,
   clearDiffReviewCmd,
   diffPluginKey,
+  getPendingChanges,
+  rejectDiffChunkCmd,
+  rejectDiffRangeCmd,
   startDiffReviewCmd,
 } from '@milkdown/kit/plugin/diff'
 import {
@@ -12,7 +18,7 @@ import {
 } from '@milkdown/kit/plugin/streaming'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import { $ctx, callCommand } from '@milkdown/kit/utils'
-import { describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import type { AIProviderConfigValue } from './index'
@@ -705,6 +711,181 @@ describe('AI keybindings', () => {
 
       expect(dispatchKeyDown(view, 'Escape')).toBe(true)
       expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
+describe('AI diff review of a list', () => {
+  test('keeps a rejected deletion after other accepts and accept all', async () => {
+    const crepe = new Crepe({
+      defaultValue:
+        'Intro text\n\n- mike delta\n\n  papa lima\n\n- oscar kilo\n\n- bravo alpha\n',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider: async function* () {
+            yield 'unused'
+          },
+        },
+      },
+    })
+    await crepe.create()
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      const commands = crepe.editor.ctx.get(commandsCtx)
+      const pending = () => {
+        const state = diffPluginKey.getState(view.state)
+        return state ? getPendingChanges(state) : []
+      }
+      commands.call(
+        startDiffReviewCmd.key,
+        'Intro text changed\n\n- mike delta\n\n  papa lima\n'
+      )
+      // Reject the deletion of the last two items.
+      const deletion = pending().findIndex((c) => c.fromB === c.toB)
+      expect(deletion).toBeGreaterThanOrEqual(0)
+      expect(commands.call(rejectDiffChunkCmd.key, deletion)).toBe(true)
+      // Accept the other changes one by one, then accept all.
+      for (let step = 0; step < 5; step++) {
+        const index = pending().findIndex((c) => c.fromB < c.toB)
+        if (index < 0) break
+        commands.call(acceptDiffChunkCmd.key, index)
+      }
+      if (diffPluginKey.getState(view.state))
+        commands.call(acceptAllDiffsCmd.key)
+      const markdown = crepe.getMarkdown()
+      expect(markdown).toContain('Intro text changed')
+      expect(markdown).toContain('oscar kilo')
+      expect(markdown).toContain('bravo alpha')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
+describe('AI diff review of a list with a code block', () => {
+  const names = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet'
+  const items = names.split(' ').map((name) => `- item ${name}`)
+  const original = `${items.join('\n')}\n`
+  const target = `${items
+    .map((item) =>
+      /bravo|echo|india/.test(item)
+        ? `${item} CHANGED`
+        : item.endsWith('golf')
+          ? '- ```\n  golf\n  ```'
+          : item
+    )
+    .join('\n')}\n`
+
+  // jsdom has no IntersectionObserver. A code block waits for one before it
+  // mounts its editor, so a stub that never fires keeps the block unmounted.
+  beforeAll(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+  })
+  afterAll(() => {
+    vi.unstubAllGlobals()
+  })
+
+  test('an accept of the code block keeps a rejected edit', async () => {
+    const crepe = new Crepe({
+      defaultValue: original,
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider: async function* () {
+            yield 'unused'
+          },
+        },
+      },
+    })
+    await crepe.create()
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      crepe.editor.ctx.get(commandsCtx).call(startDiffReviewCmd.key, target)
+      // The buttons of the chunks, in the order of the doc.
+      const buttons = (name: 'accept' | 'reject') =>
+        Array.from(
+          view.dom.querySelectorAll<HTMLButtonElement>(
+            `.milkdown-diff-controls > .milkdown-diff-${name}`
+          )
+        )
+      // bravo, echo, the golf text, the golf code block, india.
+      expect(buttons('accept')).toHaveLength(5)
+      buttons('reject')[0]!.click()
+      expect(buttons('accept')).toHaveLength(4)
+      buttons('accept')[2]!.click()
+      view.state.doc.check()
+      const markdown = crepe.getMarkdown()
+      expect(markdown).toContain('- item bravo\n')
+      expect(markdown).toContain('- item echo\n')
+      expect(markdown).toContain('```\n  golf\n  ```')
+      // The edits of echo and india, and the removal of the golf text, are
+      // still pending.
+      expect(buttons('accept')).toHaveLength(3)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
+describe('AI diff actions accept all button', () => {
+  test('is disabled when accept all can apply no change', async () => {
+    const crepe = new Crepe({
+      defaultValue: 'alpha\n\n1. nuq\n\n2. raq siq\n\n3. zeq boq\n',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider: async function* () {
+            yield 'unused'
+          },
+        },
+      },
+    })
+    await crepe.create()
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      const commands = crepe.editor.ctx.get(commandsCtx)
+      crepe.editor.action((ctx) => {
+        const session = ctx.get(aiSessionCtx.key)
+        ctx.set(aiSessionCtx.key, { ...session, diffOwnedByAI: true })
+        commands.call(
+          startDiffReviewCmd.key,
+          'alpha beta gamma delta epsilon zeta eta theta\n\n1. nuq\n2. zeq boq\n'
+        )
+      })
+      const host = view.dom.closest('.milkdown') ?? document.body
+      const button = host.querySelector<HTMLButtonElement>(
+        '.milkdown-ai-diff-actions-btn-accept'
+      )!
+      expect(button.disabled).toBe(false)
+      // Keep `raq siq`, and accept the change of the list spread. The
+      // rest of the list would undo the reject.
+      commands.call(rejectDiffRangeCmd.key, {
+        fromA: 16,
+        toA: 27,
+        fromB: 56,
+        toB: 56,
+      })
+      commands.call(acceptDiffRangeCmd.key, {
+        fromA: 7,
+        toA: 8,
+        fromB: 47,
+        toB: 48,
+      })
+      expect(button.disabled).toBe(false)
+      button.click()
+      expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+      expect(crepe.getMarkdown()).toContain('raq siq')
+      expect(button.disabled).toBe(true)
     } finally {
       await crepe.destroy()
     }

@@ -8,6 +8,7 @@ packages:
   - docs
 allowBuilds:
   esbuild: true
+  workerd: false
 peerDependencyRules:
   ignoreMissing:
     - prosemirror-model

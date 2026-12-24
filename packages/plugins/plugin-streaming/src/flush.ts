@@ -3,7 +3,7 @@ import type { Node, ResolvedPos } from '@milkdown/prose/model'
 import type { Transaction } from '@milkdown/prose/state'
 
 import { parserCtx } from '@milkdown/core'
-import { computeDocDiff } from '@milkdown/prose'
+import { computeDocDiff, joinTouching } from '@milkdown/prose'
 import { Fragment, Slice } from '@milkdown/prose/model'
 
 import type { InsertStrategy, StreamingState } from './types'
@@ -16,6 +16,11 @@ import { streamingConfig } from './streaming-config'
 
 /// Parse a markdown buffer and apply the diff against the current doc.
 /// Returns the updated transaction and the parsed doc (if successful).
+///
+/// The changes that touch apply as one replace, so a node that the
+/// schema allows only at some places, such as a node that must be the
+/// first child of the doc, keeps its type. See `joinTouching` of
+/// `@milkdown/prose`.
 export function flushBuffer(
   ctx: Ctx,
   tr: Transaction,
@@ -32,10 +37,11 @@ export function flushBuffer(
     newDoc,
     ignoreAttrs ? { ignoreAttrs } : undefined
   )
-  for (let i = changes.length - 1; i >= 0; i--) {
-    const change = changes[i]!
-    const newContent = newDoc.slice(change.fromB, change.toB)
-    tr = tr.replace(change.fromA, change.toA, newContent)
+  const ranges = joinTouching(changes)
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const range = ranges[i]!
+    const newContent = newDoc.slice(range.fromB, range.toB)
+    tr = tr.replace(range.fromA, range.toA, newContent)
   }
 
   return { tr, newDoc }
@@ -230,6 +236,58 @@ function tryParse(
   }
 }
 
+/// Whether `content` can take the place of the children of `parent` from
+/// `from` to `to`, both child indices. The children before and after
+/// must stay valid. The end of `parent` does not need to be valid,
+/// because a replace can fill it, as it fills an empty doc with a paragraph.
+function fitsIn(
+  parent: Node,
+  from: number,
+  to: number,
+  content: Fragment
+): boolean {
+  const match = parent
+    .contentMatchAt(from)
+    .matchFragment(content)
+    ?.matchFragment(parent.content, to)
+  return match?.fillBefore(Fragment.empty, true) != null
+}
+
+/// Parse `text` into blocks for the children of `parent` from `from` to
+/// `to`, both child indices. It returns `null` when the parser fails.
+///
+/// The parser reads the text as a whole document. A construct that only
+/// the first line of a document can start, such as a frontmatter, can
+/// thus make a node that the schema does not allow at the insert point.
+/// `tr.replace` would then fit that node to the place, and the node can
+/// lose its type and its markup. When the parsed blocks do not fit, the
+/// text is parsed again after a blank line. A blank line does not change
+/// how CommonMark reads the blocks after it, but the text then does not
+/// start the document. The text so gets the meaning that it has at this
+/// place of the document, as when the whole document is loaded. When the
+/// second result does not fit either, the first one stays.
+///
+/// The second parse runs only when the first result does not fit. A
+/// buffer that fits costs one parse, as before.
+function parseBlocks(
+  ctx: Ctx,
+  text: string,
+  parent: Node,
+  from: number,
+  to: number
+): Fragment | null {
+  const parser = ctx.get(parserCtx)
+  const parsed = tryParse(parser, text)
+  if (!parsed) return null
+  const content = stripTrailingEmptyParagraph(parsed.content)
+  if (fitsIn(parent, from, to, content)) return content
+
+  const after = tryParse(parser, `\n${text}`)
+  if (!after) return content
+  const next = stripTrailingEmptyParagraph(after.content)
+  return fitsIn(parent, from, to, next) ? next : content
+}
+
 /// Parse a single markdown line and return its inline content (text
 /// nodes with marks, links, etc.) for merging into a textblock. Falls
 /// back to the original string when:
@@ -309,11 +367,13 @@ function applySplitBlock({
   const inlinePart = buffer.substring(0, firstNewline)
   const blockPart = buffer.substring(firstNewline + 1)
 
-  const parser = ctx.get(parserCtx)
-  const parsed = blockPart.trim() ? tryParse(parser, blockPart) : null
-  const blockContent = parsed
-    ? stripTrailingEmptyParagraph(parsed.content)
-    : Fragment.empty
+  // The blocks go into the doc after the top-level ancestor. A custom
+  // resolver can give this strategy between the children of the doc,
+  // where there is no such ancestor.
+  const index = resolved.index(0) + (resolved.depth === 0 ? 0 : 1)
+  const blockContent =
+    (blockPart.trim() && parseBlocks(ctx, blockPart, tr.doc, index, index)) ||
+    Fragment.empty
 
   // If block part didn't parse to anything, fall back to inline-only.
   if (blockContent.childCount === 0) {
@@ -369,16 +429,35 @@ function applySplitBlock({
 }
 
 /// Parse entire buffer as markdown and insert as top-level blocks.
-function applyBlock({ ctx, tr, buffer, from, to }: ApplyArgs): InsertResult {
-  const parser = ctx.get(parserCtx)
-  const parsed = tryParse(parser, buffer)
-  if (!parsed) return { tr, applied: false, insertEndPos: to }
-
-  const content = stripTrailingEmptyParagraph(parsed.content)
+function applyBlock({
+  ctx,
+  tr,
+  buffer,
+  from,
+  to,
+  resolved,
+}: ApplyArgs): InsertResult {
+  // The default resolver gives this strategy only between the children
+  // of the doc, so `from` and `to` have the same parent.
+  const $to = tr.doc.resolve(to)
+  const content = parseBlocks(
+    ctx,
+    buffer,
+    resolved.parent,
+    resolved.index(),
+    $to.parent === resolved.parent ? $to.index() : resolved.index()
+  )
+  if (!content) return { tr, applied: false, insertEndPos: to }
   if (content.size === 0) return { tr, applied: false, insertEndPos: to }
 
+  // The replace can add a block to make the parent valid, such as a
+  // paragraph after a node that cannot end the doc. The end of the range
+  // comes from the size change, so the next flush replaces that block
+  // too and does not leave it after the stream.
+  const sizeBefore = tr.doc.content.size
   tr = tr.replace(from, to, new Slice(content, 0, 0))
-  return { tr, applied: true, insertEndPos: from + content.size }
+  const insertEndPos = to + tr.doc.content.size - sizeBefore
+  return { tr, applied: true, insertEndPos }
 }
 
 // ---------------------------------------------------------------------------

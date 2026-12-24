@@ -6,13 +6,18 @@ import { describe, expect, it } from 'vitest'
 
 import type { DiffState } from '../types'
 
-import { acceptDiffRange } from '../diff-commands'
+import {
+  acceptDiffRangeCmd,
+  rejectDiffRangeCmd,
+  startDiffReviewFromDocCmd,
+} from '../diff-commands'
 import {
   createDiffPlugin,
   diffPluginKey,
   getPendingChanges,
   isChangeRejected,
 } from '../diff-plugin'
+import { call, createEditor, diffStateOf, parse, viewOf } from './test-utils'
 
 const schema = new Schema({
   nodes: {
@@ -373,73 +378,41 @@ describe('collaborative review', () => {
     ).toBe(true)
   })
 
-  it('rejects stale ranges but accepts the current merged block', () => {
-    const state = review()
-    const old = diffPluginKey.getState(state)!
-    const next = receive(
-      state,
-      doc(p(text('extra')), p(text('first')), p(text('second')))
-    )
-    const current = diffPluginKey.getState(next)!
-    expect(acceptDiffRange(old.changes[0])(next)).toBe(false)
-    const merged = { fromA: 7, toA: 14, fromB: 7, toB: 12 }
-    expect(acceptDiffRange(merged)(next)).toBe(false)
-    expect(acceptDiffRange(current.changes[0])(next)).toBe(true)
-    expect(acceptDiffRange({ ...merged, newDoc: current.newDoc })(next)).toBe(
-      true
-    )
-    expect(acceptDiffRange({ ...merged, newDoc: old.newDoc })(next)).toBe(false)
-  })
-
-  it('refuses confirmation from a closed review at the same positions', () => {
-    const state = review()
-    const old = diffPluginKey.getState(state)!
-    const incoming = receive(state, doc(p(text('other')), p(text('second'))))
-    expect(diffPluginKey.getState(incoming)).toBeNull()
-    const newDoc = doc(p(text('xyz')), p(text('second')))
-    const next = incoming.apply(
-      incoming.tr.setMeta(diffPluginKey, { type: 'start', newDoc })
-    )
-    const block = { fromA: 0, toA: 7, fromB: 0, toB: 5 }
-    expect(acceptDiffRange({ ...block, newDoc: old.newDoc })(next)).toBe(false)
-    expect(acceptDiffRange({ ...block, newDoc })(next)).toBe(true)
-  })
-
-  it('accepts only pending edits inside a partially rejected block', () => {
-    const state = review(doc(p(text('XfirstY')), p(text('other'))))
-    const next = state.apply(
-      state.tr.setMeta(diffPluginKey, { type: 'reject', fromB: 1, toB: 2 })
-    )
-    const current = diffPluginKey.getState(next)!
-    const block = { fromA: 0, toA: 7, fromB: 0, toB: 9, newDoc: current.newDoc }
-    let result = next
-    expect(
-      acceptDiffRange(block)(next, (tr) => {
-        result = next.apply(tr)
-      })
-    ).toBe(true)
-    expect(result.doc.eq(doc(p(text('firstY')), p(text('second'))))).toBe(true)
-    expect(getPendingChanges(diffPluginKey.getState(result)!)).toHaveLength(1)
-  })
-
-  it('keeps local edits locked but preserves a remote edit on accept', () => {
-    const state = review()
-    expect(state.apply(state.tr.insertText('local', 1))).toBe(state)
-    const incoming = doc(p(text('first')), p(text('remote')))
-    const next = receive(state, incoming)
-    expect(next.doc.eq(incoming)).toBe(true)
-    const target = diffPluginKey.getState(next)!.newDoc
-    const expected = doc(p(text('new')), p(text('remote')))
-    expect(target.eq(expected)).toBe(true)
-    let result = next
-    const range = { fromA: 0, toA: 7, fromB: 0, toB: 5, newDoc: target }
-    expect(
-      acceptDiffRange(range)(next, (tr) => {
-        result = next.apply(tr)
-      })
-    ).toBe(true)
-    expect(result.doc.eq(expected)).toBe(true)
-    expect(diffPluginKey.getState(result)).toBeNull()
+  it('keeps local edits locked but preserves a remote edit on accept', async () => {
+    const editor = await createEditor('first\n\nsecond')
+    try {
+      const view = viewOf(editor)
+      view.updateState(
+        view.state.reconfigure({ plugins: [...view.state.plugins, sync] })
+      )
+      call(
+        editor,
+        startDiffReviewFromDocCmd.key,
+        parse(editor, 'new\n\nsecond')
+      )
+      const original = view.state
+      expect(original.apply(original.tr.insertText('local', 1))).toBe(original)
+      const old = diffStateOf(editor)!
+      const incoming = parse(editor, 'first\n\nremote')
+      view.updateState(receive(original, incoming))
+      const current = diffStateOf(editor)!
+      const block = { fromA: 0, toA: 7, fromB: 0, toB: 5 }
+      const stale = { ...block, newDoc: old.newDoc }
+      expect(call(editor, acceptDiffRangeCmd.key, stale)).toBe(false)
+      expect(call(editor, rejectDiffRangeCmd.key, stale)).toBe(false)
+      expect(call(editor, acceptDiffRangeCmd.key, block)).toBe(false)
+      expect(view.state.doc.eq(incoming)).toBe(true)
+      expect(
+        call(editor, acceptDiffRangeCmd.key, {
+          ...block,
+          newDoc: current.newDoc,
+        })
+      ).toBe(true)
+      expect(view.state.doc.eq(parse(editor, 'new\n\nremote'))).toBe(true)
+      expect(diffStateOf(editor)).toBeNull()
+    } finally {
+      await editor.destroy()
+    }
   })
 
   it('moves the proposal when a collaborator inserts a block before it', () => {

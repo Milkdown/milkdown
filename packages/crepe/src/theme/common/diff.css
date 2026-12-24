@@ -140,6 +140,17 @@
       cursor: pointer;
       border: 1px solid;
       font-weight: 500;
+
+      /* A chunk that an accept cannot apply. Neutral colours of the
+         theme tell it apart in light and dark themes. */
+      &:disabled {
+        cursor: default;
+        pointer-events: none;
+        background-color: var(--crepe-color-surface-low);
+        color: var(--crepe-color-on-surface-variant);
+        border-color: var(--crepe-color-outline);
+        opacity: 0.7;
+      }
     }
   }
 

@@ -167,6 +167,7 @@ Editor.make()
 @hardbreakSchema
 @insertHardbreakCommand
 @hardbreakKeymap
+@trimTrailingBreaks
 
 ## Horizontal Rule
 
@@ -315,6 +316,10 @@ the plugin is checked by the compiler.
 @syncListOrderPlugin
 
 @hardbreakClearMarkPlugin
+
+@codeLineEndPlugin
+
+@headingBreakPlugin
 
 ---
 

@@ -12,6 +12,9 @@ export * from './inline-nodes-cursor-plugin'
 
 export * from './hardbreak-clear-mark-plugin'
 export * from './hardbreak-filter-plugin'
+export * from './heading-break-plugin'
+
+export * from './code-line-end-plugin'
 
 export * from './sync-heading-id-plugin'
 export * from './sync-list-order-plugin'

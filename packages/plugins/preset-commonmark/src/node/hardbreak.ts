@@ -4,6 +4,8 @@ import { $command, $nodeAttr, $nodeSchema, $useKeymap } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__'
 
+export { trimTrailingBreaks } from '../__internal__'
+
 /// HTML attributes for the hardbreak node.
 ///
 /// Default value:
@@ -31,6 +33,10 @@ export const hardbreakSchema = $nodeSchema('hardbreak', (ctx) => ({
     },
   },
   selectable: false,
+  // A code block holds text only, so it cannot hold a break. This flag makes
+  // ProseMirror turn each break into a newline when a block becomes a code
+  // block. ProseMirror does the reverse on the way back.
+  linebreakReplacement: true,
   parseDOM: [
     { tag: 'br' },
     {

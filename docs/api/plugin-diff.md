@@ -78,6 +78,51 @@ editor.action(callCommand(rejectDiffChunkCmd.key, 0))
 
 The diff automatically deactivates and unlocks the editor when all changes have been resolved.
 
+### Units of Changes
+
+Some changes cannot apply on their own. A node that the schema allows only at some places, such as a frontmatter that must be the first child of the doc, can take the place of a paragraph. The diff then gives two changes: delete the paragraph, and insert the node after it. When the insert applies first, the node is at a place that the schema does not allow, and `tr.replace` changes it into another node.
+
+So the plugin groups the changes into units. A review accepts or rejects a unit as one:
+
+1. Pending changes that touch, with no unchanged content between them, make a run. When each change of the run can apply on its own, with no filler block, each change is a unit. Else the whole run is one unit.
+2. A unit that cannot apply, with a filler block allowed, joins the unit before it or the unit after it. It does not join when the joined range would undo a reject. Then it stays as it is, and its accept returns `false`. When a node has more than 500 children, such as a doc with more than 500 top-level blocks, `computeDocDiff` does not match its children. It compares the tokens of its content with one ChangeSet. A block that gets another type can then have a change for its opening token and one for its closing token. These two then make one unit. With very many edits, the ChangeSet can give one change from the first difference to the last one, so the review has only one chunk.
+
+A range can apply when `tr.replace` changes the doc and puts the content of the new doc in its place as it is, in the same types of parent nodes as in the new doc. A filler block is a block that `tr.replace` adds after the content, to fill a node that it leaves empty, such as an empty paragraph in a blockquote. The units differ from the changes only where the replace of a change on its own does not give the content of the new doc.
+
+- `acceptDiffChunkCmd` and `rejectDiffChunkCmd` take the index of a change in `getPendingChanges`, and act on the whole unit of that change.
+- `acceptDiffRangeCmd` grows the range to cover each unit of more than one change that it intersects. `rejectDiffRangeCmd` rejects the whole unit of each change that it rejects.
+- A reject rejects the changes of the unit at that time, and no other change. A rejected change is not in a unit, so a later change of the doc does not join it to a pending change.
+- Each accept command returns `false` and changes nothing when its replace would undo a reject, does not change the doc, or does not put its content in its place as it is. A replace undoes a reject when it removes content that a reject kept, or puts in content that a reject left out. Thus an accept never applies a rejected change, apart from the case of repeated content in the known limits below. An accept that returns `true` always changes the doc.
+- `acceptAllDiffsCmd` with a rejected change applies, in one transaction, each unit that can apply, and skips the others. A skipped unit can apply after the units next to it did, so it tries again while it makes progress. When it skips no unit, the review ends. Else the review stays open with the changes that are left. It returns `false` when no unit can apply. While a review is open, undo cannot change the doc. After the review ends, the changes of one accept all are one undo step.
+
+`getPendingUnits` gives the units of the pending changes. The plugin groups the pending changes after each change of the doc and after each reject, and keeps the units in `DiffState.units`. A user interface that shows a chunk for each unit, or for a group of whole units, matches the commands. `acceptableRange` tells if an accept of a range can apply, and which range it applies. The diff component of `@milkdown/kit/component/diff` uses both. Its chunks do not overlap, so an accept of one chunk does not apply a change of another chunk.
+
+```typescript
+import { diffPluginKey, getPendingUnits } from '@milkdown/kit/plugin/diff'
+
+const diffState = diffPluginKey.getState(view.state)
+if (diffState) {
+  for (const unit of getPendingUnits(diffState)) {
+    // unit.fromA..unit.toA in the current doc, unit.fromB..unit.toB in
+    // the new doc, and unit.changes.
+  }
+}
+```
+
+### Rejected Deletions
+
+A deletion has an empty range in the new doc. So the plugin tells a rejected deletion by its range of the current doc. `DiffState.rejectedRanges` keeps the range of the current doc of each reject, and the plugin maps it through each change of the doc. A deletion is rejected when its deleted range shares content with such a range. Thus a deletion of content that a reject kept stays rejected, also when a later diff puts it at another position of the new doc or splits it in two. `rejectDiffRangeCmd` rejects each deletion in its range of the current doc, also one at the edge of the range in the new doc. Two deletions that only touch do not share content, so a reject of one keeps the other pending. An empty range of the current doc, such as that of a rejected insert, keeps no content, so it rejects no deletion. A reject of the same range again adds nothing.
+
+A change with content in the new doc is rejected when its range of the new doc overlaps a rejected range, and its range of the current doc is inside the range of the current doc of that reject. A rejected insert has an empty range of the current doc, and an accept next to it can move that point. So it rejects each insert that overlaps it in the new doc. Thus a rejected change stays rejected, apart from the case of repeated content below.
+
+Known limits:
+
+- A deletion that overlaps a rejected range is rejected as a whole, also the part outside the range.
+- When a later diff joins a pending deletion to a rejected change, the joined change is larger, so it is another change and it stays pending. Its accept would undo the reject, so each accept command returns `false` for it. It can only be rejected.
+- Content that a reject kept can also come back as new changes that replace it. For example, `1. nuq\n\n2. raq siq\n\n3. zeq boq` becomes `1. nuq\n2. zeq boq`. Reject the deletion of item 2, and accept the change of the list spread. The next diff then replaces `ra` with `ze` and `si` with `bo`. Their accepts would undo the reject, so they return `false`. The user must reject them.
+- Repeated content: when the new doc has the same content more than once, the diff after an accept can match an accepted copy to the place of a rejected copy, and show the rejected copy as a new change. For example, the new doc adds the same block twice. Reject the first one, accept the other one, then accept all: the doc can get the rejected copy.
+- Accept all can leave a filler block, such as an empty paragraph, when its last replace needs one.
+
 ### Collaborative review
 
 When a collaborator edits a separate block, the review moves with the document. Overlapping or ambiguous edits can end the review. A content change after a rejection also ends the review to keep rejected edits out of the document.
@@ -85,6 +130,8 @@ When a collaborator edits a separate block, the review moves with the document. 
 For custom controls, capture `diffState.newDoc` when displaying a suggestion and include it as `newDoc` in the range passed to `acceptDiffRangeCmd` or `rejectDiffRangeCmd`. If the target has changed, the command returns `false`. Refresh the controls and let the user review the current suggestion.
 
 Coordinates alone cannot identify a suggestion across reviews. After a rebase, pass the captured target or the current change object from `getPendingChanges`. The built-in controls include the target automatically.
+
+Index-based commands and Accept All act on the current review. If your control waits for confirmation, capture the result of `diffPluginKey.getState(view.state)` before opening the dialog. Check that the same review object is still active before dispatching. If it changed, refresh the dialog instead of applying the old confirmation.
 
 ## Plugin Configuration
 
@@ -180,6 +227,8 @@ For standalone usage, the main CSS classes are:
 
 @computeDocDiff
 @getPendingChanges
+@getPendingUnits
+@acceptableRange
 @isChangeRejected
 
 ## Types
@@ -187,6 +236,7 @@ For standalone usage, the main CSS classes are:
 @DiffState
 @DiffConfig
 @DiffRange
+@DiffUnit
 @RejectedRange
 @DiffAction
 @ComputeDocDiffOptions

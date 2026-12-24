@@ -5,9 +5,10 @@ import type { Node } from '@milkdown/prose/model'
 
 import { commandsCtx } from '@milkdown/core'
 import {
+  acceptableRange,
   acceptDiffRangeCmd,
   diffPluginKey,
-  getPendingChanges,
+  getPendingUnits,
   rejectDiffRangeCmd,
 } from '@milkdown/plugin-diff'
 import { DOMSerializer } from '@milkdown/prose/model'
@@ -135,6 +136,7 @@ interface CrossBoundaryOptions {
   change: MergedChange
   commands: CommandManager
   changeKey: ChangeKey
+  canAccept: boolean
   acceptLabel: string
   rejectLabel: string
   decorations: Decoration[]
@@ -149,6 +151,7 @@ function addCrossBoundaryDecorations({
   change,
   commands,
   changeKey,
+  canAccept,
   acceptLabel,
   rejectLabel,
   decorations,
@@ -199,14 +202,43 @@ function addCrossBoundaryDecorations({
     commands,
     isBlockLevel: true,
     change,
+    canAccept,
     acceptLabel,
     rejectLabel,
   })
   decorations.push(
     Decoration.widget(controlsPos, controls, {
       side: -1,
-      key: changeKey('controls', true, change),
+      key: controlsKey(changeKey, true, change, canAccept),
     })
+  )
+}
+
+/// The chunks that the diff component shows, each with an accept and a
+/// reject button. A unit of changes applies only as a whole, so each
+/// chunk covers whole units, and the buttons act on whole units. A chunk
+/// around a custom block grows only as far as the accept can apply it as
+/// it is. Chunks never overlap. See `mergeBlockChanges`.
+export function chunksOf(
+  doc: Node,
+  diffState: DiffState,
+  customBlockTypes: Set<string>
+): MergedChange[] {
+  return mergeBlockChanges(
+    getPendingUnits(diffState),
+    doc,
+    diffState.newDoc,
+    customBlockTypes,
+    (range) => {
+      const applied = acceptableRange(diffState, doc, range)
+      return (
+        applied != null &&
+        applied.fromA === range.fromA &&
+        applied.toA === range.toA &&
+        applied.fromB === range.fromB &&
+        applied.toB === range.toB
+      )
+    }
   )
 }
 
@@ -224,15 +256,11 @@ function buildDecorations(
   const decorations: Decoration[] = []
   const commands = ctx.get(commandsCtx)
   const customBlockTypes = new Set(config.customBlockTypes)
-  const pending = getPendingChanges(diffState)
-  const mergedChanges = mergeBlockChanges(
-    pending,
-    doc,
-    diffState.newDoc,
-    customBlockTypes
-  )
+  const mergedChanges = chunksOf(doc, diffState, customBlockTypes)
 
   for (const change of mergedChanges) {
+    // A chunk that an accept cannot apply shows a disabled accept button.
+    const canAccept = acceptableRange(diffState, doc, change) != null
     const isDeletion = change.fromA < change.toA
     const isInsertion = change.fromB < change.toB
 
@@ -271,6 +299,7 @@ function buildDecorations(
           change,
           commands,
           changeKey,
+          canAccept,
           acceptLabel: config.acceptLabel,
           rejectLabel: config.rejectLabel,
           decorations,
@@ -316,13 +345,14 @@ function buildDecorations(
       commands,
       isBlockLevel,
       change,
+      canAccept,
       acceptLabel: config.acceptLabel,
       rejectLabel: config.rejectLabel,
     })
     decorations.push(
       Decoration.widget(widgetPos, controls, {
         side: isBlockLevel ? -1 : 1,
-        key: changeKey('controls', isBlockLevel, change),
+        key: controlsKey(changeKey, isBlockLevel, change, canAccept),
       })
     )
   }
@@ -380,11 +410,25 @@ function createInsertedWidget(
   return dom
 }
 
+/// The key of the controls of `change`. It holds `canAccept`, so the
+/// widget is made again when the state of its accept button changes.
+function controlsKey(
+  changeKey: ChangeKey,
+  isBlockLevel: boolean,
+  change: MergedChange,
+  canAccept: boolean
+): string {
+  const key = changeKey('controls', isBlockLevel, change)
+  return canAccept ? key : `${key}-no-accept`
+}
+
 interface ControlsWidgetOptions {
   newDoc: Node
   commands: CommandManager
   isBlockLevel: boolean
   change: MergedChange
+  /// When `false`, the accept button is disabled.
+  canAccept: boolean
   acceptLabel: string
   rejectLabel: string
 }
@@ -394,6 +438,7 @@ function createControlsWidget({
   commands,
   isBlockLevel,
   change,
+  canAccept,
   acceptLabel,
   rejectLabel,
 }: ControlsWidgetOptions): HTMLElement {
@@ -427,16 +472,22 @@ function createControlsWidget({
     e.preventDefault()
   }
 
+  // On the controls, so a press on a disabled button, or between the
+  // buttons, does not focus the editor either.
+  dom.addEventListener('mousedown', keepInPlace)
+
   const acceptBtn = document.createElement('button')
   acceptBtn.className = `${CLASS_PREFIX}-accept`
   acceptBtn.textContent = acceptLabel
-  acceptBtn.addEventListener('mousedown', keepInPlace)
   acceptBtn.addEventListener('click', handler('accept'))
+  if (!canAccept) {
+    acceptBtn.disabled = true
+    acceptBtn.setAttribute('aria-disabled', 'true')
+  }
 
   const rejectBtn = document.createElement('button')
   rejectBtn.className = `${CLASS_PREFIX}-reject`
   rejectBtn.textContent = rejectLabel
-  rejectBtn.addEventListener('mousedown', keepInPlace)
   rejectBtn.addEventListener('click', handler('reject'))
 
   dom.appendChild(acceptBtn)

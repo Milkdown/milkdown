@@ -22,8 +22,11 @@ declare global {
 
   var __getSelectionSnapshot__: () => string
   var __setCaretByTextOffset__: (offset: number) => void
+  var __setSelection__: (from: number, to?: number) => void
 
   var __crepe__: Crepe
+
+  var __defaultMarkdown__: string | undefined
 
   var __beforeCrepeCreate__: (crepe: Crepe) => void
   var __afterCrepeCreated__: (crepe: Crepe) => void

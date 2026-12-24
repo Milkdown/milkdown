@@ -42,5 +42,10 @@
     "@milkdown/prose": "workspace:*",
     "@milkdown/transformer": "workspace:*",
     "@milkdown/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@milkdown/plugin-frontmatter": "workspace:*",
+    "@milkdown/preset-commonmark": "workspace:*",
+    "@milkdown/preset-gfm": "workspace:*"
   }
 }

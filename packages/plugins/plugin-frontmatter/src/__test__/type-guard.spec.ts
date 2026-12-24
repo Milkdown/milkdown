@@ -554,7 +554,7 @@ describe('frontmatterTypeGuardPlugin', () => {
         select(editor, 3)
         expect(shortcut('1')(editor)).toBe(true)
         expect(docOf(editor)).toBe(
-          'doc(heading("title: Hello b: 2"), paragraph("body"))'
+          'doc(heading("title: Hello", hardbreak, "b: 2"), paragraph("body"))'
         )
       },
       options

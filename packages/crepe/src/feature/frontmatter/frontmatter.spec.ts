@@ -1,5 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { commandsCtx, editorViewCtx, schemaCtx } from '@milkdown/kit/core'
+import {
+  commandsCtx,
+  editorViewCtx,
+  parserCtx,
+  schemaCtx,
+  serializerCtx,
+} from '@milkdown/kit/core'
 import { blockConfig } from '@milkdown/kit/plugin/block'
 import {
   acceptAllDiffsCmd,
@@ -536,6 +542,44 @@ describe('frontmatter and the menus', () => {
     expect(crepe.getMarkdown()).toBe('---\ntitle: Hello\nb: 2\n---\n\nText\n')
   })
 
+  test('disables the top bar while the table has the focus', async () => {
+    const crepe = await create(
+      plain('---\ntitle: Hello\n---\n\nText\n', {
+        [CrepeFeature.TopBar]: true,
+      })
+    )
+    const { ctx } = crepe.editor
+    const view = viewOf(crepe)
+    const items = getTopBarGroups(undefined, ctx).flatMap(
+      (group) => group.items
+    )
+    const bulletList = items.find((item) => item.key === 'bullet-list')!
+    const selector = items.find((item) => item.key === 'heading-selector')!
+    const button = () =>
+      document.querySelector<HTMLButtonElement>(
+        '[data-top-bar-item="bullet-list"]'
+      )!
+    expect(bulletList.disabled?.(ctx)).toBe(false)
+
+    // A click in a field of the table gives it the focus.
+    document
+      .querySelector<HTMLElement>('.milkdown-frontmatter [data-primary]')!
+      .focus()
+    expect(bulletList.disabled?.(ctx)).toBe(true)
+    expect(selector.selector?.activeLabel(ctx)).toBe('Frontmatter')
+    await wait(50)
+    expect(button().disabled).toBe(true)
+
+    // A click in the body puts the selection there.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    )
+    view.focus()
+    expect(bulletList.disabled?.(ctx)).toBe(false)
+    await wait(50)
+    expect(button().disabled).toBe(false)
+  })
+
   test('disables the block items of the top bar for a selection over the frontmatter', async () => {
     const crepe = await create(
       plain('---\na: 1\n---\n\n# head\n\ntext\n', {
@@ -723,6 +767,23 @@ describe('frontmatter and the changes of the AI feature', () => {
     expect(crepe.getMarkdown()).toBe(next)
   })
 
+  test('gives the focus back to the editor when an accept removes the frontmatter', async () => {
+    const crepe = await create(ai())
+    const view = viewOf(crepe)
+    const commands = crepe.editor.ctx.get(commandsCtx)
+    expect(commands.call(startDiffReviewCmd.key, 'Body\n')).toBe(true)
+    const field = document.querySelector<HTMLElement>(
+      '.milkdown-frontmatter [data-primary]'
+    )!
+    field.focus()
+    expect(document.activeElement).toBe(field)
+    expect(commands.call(acceptAllDiffsCmd.key)).toBe(true)
+    expect(view.state.doc.firstChild?.type.name).toBe('paragraph')
+    expect(document.activeElement).toBe(view.dom)
+    commands.call(clearDiffReviewCmd.key)
+    expect(crepe.getMarkdown()).toBe('Body\n')
+  })
+
   test('accepts each change of a diff', async () => {
     const crepe = await create(ai())
     const commands = crepe.editor.ctx.get(commandsCtx)
@@ -804,4 +865,104 @@ describe('frontmatter and the diff of the AI feature', () => {
     const added = view.dom.querySelector('.milkdown-diff-added')
     expect(added?.textContent).toContain('title: B')
   })
+
+  // The buttons of the chunks of the review.
+  const buttons = (crepe: CrepeBuilder, name: 'accept' | 'reject') =>
+    Array.from(
+      viewOf(crepe).dom.querySelectorAll<HTMLButtonElement>(
+        `.milkdown-diff-controls > .milkdown-diff-${name}`
+      )
+    )
+
+  // What the parser and the serializer of `crepe` make of `markdown`.
+  const meaningOf = (crepe: CrepeBuilder, markdown: string) => {
+    const { ctx } = crepe.editor
+    return ctx.get(serializerCtx)(ctx.get(parserCtx)(markdown))
+  }
+
+  const review = async (original: string, target: string) => {
+    const crepe = await create(
+      crepeWith({
+        defaultValue: original,
+        features: { [CrepeFeature.AI]: true },
+      })
+    )
+    crepe.editor.ctx.get(commandsCtx).call(startDiffReviewCmd.key, target)
+    return crepe
+  }
+
+  // A new frontmatter takes the place of the first blocks. The diff
+  // deletes them and inserts the frontmatter after them, where the doc
+  // does not allow it. These changes are one chunk.
+  const replaced: Array<[string, string]> = [
+    ['Old text\n', '---\ntitle: a\n---\n\n# Hello\n\nbody\n'],
+    ['A\n\nB\n', '---\nt: 1\n---\n\nB\n'],
+    ['# H\n\nA\n', '---\nt: 1\n---\n\nA\n'],
+  ]
+
+  test.each(replaced)(
+    'accepts a new frontmatter over %j as one chunk',
+    async (original, target) => {
+      const crepe = await review(original, target)
+      expect(buttons(crepe, 'accept')).toHaveLength(1)
+      buttons(crepe, 'accept')[0]!.click()
+      viewOf(crepe).state.doc.check()
+      expect(diffPluginKey.getState(viewOf(crepe).state)).toBeNull()
+      expect(viewOf(crepe).state.doc.firstChild?.type.name).toBe('frontmatter')
+      expect(crepe.getMarkdown()).toBe(meaningOf(crepe, target))
+    }
+  )
+
+  test.each(replaced)(
+    'rejects a new frontmatter over %j as one chunk',
+    async (original, target) => {
+      const crepe = await review(original, target)
+      buttons(crepe, 'reject')[0]!.click()
+      expect(diffPluginKey.getState(viewOf(crepe).state)).toBeNull()
+      expect(crepe.getMarkdown()).toBe(original)
+    }
+  )
+
+  // Pairs with a frontmatter that is added, changed or removed, and a
+  // body that changes too.
+  const pairs: Array<[string, string]> = [
+    ...replaced,
+    ['Intro\n\n- a\n- b\n', '---\ntitle: x\n---\n\n## Sub\n\n- a\n- c\n'],
+    ['---\ntitle: a\n---\n\nBody\n', '# title: a\n\nBody\n\nEnd\n'],
+    ['---\ntitle: a\n---\n\nBody\n', '---\ntitle: b\n---\n\n***\n\nBody\n'],
+    ['```js\nx\n```\n\nText\n', '---\nk: v\n---\n\n```js\ny\n```\n'],
+  ]
+
+  test.each(pairs)(
+    'reviews %j with the buttons in any order',
+    async (original, target) => {
+      for (let seed = 1; seed <= 6; seed++) {
+        for (const mode of ['accept', 'reject', 'mixed'] as const) {
+          const crepe = await review(original, target)
+          let state = seed
+          const next = () => {
+            state = (state * 48271) % 2147483647
+            return state / 2147483647
+          }
+          for (let step = 0; ; step++) {
+            const accepts = buttons(crepe, 'accept')
+            if (accepts.length === 0) break
+            expect(step).toBeLessThan(20)
+            const index = Math.floor(next() * accepts.length)
+            const accept =
+              mode === 'accept' || (mode === 'mixed' && next() < 0.5)
+            const button = accept
+              ? accepts[index]!
+              : buttons(crepe, 'reject')[index]!
+            button.click()
+            viewOf(crepe).state.doc.check()
+          }
+          expect(diffPluginKey.getState(viewOf(crepe).state)).toBeNull()
+          if (mode === 'accept')
+            expect(crepe.getMarkdown()).toBe(meaningOf(crepe, target))
+          if (mode === 'reject') expect(crepe.getMarkdown()).toBe(original)
+        }
+      }
+    }
+  )
 })

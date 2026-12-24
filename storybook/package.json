@@ -25,6 +25,7 @@
     "@storybook/html": "^11.0.0",
     "@storybook/html-vite": "^11.0.0",
     "serve": "^14.2.3",
-    "storybook": "^11.0.0"
+    "storybook": "^11.0.0",
+    "wrangler": "^4.177.0"
   }
 }

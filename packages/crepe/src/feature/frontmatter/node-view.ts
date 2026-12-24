@@ -9,6 +9,7 @@ import type { FrontmatterCodeView } from './code-view'
 import type {
   CommitResult,
   Drafts,
+  FocusTarget,
   PropertiesTexts,
   TableState,
 } from './properties/component'
@@ -20,7 +21,13 @@ import type {
 } from './properties/model'
 
 import { codeIcon } from '../../icons'
-import { isHistoryKey, PropertiesTable } from './properties/component'
+import {
+  deepActive,
+  findFocusTarget,
+  focusTargetOf,
+  isHistoryKey,
+  PropertiesTable,
+} from './properties/component'
 import { readProperties, writeProperty } from './properties/model'
 
 /// The views of a frontmatter: the table of its properties, or its
@@ -75,7 +82,24 @@ export interface FrontmatterViewOptions {
   hints: Map<string, PropertyType>
   /// Called when the view is destroyed.
   onDestroy?: (view: FrontmatterView) => void
+  /// The view of the frontmatter at the start of the document now, or
+  /// `null`. When the editor makes a new view there in the update in
+  /// which a view goes, such as after `setLocale`, the new view takes the
+  /// focus of the view that went.
+  current?: () => FrontmatterView | null
+  /// Run `task` once, after the update of the editor in which the view
+  /// goes, when the DOM of the editor is in step with its state. A task
+  /// is dropped when the editor is destroyed. Without it, the task runs
+  /// in a microtask.
+  afterUpdate?: (task: () => void) => void
 }
+
+// The part of a view that had the focus when the view went: the toggle,
+// a part of the table, or another part, such as CodeMirror.
+type FocusSpot =
+  | { kind: 'toggle' }
+  | { kind: 'table'; target: FocusTarget | null }
+  | { kind: 'other' }
 
 // The format that the label does not show, and the one format that the
 // table reads.
@@ -218,6 +242,7 @@ export class FrontmatterView implements NodeView {
     this.#propertiesHost.contentEditable = 'false'
     this.#sourceHost = element('div', 'frontmatter-source')
     this.#sourceHost.addEventListener('focusout', this.#onSourceBlur)
+    this.dom.addEventListener('focusin', this.#onFocusIn)
     if (!options.createCodeView) {
       const pre = element('pre', 'frontmatter-text')
       pre.dataset.type = 'frontmatter'
@@ -448,6 +473,25 @@ export class FrontmatterView implements NodeView {
     })
   }
 
+  // The focus came into the header or the table. The selection of the
+  // editor goes into the frontmatter too, as for the caret that comes in
+  // with the arrow keys, so that what reads the selection, such as the
+  // top bar, sees where the user is. The editor does not have the focus,
+  // so the focus stays where it is. CodeMirror and the text that the
+  // editor manages set the selection themselves.
+  #onFocusIn = () => {
+    this.#followFocus()
+  }
+
+  // Whether the selection of the editor is in the text of this node.
+  #hasSelection() {
+    const pos = this.getPos()
+    const node = this.#liveNode()
+    if (this.#destroyed || pos == null || !node) return false
+    const { from, to } = this.view.state.selection
+    return from > pos && to < pos + node.nodeSize
+  }
+
   // Undo and redo work also when the toggle has the focus.
   #onHeaderKey = (event: KeyboardEvent) => {
     if (isHistoryKey(event) && this.#history(event)) event.preventDefault()
@@ -549,14 +593,17 @@ export class FrontmatterView implements NodeView {
     }
   }
 
-  // Write the edits of the fields of a view that went. The fields showed
-  // the text of the node of this view, so the edits are only for a
-  // frontmatter that still has that text. A document that the host put
-  // in its place in the meantime gets none of them.
-  #writeLater(edits: PropertyEdit[]) {
+  // Write the edits of the fields of a view that went. `text` is the text
+  // of the node when the view went. The edits are for that frontmatter:
+  // when the document has another one now, they are dropped. Each edit
+  // that is written goes into `written`.
+  #writeLater(edits: PropertyEdit[], text: string, written: PropertyEdit[]) {
     const { view } = this
     if (view.isDestroyed || this.#options.closed() || !view.editable) return
-    let text = this.#node.textContent
+    const first = view.state.doc.firstChild
+    if (first?.type !== this.#node.type) return
+    if (first.attrs.format !== this.#node.attrs.format) return
+    if (first.textContent !== text) return
     for (const edit of edits) {
       const node = view.state.doc.firstChild
       if (node?.type !== this.#node.type || node.textContent !== text) return
@@ -574,6 +621,7 @@ export class FrontmatterView implements NodeView {
         restore()
         return
       }
+      written.push(edit)
       text = result.text
     }
   }
@@ -592,20 +640,95 @@ export class FrontmatterView implements NodeView {
 
   // Run a key of undo or redo with the keys of the editor, so that its
   // own history, such as the one of a collaboration, does it.
+  //
+  // The history gives back the selection of its step, which can be in
+  // the body. The focus stays in the table or the header, so the
+  // selection goes back into the frontmatter, as for `#onFocusIn`.
   #history = (event: KeyboardEvent) => {
     const { view } = this
     if (!view.editable) return false
-    return view.someProp('handleKeyDown', (f) => f(view, event)) ?? false
+    const handled =
+      view.someProp('handleKeyDown', (f) => f(view, event)) ?? false
+    if (handled) this.#followFocus()
+    return handled
+  }
+
+  // Put the selection of the editor at the end of the frontmatter while
+  // the focus is in the header or the table. It does nothing when the
+  // selection is in the frontmatter already.
+  #followFocus() {
+    if (this.#destroyed || !this.view.editable || this.view.composing) return
+    if (!this.#controlsHaveFocus()) return
+    const pos = this.getPos()
+    const node = this.#liveNode()
+    if (pos == null || !node || this.#hasSelection()) return
+    const { state } = this.view
+    const end = pos + node.nodeSize - 1
+    const selection = TextSelection.create(state.doc, end)
+    this.view.dispatch(state.tr.setSelection(selection))
+  }
+
+  // Whether the focus is in the header or the table: not in CodeMirror,
+  // and not in the text that the editor manages.
+  #controlsHaveFocus() {
+    const root = this.dom.getRootNode() as Document | ShadowRoot
+    const active = root.activeElement
+    if (!active || !this.dom.contains(active)) return false
+    if (this.contentDOM?.contains(active)) return false
+    return !this.#code?.dom.contains(active)
+  }
+
+  /// Make ready for a press of the mouse in the body. The editor calls it
+  /// before it reads the place of the press.
+  ///
+  /// - The text of the fields that is not written yet is written, as a
+  ///   blur does, because the write can move the text of the body.
+  /// - A press with Shift extends the selection of the editor. While the
+  ///   focus is in the header or the table, or the selection is still in
+  ///   the table after the focus left it, the user has no selection in
+  ///   the text. So the selection goes to the place of the press first,
+  ///   and the press puts the caret there, as a press without Shift does.
+  ///
+  /// It does nothing for a press with another button than the main one:
+  /// the editor does not read its place.
+  beforeBodyPress(event: MouseEvent) {
+    // The editor reads the place of a press only for the main button.
+    if (this.#destroyed || event.button !== 0) return
+    this.#drafts.flush()
+    if (!event.shiftKey || !this.view.editable) return
+    // The selection of the editor that is still in the table, after the
+    // focus left it for another element, is not a selection of the user
+    // either.
+    const inTable = this.#mode === 'properties' && this.#hasSelection()
+    if (!this.#controlsHaveFocus() && !inTable) return
+    const pos = this.getPos()
+    const node = this.#liveNode()
+    if (pos == null || !node) return
+    const { state } = this.view
+    const after = Math.min(pos + node.nodeSize, state.doc.content.size)
+    const found = this.view.posAtCoords({
+      left: event.clientX,
+      top: event.clientY,
+    })
+    const at = found && found.pos >= after ? found.pos : after
+    const selection = Selection.near(state.doc.resolve(at), 1)
+    this.view.dispatch(state.tr.setSelection(selection))
+    // The press then gives the same selection, so the editor does not
+    // dispatch it, and does not put it in the DOM. WebKit then has no
+    // DOM selection: the focus puts it there.
+    this.view.focus()
   }
 
   /// Give the focus to the field of the last property, as the caret that
   /// comes into the frontmatter from the body. A table with no property
   /// gives it to the button that adds one. It does nothing for the
-  /// source.
+  /// source, and nothing when the selection of the editor left the
+  /// frontmatter before the table is drawn.
   enter() {
     if (this.#mode !== 'properties' || !this.view.editable) return
     void nextTick(() => {
-      if (this.#mode !== 'properties') return
+      // The caret can leave again before the table is drawn.
+      if (this.#mode !== 'properties' || !this.#hasSelection()) return
       const rows = this.#propertiesHost.querySelectorAll(
         '.frontmatter-property[data-key]'
       )
@@ -684,23 +807,123 @@ export class FrontmatterView implements NodeView {
     return true
   }
 
+  // The part of this view that has `element`.
+  #spotOf(element: Element): FocusSpot {
+    if (this.#toggle.contains(element)) return { kind: 'toggle' }
+    if (this.#propertiesHost.contains(element))
+      return { kind: 'table', target: focusTargetOf(element) }
+    return { kind: 'other' }
+  }
+
+  // Give the focus to the part of this view that `spot` names. It gives
+  // whether this view has the focus then.
+  #takeFocus(spot: FocusSpot): boolean {
+    if (this.#destroyed) return false
+    let element: HTMLElement | null = null
+    if (spot.kind === 'toggle') element = this.#toggle
+    else if (spot.kind === 'table' && this.#mode === 'properties')
+      element = findFocusTarget(this.#propertiesHost, spot.target)
+    if (!element) return false
+    element.focus()
+    const root = this.dom.getRootNode() as Document | ShadowRoot
+    const focused = element.contains(root.activeElement)
+    // A row that the write of the view that went adds is drawn on the
+    // next tick. Until then, the button that adds a property has the
+    // focus.
+    if (focused && spot.kind === 'table' && spot.target?.key != null) {
+      const { target } = spot
+      void nextTick(() => {
+        if (this.#destroyed || root.activeElement !== element) return
+        const found = findFocusTarget(this.#propertiesHost, target)
+        if (found !== element) found?.focus()
+      })
+    }
+    return focused
+  }
+
+  // The place of the focus in the table after the edits of the flush
+  // that were written: a rename changes the key, and the row of a new
+  // property is there only when its name is written.
+  #afterEdits(
+    spot: Extract<FocusSpot, { kind: 'table' }>,
+    edits: PropertyEdit[]
+  ): FocusSpot {
+    const { target } = spot
+    if (target?.key == null) return spot
+    let key = target.key
+    for (const edit of edits)
+      if (edit.kind === 'rename' && edit.key === key) key = edit.name
+    const added = edits.some(
+      (edit) => edit.kind === 'addProperty' && edit.key === key
+    )
+    if (target.fresh && !added) return { kind: 'table', target: null }
+    return {
+      kind: 'table',
+      target: { key, part: target.part, item: target.item },
+    }
+  }
+
+  // The view went while it had the focus, and the focus went with its
+  // elements. When nothing else took the focus, it goes back: to the same
+  // part of the new view of the frontmatter, when the update made one, or
+  // else to the editor, with the selection that the change gave. It runs
+  // after the update: see `afterUpdate`.
+  #giveFocusBack(spot: FocusSpot) {
+    const { view } = this
+    if (view.isDestroyed || view.hasFocus()) return
+    const doc = this.dom.ownerDocument
+    const active = deepActive(doc)
+    if (active && active !== doc.body) return
+    const next = this.#options.current?.()
+    if (next && next !== this && next.#takeFocus(spot)) return
+    view.focus()
+  }
+
   // The text of the fields that is not written is written once, after
   // the view goes, into the document of that time. A view that goes with
-  // its editor writes nothing.
+  // its editor writes nothing. When the view had the focus, the focus
+  // goes back after that: see `#giveFocusBack`. Both run after the update
+  // in which the view goes.
   destroy() {
+    const root = this.dom.getRootNode() as Document | ShadowRoot
+    const active = root.activeElement
+    const spot =
+      active && this.dom.contains(active) ? this.#spotOf(active) : null
     this.#drafts.cancel()
     this.#closing = []
     this.#drafts.flush()
     const edits = this.#closing
     this.#closing = null
+    const text = this.#node.textContent
     this.#destroyed = true
     this.#toggle.removeEventListener('click', this.#onToggle)
+    this.#toggle.parentElement?.removeEventListener(
+      'keydown',
+      this.#onHeaderKey
+    )
+    this.#sourceHost.removeEventListener('focusout', this.#onSourceBlur)
+    this.dom.removeEventListener('focusin', this.#onFocusIn)
     this.#app?.unmount()
     this.#app = null
     this.#code?.destroy()
     this.#code = null
     this.#options.onDestroy?.(this)
-    if (edits.length > 0)
-      void Promise.resolve().then(() => this.#writeLater(edits))
+    if (edits.length === 0 && !spot) return
+    // Not in a microtask: WebKit runs the microtasks while the update
+    // parses the icons of a new view, so a microtask can run in the middle
+    // of the update.
+    const later =
+      this.#options.afterUpdate ??
+      ((task: () => void) => void Promise.resolve().then(task))
+    later(() => {
+      const written: PropertyEdit[] = []
+      try {
+        if (edits.length > 0) this.#writeLater(edits, text, written)
+      } finally {
+        if (spot?.kind === 'table')
+          this.#giveFocusBack(this.#afterEdits(spot, written))
+        else if (spot) this.#giveFocusBack(spot)
+      }
+    })
   }
 }
