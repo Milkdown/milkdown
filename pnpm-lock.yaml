@@ -655,6 +655,9 @@ importers:
       '@milkdown/exception':
         specifier: workspace:*
         version: link:../exception
+      '@milkdown/plugin-agent':
+        specifier: workspace:*
+        version: link:../plugins/plugin-agent
       '@milkdown/plugin-block':
         specifier: workspace:*
         version: link:../plugins/plugin-block
