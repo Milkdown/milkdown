@@ -381,12 +381,41 @@ describe('collaborative review', () => {
       doc(p(text('extra')), p(text('first')), p(text('second')))
     )
     const current = diffPluginKey.getState(next)!
-    expect(isPendingRange(next.doc, current, old.changes[0]!)).toBe(false)
+    expect(isPendingRange(next.doc, current, old.changes[0]!, 'accept')).toBe(
+      false
+    )
     const merged = { fromA: 7, toA: 14, fromB: 7, toB: 12 }
-    expect(isPendingRange(next.doc, current, merged)).toBe(true)
+    expect(isPendingRange(next.doc, current, merged, 'accept')).toBe(false)
     expect(
-      isPendingRange(next.doc, current, { ...merged, newDoc: old.newDoc })
+      isPendingRange(next.doc, current, current.changes[0]!, 'accept')
+    ).toBe(true)
+    expect(
+      isPendingRange(
+        next.doc,
+        current,
+        { ...merged, newDoc: current.newDoc },
+        'accept'
+      )
+    ).toBe(true)
+    expect(
+      isPendingRange(
+        next.doc,
+        current,
+        { ...merged, newDoc: old.newDoc },
+        'reject'
+      )
     ).toBe(false)
+  })
+
+  it('can reject but cannot accept a block containing a rejected edit', () => {
+    const state = review(doc(p(text('XfirstY')), p(text('second'))))
+    const next = state.apply(
+      state.tr.setMeta(diffPluginKey, { type: 'reject', fromB: 1, toB: 2 })
+    )
+    const current = diffPluginKey.getState(next)!
+    const block = { fromA: 0, toA: 7, fromB: 0, toB: 9, newDoc: current.newDoc }
+    expect(isPendingRange(next.doc, current, block, 'accept')).toBe(false)
+    expect(isPendingRange(next.doc, current, block, 'reject')).toBe(true)
   })
 
   it('keeps local edits locked but preserves a remote edit on accept', () => {

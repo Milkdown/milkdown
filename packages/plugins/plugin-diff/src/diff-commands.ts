@@ -156,7 +156,8 @@ export const acceptDiffRangeCmd = $command('AcceptDiffRange', () => {
     if (!range) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState || !isPendingRange(state.doc, diffState, range)) return false
+    if (!diffState || !isPendingRange(state.doc, diffState, range, 'accept'))
+      return false
 
     if (dispatch) {
       const newContent = diffState.newDoc.slice(range.fromB, range.toB)
@@ -184,7 +185,8 @@ export const rejectDiffRangeCmd = $command('RejectDiffRange', () => {
     if (!range) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState || !isPendingRange(state.doc, diffState, range)) return false
+    if (!diffState || !isPendingRange(state.doc, diffState, range, 'reject'))
+      return false
 
     if (dispatch) {
       const tr = state.tr.setMeta(diffPluginKey, {

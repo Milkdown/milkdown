@@ -127,7 +127,9 @@ export function createDiffPlugin(config: DiffConfig) {
             value.newDoc,
             config.ignoreAttrs
           )
-          return target && startReview(newEditorState.doc, target)
+          const review = target && startReview(newEditorState.doc, target)
+          if (review) review.rebased = true
+          return review
         }
 
         // If document changed (from accept), recompute diff

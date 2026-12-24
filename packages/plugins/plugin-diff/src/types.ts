@@ -3,6 +3,8 @@ import type { Node } from '@milkdown/prose/model'
 
 /// The diff plugin state.
 export interface DiffState {
+  /** After synchronization, explicit ranges must identify their target. */
+  rebased?: boolean
   /** The target (new) document that we're diffing toward */
   newDoc: Node
   /** Current changes between current doc and newDoc (recomputed on doc change) */
@@ -21,7 +23,7 @@ export interface DiffConfig {
 
 /// A position range in both old and new documents.
 export interface DiffRange {
-  /** Pass the target at selection time to guard a delayed confirmation. */
+  /** Pass the target at selection time. Required after a rebase unless passing a current Change object. */
   newDoc?: Node
   fromA: number
   toA: number
