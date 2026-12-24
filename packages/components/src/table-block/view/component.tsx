@@ -153,6 +153,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
       ...labelOf(renderType),
       onPointerdown: run,
       onClick: (e: MouseEvent) => {
+        e.stopPropagation()
         if (e.detail === 0) run(e)
       },
     })
