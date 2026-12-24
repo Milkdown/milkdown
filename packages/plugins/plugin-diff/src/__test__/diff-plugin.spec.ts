@@ -8,6 +8,7 @@ import type { DiffConfig, DiffState } from '../types'
 
 import {
   acceptDiffRangeCmd,
+  rejectDiffChunkCmd,
   rejectDiffRangeCmd,
   startDiffReviewFromDocCmd,
 } from '../diff-commands'
@@ -543,6 +544,28 @@ describe('the version of captured units', () => {
       expect(call(editor, rejectDiffRangeCmd.key, units[0])).toBe(true)
       expect(diffStateOf(editor)!.version).toBe(version)
       expect(call(editor, acceptDiffRangeCmd.key, units[1])).toBe(true)
+      expect(
+        viewOf(editor).state.doc.eq(
+          parse(editor, 'one\n\ntwo\n\nTHREE\n\nfour')
+        )
+      ).toBe(true)
+    } finally {
+      await editor.destroy()
+    }
+  })
+
+  it('applies a kept unit to the same change after an index reject', async () => {
+    const editor = await createEditor('one\n\ntwo\n\nthree\n\nfour')
+    try {
+      call(
+        editor,
+        startDiffReviewFromDocCmd.key,
+        parse(editor, 'ONE\n\ntwo\n\nTHREE\n\nFOUR')
+      )
+      // A delayed action keeps the unit of THREE, not its index.
+      const three = getPendingUnits(diffStateOf(editor)!)[1]
+      expect(call(editor, rejectDiffChunkCmd.key, 0)).toBe(true)
+      expect(call(editor, acceptDiffRangeCmd.key, three)).toBe(true)
       expect(
         viewOf(editor).state.doc.eq(
           parse(editor, 'one\n\ntwo\n\nTHREE\n\nfour')
