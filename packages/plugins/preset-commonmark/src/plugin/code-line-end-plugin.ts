@@ -1,20 +1,19 @@
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
 
-import { Plugin, PluginKey } from '@milkdown/prose/state'
+import { Plugin, PluginKey, TextSelection } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
 import { changedRanges, withMeta } from '../__internal__'
 
 const lineEnd = /\r\n?/g
 
-// Call `found` for each `\r\n` and `\r` in the code blocks of the range,
-// with its position and its text.
-function eachLineEnd(
+// Call `found` for each text with a `\r` in the code blocks of the range.
+function eachText(
   doc: Node,
   from: number,
   to: number,
-  found: (pos: number, text: string) => void
+  found: (pos: number, text: Node) => void
 ) {
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true
@@ -22,9 +21,8 @@ function eachLineEnd(
     if (node.type.name !== 'code_block') return false
 
     node.forEach((child, offset) => {
-      if (!child.isText) return
-      for (const match of child.text!.matchAll(lineEnd))
-        found(pos + 1 + offset + match.index, match[0])
+      if (child.isText && child.text!.includes('\r'))
+        found(pos + 1 + offset, child)
     })
     return false
   })
@@ -32,10 +30,22 @@ function eachLineEnd(
 
 const hasLineEnd = (doc: Node, from: number, to: number) => {
   let found = false
-  eachLineEnd(doc, from, to, () => {
+  eachText(doc, from, to, () => {
     found = true
   })
   return found
+}
+
+// The number of the sorted positions that are before `pos`.
+function countBefore(sorted: readonly number[], pos: number) {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (sorted[mid]! < pos) low = mid + 1
+    else high = mid
+  }
+  return low
 }
 
 // Replace each `\r\n` and `\r` in the code blocks of the ranges with `\n`.
@@ -43,21 +53,39 @@ function normalize(
   state: EditorState,
   ranges: readonly (readonly [number, number])[]
 ): Transaction | undefined {
-  const lineEnds = new Map<number, string>()
+  const texts = new Map<number, Node>()
   ranges.forEach(([from, to]) =>
-    eachLineEnd(state.doc, from, to, (pos, text) => lineEnds.set(pos, text))
+    eachText(state.doc, from, to, (pos, text) => texts.set(pos, text))
   )
-  if (!lineEnds.size) return
+  if (!texts.size) return
 
-  const { tr } = state
-  // From the end, so that a change does not move the next positions. Only
-  // the `\r` changes, so that the selection stays where it is in the text.
-  ;[...lineEnds]
+  const { tr, schema, selection } = state
+  // One step for each text, because each step keeps a copy of the document.
+  // The `\r` of each `\r\n` goes, and a `\r` alone becomes `\n`. Thus only
+  // the removed `\r` move the positions after them back.
+  const removed: number[] = []
+  // From the end, so that a replace does not move the next positions.
+  ;[...texts]
     .sort(([a], [b]) => b - a)
     .forEach(([pos, text]) => {
-      if (text === '\r\n') tr.delete(pos, pos + 1)
-      else tr.insertText('\n', pos, pos + 1)
+      for (const match of text.text!.matchAll(/\r\n/g))
+        removed.push(pos + match.index!)
+      tr.replaceWith(
+        pos,
+        pos + text.nodeSize,
+        schema.text(text.text!.replace(lineEnd, '\n'), text.marks)
+      )
     })
+
+  // A replace of a whole text moves a cursor in it to its end. Put the
+  // cursor where it was in the text.
+  if (selection instanceof TextSelection) {
+    removed.sort((a, b) => a - b)
+    const map = (pos: number) => pos - countBefore(removed, pos)
+    tr.setSelection(
+      TextSelection.create(tr.doc, map(selection.anchor), map(selection.head))
+    )
+  }
   return tr
 }
 

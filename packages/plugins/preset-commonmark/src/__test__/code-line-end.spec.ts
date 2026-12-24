@@ -122,6 +122,36 @@ describe('the line ends of a code block', () => {
     }
   )
 
+  it('make one step for a text with many line ends', async () => {
+    const lines = Array.from({ length: 4000 }, (_, i) => `line ${i}`)
+    const result = await withEditor('```\n```\n', (editor) => {
+      const { state } = viewOf(editor)
+      const { state: next, transactions } = state.applyTransaction(
+        state.tr.insertText(lines.join('\r\n'), 1)
+      )
+      return {
+        text: next.doc.textContent,
+        steps: transactions.map((tr) => tr.steps.length),
+      }
+    })
+    expect(result.text).toBe(lines.join('\n'))
+    expect(result.steps).toEqual([1, 1])
+  })
+
+  it('keep a selection across many line ends', async () => {
+    const selection = await withEditor('```\nab\n```\n', (editor) => {
+      const view = viewOf(editor)
+      const tr = view.state.tr.insertText('1\r\n2\r\n3\r4', 2)
+      // `a1\r\n2\r\n3\r4b`: from after `1` to after `4`.
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, 3, 11)))
+      expect(view.state.doc.textContent).toBe('a1\n2\n3\n4b')
+      const { anchor, head } = view.state.selection
+      return { anchor, head }
+    })
+    // `a1\n2\n3\n4b`: still from after `1` to after `4`.
+    expect(selection).toEqual({ anchor: 3, head: 9 })
+  })
+
   it('stay in a paragraph', async () => {
     const doc = await withEditor('x\n', (editor) => {
       const view = viewOf(editor)
