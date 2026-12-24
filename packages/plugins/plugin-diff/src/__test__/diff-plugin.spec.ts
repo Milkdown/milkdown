@@ -1,10 +1,24 @@
 import { computeDocDiff } from '@milkdown/prose'
 import { Schema } from '@milkdown/prose/model'
+import { EditorState, Plugin } from '@milkdown/prose/state'
+import { EditorView } from '@milkdown/prose/view'
 import { describe, expect, it } from 'vitest'
 
-import type { DiffState } from '../types'
+import type { DiffConfig, DiffState } from '../types'
 
-import { getPendingChanges, isChangeRejected } from '../diff-plugin'
+import {
+  acceptDiffRangeCmd,
+  rejectDiffRangeCmd,
+  startDiffReviewFromDocCmd,
+} from '../diff-commands'
+import {
+  createDiffPlugin,
+  diffPluginKey,
+  getPendingChanges,
+  getPendingUnits,
+  isChangeRejected,
+} from '../diff-plugin'
+import { call, createEditor, diffStateOf, parse, viewOf } from './test-utils'
 
 const schema = new Schema({
   nodes: {
@@ -284,5 +298,233 @@ describe('auto-deactivate (regression: editor locked after all resolved)', () =>
     const remaining = getPendingChanges(afterReject)
     expect(remaining.length).toBe(pending.length - 1)
     expect(remaining[0]!.fromB).not.toBe(first.fromB)
+  })
+})
+
+describe('collaborative review', () => {
+  const sync = new Plugin({})
+  const isRemoteTransaction: NonNullable<DiffConfig['isRemoteTransaction']> = (
+    tr
+  ) => tr.getMeta(sync)?.remote === true
+  const base = doc(p(text('first')), p(text('second')))
+
+  function review(
+    target = doc(p(text('new')), p(text('second'))),
+    options: Partial<DiffConfig> = {},
+    initial = base
+  ) {
+    const state = EditorState.create({
+      doc: initial,
+      plugins: [
+        createDiffPlugin({ ignoreAttrs: {}, isRemoteTransaction, ...options }),
+        sync,
+      ],
+    })
+    return state.apply(
+      state.tr.setMeta(diffPluginKey, { type: 'start', newDoc: target })
+    )
+  }
+
+  function receive(state: EditorState, incoming: ReturnType<typeof doc>) {
+    return state.apply(
+      state.tr
+        .replaceWith(0, state.doc.content.size, incoming.content)
+        .setMeta(sync, { remote: true })
+    )
+  }
+
+  it('keeps a proposal that already omits a remotely removed placeholder', () => {
+    const target = doc(p(text('new')), p(text('second')))
+    const state = review(
+      target,
+      {},
+      doc(p(text('first')), p(text('second')), p())
+    )
+    const next = receive(state, base)
+    expect(next.doc.eq(base)).toBe(true)
+    expect(diffPluginKey.getState(next)?.newDoc.eq(target)).toBe(true)
+  })
+
+  it('blocks local history shortcuts only while reviewing', () => {
+    const state = review()
+    const view = new EditorView(null, { state })
+    const key = (key: string, shiftKey = false) => {
+      const mac = /Mac/.test(navigator.platform)
+      const event = new KeyboardEvent('keydown', {
+        key,
+        keyCode: key.toUpperCase().charCodeAt(0),
+        shiftKey,
+        ctrlKey: !mac,
+        metaKey: mac,
+      })
+      return view.someProp('handleKeyDown', (handle) => handle(view, event))
+    }
+    try {
+      expect(key('z')).toBe(true)
+      expect(key('y')).toBe(true)
+      expect(key('Z', true)).toBe(true)
+      expect(key('a')).toBeFalsy()
+      view.dispatch(state.tr.setMeta(diffPluginKey, { type: 'clear' }))
+      expect(key('z')).toBeFalsy()
+    } finally {
+      view.destroy()
+    }
+  })
+
+  it('keeps rejected changes on a sync with identical content', () => {
+    const state = review(doc(p(text('XfirstY')), p(text('second'))))
+    const rejected = state.apply(
+      state.tr.setMeta(diffPluginKey, { type: 'reject', fromB: 1, toB: 2 })
+    )
+    const before = diffPluginKey.getState(rejected)
+    expect(before?.rejectedRanges).toHaveLength(1)
+    expect(diffPluginKey.getState(receive(rejected, base))).toBe(before)
+  })
+
+  it('blocks changes by default and ignores unrelated metadata', () => {
+    const incoming = doc(p(text('first')), p(text('remote')))
+    const locked = review(undefined, { isRemoteTransaction: undefined })
+    expect(receive(locked, incoming)).toBe(locked)
+    const state = review()
+    expect(
+      state.apply(
+        state.tr.insertText('local', 1).setMeta(sync, { isChangeOrigin: true })
+      )
+    ).toBe(state)
+  })
+
+  it('reports an interrupted review once after the view updates', () => {
+    const reasons: string[] = []
+    const state = review(undefined, {
+      onReviewInvalidated: (reason) => reasons.push(reason),
+    })
+    const view = new EditorView(null, { state })
+    try {
+      view.updateState(
+        receive(state, doc(p(text('conflict')), p(text('second'))))
+      )
+      view.dispatch(view.state.tr)
+      expect(reasons).toEqual(['conflict'])
+    } finally {
+      view.destroy()
+    }
+  })
+
+  it('keeps local edits locked but preserves a remote edit on accept', async () => {
+    const editor = await createEditor('first\n\nsecond', {
+      isRemoteTransaction,
+    })
+    try {
+      const view = viewOf(editor)
+      view.updateState(
+        view.state.reconfigure({ plugins: [...view.state.plugins, sync] })
+      )
+      call(
+        editor,
+        startDiffReviewFromDocCmd.key,
+        parse(editor, 'new\n\nsecond')
+      )
+      const original = view.state
+      expect(original.apply(original.tr.insertText('local', 1))).toBe(original)
+      const old = diffStateOf(editor)!
+      const incoming = parse(editor, 'first\n\nremote')
+      view.updateState(receive(original, incoming))
+      const current = diffStateOf(editor)!
+      const block = { fromA: 0, toA: 7, fromB: 0, toB: 5 }
+      const stale = { ...block, version: old.version }
+      expect(call(editor, acceptDiffRangeCmd.key, stale)).toBe(false)
+      expect(call(editor, rejectDiffRangeCmd.key, stale)).toBe(false)
+      expect(view.state.doc.eq(incoming)).toBe(true)
+      expect(
+        call(editor, acceptDiffRangeCmd.key, {
+          ...block,
+          version: current.version,
+        })
+      ).toBe(true)
+      expect(view.state.doc.eq(parse(editor, 'new\n\nremote'))).toBe(true)
+      expect(diffStateOf(editor)).toBeNull()
+    } finally {
+      await editor.destroy()
+    }
+  })
+
+  it.each(['accept', 'reject'])(
+    'allows %s only for a current unit after sync',
+    async (action) => {
+      const editor = await createEditor('first\n\nsecond', {
+        isRemoteTransaction,
+      })
+      try {
+        const view = viewOf(editor)
+        view.updateState(
+          view.state.reconfigure({ plugins: [...view.state.plugins, sync] })
+        )
+        call(
+          editor,
+          startDiffReviewFromDocCmd.key,
+          parse(editor, 'FIRST\n\nsecond')
+        )
+        const old = getPendingUnits(diffStateOf(editor)!)[0]!
+        const incoming = parse(editor, 'first\n\nremote')
+        view.updateState(receive(view.state, incoming))
+        const current = getPendingUnits(diffStateOf(editor)!)[0]!
+        const command =
+          action === 'accept' ? acceptDiffRangeCmd : rejectDiffRangeCmd
+        expect(call(editor, command.key, old)).toBe(false)
+        expect(view.state.doc.eq(incoming)).toBe(true)
+        expect(call(editor, command.key, current)).toBe(true)
+        const expected =
+          action === 'accept' ? parse(editor, 'FIRST\n\nremote') : incoming
+        expect(view.state.doc.eq(expected)).toBe(true)
+        expect(diffStateOf(editor)).toBeNull()
+      } finally {
+        await editor.destroy()
+      }
+    }
+  )
+
+  it('moves the proposal when a collaborator inserts a block before it', () => {
+    const incoming = doc(p(text('extra')), p(text('first')), p(text('second')))
+    const next = receive(review(), incoming)
+    const target = diffPluginKey.getState(next)!.newDoc
+    expect(
+      target.eq(doc(p(text('extra')), p(text('new')), p(text('second'))))
+    ).toBe(true)
+  })
+
+  it('ends the review when both edits touch the same block', () => {
+    const incoming = doc(p(text('remote')), p(text('second')))
+    const next = receive(review(), incoming)
+    expect(next.doc.eq(incoming)).toBe(true)
+    expect(diffPluginKey.getState(next)).toBeNull()
+  })
+
+  it('ends the review if a repeated block makes the insertion ambiguous', () => {
+    const incoming = doc(p(text('first')), p(text('first')), p(text('second')))
+    const next = receive(review(), incoming)
+    expect(next.doc.eq(incoming)).toBe(true)
+    expect(diffPluginKey.getState(next)).toBeNull()
+  })
+
+  it('does not reintroduce a rejected change on a remote edit', () => {
+    const reasons: string[] = []
+    const state = review(doc(p(text('XfirstY')), p(text('second'))), {
+      onReviewInvalidated: (reason) => reasons.push(reason),
+    })
+    const rejected = state.apply(
+      state.tr.setMeta(diffPluginKey, { type: 'reject', fromB: 1, toB: 2 })
+    )
+    const incoming = doc(p(text('first')), p(text('remote')))
+    expect(diffPluginKey.getState(rejected)?.active).toBe(true)
+    const next = receive(rejected, incoming)
+    const view = new EditorView(null, { state: rejected })
+    try {
+      view.updateState(next)
+      expect(reasons).toEqual(['rejected-changes'])
+    } finally {
+      view.destroy()
+    }
+    expect(next.doc.eq(incoming)).toBe(true)
+    expect(diffPluginKey.getState(next)).toBeNull()
   })
 })

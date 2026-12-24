@@ -17,9 +17,16 @@ import { gfm } from '@milkdown/preset-gfm'
 import { history } from '@milkdown/prose/history'
 import { $prose, getMarkdown } from '@milkdown/utils'
 
-import { clearDiffReviewCmd, diff, diffPluginKey } from '..'
+import {
+  clearDiffReviewCmd,
+  diff,
+  diffConfig,
+  diffPluginKey,
+  type DiffConfig,
+} from '..'
 
 export interface Setup {
+  isRemoteTransaction?: DiffConfig['isRemoteTransaction']
   /// Install the plugins of `@milkdown/plugin-frontmatter`. The default
   /// is true.
   frontmatter?: boolean
@@ -37,6 +44,11 @@ const historyPlugin = $prose(() => history())
 export async function createEditor(value: string, setup: Setup = {}) {
   const editor = Editor.make().config((ctx) => {
     ctx.set(defaultValueCtx, value)
+    if (setup.isRemoteTransaction)
+      ctx.update(diffConfig.key, (prev) => ({
+        ...prev,
+        isRemoteTransaction: setup.isRemoteTransaction,
+      }))
     if (setup.formats)
       ctx.set(remarkFrontmatterPlugin.options.key, setup.formats)
   })

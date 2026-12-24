@@ -302,7 +302,11 @@ export const acceptDiffRangeCmd = $command('AcceptDiffRange', () => {
     if (!input) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState) return false
+    if (
+      !diffState ||
+      (input.version != null && input.version !== diffState.version)
+    )
+      return false
 
     const range = acceptableRange(diffState, state.doc, input)
     if (!range) return false
@@ -335,7 +339,11 @@ export const rejectDiffRangeCmd = $command('RejectDiffRange', () => {
     if (!range) return false
 
     const diffState = diffPluginKey.getState(state)
-    if (!diffState) return false
+    if (
+      !diffState ||
+      (range.version != null && range.version !== diffState.version)
+    )
+      return false
 
     if (dispatch) {
       const tr = state.tr.setMeta(diffPluginKey, {
