@@ -14,7 +14,7 @@ import {
   yUndoPluginKey,
   yXmlFragmentToProseMirrorRootNode,
 } from 'y-prosemirror'
-import { Doc, XmlFragment } from 'yjs'
+import { Doc, XmlElement, XmlFragment } from 'yjs'
 
 import { createEditor, serviceOf, syncDocs, textOf, viewOf } from './test-utils'
 
@@ -114,6 +114,22 @@ describe('applyTemplate', () => {
     expect(selection.from).toBe(1)
     expect(selection.$from.parent.textContent).toBe('Title')
     expect(selection.$from.parentOffset).toBe(0)
+  })
+
+  it('puts the selection at the end when the fragment had a node', () => {
+    const doc = new Doc()
+    const fragment = doc.getXmlFragment('prosemirror')
+    fragment.insert(0, [new XmlElement('paragraph')])
+    serviceOf(editor).bindXmlFragment(fragment).connect()
+    serviceOf(editor).applyTemplate(template)
+    expect(textOf(editor)).toBe(templateText)
+
+    const { selection, doc: pmDoc } = viewOf(editor).state
+    expect(selection.empty).toBe(true)
+    expect(selection.$from.parentOffset).toBe(
+      selection.$from.parent.content.size
+    )
+    expect(selection.$from.parent).toBe(pmDoc.lastChild)
   })
 
   it('sends the template to a synced doc', () => {

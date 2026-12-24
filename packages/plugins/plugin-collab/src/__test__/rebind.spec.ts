@@ -83,8 +83,12 @@ function bindingObservers(doc: Doc) {
   }
 }
 
+/// The binding of the running ySync plugin.
+/// Each reconnect makes a new one, so it tells if a reconnect occurred.
+const bindingOf = (editor: Editor) =>
+  ySyncPluginKey.getState(viewOf(editor).state)?.binding
+
 /// The undo manager of the running yUndo plugin.
-/// A reconnect makes a new one, so it tells if a reconnect occurred.
 const undoManagerOf = (editor: Editor) =>
   yUndoPluginKey.getState(viewOf(editor).state)?.undoManager
 
@@ -290,12 +294,12 @@ describe('change the service while it is connected', () => {
     it('does not reconnect when the fragment is the same', () => {
       const doc = docWithText(editor, 'Hello')
       const service = serviceOf(editor).bindDoc(doc).connect()
-      const undoManager = undoManagerOf(editor)
-      expect(undoManager).toBeDefined()
+      const binding = bindingOf(editor)
+      expect(binding).toBeDefined()
 
       service.bindDoc(doc)
       service.bindXmlFragment(doc.getXmlFragment('prosemirror'))
-      expect(undoManagerOf(editor)).toBe(undoManager)
+      expect(bindingOf(editor)).toBe(binding)
     })
   })
 
@@ -344,10 +348,11 @@ describe('change the service while it is connected', () => {
         .bindDoc(doc)
         .setAwareness(awareness)
         .connect()
-      const undoManager = undoManagerOf(editor)
+      const binding = bindingOf(editor)
+      expect(binding).toBeDefined()
 
       service.setAwareness(awareness)
-      expect(undoManagerOf(editor)).toBe(undoManager)
+      expect(bindingOf(editor)).toBe(binding)
     })
   })
 
@@ -558,7 +563,6 @@ describe('change the service while it is connected', () => {
           Object.getOwnPropertyDescriptor(undoManager, 'on')
         ).toBeUndefined()
 
-        // Type at the end of the text with the cursor there.
         const view = viewOf(editor)
         view.dispatch(
           view.state.tr.setSelection(TextSelection.create(view.state.doc, 6))
@@ -634,6 +638,28 @@ describe('change the service while it is connected', () => {
       expect(undoManager.undoStack.length).toBe(1)
       expect(undo(viewOf(editor).state)).toBe(true)
       expect(textOf(editor)).toBe('First')
+    })
+
+    it('connects a user undo manager that has `on` as a getter', () => {
+      const doc = docWithText(editor, 'Hello')
+      const undoManager = userUndoManager(doc)
+      const on = undoManager.on.bind(undoManager)
+      Object.defineProperty(undoManager, 'on', {
+        get: () => on,
+        configurable: true,
+      })
+      const service = serviceOf(editor)
+        .bindDoc(doc)
+        .setOptions({ yUndoOpts: { undoManager } })
+        .connect()
+
+      service.mergeOptions({})
+      const descriptor = Object.getOwnPropertyDescriptor(undoManager, 'on')
+      expect(descriptor?.get?.()).toBe(on)
+      typeStep('!')
+      expect(undoManager.undoStack.length).toBe(1)
+      expect(undo(viewOf(editor).state)).toBe(true)
+      expect(textOf(editor)).toBe('Hello')
     })
 
     it('makes a new default undo manager when the fragment changes', () => {

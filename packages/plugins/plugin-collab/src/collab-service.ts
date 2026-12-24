@@ -151,7 +151,7 @@ export class CollabService {
       const listeners: Parameters<UndoManager['off']>[] = []
       const ownOn = Object.getOwnPropertyDescriptor(manager, 'on')
       // A manager that does not accept the property gets the upstream view.
-      if (!Object.isExtensible(manager) || ownOn?.writable === false)
+      if (!Object.isExtensible(manager) || ownOn?.configurable === false)
         return createView(view)
       const classOn = manager.on.bind(manager)
       const recordOn: UndoManager['on'] = (name, listener) => {
@@ -159,7 +159,12 @@ export class CollabService {
         classOn(name, listener)
         return listener
       }
-      manager.on = recordOn
+      // `defineProperty` also replaces an own `on` that has only a getter.
+      Object.defineProperty(manager, 'on', {
+        value: recordOn,
+        configurable: true,
+        writable: true,
+      })
       let pluginView: ReturnType<typeof createView>
       try {
         pluginView = createView(view)
@@ -187,10 +192,19 @@ export class CollabService {
   }
 
   /// @internal
+  /// The fragment and the `yUndoOpts` object that new plugins will use.
+  #requestedSource() {
+    if (!this.#xmlFragment) throw missingYjsDoc()
+    return {
+      xmlFragment: this.#xmlFragment,
+      yUndoOpts: this.#options.yUndoOpts,
+    }
+  }
+
+  /// @internal
   #createPlugins(undoManager: UndoManager | null = null): Plugin[] {
     if (!this.#xmlFragment) throw missingYjsDoc()
-    const { ySyncOpts, yUndoOpts } = this.#options
-    this.#pluginSource = { xmlFragment: this.#xmlFragment, yUndoOpts }
+    const { ySyncOpts } = this.#options
     // `ySyncPlugin` and `yCursorPlugin` return `any` in the types of
     // `y-prosemirror`. The annotation keeps the array typed as `Plugin[]`.
     const plugins: Plugin[] = [
@@ -268,6 +282,7 @@ export class CollabService {
     const prosePlugins = this.#withoutCollabPlugins(
       this.#ctx.get(prosePluginsCtx)
     )
+    const pluginSource = this.#requestedSource()
     const plugins = prosePlugins.concat(this.#createPlugins(keptUndoManager))
     this.#ctx.set(prosePluginsCtx, plugins)
 
@@ -290,6 +305,9 @@ export class CollabService {
     } finally {
       this.#keptUndoManager = null
     }
+    // Record the source only after the view has the new plugins.
+    // If the update throws, the next reconnect compares with the old source.
+    this.#pluginSource = pluginSource
   }
 
   /// Bind the context to the service.
@@ -410,10 +428,12 @@ export class CollabService {
     if (this.#connected) return this
 
     const prosePlugins = this.#ctx.get(prosePluginsCtx)
+    const pluginSource = this.#requestedSource()
     const collabPlugins = this.#createPlugins()
     const plugins = prosePlugins.concat(collabPlugins)
 
     this.#flushEditor(plugins)
+    this.#pluginSource = pluginSource
     this.#connected = true
 
     return this
