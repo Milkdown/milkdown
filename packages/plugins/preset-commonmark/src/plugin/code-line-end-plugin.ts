@@ -1,7 +1,12 @@
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
 
-import { Plugin, PluginKey, TextSelection } from '@milkdown/prose/state'
+import {
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  TextSelection,
+} from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
 import { changedRanges, withMeta } from '../__internal__'
@@ -124,10 +129,12 @@ function replaceGroup(state: EditorState, tr: Transaction, group: LineEnd[]) {
       return
     }
     let text = ''
-    for (const char of node.text!) {
+    // By UTF-16 unit, as the positions of the document count.
+    const source = node.text!
+    for (let i = 0; i < source.length; i++, at++) {
+      const char = source[i]!
       if (char !== '\r') text += char
       else if (!drop.has(at)) text += '\n'
-      at++
     }
     if (text) content.push(state.schema.text(text, node.marks))
   })
@@ -184,20 +191,22 @@ function normalize(
     .sort((a, b) => b[0]!.pos - a[0]!.pos)
     .forEach((group) => replaceGroup(state, tr, group))
 
-  // A replace of a span moves a cursor in it to its end. Put the cursor
-  // where it was in the text. Only a removed `\r` moves the positions after
-  // it, because a `\r` alone becomes a `\n` of the same size.
-  if (selection instanceof TextSelection) {
-    const removed = groups
-      .flat()
-      .filter((end) => end.crlf)
-      .map((end) => end.pos)
-      .sort((a, b) => a - b)
-    const map = (pos: number) => pos - countBefore(removed, pos)
+  // A replace of a span moves a cursor in it to its end, and ends the
+  // selection of an inline node in it. Put the selection where it was. Only
+  // a removed `\r` moves the positions after it, because a `\r` alone
+  // becomes a `\n` of the same size.
+  const removed = groups
+    .flat()
+    .filter((end) => end.crlf)
+    .map((end) => end.pos)
+    .sort((a, b) => a - b)
+  const map = (pos: number) => pos - countBefore(removed, pos)
+  if (selection instanceof TextSelection)
     tr.setSelection(
       TextSelection.create(tr.doc, map(selection.anchor), map(selection.head))
     )
-  }
+  else if (selection instanceof NodeSelection)
+    tr.setSelection(NodeSelection.create(tr.doc, map(selection.from)))
   return tr
 }
 
@@ -220,7 +229,9 @@ export const codeLineEndPlugin = $prose(() => {
       return {}
     },
     appendTransaction: (trs, _oldState, newState) =>
-      normalize(newState, changedRanges(trs, hasLineEnd)),
+      // Only a replace can bring a `\r`. The range of a mark step can span
+      // older text.
+      normalize(newState, changedRanges(trs, hasLineEnd, true)),
   })
 })
 

@@ -28,11 +28,15 @@ function targetOf(step: Step): [number, number] | null {
 /// document. A range stays only when `keep` returns true for it. `keep` gets
 /// the document right after the step, and the range in that document.
 ///
+/// With `replacedOnly`, a step that changes a mark or an attribute gives no
+/// range. Only a replace brings new content.
+///
 /// Each range is mapped through each later step, so few kept ranges keep
 /// this fast for a transaction with many steps.
 export function changedRanges(
   trs: readonly Transaction[],
-  keep: (doc: Node, from: number, to: number) => boolean
+  keep: (doc: Node, from: number, to: number) => boolean,
+  replacedOnly = false
 ): [number, number][] {
   let ranges: [number, number][] = []
   trs.forEach((tr) => {
@@ -45,7 +49,7 @@ export function changedRanges(
         if (keep(doc, from, to)) ranges.push([from, to])
       }
       map.forEach((_oldFrom, _oldTo, from, to) => add(from, to))
-      const target = targetOf(step)
+      const target = replacedOnly ? null : targetOf(step)
       if (target) add(...target)
     })
   })

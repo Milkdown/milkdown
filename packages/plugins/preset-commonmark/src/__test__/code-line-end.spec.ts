@@ -7,7 +7,7 @@ import {
   parserCtx,
 } from '@milkdown/core'
 import { history, undo } from '@milkdown/prose/history'
-import { TextSelection } from '@milkdown/prose/state'
+import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { $prose, callCommand, getMarkdown } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
@@ -225,6 +225,15 @@ describe('the line ends of a code block', () => {
     expect(steps).toBe(1)
   })
 
+  it('count a character outside the BMP as two positions', async () => {
+    const text = await withEditor('```\n```\n', (editor) => {
+      const view = viewOf(editor)
+      view.dispatch(view.state.tr.insertText('a\r\n\u{1F600}b\r\nc', 1))
+      return view.state.doc.textContent
+    })
+    expect(text).toBe('a\n\u{1F600}b\nc')
+  })
+
   it('stay in a paragraph', async () => {
     const doc = await withEditor('x\n', (editor) => {
       const view = viewOf(editor)
@@ -342,5 +351,53 @@ describe('the line ends of a code block with marks', () => {
       withInline
     )
     expect(doc).toBe(expected)
+  })
+
+  it('keep the selection of an inline node in the span', async () => {
+    const selection = await withEditor(
+      '```\n```\n',
+      (editor) => {
+        const view = viewOf(editor)
+        const { schema } = view.state
+        const tr = view.state.tr.insert(1, [
+          schema.text('a\r'),
+          schema.nodes.image!.create({ src: 'x.png' }),
+          schema.text('b\r'),
+        ])
+        view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, 3)))
+        return view.state.selection
+      },
+      commonmark,
+      withInline
+    )
+    expect(selection).toBeInstanceOf(NodeSelection)
+    expect((selection as NodeSelection).node.type.name).toBe('image')
+    expect(selection.from).toBe(3)
+  })
+
+  it('keep an earlier change for undo when a mark spans it', async () => {
+    const doc = await withEditor(
+      '```\nabcd\n```\n',
+      (editor) => {
+        const view = viewOf(editor)
+        // `Z` between `b` and `c`, with history.
+        view.dispatch(view.state.tr.insertText('Z', 3))
+        // A CRLF on each side of `Z`, and a mark over all, without history.
+        const tr = view.state.tr.insertText('\r\n', 2)
+        tr.insertText('\r\n', tr.mapping.map(4))
+        tr.addMark(
+          1,
+          tr.doc.child(0).nodeSize - 1,
+          view.state.schema.marks.strong!.create()
+        )
+        view.dispatch(tr.setMeta('addToHistory', false))
+        undo(view.state, view.dispatch)
+        return view.state.doc.textContent
+      },
+      commonmark,
+      withMarks,
+      historyPlugin
+    )
+    expect(doc).toBe('a\nb\ncd')
   })
 })
