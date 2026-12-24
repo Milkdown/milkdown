@@ -152,6 +152,34 @@ describe('the line ends of a code block', () => {
     expect(selection).toEqual({ anchor: 3, head: 9 })
   })
 
+  // An earlier change with history in the same text must stay mapped, so
+  // that undo still finds it.
+  it.each([
+    ['few', 'X\r\nY'],
+    ['many', Array.from({ length: 100 }, () => 'X').join('\r\n')],
+  ])(
+    'keep an earlier change in the text for undo, with %s line ends',
+    async (_, text) => {
+      const doc = await withEditor(
+        '```\nabcd\n```\n',
+        (editor) => {
+          const view = viewOf(editor)
+          // `Z` between `b` and `c`, with history.
+          view.dispatch(view.state.tr.insertText('Z', 3))
+          // The line ends between `c` and `d`, without history.
+          view.dispatch(
+            view.state.tr.insertText(text, 5).setMeta('addToHistory', false)
+          )
+          undo(view.state, view.dispatch)
+          return view.state.doc.textContent
+        },
+        commonmark,
+        historyPlugin
+      )
+      expect(doc).toBe(`abc${text.replace(/\r\n/g, '\n')}d`)
+    }
+  )
+
   it('stay in a paragraph', async () => {
     const doc = await withEditor('x\n', (editor) => {
       const view = viewOf(editor)

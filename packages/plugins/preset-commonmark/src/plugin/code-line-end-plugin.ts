@@ -8,6 +8,9 @@ import { changedRanges, withMeta } from '../__internal__'
 
 const lineEnd = /\r\n?/g
 
+// See `normalize`.
+const MAX_LINE_END_STEPS = 64
+
 // Call `found` for each text with a `\r` in the code blocks of the range.
 function eachText(
   doc: Node,
@@ -60,25 +63,51 @@ function normalize(
   if (!texts.size) return
 
   const { tr, schema, selection } = state
-  // One step for each text, because each step keeps a copy of the document.
+  const found = [...texts]
+    .sort(([a], [b]) => b - a)
+    .map(([pos, text]) => ({
+      pos,
+      text,
+      matches: [...text.text!.matchAll(lineEnd)],
+    }))
+  // A step for each line end keeps the other text mapped, which history
+  // needs. But each step keeps a copy of the document. Thus, after
+  // `MAX_LINE_END_STEPS` line ends, one step for each text replaces the span
+  // from its first line end to its last.
+  const count = found.reduce((sum, { matches }) => sum + matches.length, 0)
+  const stepEach = count <= MAX_LINE_END_STEPS
+
   // The `\r` of each `\r\n` goes, and a `\r` alone becomes `\n`. Thus only
   // the removed `\r` move the positions after them back.
   const removed: number[] = []
-  // From the end, so that a replace does not move the next positions.
-  ;[...texts]
-    .sort(([a], [b]) => b - a)
-    .forEach(([pos, text]) => {
-      for (const match of text.text!.matchAll(/\r\n/g))
-        removed.push(pos + match.index!)
-      tr.replaceWith(
-        pos,
-        pos + text.nodeSize,
-        schema.text(text.text!.replace(lineEnd, '\n'), text.marks)
-      )
+  // From the end, so that a change does not move the next positions.
+  found.forEach(({ pos, text, matches }) => {
+    matches.forEach((match) => {
+      if (match[0] === '\r\n') removed.push(pos + match.index!)
     })
+    if (stepEach) {
+      matches.reverse().forEach((match) => {
+        const at = pos + match.index!
+        if (match[0] === '\r\n') tr.delete(at, at + 1)
+        else tr.insertText('\n', at, at + 1)
+      })
+      return
+    }
+    const first = matches[0]!.index!
+    const last = matches.at(-1)!
+    const end = last.index! + last[0].length
+    tr.replaceWith(
+      pos + first,
+      pos + end,
+      schema.text(
+        text.text!.slice(first, end).replace(lineEnd, '\n'),
+        text.marks
+      )
+    )
+  })
 
-  // A replace of a whole text moves a cursor in it to its end. Put the
-  // cursor where it was in the text.
+  // A replace of a span moves a cursor in it to its end. Put the cursor
+  // where it was in the text.
   if (selection instanceof TextSelection) {
     removed.sort((a, b) => a - b)
     const map = (pos: number) => pos - countBefore(removed, pos)
