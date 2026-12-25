@@ -36,13 +36,20 @@ export const paragraphSchema = $nodeSchema('paragraph', (ctx) => ({
   toMarkdown: {
     match: (node) => node.type.name === 'paragraph',
     runner: (state, node) => {
-      state.openNode('paragraph')
       const content = trimTrailingBreaks(node.content)
-      if (content.size === 0 && preservesEmptyLine(ctx)) {
+      if (content.size === 0) {
+        // Markdown has no form for an empty paragraph. Without the
+        // placeholder, write no node at all. An empty mdast paragraph
+        // writes nothing but still gets blank lines around it, and at
+        // the start of a list item those blank lines end the item.
+        if (!preservesEmptyLine(ctx)) return
+        state.openNode('paragraph')
         state.addNode('html', undefined, EMPTY_LINE_PLACEHOLDER)
-      } else {
-        state.next(content)
+        state.closeNode()
+        return
       }
+      state.openNode('paragraph')
+      state.next(content)
       state.closeNode()
     },
   },
