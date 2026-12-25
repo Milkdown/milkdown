@@ -138,9 +138,18 @@ function count(value: number, noun: string) {
   return `${value} ${noun}${value === 1 ? '' : 's'}`
 }
 
+/// The status sentence that says how many preview lines follow.
+function followText(lines: number, maxReadChars: number) {
+  if (lines === 0)
+    return `No block preview fits in the limit of ${maxReadChars} characters.`
+  if (lines === 1) return 'The first block follows.'
+  return `The first ${lines} blocks follow.`
+}
+
 /// The outline of a document without headings: the first blocks with a
 /// preview of each one. The lines stay in the read budget. The preview of
-/// the first block is cut to fit, so that the result has one line.
+/// the first block is cut to fit when that is possible. When the line
+/// does not fit with an empty preview, the result has no preview line.
 function listBlocks(
   context: ToolContext,
   blocks: readonly Block[],
@@ -187,7 +196,7 @@ function listBlocks(
     : ''
   status.push(
     next
-      ? `${lines.length === 1 ? 'The first block follows.' : `The first ${lines.length} blocks follow.`}${limit} Call read_document to read the blocks, or call it with {"from": "${next.ref}"} to read the content of the blocks from that ref.`
+      ? `${followText(lines.length, maxReadChars)}${limit} Call read_document to read the blocks, or call it with {"from": "${next.ref}"} to read the content of the blocks from that ref.`
       : 'All blocks follow. Call read_document to read the blocks.'
   )
   return formatResult(status, lines.join('\n'))
