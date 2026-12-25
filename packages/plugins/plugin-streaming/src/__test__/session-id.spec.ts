@@ -7,7 +7,7 @@ import {
 import { diff, diffPluginKey } from '@milkdown/plugin-diff'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { getMarkdown } from '@milkdown/utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 
 import {
   abortStreamingCmd,
@@ -19,14 +19,8 @@ import {
   streamingPluginKey,
 } from '..'
 
-const editors: Editor[] = []
-
-afterEach(async () => {
-  await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
-})
-
-/// Make an editor with commonmark, diff and streaming. A flush runs at
-/// each push, with no timer.
+/// A flush runs at each push, with no timer. The editor is destroyed when
+/// the test that made it ends.
 async function createEditor(value: string) {
   const editor = Editor.make()
     .config((ctx) => {
@@ -40,8 +34,10 @@ async function createEditor(value: string) {
     .use(commonmark)
     .use(diff)
     .use(streaming)
+  onTestFinished(async () => {
+    await editor.destroy()
+  })
   await editor.create()
-  editors.push(editor)
   return editor
 }
 
@@ -53,7 +49,6 @@ const streamingOf = (editor: Editor) =>
 const markdownOf = (editor: Editor) => editor.action(getMarkdown())
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-/// Abort session `a` and start session `b`.
 async function replaceSession(value = 'original\n') {
   const editor = await createEditor(value)
   expect(call(editor, startStreamingCmd.key, { id: 'a' })).toBe(true)
