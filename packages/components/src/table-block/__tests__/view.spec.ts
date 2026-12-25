@@ -1204,6 +1204,41 @@ describe('table block pointer hover', () => {
   const handleOf = (view: EditorView, role: string) =>
     view.dom.querySelector<HTMLElement>(`[data-role="${role}"]`)!
 
+  it.each([
+    ['col', 'name', 'Delete column', 'age2831'],
+    ['row', 'Alice', 'Delete row', 'nameageBob31'],
+  ])(
+    'does not click the %s handle after a delete',
+    async (axis, text, label, expected) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const view = await createEditor()
+      const cell = view.dom.querySelector(axis === 'col' ? 'th' : 'td')!
+      setCellRect(cell, { x: 0, y: 0, width: 100, height: 40 })
+      pointAt(view, findText(view, text))
+      pointerMove(view, 50, 20)
+      await vi.advanceTimersByTimeAsync(30)
+
+      handleOf(view, `${axis}-drag-handle`).click()
+      await vi.advanceTimersByTimeAsync(30)
+      runFrame()
+      const button = view.dom.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`
+      )!
+      const group = button.closest<HTMLElement>('.button-group')!
+      button.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true, cancelable: true })
+      )
+      expect(view.state.doc.textContent).toBe(expected)
+      const shown = group.dataset.show
+      const selection = view.state.selection
+      button.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, detail: 1 })
+      )
+      expect(group.dataset.show).toBe(shown)
+      expect(view.state.selection.eq(selection)).toBe(true)
+    }
+  )
+
   it('keeps column and row handles visible near header row horizontal edges', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     const view = await createEditor()
