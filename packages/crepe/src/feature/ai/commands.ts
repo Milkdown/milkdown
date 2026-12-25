@@ -119,7 +119,8 @@ const aiSessionSlice = createSlice<AISession, 'aiSession'>(
 /// kept after the session ends so the diff-actions Retry button can
 /// re-run the same prompt on the same text range. `diffOwnedByAI` is
 /// turned on right before `endStreamingCmd` activates diff review, and
-/// turned off when the diff panel sees the diff close. A diff review
+/// turned off when the diff panel sees the review start, where it takes
+/// the owner of the review, or the diff close. A diff review
 /// that `startDiffReviewCmd` starts by hand then inherits no Retry
 /// affordance from the previous AI session. `streamOwnedByAI` is turned
 /// on when the session starts its stream, and turned off when that

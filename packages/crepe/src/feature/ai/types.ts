@@ -1,5 +1,6 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
+import type { AgentConfig } from '@milkdown/kit/plugin/agent'
 import type { StreamingConfig } from '@milkdown/kit/plugin/streaming'
 
 import type { AISuggestionsBuilder } from './instruction-tooltip/suggestions'
@@ -81,6 +82,40 @@ export interface AIDiffActionsConfig {
   /// 'Ctrl' on non-Mac platforms if you need to disambiguate.
   /// @default DEFAULT_DIFF_ACTIONS_MOD_SYMBOL
   modSymbol?: string
+}
+
+/// Customize the indicator of the pending changes of an agent session.
+/// The indicator shows while the active agent session of the editor, in
+/// the `'review'` mode, has pending changes, and no diff review and no
+/// streaming is active.
+export interface AIAgentPendingConfig {
+  /// The text that tells the number of pending changes. `count` is at
+  /// least 1. Defaults to the `ai.pendingChange` text of the locale,
+  /// `'1 pending change'`, for one change, and to the
+  /// `ai.pendingChanges` text, `'{count} pending changes'`, for more.
+  label?: (count: number) => string
+
+  /// The accessible name of the indicator, for a screen reader.
+  /// Defaults to the `ai.pendingChangesGroup` text of the locale,
+  /// `'Pending changes of the agent'`.
+  groupLabel?: string
+
+  /// Defaults to the `ai.review` text of the locale, `'Review'`. The
+  /// Review button is hidden while the editor is read-only.
+  reviewLabel?: string
+
+  /// Defaults to the `ai.discard` text of the locale, `'Discard'`.
+  discardLabel?: string
+
+  /// Icon before the text. Default: `AIFeatureConfig.aiIcon`, or the AI
+  /// icon.
+  icon?: string
+
+  /// Icon for the Review button. Default: eye icon.
+  reviewIcon?: string
+
+  /// Icon for the Discard button. Default: 'X' icon.
+  discardIcon?: string
 }
 
 /// Configuration for `CrepeFeature.AI`.
@@ -205,6 +240,17 @@ export interface AIFeatureConfig {
   /// Customize the floating diff actions panel (Retry / Reject all /
   /// Accept all) that appears once streaming hands off to diff review.
   diffActions?: AIDiffActionsConfig
+
+  /// Pass-through config for the agent plugin (`agentConfig` of
+  /// `@milkdown/kit/plugin/agent`). By default `ignoreAttrs` is the
+  /// value of `diff.ignoreAttrs`, so that the agent and the diff review
+  /// see the same changes.
+  agent?: AgentConfig
+
+  /// Customize the indicator of the pending changes of an agent session.
+  /// Set it to `false` to hide the indicator, for example when your app
+  /// shows the pending changes in its own UI.
+  agentPending?: AIAgentPendingConfig | false
 }
 
 /// Options passed to `runAICmd`.

@@ -2,6 +2,7 @@ import {
   diffComponent,
   diffComponentConfig,
 } from '@milkdown/kit/component/diff'
+import { agent, agentConfig } from '@milkdown/kit/plugin/agent'
 import { diff, diffConfig } from '@milkdown/kit/plugin/diff'
 import { streaming, streamingConfig } from '@milkdown/kit/plugin/streaming'
 
@@ -15,6 +16,7 @@ import {
   useCrepeLocale,
 } from '../../core/slice'
 import { CrepeFeature } from '../index'
+import { agentPendingPlugin } from './agent-pending'
 import {
   aiProviderConfig,
   aiSessionCtx,
@@ -37,7 +39,7 @@ const CREPE_CUSTOM_BLOCK_TYPES = [
   'frontmatter',
 ]
 
-/// Default attrs to ignore in Crepe's diff and streaming features: the
+/// Default attrs to ignore in Crepe's diff, streaming and agent features: the
 /// id of a heading, and the marker of a list, which is only how the list
 /// is written in markdown.
 const CREPE_IGNORE_ATTRS: Record<string, string[]> = {
@@ -48,6 +50,7 @@ const CREPE_IGNORE_ATTRS: Record<string, string[]> = {
 
 export type {
   AIAbortReason,
+  AIAgentPendingConfig,
   AIDiffActionsConfig,
   AIFeatureConfig,
   AIPromptContext,
@@ -70,6 +73,8 @@ export { aiIcon as defaultAIIcon } from '../../icons'
 export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
   const diffCfg = config?.diff ?? {}
   const streamingCfg = config?.streaming ?? {}
+  const agentCfg = config?.agent ?? {}
+  const diffIgnoreAttrs = diffCfg.ignoreAttrs ?? CREPE_IGNORE_ATTRS
 
   editor
     .config(crepeFeatureConfig(CrepeFeature.AI))
@@ -77,7 +82,7 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
     .config((ctx) => {
       ctx.update(diffConfig.key, (prev) => ({
         ...prev,
-        ignoreAttrs: diffCfg.ignoreAttrs ?? CREPE_IGNORE_ATTRS,
+        ignoreAttrs: diffIgnoreAttrs,
       }))
       const { ignoreAttrs: _, ...componentConfig } = diffCfg
       const texts = (locale: CrepeLocale) => ({
@@ -117,6 +122,17 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
       }))
     })
     .use(streaming)
+    // -- Agent plugin --
+    // The host creates the session with `createAgentSession`. The agent
+    // ignores the same attrs as the diff review of its changes.
+    .config((ctx) => {
+      ctx.update(agentConfig.key, (prev) => ({
+        ...prev,
+        ...agentCfg,
+        ignoreAttrs: agentCfg.ignoreAttrs ?? diffIgnoreAttrs,
+      }))
+    })
+    .use(agent)
     // -- AI orchestration --
     .config((ctx) => {
       ctx.update(aiProviderConfig.key, (prev) => ({
@@ -146,6 +162,15 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
       diffActionsPanelPlugin({
         config: config?.diffActions,
         enterKeyIcon: config?.enterKeyIcon,
+      })
+    )
+
+  // -- Agent pending indicator --
+  if (config?.agentPending !== false)
+    editor.use(
+      agentPendingPlugin({
+        config: config?.agentPending,
+        aiIcon: config?.aiIcon,
       })
     )
 }

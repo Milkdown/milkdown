@@ -12,6 +12,7 @@ import {
 import { TextSelection } from '@milkdown/kit/prose/state'
 import DOMPurify from 'dompurify'
 
+import { isAgentReview } from '../agent-session'
 import { aiSessionCtx, runAICmd } from '../commands'
 
 const PANEL_CLASS = 'milkdown-ai-diff-actions'
@@ -43,6 +44,18 @@ function createIcon(svg: string): HTMLElement {
   return span
 }
 
+/// Who started the active diff review: the streaming hand-off of
+/// `runAICmd` (`ai`), the `commit` of the active agent session
+/// (`agent`), or other code (`null`), such as a manual
+/// `startDiffReviewCmd` call. The panel and the Mod-Enter key read this
+/// one value. The panel sets it when a review starts, also when a new
+/// review takes the place of an active one, and clears it when the
+/// review ends. The panel only renders for an owner, so it doesn't take
+/// over non-AI diff flows that exist independently of the AI feature.
+export interface DiffOwner {
+  current: 'ai' | 'agent' | null
+}
+
 export class DiffActionsPanelView implements PluginView {
   readonly #panel: HTMLElement
   readonly #host: HTMLElement
@@ -60,24 +73,28 @@ export class DiffActionsPanelView implements PluginView {
   /// The stored `lastFrom` and `lastTo` then point past the original
   /// range, which makes Retry unsafe.
   #diffStartDoc: Node | null = null
-  /// Whether the active diff review came from the streaming hand-off of
-  /// this AI session, and not from a manual `startDiffReviewCmd` call.
-  /// The value is captured at the false to true transition.
-  /// The panel only renders when this is true so it doesn't take over
-  /// non-AI diff flows that exist independently of the AI feature.
-  #ownedByAI = false
+  readonly #owner: DiffOwner
+  /// Counts the starts of a diff review, from the state of the plugin.
+  readonly #getStarts: (view: EditorView) => number
+  #starts = 0
 
   constructor(
     readonly ctx: Ctx,
     view: EditorView,
-    config: ResolvedDiffActionsConfig
+    config: ResolvedDiffActionsConfig,
+    owner: DiffOwner,
+    getStarts: (view: EditorView) => number
   ) {
     this.#config = config
+    this.#owner = owner
+    this.#getStarts = getStarts
+    this.#starts = getStarts(view)
     this.#host = this.#findHost(view)
 
     const panel = document.createElement('div')
     panel.className = PANEL_CLASS
     panel.dataset.show = 'false'
+    panel.dataset.owner = ''
 
     this.#retryBtn = this.#makeButton(
       'retry',
@@ -170,7 +187,7 @@ export class DiffActionsPanelView implements PluginView {
     // individual diff. `clearDiffReviewCmd` only exits diff mode and
     // rolls back no accepted change, so the stored range would point at
     // shifted text.
-    if (!this.#ownedByAI || !this.#canRetry()) return
+    if (this.#owner.current !== 'ai' || !this.#canRetry()) return
 
     const commands = this.ctx.get(commandsCtx)
     commands.call(clearDiffReviewCmd.key)
@@ -203,24 +220,42 @@ export class DiffActionsPanelView implements PluginView {
   }
 
   #acceptAll = (): void => {
+    // A read-only view does not take a change of the review.
+    if (!this.ctx.get(editorViewCtx).editable) return
     this.ctx.get(commandsCtx).call(acceptAllDiffsCmd.key)
   }
 
   update(view: EditorView): void {
     const diffActive = !!diffPluginKey.getState(view.state)?.active
+    const starts = this.#getStarts(view)
+    // A new review can take the place of an active one, with no false
+    // to true transition.
+    const started = starts !== this.#starts
+    this.#starts = starts
+
+    if (diffActive && (started || !this.#diffActive)) {
+      // A review starts. Capture ownership now; from this point on any
+      // doc drift means the user has accepted individual diffs. The
+      // agent session tells in this update that its `commit` started
+      // the review. Retry has no meaning for it, because the host owns
+      // the loop of the agent. The AI flag is for one review only.
+      const session = this.ctx.get(aiSessionCtx.key)
+      this.#owner.current = isAgentReview(this.ctx)
+        ? 'agent'
+        : session.diffOwnedByAI
+          ? 'ai'
+          : null
+      this.#diffStartDoc = view.state.doc
+      if (session.diffOwnedByAI)
+        this.ctx.set(aiSessionCtx.key, { ...session, diffOwnedByAI: false })
+    }
 
     if (diffActive !== this.#diffActive) {
       this.#diffActive = diffActive
-      if (diffActive) {
-        // false → true. Capture ownership now; from this point on any
-        // doc drift means the user has accepted individual diffs.
-        const session = this.ctx.get(aiSessionCtx.key)
-        this.#ownedByAI = session.diffOwnedByAI
-        this.#diffStartDoc = view.state.doc
-      } else {
+      if (!diffActive) {
         // true → false. Clear local state and the session-level flag so
         // a subsequent manual diff doesn't pick up stale ownership.
-        this.#ownedByAI = false
+        this.#owner.current = null
         this.#diffStartDoc = null
         const session = this.ctx.get(aiSessionCtx.key)
         if (session.diffOwnedByAI) {
@@ -235,10 +270,15 @@ export class DiffActionsPanelView implements PluginView {
     // Render only for AI-owned diff reviews. Non-AI diffs (started via
     // `startDiffReviewCmd` directly) are left to whatever UX the host
     // had in place before this feature shipped.
-    const shouldShow = diffActive && this.#ownedByAI
+    const shouldShow = diffActive && this.#owner.current !== null
     if (shouldShow !== this.#visible) {
       this.#visible = shouldShow
       this.#panel.dataset.show = shouldShow ? 'true' : 'false'
+    }
+    const owner = shouldShow ? (this.#owner.current ?? '') : ''
+    if (this.#panel.dataset.owner !== owner) {
+      this.#panel.dataset.owner = owner
+      this.#retryBtn.hidden = owner === 'agent'
     }
 
     if (shouldShow) {
@@ -255,11 +295,12 @@ export class DiffActionsPanelView implements PluginView {
       const canAcceptAll = this.ctx
         .get(commandsCtx)
         .get(acceptAllDiffsCmd.key)()(view.state)
-      this.#acceptBtn.disabled = !canAcceptAll
+      this.#acceptBtn.disabled = !canAcceptAll || !view.editable
     }
   }
 
   destroy(): void {
+    this.#owner.current = null
     this.#panel.remove()
   }
 }
