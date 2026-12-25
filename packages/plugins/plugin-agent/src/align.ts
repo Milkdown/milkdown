@@ -40,8 +40,14 @@ interface Match {
 ///
 /// Thus a block keeps its rev only when its content has the same
 /// signature as the content of the old block with that ref. When a
-/// block splits, the first part keeps the ref. When blocks merge, the
-/// result keeps the ref of the first block.
+/// block splits, the first part usually keeps the ref. When blocks
+/// merge, the result usually keeps the ref of the first block. The
+/// exception is a part that has the same signature as an old block:
+/// that part keeps the ref and the rev of that old block. For example,
+/// when an empty block merges into the block after it, the result has
+/// the content of the second block and keeps the ref of the second
+/// block. When a block splits at its start, the second part has all
+/// of the content and keeps the ref.
 ///
 /// Known limit: a pair can be wrong, for example when one transaction
 /// changes a block and inserts a block before it in the same gap. A

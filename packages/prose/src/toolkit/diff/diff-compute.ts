@@ -78,7 +78,14 @@ function createDiffEncoder(
   function encodeNodeType(node: Node): string {
     const attrs = node.attrs
     if (attrs && Object.keys(attrs).length > 0) {
-      const ignored = ignoreAttrs[node.type.name] ?? []
+      // An own-property check: a node type can have the name of an
+      // inherited property, such as `constructor`.
+      const ignored = Object.prototype.hasOwnProperty.call(
+        ignoreAttrs,
+        node.type.name
+      )
+        ? (ignoreAttrs[node.type.name] ?? [])
+        : []
       const relevantKeys = Object.keys(attrs).filter((key) => {
         if (ignored.includes(key)) return false
         const defaultVal = (node.type.spec.attrs as any)?.[key]?.default

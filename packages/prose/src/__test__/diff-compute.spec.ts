@@ -1103,4 +1103,26 @@ describe('createNodeSignature', () => {
     expect(plain(one)).not.toBe(plain(two))
     expect(ignore(one)).toBe(ignore(two))
   })
+
+  it('reads the ignored attrs of a node type with an inherited name', () => {
+    const odd = new Schema({
+      nodes: {
+        doc: { content: 'block+' },
+        constructor: {
+          group: 'block',
+          content: 'text*',
+          attrs: { kind: { default: '' } },
+        },
+        text: {},
+      },
+    })
+    const node = (kind: string) =>
+      odd.nodes.doc!.create(null, [
+        odd.nodes.constructor!.create({ kind }, odd.text('a')),
+      ])
+    const signature = createNodeSignature()
+
+    expect(signature(node('x'))).toBe(signature(node('x')))
+    expect(signature(node('x'))).not.toBe(signature(node('y')))
+  })
 })

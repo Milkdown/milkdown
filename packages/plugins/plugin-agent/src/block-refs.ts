@@ -21,7 +21,8 @@ const blockRefKey = new PluginKey<BlockRefState>('MILKDOWN_AGENT_BLOCK_REFS')
 /// state. Thus a new editor state with the same plugin, such as one from
 /// `EditorState.create` or `replaceAll(markdown, true)`, gets new refs
 /// and never uses an old ref again. Call this function once for each
-/// editor.
+/// editor. A new call starts at `b1` again: an editor that is destroyed
+/// and created again does not continue the old counter.
 export function createBlockRefPlugin(
   config: AgentConfig = {}
 ): Plugin<BlockRefState> {

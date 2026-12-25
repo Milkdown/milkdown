@@ -11,8 +11,10 @@ export interface AgentConfig {
 
 /// The reference of one top-level block of the document.
 export interface BlockRefEntry {
-  /// The ID of the block, such as `b12`. An editor never gives the same
-  /// ID to two blocks, also after a block is deleted.
+  /// The ID of the block, such as `b12`. Between its create and its
+  /// destroy, an editor never gives the same ID to two blocks, also after
+  /// a block is deleted. An editor that is created again starts at `b1`
+  /// again, so do not keep an ID across a destroy.
   readonly ref: string
   /// The revision of the block. It starts at 0. It increases by 1 each
   /// time the content of the block changes.

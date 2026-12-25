@@ -3,25 +3,24 @@ import type { EditorView } from '@milkdown/prose/view'
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { replaceAll } from '@milkdown/utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 
-import { agent, getBlockRefs, resolveBlockRef } from '..'
+import { agent, agentConfig, getBlockRefs, resolveBlockRef } from '..'
 
-const editors: Editor[] = []
-
-async function createEditor(value: string) {
+async function createEditorWithAction(value: string) {
   const editor = Editor.make()
     .config((ctx) => ctx.set(defaultValueCtx, value))
     .use(commonmark)
     .use(agent)
   await editor.create()
-  editors.push(editor)
-  return editor.ctx.get(editorViewCtx)
+  onTestFinished(async () => {
+    await editor.destroy()
+  })
+  return { view: editor.ctx.get(editorViewCtx), editor }
 }
 
-async function createEditorWithAction(value: string) {
-  const view = await createEditor(value)
-  return { view, editor: editors[editors.length - 1]! }
+async function createEditor(value: string) {
+  return (await createEditorWithAction(value)).view
 }
 
 function refs(view: EditorView) {
@@ -35,11 +34,6 @@ function append(view: EditorView, index: number, text: string) {
   for (let i = 0; i <= index; i++) pos += doc.child(i).nodeSize
   view.dispatch(view.state.tr.insertText(text, pos - 1))
 }
-
-afterEach(async () => {
-  await Promise.all(editors.map((editor) => editor.destroy()))
-  editors.length = 0
-})
 
 describe('agent plugin in an editor', () => {
   it('gives refs to the blocks of the editor', async () => {
@@ -126,5 +120,17 @@ describe('headings with ids', () => {
     expect(ids[0]).toBe('introx')
     expect(ids[1]).not.toBe('introx')
     expect(refs(view)).toEqual(['b3@0', 'b1@0', 'b2@0'])
+  })
+
+  it('gives each editor its own default configuration', async () => {
+    const first = await createEditorWithAction('# Title')
+    const second = await createEditorWithAction('# Title')
+    const firstConfig = first.editor.ctx.get(agentConfig.key)
+    const secondConfig = second.editor.ctx.get(agentConfig.key)
+
+    expect(firstConfig).not.toBe(secondConfig)
+    expect(firstConfig.ignoreAttrs).not.toBe(secondConfig.ignoreAttrs)
+    firstConfig.ignoreAttrs?.heading?.push('level')
+    expect(secondConfig.ignoreAttrs?.heading).toEqual(['id'])
   })
 })
