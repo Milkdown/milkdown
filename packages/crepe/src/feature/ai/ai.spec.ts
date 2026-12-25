@@ -1421,6 +1421,7 @@ describe('AI session when the editor is destroyed', () => {
     await flushStream()
     expect(provider).not.toHaveBeenCalled()
     expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
   })
 
   test('a destroy right after abortAICmd runs no code on the gone editor', async () => {
