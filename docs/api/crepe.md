@@ -1552,14 +1552,17 @@ these reasons:
 - `'user'`: `abortAICmd` aborted the session. <kbd>Esc</kbd> during a
   session calls `abortAICmd`, and host code can call it too.
 - `'readonly'`: the editor became read-only while the session ran.
+- `'stream'`: host code ended the stream of the session, for example with
+  `endStreamingCmd`, while the provider still ran.
 
 The call comes after the abort is complete: the session is cleared, the
 stream of the session is not active, and the document is restored or
 keeps the partial output, as the `keep` option of the abort says. These
 guarantees are for the stream of the AI session only. When host code ends
 that stream, for example with `endStreamingCmd`, while the provider still
-runs, the session ends too. The provider gets the abort signal, `onAbort`
-is not called, and the output of the stream stays. The AI session does
+runs, the session ends too. The provider gets the abort signal, and then
+`onAbort` gets `'stream'`, after the command of the host is complete. The
+output of the stream stays. The AI session does
 not push its output into a stream that host code starts after it, and
 does not abort or end that stream. `onAbort` is not
 called at the normal end of a run, for a provider error (that is
@@ -1599,7 +1602,7 @@ const crepe = new Crepe({
         showToast(error.message)
       },
       onAbort: (reason) => {
-        // 'user' or 'readonly'. Called after the abort is complete.
+        // 'user', 'readonly' or 'stream'. Called after the abort is complete.
       },
     } satisfies AIFeatureConfig,
   },

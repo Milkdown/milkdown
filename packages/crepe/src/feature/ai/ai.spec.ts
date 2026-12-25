@@ -1684,7 +1684,8 @@ describe('AI onAbort', () => {
       expect(stateOf(crepe).session).toBeNull()
 
       crepe.setReadonly(true)
-      expect(onAbort).not.toHaveBeenCalled()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('stream')
       expect(stateOf(crepe).streaming).toBe(true)
 
       // The host stream goes on, and its output stays.
@@ -1729,7 +1730,8 @@ describe('AI onAbort', () => {
       )
       expect(crepe.getMarkdown()).toContain('partial')
       expect(crepe.getMarkdown()).not.toContain('late')
-      expect(onAbort).not.toHaveBeenCalled()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('stream')
     } finally {
       await crepe.destroy()
     }
@@ -2114,6 +2116,41 @@ describe('AI onAbort', () => {
     }
   })
 
+  test('a run that the abort of a takeover starts waits for the diff handoff', async () => {
+    let crepe: Crepe | undefined
+    const runs: boolean[] = []
+    const runAgain = () =>
+      runs.push(
+        crepe!.editor.action(
+          callCommand(runAICmd.key, { instruction: 'again' })
+        )
+      )
+    const provider: AIProvider = async function* (_context, signal) {
+      signal.addEventListener('abort', runAgain)
+      yield 'partial'
+      await new Promise(() => {})
+      yield ''
+    }
+    const onAbort = vi.fn(runAgain)
+    crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      await startSession(crepe)
+      crepe.editor.action(
+        callCommand(endStreamingCmd.key, { diffReview: true })
+      )
+      await flushStream()
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      // The review of the host is open, so no new run starts.
+      expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+      expect(runs).toEqual([false, false])
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('stream')
+      expect(stateOf(crepe).session).toBeNull()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
   test('signals the provider when host code takes over the stream', async () => {
     let signal: AbortSignal | undefined
     let release: () => void = () => {}
@@ -2137,7 +2174,8 @@ describe('AI onAbort', () => {
       release()
       await flushStream()
       expect(signal?.aborted).toBe(true)
-      expect(onAbort).not.toHaveBeenCalled()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('stream')
       expect(stateOf(crepe).session).toBeNull()
     } finally {
       await crepe.destroy()

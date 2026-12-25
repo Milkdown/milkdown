@@ -220,8 +220,8 @@ export function abortAIForReadonly(ctx: Ctx): boolean {
 /// session clears itself before it ends or aborts its own stream, so a
 /// session that still owns the stream here lost it to host code. That
 /// session ends: the provider gets the abort signal, so that it stops
-/// its request, and `onAbort` is not called. The session is cleared
-/// before the signal, so that an abort listener that calls `abortAICmd`
+/// its request, and then `onAbort` gets `'stream'`. The session is
+/// cleared at once, so that an abort listener that calls `abortAICmd`
 /// finds no session.
 export function releaseAIStream(ctx: Ctx): void {
   const current = ctx.get(aiSessionCtx.key)
@@ -234,7 +234,16 @@ export function releaseAIStream(ctx: Ctx): void {
     return
   }
   clearActiveSession(ctx)
-  abortController.abort()
+  // The command of the host that ended the stream can still run, for
+  // example `endStreamingCmd` before its diff handoff. Signal after that
+  // command, so that an abort listener or `onAbort` that calls
+  // `runAICmd` sees the review and does not start a run that the review
+  // then blocks. Do nothing after a destroy, when the slices are gone.
+  queueMicrotask(() => {
+    abortController.abort()
+    if (!ctx.isInjected(aiProviderConfig.key)) return
+    emitAIAbort(ctx, 'stream')
+  })
 }
 
 /// Return true while the session of `abortController` is the active

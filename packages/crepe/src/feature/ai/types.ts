@@ -15,7 +15,9 @@ export type {
 /// - `'user'`: `abortAICmd` aborted it, for example with Esc or from host
 ///   code.
 /// - `'readonly'`: the editor became read-only while the session ran.
-export type AIAbortReason = 'user' | 'readonly'
+/// - `'stream'`: host code ended the stream of the session, for example
+///   with `endStreamingCmd`, while the provider still ran.
+export type AIAbortReason = 'user' | 'readonly' | 'stream'
 
 export interface AIPromptContext {
   document: string
@@ -122,9 +124,10 @@ export interface AIFeatureConfig {
   /// These guarantees are for the stream of the AI session only. When
   /// host code ends that stream, for example with `endStreamingCmd`,
   /// while the provider still runs, the session ends too. The provider
-  /// gets the abort signal, `onAbort` is not called, and the output of
-  /// the stream stays. A stream that host code starts after it is not
-  /// touched by the AI session.
+  /// gets the abort signal, and then `onAbort` gets `'stream'`, after the
+  /// command of the host is complete. The output of the stream stays. A
+  /// stream that host code starts after it is not touched by the AI
+  /// session.
   ///
   /// It is not called at the normal end of a run, for a provider error
   /// (see `onError`), when the editor is destroyed, for a stream that
