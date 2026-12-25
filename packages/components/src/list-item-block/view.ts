@@ -59,16 +59,13 @@ function scheduleRestore(
       let last: Selection | undefined
       for (const entry of frameCaptures.values()) last = entry
       if (!last || last.$anchor.doc !== state.doc) return
-      // A pointer selection after the mount takes priority over the capture.
-      if (
+      const keepPointerSelection =
         last !== state.selection &&
         pointerSelectionKey.getState(state) === state.selection
-      )
-        return
-      // Dispatch even when the selection is equal. syncListOrderPlugin skips
-      // transactions with metadata, such as a drop, and relies on this
-      // generic transaction to normalize a moved list item.
-      view.dispatch(state.tr.setSelection(last))
+      // The list order plugin needs a generic transaction to normalize a drop.
+      const tr = state.tr
+      if (!keepPointerSelection) tr.setSelection(last)
+      view.dispatch(tr)
     })
   }
   // All captures in the map share one document. A capture from a newer
@@ -246,5 +243,10 @@ export const listItemBlockView = $view(
 
 withMeta(listItemBlockView, {
   displayName: 'NodeView<list-item-block>',
+  group: 'ListItemBlock',
+})
+
+withMeta(listItemPointerSelection, {
+  displayName: 'Prose<list-item-pointer-selection>',
   group: 'ListItemBlock',
 })
