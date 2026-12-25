@@ -1,9 +1,9 @@
 import { commandsCtx } from '@milkdown/core'
-import { setBlockType } from '@milkdown/prose/commands'
 import { $command, $nodeAttr, $nodeSchema, $useKeymap } from '@milkdown/utils'
 
 import {
   EMPTY_LINE_PLACEHOLDER,
+  setBlockTypeKeepAttrs,
   trimTrailingBreaks,
   withMeta,
 } from '../__internal__'
@@ -60,7 +60,7 @@ withMeta(paragraphSchema.ctx, {
 /// This command can turn the selected block into paragraph.
 export const turnIntoTextCommand = $command(
   'TurnIntoText',
-  (ctx) => () => setBlockType(paragraphSchema.type(ctx))
+  (ctx) => () => setBlockTypeKeepAttrs(paragraphSchema.type(ctx))
 )
 
 withMeta(turnIntoTextCommand, {

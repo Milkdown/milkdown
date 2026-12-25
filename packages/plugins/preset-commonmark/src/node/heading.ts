@@ -2,8 +2,6 @@ import type { Node } from '@milkdown/prose/model'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import { expectDomTypeError } from '@milkdown/exception'
-import { setBlockType } from '@milkdown/prose/commands'
-import { textblockTypeInputRule } from '@milkdown/prose/inputrules'
 import {
   $command,
   $ctx,
@@ -13,7 +11,12 @@ import {
   $useKeymap,
 } from '@milkdown/utils'
 
-import { serializeText, withMeta } from '../__internal__'
+import {
+  serializeText,
+  setBlockTypeKeepAttrs,
+  textblockTypeKeepAttrsInputRule,
+  withMeta,
+} from '../__internal__'
 import { paragraphSchema } from './paragraph'
 
 const headingIndex = Array(6)
@@ -112,7 +115,7 @@ withMeta(headingSchema.ctx, {
 /// This input rule can turn the selected block into heading.
 /// You can input numbers of `#` and a `space` to create heading.
 export const wrapInHeadingInputRule = $inputRule((ctx) => {
-  return textblockTypeInputRule(
+  return textblockTypeKeepAttrsInputRule(
     /^(?<hashes>#+)\s$/,
     headingSchema.type(ctx),
     (match) => {
@@ -144,9 +147,9 @@ export const wrapInHeadingCommand = $command('WrapInHeading', (ctx) => {
   return (level?: number) => {
     level ??= 1
 
-    if (level < 1) return setBlockType(paragraphSchema.type(ctx))
+    if (level < 1) return setBlockTypeKeepAttrs(paragraphSchema.type(ctx))
 
-    return setBlockType(headingSchema.type(ctx), { level })
+    return setBlockTypeKeepAttrs(headingSchema.type(ctx), { level })
   }
 })
 
@@ -172,7 +175,11 @@ export const downgradeHeadingCommand = $command(
 
     const level = node.attrs.level - 1
     if (!level)
-      return setBlockType(paragraphSchema.type(ctx))(state, dispatch, view)
+      return setBlockTypeKeepAttrs(paragraphSchema.type(ctx))(
+        state,
+        dispatch,
+        view
+      )
 
     dispatch?.(
       state.tr.setNodeMarkup(state.selection.$from.before(), undefined, {
