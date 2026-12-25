@@ -163,7 +163,7 @@ withMeta(wrapInHeadingCommand, {
 /// element.
 export const downgradeHeadingCommand = $command(
   'DowngradeHeading',
-  (ctx) => () => (state, dispatch, view) => {
+  (ctx) => () => (state, dispatch) => {
     const { $from } = state.selection
     const node = $from.node()
     if (
@@ -175,11 +175,7 @@ export const downgradeHeadingCommand = $command(
 
     const level = node.attrs.level - 1
     if (!level)
-      return setBlockTypeKeepAttrs(paragraphSchema.type(ctx))(
-        state,
-        dispatch,
-        view
-      )
+      return setBlockTypeKeepAttrs(paragraphSchema.type(ctx))(state, dispatch)
 
     dispatch?.(
       state.tr.setNodeMarkup(state.selection.$from.before(), undefined, {
