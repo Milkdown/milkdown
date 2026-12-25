@@ -211,8 +211,17 @@ test.describe('block diff', () => {
     expect(offset).toBeLessThan(4)
 
     // A code block keeps its block style.
-    await expect(addedBlock.locator('pre')).toHaveCSS('display', 'block')
-    await expect(addedBlock.locator('pre')).toHaveCSS('white-space', 'pre')
+    const pre = addedBlock.locator('pre')
+    await expect(pre).toHaveCSS('display', 'block')
+    await expect(pre).toHaveCSS('white-space', 'pre')
+
+    // The code in a code block is a block and keeps the font size of `pre`.
+    const preCode = pre.locator('code')
+    await expect(preCode).toHaveCSS('display', 'block')
+    const preFontSize = await pre.evaluate(
+      (element) => getComputedStyle(element).fontSize
+    )
+    await expect(preCode).toHaveCSS('font-size', preFontSize)
   })
 
   test('cross-boundary change splits into inline and block segments', async ({
