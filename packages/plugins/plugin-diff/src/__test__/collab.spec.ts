@@ -218,13 +218,19 @@ describe('diff review with y-prosemirror', () => {
     expectEverywhere([a, b], 'Remote HelloWorld')
   })
 
-  it('ends the review when a remote change resolves the last change', async () => {
-    const { a, b } = await createPeers('Hello', isRemote)
-    call(a.editor, startDiffReviewCmd.key, 'Hello world')
-    typeAt(b.editor, 6, ' world')
+  // The rebase does not merge an edit that the remote peer and the review
+  // both make. It ends the review as a conflict, also when the two edits
+  // are equal.
+  it('ends the review as a conflict when a remote change makes the same edit', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
+    typeAt(b.editor, 13, ' changed')
     sync(a, b)
-    expect(textOf(a.editor)).toBe('Hello world')
     expect(diffStateOf(a.editor)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+    moveSelection(a.editor, 2)
+    sync(a, b)
+    expectEverywhere([a, b], 'HelloWorld changed')
   })
 
   it('ends the review after a reject and keeps the remote change', async () => {
