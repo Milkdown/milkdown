@@ -1,6 +1,8 @@
 import type { Ctx } from '@milkdown/ctx'
+import type { DiffAction } from '@milkdown/plugin-diff'
 import type { EditorView } from '@milkdown/prose/view'
 
+import { diffPluginKey } from '@milkdown/plugin-diff'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -82,6 +84,14 @@ export const streamingPlugin = $prose((ctx) => {
 
       // Block user edits during streaming
       if (tr.docChanged) return false
+
+      // Block the start of a diff review during streaming. The diff
+      // plugin would then block the transaction that ends the stream,
+      // and the editor would stay locked. `endStreamingCmd` starts its
+      // own review after the end transaction, when streaming is no
+      // longer active.
+      const diffAction = tr.getMeta(diffPluginKey) as DiffAction | undefined
+      if (diffAction?.type === 'start') return false
 
       return true
     },
