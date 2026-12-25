@@ -360,6 +360,41 @@ describe('the dispatch of a host tool', () => {
     expect(markdownOf(editor)).toBe('Text\n')
   })
 
+  it('returns false in a read-only editor, and works again after it', async () => {
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    let applied: boolean | undefined
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          name: 'wait_and_write',
+          run: async (_input, { getState, dispatch }) => {
+            await gate
+            const state = getState()
+            const note = state.schema.nodes.paragraph!.create(
+              null,
+              state.schema.text('Late')
+            )
+            applied = dispatch(state.tr.insert(state.doc.content.size, note))
+            return { ok: true, content: String(applied) }
+          },
+        })
+      },
+    })
+    const view = editor.ctx.get(editorViewCtx)
+    // The editor becomes read-only while the tool waits.
+    const pending = session.call('wait_and_write', {})
+    view.setProps({ editable: () => false })
+    open()
+    expect(content(await pending)).toBe('false')
+    expect(markdownOf(editor)).toBe('Text\n')
+
+    view.setProps({ editable: () => true })
+    expect(content(await session.call('wait_and_write', {}))).toBe('true')
+    expect(markdownOf(editor)).toBe('Text\n\nLate\n')
+  })
+
   it('throws after the call has ended', async () => {
     const kept: { dispatch?: () => boolean } = {}
     const { editor, session } = await createSession('Text', {

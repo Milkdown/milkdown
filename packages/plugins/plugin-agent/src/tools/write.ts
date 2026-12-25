@@ -1,7 +1,7 @@
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
 
-import { parserCtx } from '@milkdown/core'
+import { editorViewCtx, parserCtx } from '@milkdown/core'
 import { Fragment, Slice } from '@milkdown/prose/model'
 
 import type { AgentToolResult, BlockRefEntry } from '../types'
@@ -653,8 +653,17 @@ export function checkApproved(
   )
 }
 
-/// The result for a transaction that the editor did not accept.
-export function lockedResult(tool: string): AgentToolResult {
+/// The result for a transaction that the editor did not accept. Call it
+/// right after the dispatch, so that it tells the reason of that time.
+export function lockedResult(
+  context: ToolContext,
+  tool: string
+): AgentToolResult {
+  if (!context.ctx.get(editorViewCtx).editable)
+    return fail(
+      'editor_locked',
+      `The editor is read-only now, so ${tool} did not change the document. Do not try again now. Stop changing the document, and tell the user that the editor is read-only.`
+    )
   return fail(
     'editor_locked',
     `The editor did not accept the change of ${tool}, so the document did not change. The editor is locked now, for example while the user reviews other changes or while text streams into it. Do not try again now. Stop changing the document, and tell the user that the editor is locked.`
@@ -703,7 +712,7 @@ export function commitWrite(
   const before = context.getState().doc
   let failure: { error: unknown } | undefined
   try {
-    if (!context.dispatch(tr)) return lockedResult(tool)
+    if (!context.dispatch(tr)) return lockedResult(context, tool)
   } catch (error) {
     if (context.getState().doc === before) throw error
     failure = { error }

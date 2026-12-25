@@ -1241,6 +1241,52 @@ describe('commit statuses', () => {
   })
 })
 
+describe('a read-only editor in the review mode', () => {
+  it('keeps the writes pending, and starts no review until it is editable', async () => {
+    const { view, call, session, markdown, working, reviewing } =
+      await setup('A')
+    view.setProps({ editable: () => false })
+    expect(
+      content(
+        await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+      )
+    ).toBe('Edited block b1.')
+    expect(markdown()).toBe('A\n')
+    expect(working()).toBe('X\n')
+
+    expect(session.commit()).toEqual({ status: 'locked' })
+    expect(reviewing()).toBe(false)
+    expect(session.pending).toHaveLength(1)
+    expect(markdown()).toBe('A\n')
+
+    view.setProps({ editable: () => true })
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    expect(reviewing()).toBe(true)
+  })
+
+  it('keeps a review that is active when the editor becomes read-only', async () => {
+    const { view, call, session, command, markdown, reviewing } =
+      await setup('A')
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    session.commit()
+    view.setProps({ editable: () => false })
+
+    expect(reviewing()).toBe(true)
+    expect(failure(await call('read_document', {})).code).toBe('editor_locked')
+    expect(session.commit()).toEqual({ status: 'busy' })
+    await events()
+    expect(results).toEqual([])
+
+    view.setProps({ editable: () => true })
+    command(acceptAllDiffsCmd.key)
+    await events()
+    expect(markdown()).toBe('X\n')
+    expect(results).toMatchObject([{ end: 'resolved' }])
+  })
+})
+
 describe('the end of a review', () => {
   it('sees a review that a new editor state ends', async () => {
     const { editor, session, call, reviewing } = await setup('A\n\nB')

@@ -188,7 +188,7 @@ export const agentScripts: AgentScript[] = [
     title: 'Direct mode and undo',
     mode: 'direct',
     description:
-      'Each write of the agent changes the document at once. The session uses proseHistoryAdapter, so each write is one undo step. Click in the editor and press Mod+Z to undo the changes one call at a time.',
+      'Each write of the agent changes the document at once. The session uses proseHistoryAdapter, so each write is one undo step. Click in the editor and press Mod+Z to undo the changes one call at a time. With the readonly arg, each write returns an editor_locked error, and the document does not change.',
     steps: () => [
       { tool: 'get_outline' },
       {

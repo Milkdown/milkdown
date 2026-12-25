@@ -585,17 +585,54 @@ test.describe('a locked editor', () => {
 })
 
 test.describe('a read-only editor', () => {
-  test('hides Review', async ({ page }) => {
+  test('keeps the writes pending, hides Review, and commit starts no review', async ({
+    page,
+  }) => {
     await startSession(page, 'review')
-    await edit(page, 'Alpha', 'One')
     await page.evaluate(() => window.__crepe__.setReadonly(true))
+    await edit(page, 'Alpha', 'One')
 
     await expect(indicator(page)).toHaveAttribute('data-show', 'true')
     await expect(indicatorButton(page, 'review')).toBeHidden()
     await expect(indicatorButton(page, 'discard')).toBeVisible()
+    expect(
+      await page.evaluate(() => window.__agentSession__!.commit().status)
+    ).toBe('locked')
+    expect(
+      await page.evaluate(() => window.__agentSession__!.pending.length)
+    ).toBe(1)
+    await expect(diffActions(page)).toHaveAttribute('data-show', 'false')
+    expect(await getMarkdown(page)).toBe(`${original}\n`)
 
     await page.evaluate(() => window.__crepe__.setReadonly(false))
     await expect(indicatorButton(page, 'review')).toBeVisible()
+    await indicatorButton(page, 'review').click()
+    await expectAgentReview(page)
+  })
+
+  test('a write in the direct mode gives editor_locked, and works after setReadonly(false)', async ({
+    page,
+  }) => {
+    await startSession(page, 'direct')
+    const alpha = await refOf(page, 'Alpha')
+    await page.evaluate(() => window.__crepe__.setReadonly(true))
+    const input = { block: alpha, old_text: 'Alpha', new_text: 'One' }
+
+    const locked = await call(page, 'edit_block', input)
+    expect(locked.ok).toBe(false)
+    expect(locked.text).toBe(
+      'editor_locked error: The editor is read-only now, so edit_block did not change the document. Do not try again now. Stop changing the document, and tell the user that the editor is read-only.'
+    )
+    // The read tools still work.
+    expect((await call(page, 'read_document')).ok).toBe(true)
+    await waitNextFrame(page)
+    expect(await getMarkdown(page)).toBe(`${original}\n`)
+    await expect(page.locator('.editor p').first()).toHaveText('Alpha')
+
+    await page.evaluate(() => window.__crepe__.setReadonly(false))
+    const result = await call(page, 'edit_block', input)
+    expect(result.text).toBe(`Edited block ${alpha}.`)
+    expect(await getMarkdown(page)).toBe('One\n\nBeta\n\nGamma\n')
   })
 
   test('Accept all and Mod-Enter do nothing during an agent review', async ({

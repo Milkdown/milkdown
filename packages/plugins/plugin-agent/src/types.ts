@@ -110,8 +110,9 @@ export interface JSONSchema {
 /// - `parse_failed`: the markdown is not valid for this position.
 /// - `editor_locked`: the editor does not accept changes now, for
 ///   example during a review of changes or while text streams into it.
-///   In the `'review'` mode, each tool returns it while a diff review is
-///   active.
+///   In the `'direct'` mode, each write returns it while the editor is
+///   read-only (`view.editable` is `false`). In the `'review'` mode,
+///   each tool returns it while a diff review is active.
 /// - `denied`: `agentConfig.canUse` did not allow the call.
 /// - `aborted`: the signal of the call was aborted.
 /// - `session_closed`: the session is disposed, or its editor is destroyed.
@@ -200,11 +201,13 @@ export interface AgentToolRunContext {
   /// Dispatch a change of the tool, as the write tools of this package
   /// do. Returns `false` when the editor did not accept the transaction,
   /// for example because the editor is locked during a review. Then the
-  /// document did not change.
+  /// document did not change. Return an `editor_locked` error in this
+  /// case, as the write tools of this package do.
   ///
   /// In the `'direct'` mode, the session dispatches the transaction to
   /// the editor, with the calls of `agentConfig.history` around it. Thus
-  /// the change is one undo step.
+  /// the change is one undo step. When the editor is read-only at the
+  /// time of the call, `dispatch` returns `false` and does not dispatch.
   ///
   /// In the `'review'` mode, the change does not go to the editor. It
   /// becomes a pending change of the agent, as a change of a write tool
@@ -337,9 +340,11 @@ export interface AgentHistory {
 /// How the write tools of a session change the document.
 ///
 /// - `'direct'`: each call of a write tool changes the document of the
-///   editor at once, with one transaction.
+///   editor at once, with one transaction. In a read-only editor, a
+///   write returns `editor_locked` and does not change the document.
 /// - `'review'`: a write tool does not change the document of the
-///   editor. The session keeps the change as a pending change. All tools
+///   editor. The session keeps the change as a pending change, also in
+///   a read-only editor. All tools
 ///   read and change the working document: the document of the editor
 ///   with the pending changes. The user and the peers of a
 ///   collaborative binding do not see the pending changes.
@@ -394,11 +399,13 @@ export interface AgentPendingChange {
 /// - `busy`: a diff review is already active, also one that a plugin view
 ///   started when it saw the transaction of `commit`. The pending
 ///   changes stay.
-/// - `locked`: the editor did not accept the transaction that starts
-///   the review, for example because another plugin locks the editor,
-///   or the diff plugin did not start the review, which happens only
-///   when `diffConfig` changed after the editor started. The pending
-///   changes stay.
+/// - `locked`: the editor is read-only, or it did not accept the
+///   transaction that starts the review, for example while a stream is
+///   active or because another plugin locks the editor, or the diff
+///   plugin did not start the review, which happens only when
+///   `diffConfig` changed after the editor started. The pending changes
+///   stay. Call `commit` again when the editor is editable again, or
+///   when the stream ended.
 export type AgentCommitResult =
   | {
       readonly status: 'review'
@@ -528,6 +535,11 @@ export interface AgentSession {
   /// `review` event, and continues with no pending changes. A read
   /// record of the agent stays valid for each block that has the content
   /// that the agent saw, with the attrs of `agentConfig.ignoreAttrs`.
+  ///
+  /// An accept of the review changes the document. Thus in a read-only
+  /// editor, no review starts: `commit` returns `locked` and keeps the
+  /// pending changes. A review that is active when the editor becomes
+  /// read-only stays active.
   ///
   /// In the `'direct'` mode, it does nothing and returns `empty`.
   commit: () => AgentCommitResult

@@ -53,8 +53,9 @@ export interface ToolContext {
   ) => void
   /// Dispatch a change of the agent, with the calls of the history
   /// adapter around it. Returns `false` when the editor did not accept
-  /// the transaction, for example because a plugin filtered it out. Then
-  /// the document did not change.
+  /// the transaction, for example because a plugin filtered it out, or
+  /// when the editor is read-only in the `'direct'` mode. Then the
+  /// document did not change.
   readonly dispatch: (tr: Transaction) => boolean
   /// What the agent last saw of each block. A write tool compares it with
   /// the current rev to find a stale block.

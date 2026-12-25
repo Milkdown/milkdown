@@ -151,6 +151,11 @@ export function openSession(
     dispatch: (tr) => {
       if (overlay) return overlay.dispatch(tr)
       const view = ctx.get(editorViewCtx)
+      // The agent does not change the document of a read-only editor,
+      // and does not call the history adapter for it. The check
+      // runs at the time of the write, so a change of `editable` while
+      // a call waits has an effect at once.
+      if (!view.editable) return false
       const before = view.state.doc
       const endWrite = () => {
         const end = history?.endWrite?.(view.state)

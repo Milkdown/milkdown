@@ -336,6 +336,10 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       sync()
       if (review || isReviewActive(live())) return { status: 'busy' }
       if (hunks.length === 0) return { status: 'empty' }
+      // An accept of the review changes the document, and the agent
+      // does not change the document of a read-only editor. Thus the
+      // review starts only when the editor is editable again.
+      if (!ctx.get(editorViewCtx).editable) return { status: 'locked' }
 
       // One hunk for each gap between kept blocks, so that each hunk has
       // its own place after the review.

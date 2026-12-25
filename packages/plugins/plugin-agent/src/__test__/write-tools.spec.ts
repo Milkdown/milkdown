@@ -592,6 +592,66 @@ describe('a locked editor', () => {
   })
 })
 
+describe('a read-only editor', () => {
+  const writes = [
+    ['edit_block', { block: 'b1', old_text: 'A', new_text: 'Z' }],
+    ['replace_blocks', { from: 'b1', markdown: 'Z' }],
+    ['insert_blocks', { after: 'b1', markdown: 'Z' }],
+    ['delete_blocks', { from: 'b2' }],
+  ] as const
+
+  it.each(writes)(
+    '%s returns editor_locked and does not change the document',
+    async (tool, input) => {
+      const beginWrite = vi.fn()
+      const endWrite = vi.fn()
+      const { view, call, readAll, markdown, refs } = await setup('A\n\nB', {
+        history: { beginWrite, endWrite },
+      })
+      await readAll()
+      view.setProps({ editable: () => false })
+      expect(failure(await call(tool, input))).toEqual({
+        code: 'editor_locked',
+        message: `The editor is read-only now, so ${tool} did not change the document. Do not try again now. Stop changing the document, and tell the user that the editor is read-only.`,
+      })
+      expect(markdown()).toBe('A\n\nB\n')
+      expect(refs()).toEqual(['b1@0', 'b2@0'])
+      expect(beginWrite).not.toHaveBeenCalled()
+      expect(endWrite).not.toHaveBeenCalled()
+
+      // The next write after the switch back works.
+      view.setProps({ editable: () => true })
+      expect((await call(tool, input)).ok).toBe(true)
+      expect(markdown()).not.toBe('A\n\nB\n')
+      expect(beginWrite).toHaveBeenCalledTimes(1)
+      expect(endWrite).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('keeps the read tools', async () => {
+    const { view, call } = await setup('A\n\nB')
+    view.setProps({ editable: () => false })
+    expect(content(await call('read_document', {}))).toContain('[b1]\nA')
+    expect((await call('get_outline', {})).ok).toBe(true)
+    expect((await call('search_document', { query: 'B' })).ok).toBe(true)
+    expect((await call('get_selection', {})).ok).toBe(true)
+  })
+
+  it('checks editable at the time of the write, after canUse', async () => {
+    let allow: (value: boolean) => void = () => {}
+    const { view, call, markdown } = await setup('A', {
+      canUse: (tool) =>
+        tool.readOnly || new Promise<boolean>((resolve) => (allow = resolve)),
+    })
+    const pending = call('insert_blocks', { after: 'b1', markdown: 'X' })
+    await Promise.resolve()
+    view.setProps({ editable: () => false })
+    allow(true)
+    expect(failure(await pending).code).toBe('editor_locked')
+    expect(markdown()).toBe('A\n')
+  })
+})
+
 describe('canUse on a write tool', () => {
   it('returns denied and does not change the document', async () => {
     const { call, markdown } = await setup('A', {
