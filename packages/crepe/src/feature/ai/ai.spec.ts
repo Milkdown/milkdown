@@ -18,8 +18,8 @@ import {
   startStreamingCmd,
   streamingPluginKey,
 } from '@milkdown/kit/plugin/streaming'
-import { TextSelection } from '@milkdown/kit/prose/state'
-import { $ctx, callCommand } from '@milkdown/kit/utils'
+import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
+import { $ctx, $prose, callCommand } from '@milkdown/kit/utils'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 
@@ -1916,6 +1916,94 @@ describe('AI onAbort', () => {
       expect(view.editable).toBe(false)
       expect(onAbort).not.toHaveBeenCalled()
       expect(stateOf(crepe).session).toBeNull()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('reports an error from the final flush and aborts the stream', async () => {
+    let failFlush = false
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const provider: AIProvider = async function* () {
+      yield 'partial'
+      await gate
+      failFlush = true
+    }
+    const onAbort = vi.fn()
+    const onError = vi.fn()
+    const crepe = await makeCrepe(
+      {
+        onAbort,
+        onError,
+        streaming: {
+          insertStrategy: () => {
+            if (failFlush) throw new Error('boom')
+            return { type: 'split-block' }
+          },
+        },
+      },
+      provider
+    )
+    try {
+      await startSession(crepe)
+      release()
+      await flushStream()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError.mock.calls[0]?.[0].code).toBe('aiProviderError')
+      expect(onAbort).not.toHaveBeenCalled()
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: false,
+        markdown: 'hello world\n',
+      })
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('leaves a run that a host callback starts in the start dispatch', async () => {
+    const provider = vi.fn(hangingProvider)
+    const crepe = new Crepe({
+      defaultValue: 'hello world',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider } },
+    })
+    let nested: boolean | undefined
+    crepe.editor.use(
+      $prose(
+        (ctx) =>
+          new Plugin({
+            view: () => ({
+              update(view, prevState) {
+                if (nested !== undefined) return
+                const was = streamingPluginKey.getState(prevState)?.active
+                if (was || !streamingPluginKey.getState(view.state)?.active)
+                  return
+                nested = false
+                const commands = ctx.get(commandsCtx)
+                commands.call(endStreamingCmd.key, { diffReview: false })
+                nested = commands.call(runAICmd.key, { instruction: 'nested' })
+              },
+            }),
+          })
+      )
+    )
+    await crepe.create()
+    try {
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(false)
+      expect(nested).toBe(true)
+      await flushStream()
+      const session = crepe.editor.ctx.get(aiSessionCtx.key)
+      expect(session.abortController).not.toBeNull()
+      expect(session.streamOwnedByAI).toBe(true)
+      expect(session.lastInstruction).toBe('nested')
+      expect(provider).toHaveBeenCalledTimes(1)
+      expect(provider.mock.calls[0]?.[0].instruction).toBe('nested')
     } finally {
       await crepe.destroy()
     }

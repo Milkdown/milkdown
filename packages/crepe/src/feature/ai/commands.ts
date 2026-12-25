@@ -280,10 +280,27 @@ async function runProvider(
     // The editor can become read-only in that dispatch, for example with
     // an `editable` prop that reads the diff state. The read-only hook
     // then finds no session, and reports no abort for a complete run.
+    // The final flush of `endStreamingCmd` can throw before the dispatch,
+    // for example in a custom `insertStrategy`. The stream is then still
+    // the stream of this session, so abort it and report the error here.
+    const { state: endState } = ctx.get(editorViewCtx)
+    const stream = streamingPluginKey.getState(endState)
     clearActiveSession(ctx)
-    const dispatched = commands.call(endStreamingCmd.key, {
-      diffReview: config.diffReviewOnEnd,
-    })
+    let dispatched: boolean
+    try {
+      dispatched = commands.call(endStreamingCmd.key, {
+        diffReview: config.diffReviewOnEnd,
+      })
+    } catch (error) {
+      const { state: current } = ctx.get(editorViewCtx)
+      if (streamingPluginKey.getState(current) === stream) {
+        commands.call(abortStreamingCmd.key, { keep: false })
+      }
+      const cur = ctx.get(aiSessionCtx.key)
+      ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: false })
+      emitAIError(ctx, aiProviderError(error))
+      return
+    }
     const reviewStarted =
       dispatched &&
       !!diffPluginKey.getState(ctx.get(editorViewCtx).state)?.active
@@ -378,8 +395,17 @@ export const runAICmd = $command('RunAI', (ctx) => {
       clearActiveSession(ctx)
       return false
     }
+    // A host callback in the start dispatch can end the stream, and can
+    // start a new run. Leave that run alone, and do not run the provider
+    // with no stream.
+    const started = ctx.get(aiSessionCtx.key)
+    if (started.abortController) return false
+    if (!streamingPluginKey.getState(ctx.get(editorViewCtx).state)?.active) {
+      clearActiveSession(ctx)
+      return false
+    }
     ctx.set(aiSessionCtx.key, {
-      ...ctx.get(aiSessionCtx.key),
+      ...started,
       abortController,
       streamOwnedByAI: true,
     })
