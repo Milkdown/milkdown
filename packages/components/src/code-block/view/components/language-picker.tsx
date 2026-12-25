@@ -99,28 +99,19 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
 
       const all = getAllLanguages() ?? []
 
-      const selected = all.find(
-        (languageInfo) =>
-          languageInfo.name.toLowerCase() === language.value.toLowerCase()
+      const query = filter.value.toLowerCase()
+      const filtered = all.filter(
+        ({ name, alias }) =>
+          name.toLowerCase().includes(query) ||
+          alias.some((item) => item.toLowerCase().includes(query))
       )
 
-      const filtered = all.filter((languageInfo) => {
-        const currentValue = filter.value.toLowerCase()
+      const selected = filtered.findIndex(
+        ({ name }) => name.toLowerCase() === language.value.toLowerCase()
+      )
+      if (selected > 0) filtered.unshift(...filtered.splice(selected, 1))
 
-        return (
-          (languageInfo.name.toLowerCase().includes(currentValue) ||
-            languageInfo.alias.some((alias) =>
-              alias.toLowerCase().includes(currentValue)
-            )) &&
-          languageInfo !== selected
-        )
-      })
-
-      if (filtered.length === 0) return []
-
-      if (!selected) return filtered
-
-      return [selected, ...filtered]
+      return filtered
     })
 
     const clickHandler = (e: MouseEvent) => {
