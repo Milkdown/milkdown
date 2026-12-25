@@ -1,4 +1,4 @@
-import { computePosition } from '@floating-ui/dom'
+import { autoUpdate, computePosition, flip, shift } from '@floating-ui/dom'
 import clsx from 'clsx'
 import {
   computed,
@@ -55,23 +55,28 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
     const pickerRef = ref<HTMLDivElement>()
     const filter = ref('')
 
-    watch([showPicker, triggerRef, pickerRef], () => {
-      filter.value = ''
-      const picker = triggerRef.value
-      const languageList = pickerRef.value
-      if (!picker || !languageList) return
+    watch(
+      [showPicker, triggerRef, pickerRef],
+      ([open, picker, languageList], _, onCleanup) => {
+        filter.value = ''
+        if (!open || !picker || !languageList) return
 
-      computePosition(picker, languageList, {
-        placement: 'bottom-start',
-      })
-        .then(({ x, y }) => {
-          Object.assign(languageList.style, {
-            left: `${x}px`,
-            top: `${y}px`,
+        const stop = autoUpdate(picker, languageList, () => {
+          computePosition(picker, languageList, {
+            placement: 'bottom-start',
+            middleware: [flip(), shift()],
           })
+            .then(({ x, y }) => {
+              Object.assign(languageList.style, {
+                left: `${x}px`,
+                top: `${y}px`,
+              })
+            })
+            .catch(console.error)
         })
-        .catch(console.error)
-    })
+        onCleanup(stop)
+      }
+    )
 
     const onTogglePicker = (e: Event) => {
       e.preventDefault()
