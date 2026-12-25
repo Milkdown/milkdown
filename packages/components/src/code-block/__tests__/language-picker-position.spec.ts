@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import { defaultConfig } from '../config'
 import { LanguagePicker } from '../view/components/language-picker'
 
-test('opens above the button near the bottom and follows it on scroll', async () => {
+test('positions and sizes the language list on open, resize and scroll', async () => {
   const picker = render(LanguagePicker, {
     props: {
       config: defaultConfig,
@@ -30,10 +30,19 @@ test('opens above the button near the bottom and follows it on scroll', async ()
   })
   try {
     await fireEvent.click(button)
+    const list = picker.getByRole('listbox')
+    Object.defineProperty(list, 'offsetHeight', { value: 150 })
     await waitFor(() => expect(menu.style.top).toBe('350px'))
+    // Neither side fits. Reserve 50px for the search row and padding.
+    Object.defineProperty(root, 'clientHeight', { value: 300 })
+    top = 160
+    await fireEvent.resize(window)
+    await waitFor(() => expect(list.style.maxHeight).toBe('110px'))
+
     top = 10
     await fireEvent.scroll(window)
     await waitFor(() => expect(menu.style.top).toBe('40px'))
+    expect(list.style.maxHeight).toBe('210px')
   } finally {
     Reflect.deleteProperty(root, 'clientHeight')
     Reflect.deleteProperty(root, 'clientWidth')

@@ -1,4 +1,10 @@
-import { autoUpdate, computePosition, flip, shift } from '@floating-ui/dom'
+import {
+  autoUpdate,
+  computePosition,
+  flip,
+  shift,
+  size,
+} from '@floating-ui/dom'
 import clsx from 'clsx'
 import {
   computed,
@@ -52,6 +58,7 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
     const showPicker = ref(false)
     const searchRef = ref<HTMLInputElement>()
     const searchId = inputId('milkdown-code-language-search')
+    const listRef = ref<HTMLUListElement>()
     const pickerRef = ref<HTMLDivElement>()
     const filter = ref('')
 
@@ -64,7 +71,20 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
         const stop = autoUpdate(picker, languageList, () => {
           computePosition(picker, languageList, {
             placement: 'bottom-start',
-            middleware: [flip(), shift()],
+            middleware: [
+              flip(),
+              shift(),
+              size({
+                apply({ availableHeight, rects }) {
+                  const list = listRef.value
+                  if (!list) return
+
+                  const nonListHeight =
+                    rects.floating.height - list.offsetHeight
+                  list.style.maxHeight = `${Math.max(0, availableHeight - nonListHeight)}px`
+                },
+              }),
+            ],
           })
             .then(({ x, y }) => {
               Object.assign(languageList.style, {
@@ -195,6 +215,7 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
                   </div>
                 </div>
                 <ul
+                  ref={listRef}
                   class="language-list"
                   role="listbox"
                   onKeydown={(e) => {
