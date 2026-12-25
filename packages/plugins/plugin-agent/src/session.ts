@@ -314,6 +314,9 @@ export function openSession(
     get pending() {
       return isActive() && overlay ? overlay.pending() : []
     },
+    get reviewing() {
+      return isActive() && overlay ? overlay.reviewing() : false
+    },
     commit: () =>
       isActive() && overlay ? overlay.commit() : { status: 'empty' },
     discard: () => {

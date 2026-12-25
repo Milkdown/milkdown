@@ -1,3 +1,4 @@
+import type { DiffAction } from '@milkdown/plugin-diff'
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 
@@ -33,13 +34,20 @@ withMeta(agentWatchCtx, {
   group: 'Agent',
 })
 
-/// What ended the last diff review: a command of the diff plugin
-/// (`resolved`) or another change of the document (`interrupted`). Each
-/// command or change of a review gives a new object, so that a session
-/// can see that a review ended while it started its review.
-type ReviewCause = { readonly end: AgentReviewResult['end'] } | null
+/// The record of the watch plugin. `end` is what ended the last diff
+/// review: a command of the diff plugin (`resolved`), or another change
+/// of the document or a new review (`interrupted`). `starts` counts the
+/// starts of a diff review, so that a session can see that a new
+/// review took the place of its review.
+interface WatchRecord {
+  readonly end: AgentReviewResult['end'] | null
+  readonly starts: number
+  /// The number of commands and changes of a review, so that a session
+  /// can see that a review got one while the session started its review.
+  readonly changes: number
+}
 
-const watchKey = new PluginKey<ReviewCause>('MILKDOWN_AGENT_WATCH')
+const watchKey = new PluginKey<WatchRecord>('MILKDOWN_AGENT_WATCH')
 
 /// The plugin that tells the active session about each update of the
 /// view, also when the view gets a new state with `updateState`, and
@@ -49,20 +57,30 @@ const watchKey = new PluginKey<ReviewCause>('MILKDOWN_AGENT_WATCH')
 ///
 /// During a review, a transaction with the meta of the diff plugin is a
 /// command of the review. A change of the document without this meta,
-/// such as a remote change, is not.
+/// such as a remote change, is not. A `start` action of the diff plugin
+/// during a review starts a new review in its place, which ends the
+/// review before it with `interrupted`.
 export const agentWatchPlugin = $prose((ctx) => {
   const notify = (state: EditorState) => {
     if (!ctx.isInjected(agentWatchCtx.key)) return
     ctx.get(agentWatchCtx.key)?.(state)
   }
-  return new Plugin<ReviewCause>({
+  return new Plugin<WatchRecord>({
     key: watchKey,
     state: {
-      init: () => null,
+      init: () => ({ end: null, starts: 0, changes: 0 }),
       apply: (tr, value, oldState) => {
-        if (!isReviewActive(oldState)) return value
-        if (tr.getMeta(diffPluginKey)) return { end: 'resolved' }
-        return tr.docChanged ? { end: 'interrupted' } : value
+        // The new state can lack the state of the diff plugin here, so
+        // each start counts, also one that finds no change.
+        const action = tr.getMeta(diffPluginKey) as DiffAction | undefined
+        const started = action?.type === 'start'
+        const starts = started ? value.starts + 1 : value.starts
+        if (!isReviewActive(oldState))
+          return starts === value.starts ? value : { ...value, starts }
+        const changes = value.changes + 1
+        if (started) return { end: 'interrupted', starts, changes }
+        if (action) return { end: 'resolved', starts, changes }
+        return tr.docChanged ? { end: 'interrupted', starts, changes } : value
       },
     },
     view: (view) => {
@@ -89,10 +107,17 @@ export function reviewEnd(state: EditorState): AgentReviewResult['end'] {
   return watchKey.getState(state)?.end ?? 'interrupted'
 }
 
-/// The record of the last command or change of a review in `state`. A
-/// new record means that a review got a command or a change.
-export function reviewRecord(state: EditorState): unknown {
-  return watchKey.getState(state)
+/// The number of starts of a diff review in the history of `state`,
+/// or `-1` for a state without a record, for example a new state from
+/// `replaceAll(markdown, true)`.
+export function reviewStarts(state: EditorState): number {
+  return watchKey.getState(state)?.starts ?? -1
+}
+
+/// The number of commands and changes of a review in the history of
+/// `state`, or `-1` for a state without a record.
+export function reviewChanges(state: EditorState): number {
+  return watchKey.getState(state)?.changes ?? -1
 }
 
 /// A diff review that a session started.
@@ -111,6 +136,9 @@ export interface ReviewTrack {
   /// working document that it comes from, or a new ref. A block of the
   /// editor around a hunk has its ref. See `alignTo`.
   readonly entries: readonly BlockRefEntry[]
+  /// The value of `reviewStarts` after the start of the review. Another
+  /// value means that a new review took its place.
+  readonly start: number
 }
 
 /// The signatures of the blocks of `doc`, without the empty text blocks

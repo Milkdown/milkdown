@@ -20,6 +20,7 @@ import {
   diffPluginKey,
   getPendingChanges,
   rejectDiffChunkCmd,
+  startDiffReviewCmd,
 } from '@milkdown/plugin-diff'
 import { trailing } from '@milkdown/plugin-trailing'
 import { commonmark } from '@milkdown/preset-commonmark'
@@ -883,6 +884,100 @@ describe('the session API in the review mode', () => {
   })
 })
 
+describe('reviewing', () => {
+  it('is true from the start of the review of commit to its end', async () => {
+    const seen: boolean[] = []
+    let read: () => boolean = () => false
+    // A plugin view that sees the start of the review reads the session.
+    const probe = $prose(
+      () =>
+        new Plugin({
+          view: () => ({
+            update: (view, prev) => {
+              const active = !!diffPluginKey.getState(view.state)?.active
+              const was = !!diffPluginKey.getState(prev)?.active
+              if (active && !was) seen.push(read())
+            },
+          }),
+        })
+    )
+    const { session, call, command } = await setup('A', {}, [probe])
+    read = () => session.reviewing
+    expect(session.reviewing).toBe(false)
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    expect(session.reviewing).toBe(false)
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    expect(seen).toEqual([true])
+    expect(session.reviewing).toBe(true)
+    command(acceptAllDiffsCmd.key)
+    expect(session.reviewing).toBe(false)
+  })
+
+  it('is false for a review that other code started', async () => {
+    const { session, call, command, reviewing } = await setup('A\n\nB')
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    command(startDiffReviewCmd.key, 'C')
+    expect(reviewing()).toBe(true)
+    expect(session.reviewing).toBe(false)
+    expect(session.commit()).toEqual({ status: 'busy' })
+    expect(session.reviewing).toBe(false)
+  })
+
+  it('ends when a new review takes the place of the review', async () => {
+    const { session, call, command, reviewing, markdown } =
+      await setup('A\n\nB')
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    session.commit()
+    expect(session.reviewing).toBe(true)
+
+    command(startDiffReviewCmd.key, 'Other')
+    expect(reviewing()).toBe(true)
+    expect(session.reviewing).toBe(false)
+    await events()
+    expect(results).toHaveLength(1)
+    expect(results[0]!.end).toBe('interrupted')
+    expect(results[0]!.changes[0]!.status).toBe('rejected')
+    expect(session.pending).toEqual([])
+
+    // The end of the other review is not a review of the session.
+    command(acceptAllDiffsCmd.key)
+    await events()
+    expect(reviewing()).toBe(false)
+    expect(markdown()).toBe('Other\n')
+    expect(results).toHaveLength(1)
+    // The session can start a new review after it.
+    await call('read_document', {})
+    expect(
+      (await call('insert_blocks', { after: 'start', markdown: 'N' })).ok
+    ).toBe(true)
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    expect(session.reviewing).toBe(true)
+  })
+
+  it('is false when the editor does not take the start', async () => {
+    let blocked = false
+    const lock = $prose(() => new Plugin({ filterTransaction: () => !blocked }))
+    const { call, session } = await setup('A', {}, [lock])
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    blocked = true
+    expect(session.commit()).toEqual({ status: 'locked' })
+    expect(session.reviewing).toBe(false)
+  })
+
+  it('is false after dispose, and in the direct mode', async () => {
+    const { editor, session, call, reviewing } = await setup('A')
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    session.commit()
+    session.dispose()
+    expect(reviewing()).toBe(true)
+    expect(session.reviewing).toBe(false)
+    const direct = editor.action(createAgentSession({ mode: 'direct' }))
+    expect(direct.reviewing).toBe(false)
+  })
+})
+
 describe('the direct mode', () => {
   it('has no pending changes and nothing to commit', async () => {
     const { editor } = await createEditor('A', {}, diff)
@@ -1582,6 +1677,7 @@ describe('a plugin view that acts on the start of the review', () => {
     expect(session.commit()).toMatchObject({ status: 'review' })
     expect(diffPluginKey.getState(view.state)?.newDoc).toBe(other)
     expect(reviewing()).toBe(true)
+    expect(session.reviewing).toBe(false)
     expect(session.pending).toEqual([])
     await events()
     expect(results).toEqual([
@@ -1627,6 +1723,7 @@ describe('a plugin view that acts on the start of the review', () => {
     expect(session.commit()).toMatchObject({ status: 'review' })
     expect(reviewing()).toBe(false)
     expect(markdown()).toBe('A\n\nX\n')
+    expect(session.reviewing).toBe(false)
     expect(session.pending).toEqual([])
     await events()
     expect(results).toEqual([
@@ -1676,6 +1773,7 @@ describe('an error after the start of a review', () => {
     })
     expect(error).toHaveBeenCalledTimes(1)
     expect(reviewing()).toBe(true)
+    expect(session.reviewing).toBe(true)
     expect(session.pending).toEqual([])
     command(clearDiffReviewCmd.key)
     await events()

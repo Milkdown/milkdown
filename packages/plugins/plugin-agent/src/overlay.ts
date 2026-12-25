@@ -39,8 +39,9 @@ import {
   droppedText,
   isReviewActive,
   reviewEnd,
-  reviewRecord,
+  reviewChanges,
   reviewResult,
+  reviewStarts,
 } from './review'
 import { getBlocks } from './tools/context'
 
@@ -73,6 +74,9 @@ export interface Overlay {
   readonly takeNotice: () => string | undefined
   /// The pending changes. It has no side effect.
   readonly pending: () => readonly AgentPendingChange[]
+  /// `true` while the review that `commit` started is active, also
+  /// during the dispatch that starts it. It has no side effect.
+  readonly reviewing: () => boolean
   readonly commit: () => AgentCommitResult
   readonly discard: () => void
   /// Called after each update of the editor view.
@@ -123,8 +127,9 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
   let dropped: DroppedHunk[] = []
   let discarded = false
   let review: ReviewTrack | null = null
-  // `true` while `commit` runs the command that starts the review.
-  let starting = false
+  // While `commit` runs the command that starts the review, the value of
+  // `reviewStarts` for that start. Else `null`.
+  let starting: number | null = null
   let emitted = '[]'
   let closed = false
   // The events that wait for the next microtask.
@@ -227,13 +232,20 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     schedule()
   }
 
-  // End the review that `commit` started, with the result for the
-  // document of the editor now.
-  const endReview = (end: AgentReviewResult['end']) => {
-    const track = review!
-    review = null
+  // `true` while the review that `commit` started is in the editor: the
+  // diff plugin did not end it, and no new review took its place.
+  const ownReview = (state: EditorState) =>
+    !!review && isReviewActive(state) && reviewStarts(state) === review.start
+
+  // End the review that `commit` started, when the diff plugin ended it
+  // or a new review took its place.
+  const finishReview = () => {
     const state = live()
+    if (!review || ownReview(state)) return
+    const track = review
+    review = null
     const blocks = getBlocks(state)
+    const end = isReviewActive(state) ? 'interrupted' : reviewEnd(state)
     const result = reviewResult(
       track,
       state.doc,
@@ -247,12 +259,6 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     rebuild([])
     reviewQueue.push(result)
     schedule()
-  }
-
-  // End the review that `commit` started, when the diff plugin ended it.
-  const finishReview = () => {
-    if (!review || isReviewActive(live())) return
-    endReview(reviewEnd(live()))
   }
 
   // Make the hunks and the working document current for the document of
@@ -306,6 +312,14 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       return text
     },
     pending,
+    reviewing: () => {
+      if (closed) return false
+      const state = live()
+      // During the start, the review that the start of `commit` counts.
+      if (starting !== null)
+        return isReviewActive(state) && reviewStarts(state) === starting
+      return ownReview(state)
+    },
     commit: () => {
       sync()
       if (review || isReviewActive(live())) return { status: 'busy' }
@@ -332,7 +346,7 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
         hunk,
         reason: { kind: 'hidden' as const },
       }))
-      const track: ReviewTrack = {
+      const track: Omit<ReviewTrack, 'start'> = {
         hunks: shownList,
         bounds: proposed.bounds,
         before: base.doc,
@@ -348,31 +362,35 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       const before = live()
       if (shownList.length > 0) {
         let failure: { error: unknown } | undefined
-        // A plugin view can change the editor inside this call. The
-        // session looks at the result after the call.
-        starting = true
+        // A plugin view sees the start of the review inside this call,
+        // before `review` is set. It can also end the review, or start
+        // another review in its place. The session looks at the editor
+        // after the call. The start of `commit` is the next start.
+        const start = reviewStarts(before) + 1
+        starting = start
         try {
           ctx.get(commandsCtx).call(startDiffReviewFromDocCmd.key, target)
         } catch (error) {
           failure = { error }
         } finally {
-          starting = false
+          starting = null
         }
         const after = live()
-        const own =
-          isReviewActive(after) &&
-          diffPluginKey.getState(after)?.newDoc === target
-        // A command or a change of a review during the call: the review
-        // of the session started, and a plugin view ended it, or started
-        // another review in its place.
-        const ended = !own && reviewRecord(after) !== reviewRecord(before)
-        if (!own && !ended && failure) throw failure.error
-        if (own || ended) {
-          review = track
+        // The editor applied the start of the session, and its review
+        // is active, or got a command or a change during the call: a
+        // plugin view ended it or started another review in its place.
+        const started =
+          reviewStarts(after) >= start &&
+          ((isReviewActive(after) && reviewStarts(after) === start) ||
+            reviewChanges(after) > reviewChanges(before))
+        if (!started && failure) throw failure.error
+        if (started) {
+          review = { ...track, start }
           rebuild([])
           dropped.push(...hidden)
-          if (ended)
-            endReview(isReviewActive(after) ? 'interrupted' : reviewEnd(after))
+          // A review that a plugin view ended or replaced during the
+          // start ends here, with its result.
+          finishReview()
           emitChange()
           // A plugin view can throw after the review started. The review
           // is in the editor, so the session keeps it, as `dispatch` of
@@ -409,7 +427,7 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     },
     watch: (state) => {
       // `commit` looks at the editor after the start of the review.
-      if (closed || starting) return
+      if (closed || starting !== null) return
       if (review) finishReview()
       else if (hunks.length > 0 && state.doc !== base.doc) sync()
     },

@@ -338,6 +338,7 @@ The session keeps each pending change for a range of top-level blocks: the refs 
 | Member                        | What it does                                                                                                                                                                   |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `session.pending`             | The pending changes, in document order. Each item has `after`, `replaces` and `blocks`: refs that the agent knows.                                                             |
+| `session.reviewing`           | `true` while the diff review that `commit` started is active, also during the transaction that starts it. Use it to tell this review from a review that other code started.    |
 | `session.commit()`            | Starts a diff review of the pending changes (`startDiffReviewFromDocCmd`). Synchronous. Returns a status: `review`, `empty`, `busy` or `locked`. See below.                    |
 | `session.discard()`           | Drops all pending changes. The next tool result that the model reads tells the agent. See [Conflicts](#conflicts).                                                             |
 | `session.on(event, listener)` | Adds a listener and returns a function that removes it. `'change'` gives the new value of `pending`. `'review'` gives an `AgentReviewResult` when the review of `commit` ends. |
@@ -383,7 +384,7 @@ const offReview = session.on('review', (result) => {
 
 When the diff plugin ends the review, the session emits `review` with an `AgentReviewResult`, and it goes on with no pending changes:
 
-- `end` is `resolved` when a command of the diff plugin ended the review: accept all, the last accept or reject of a chunk, or `clearDiffReviewCmd`. It is `interrupted` when something else ended it: a remote change that conflicts with the review, a remote change after a reject (see [Collaborative Editing](#collaborative-editing)), or a new editor state, such as one from `replaceAll(markdown, true)`.
+- `end` is `resolved` when a command of the diff plugin ended the review: accept all, the last accept or reject of a chunk, or `clearDiffReviewCmd`. It is `interrupted` when something else ended it: a remote change that conflicts with the review, a remote change after a reject (see [Collaborative Editing](#collaborative-editing)), a new diff review that other code starts in its place, such as with `startDiffReviewCmd`, or a new editor state, such as one from `replaceAll(markdown, true)`.
 - `changes` has one item for each pending change, with `status` and `refs`. The session compares the blocks between the two blocks of the editor around the change, which the review does not change. `refs` are the refs of these blocks now. A block that the agent inserted has a new ref after the review.
 
 | Status     | Meaning                                                                                                                                |

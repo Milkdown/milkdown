@@ -442,8 +442,9 @@ export interface AgentReviewResult {
   ///   of a chunk, or `clearDiffReviewCmd`.
   /// - `interrupted`: something else ended the review, for example a
   ///   remote change that conflicts with the review, a remote change
-  ///   after a reject (see `onReviewInvalidated` in `diffConfig`), or a
-  ///   new editor state such as one from `replaceAll(markdown, true)`.
+  ///   after a reject (see `onReviewInvalidated` in `diffConfig`), a new
+  ///   diff review that other code starts in its place, or a new editor
+  ///   state such as one from `replaceAll(markdown, true)`.
   readonly end: 'resolved' | 'interrupted'
   /// One item for each change of the review, in document order.
   readonly changes: readonly AgentReviewedChange[]
@@ -488,6 +489,14 @@ export interface AgentSession {
   /// `'direct'` mode, and while a review that `commit` started is
   /// active, the list is empty. Reading it has no side effect.
   readonly pending: readonly AgentPendingChange[]
+  /// `true` while the diff review that `commit` started is active. It is
+  /// already `true` while the editor applies the transaction that starts
+  /// the review, so a plugin view that sees the start of a review can
+  /// tell that this session started it. It is `false` for a review that
+  /// other code started, also one that takes the place of the review of
+  /// the session, in the `'direct'` mode, and after `dispose`.
+  /// Reading it has no side effect.
+  readonly reviewing: boolean
   /// Start a diff review of the pending changes with
   /// `startDiffReviewFromDocCmd`. The target is the document that the
   /// editor has after the user accepts each change that the review
