@@ -162,8 +162,11 @@ export const TableBlock = defineComponent<TableBlockProps>({
     /// so the listeners for a click outside, such as the language picker
     /// of a code block, get it.
     const handleClick = (select: () => void) => (e: MouseEvent) => {
+      const handle = e.currentTarget
       const target = e.target
-      if (target instanceof Element && target.closest('.button-group')) return
+      const group =
+        target instanceof Element ? target.closest('.button-group') : null
+      if (group && handle instanceof Element && handle.contains(group)) return
       select()
     }
 
