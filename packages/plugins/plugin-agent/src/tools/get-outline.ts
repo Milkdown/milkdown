@@ -139,32 +139,55 @@ function count(value: number, noun: string) {
 }
 
 /// The outline of a document without headings: the first blocks with a
-/// preview of each one.
+/// preview of each one. The lines stay in the read budget. The preview of
+/// the first block is cut to fit, so that the result has one line.
 function listBlocks(
   context: ToolContext,
   blocks: readonly Block[],
   summary: string,
   sizeOf: (start: number, end: number) => number
 ): string {
-  const shown = blocks.slice(0, previewBlocks)
+  const { maxReadChars } = context
   const full: Block[] = []
   const partial: Block[] = []
-  const lines = shown.map((block) => {
+  const lines: string[] = []
+  let used = 0
+  let stoppedAt: Block | undefined
+  for (const block of blocks.slice(0, previewBlocks)) {
     const markdown = context.serializeBlock(block.node)
-    const preview = cutText(markdown, previewChars)
-    const cut = preview.length < markdown.length
-    if (cut) partial.push(block)
+    const separator = lines.length > 0 ? 1 : 0
+    const room = maxReadChars - used - separator
+    const lineOf = (chars: number) => {
+      const preview = cutText(markdown, chars)
+      const cut = preview.length < markdown.length
+      const line = `${formatMarker(block.ref)} ${block.node.type.name}, ${sizeOf(block.index, block.index + 1)} characters: ${JSON.stringify(preview)}${cut ? '…' : ''}`
+      return { line, cut }
+    }
+    let chars = previewChars
+    let item = lineOf(chars)
+    // Cut the preview of the first line until the line fits.
+    while (lines.length === 0 && item.line.length > room && chars > 0)
+      item = lineOf(--chars)
+    if (item.line.length > room) {
+      stoppedAt = block
+      break
+    }
+    lines.push(item.line)
+    used += separator + item.line.length
+    if (item.cut) partial.push(block)
     else full.push(block)
-    return `${formatMarker(block.ref)} ${block.node.type.name}, ${sizeOf(block.index, block.index + 1)} characters: ${JSON.stringify(preview)}${cut ? '…' : ''}`
-  })
+  }
   context.markRead(full, { full: true })
   context.markRead(partial, { full: false })
 
   const status = [`${summary} It has no headings.`]
-  const next = blocks[shown.length]
+  const next = blocks[lines.length]
+  const limit = stoppedAt
+    ? ` The list stopped at the limit of ${maxReadChars} characters. The blocks from ${stoppedAt.ref} on are not shown.`
+    : ''
   status.push(
     next
-      ? `The first ${shown.length} blocks follow. Call read_document to read the blocks, or call it with {"from": "${next.ref}"} to read the content of the blocks from that ref.`
+      ? `${lines.length === 1 ? 'The first block follows.' : `The first ${lines.length} blocks follow.`}${limit} Call read_document to read the blocks, or call it with {"from": "${next.ref}"} to read the content of the blocks from that ref.`
       : 'All blocks follow. Call read_document to read the blocks.'
   )
   return formatResult(status, lines.join('\n'))

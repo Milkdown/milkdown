@@ -1,5 +1,5 @@
 import { serializerCtx } from '@milkdown/core'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
   createBlockSerializer,
@@ -9,9 +9,7 @@ import {
   formatResult,
   parseRef,
 } from '../format'
-import { createEditor, destroyEditors } from './helpers'
-
-afterEach(destroyEditors)
+import { createEditor } from './helpers'
 
 describe('the marker format', () => {
   it('formats a marker and a block', () => {

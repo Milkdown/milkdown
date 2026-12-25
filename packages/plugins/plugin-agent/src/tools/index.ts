@@ -7,9 +7,9 @@ import { searchDocument } from './search-document'
 
 /// The tools that read the document, in the order that a session lists
 /// them.
-export const readTools: readonly ToolFactory[] = [
+export const readTools: readonly ToolFactory[] = Object.freeze([
   getOutline,
   readDocument,
   searchDocument,
   getSelection,
-]
+])

@@ -1,15 +1,14 @@
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
-import { expect } from 'vitest'
+import { expect, onTestFinished } from 'vitest'
 
 import type { AgentSession, AgentToolResult, AgentConfig } from '..'
 
 import { agent, agentConfig, createAgentSession } from '..'
 
-const editors: Editor[] = []
-
-/// Create an editor with commonmark, gfm and the agent plugin.
+/// Create an editor with commonmark, gfm and the agent plugin. The
+/// editor is destroyed when the test finishes.
 export async function createEditor(
   value: string,
   config: Partial<AgentConfig> = {}
@@ -23,7 +22,9 @@ export async function createEditor(
     .use(gfm)
     .use(agent)
   await editor.create()
-  editors.push(editor)
+  onTestFinished(async () => {
+    await editor.destroy()
+  })
   return { editor, view: editor.ctx.get(editorViewCtx) }
 }
 
@@ -34,11 +35,6 @@ export async function createSession(
 ): Promise<{ editor: Editor; session: AgentSession }> {
   const { editor } = await createEditor(value, config)
   return { editor, session: editor.action(createAgentSession()) }
-}
-
-export async function destroyEditors() {
-  await Promise.all(editors.map((editor) => editor.destroy()))
-  editors.length = 0
 }
 
 /// The content of a result that must be a success.

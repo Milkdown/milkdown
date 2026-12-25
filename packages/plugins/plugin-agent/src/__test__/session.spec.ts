@@ -3,7 +3,7 @@ import type { EditorView } from '@milkdown/prose/view'
 import { editorViewCtx } from '@milkdown/core'
 import { ErrorCode, MilkdownError } from '@milkdown/exception'
 import { AllSelection, TextSelection } from '@milkdown/prose/state'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { AgentConfig } from '..'
 
@@ -15,15 +15,7 @@ import {
 } from '..'
 import { openSession } from '../session'
 import { readTools } from '../tools'
-import {
-  content,
-  createEditor,
-  createSession,
-  destroyEditors,
-  failure,
-} from './helpers'
-
-afterEach(destroyEditors)
+import { content, createEditor, createSession, failure } from './helpers'
 
 describe('createAgentSession', () => {
   it('lists the read tools', async () => {
@@ -273,6 +265,30 @@ describe('input checks', () => {
     )
   })
 
+  it('checks the required properties of an absent input', async () => {
+    const { session } = await createSession('Text')
+    for (const input of [null, undefined])
+      expect(
+        failure(await session.call('search_document', input)).message
+      ).toBe(
+        'Invalid input for search_document: The input must have the property "query".'
+      )
+  })
+
+  it('counts an undefined property as a missing property', async () => {
+    const { session } = await createSession('Text')
+    expect(
+      failure(
+        await session.call('search_document', { query: undefined, regex: true })
+      ).message
+    ).toBe(
+      'Invalid input for search_document: The input must have the property "query".'
+    )
+    expect((await session.call('read_document', { from: undefined })).ok).toBe(
+      true
+    )
+  })
+
   it('rejects a value of the wrong type or out of range', async () => {
     const { session } = await createSession('Text')
     expect(
@@ -378,6 +394,16 @@ describe('the reads of the agent', () => {
     const { session, reads } = await setup(`A\n\n${'z'.repeat(100)}`)
     await session.call('get_outline', {})
     expect(reads()).toEqual({ b1: '0 full', b2: '0 part' })
+  })
+
+  it('records only the previews of get_outline in the read budget', async () => {
+    const long = 'z'.repeat(100)
+    const { session, reads } = await setup(
+      Array.from({ length: 12 }, () => long).join('\n\n'),
+      { maxReadChars: 250 }
+    )
+    await session.call('get_outline', {})
+    expect(reads()).toEqual({ b1: '0 part', b2: '0 part' })
   })
 
   it('records the blocks of search_document: full when the context has all of the block', async () => {

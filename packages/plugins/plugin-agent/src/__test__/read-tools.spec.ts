@@ -10,11 +10,10 @@ import { CellSelection } from '@milkdown/prose/tables'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveBlockRef } from '..'
-import { content, createSession, destroyEditors, failure } from './helpers'
+import { content, createSession, failure } from './helpers'
 
 afterEach(() => {
   vi.restoreAllMocks()
-  return destroyEditors()
 })
 
 const guide = [
@@ -386,6 +385,36 @@ describe('get_outline', () => {
       `[b1] paragraph, 105 characters: "${'z'.repeat(80)}"…`
     )
   })
+
+  it('keeps the list of blocks in the read budget', async () => {
+    const long = 'z'.repeat(100)
+    const { session } = await createSession(
+      Array.from({ length: 12 }, () => long).join('\n\n'),
+      { maxReadChars: 250 }
+    )
+    const result = content(await session.call('get_outline', {}))
+    const [status, body] = result.split('\n\n')
+    expect(status!.split('\n')[1]).toBe(
+      'The first 2 blocks follow. The list stopped at the limit of 250 characters. The blocks from b3 on are not shown. Call read_document to read the blocks, or call it with {"from": "b3"} to read the content of the blocks from that ref.'
+    )
+    expect(body!.length).toBeLessThanOrEqual(250)
+    expect(body!.split('\n')).toHaveLength(2)
+  })
+
+  it('gives one block at the minimum read budget', async () => {
+    const long = 'z'.repeat(100)
+    const { session } = await createSession(
+      Array.from({ length: 12 }, () => long).join('\n\n'),
+      { maxReadChars: 100 }
+    )
+    const result = content(await session.call('get_outline', {}))
+    const body = result.slice(result.indexOf('\n\n') + 2)
+    expect(body.length).toBeLessThanOrEqual(100)
+    expect(body).toMatch(/^\[b1\] paragraph, 105 characters: "z+"…$/)
+    expect(result).toContain(
+      'The first block follows. The list stopped at the limit of 100 characters. The blocks from b2 on are not shown.'
+    )
+  })
 })
 
 describe('search_document', () => {
@@ -513,6 +542,20 @@ describe('search_document', () => {
     ).toBe('invalid_input')
   })
 
+  it('counts the length of the query in code points', async () => {
+    const { session } = await createSession('Text')
+    expect(
+      (await session.call('search_document', { query: '😀'.repeat(1000) })).ok
+    ).toBe(true)
+    expect(
+      failure(
+        await session.call('search_document', { query: '😀'.repeat(1001) })
+      ).message
+    ).toBe(
+      'Invalid input for search_document: "query" must have at most 1000 characters. It has 1001.'
+    )
+  })
+
   it('stops when the time is over before a block', async () => {
     const { session } = await createSession('alpha\n\nalpha\n\nalpha')
     // The start, the check before b1, the check after the match in b1,
@@ -636,6 +679,66 @@ describe('get_selection', () => {
     select(view, at(view, 'b1', 0), at(view, 'b3', 0))
     expect(content(await session.call('get_selection', {}))).toBe(
       'The selection starts in block b1 and ends in block b2.\nThe selected content follows as Markdown. It is not a full block, so it has no marker.\n\nOne\n\nTwo'
+    )
+  })
+
+  /// Remove the text of block `ref`, so that it is an empty paragraph.
+  function clear(view: EditorView, ref: string) {
+    const block = resolveBlockRef(view.state, ref)!
+    view.dispatch(
+      view.state.tr.delete(block.pos + 1, block.pos + block.node.nodeSize - 1)
+    )
+  }
+
+  const inside = (ref: string, body: string) =>
+    `The selection is inside block ${ref}.\nThe selected content follows as Markdown. It is not a full block, so it has no marker.\n\n${body}`
+
+  it('does not report a block that the selection starts at the end of', async () => {
+    // A heading.
+    let { view, session } = await setup('# One\n\nTwo')
+    select(view, at(view, 'b1', 3), at(view, 'b2', 2))
+    expect(content(await session.call('get_selection', {}))).toBe(
+      inside('b2', 'Tw')
+    )
+
+    // A list item. The text of the item starts two positions after the
+    // start of the list.
+    ;({ view, session } = await setup('- one\n\nTwo'))
+    select(view, at(view, 'b1', 2 + 3), at(view, 'b2', 2))
+    expect(content(await session.call('get_selection', {}))).toBe(
+      inside('b2', 'Tw')
+    )
+
+    // An empty paragraph.
+    ;({ view, session } = await setup('A\n\nTwo'))
+    clear(view, 'b1')
+    select(view, at(view, 'b1', 0), at(view, 'b2', 2))
+    expect(content(await session.call('get_selection', {}))).toBe(
+      inside('b2', 'Tw')
+    )
+  })
+
+  it('does not report a block that the selection ends at the start of, for each kind of block', async () => {
+    // A heading.
+    let { view, session } = await setup('One\n\n# Two')
+    select(view, at(view, 'b1', 1), at(view, 'b2', 0))
+    expect(content(await session.call('get_selection', {}))).toBe(
+      inside('b1', 'ne')
+    )
+
+    // A list item.
+    ;({ view, session } = await setup('One\n\n- two'))
+    select(view, at(view, 'b1', 1), at(view, 'b2', 2))
+    expect(content(await session.call('get_selection', {}))).toBe(
+      inside('b1', 'ne')
+    )
+
+    // An empty paragraph.
+    ;({ view, session } = await setup('One\n\nB'))
+    clear(view, 'b2')
+    select(view, at(view, 'b1', 1), at(view, 'b2', 0))
+    expect(content(await session.call('get_selection', {}))).toBe(
+      inside('b1', 'ne')
     )
   })
 

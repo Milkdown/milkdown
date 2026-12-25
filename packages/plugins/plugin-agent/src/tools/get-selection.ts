@@ -155,13 +155,16 @@ function textSegments(
 
   // Drop the first block when the selection starts at its end, and the
   // last block when the selection ends at its start. Keep one block.
+  // Check the text, not the markdown: the markdown of an empty part of a
+  // heading or a list item is not empty, for example `#` or `-`.
   const isEmpty = (a: number, b: number) =>
     doc.textBetween(a, b, '', '\ufffc') === ''
+  const { $from } = selection
   const firstEnd =
     positionOf(doc, firstIndex) + blocks[firstIndex]!.node.nodeSize
   if (
     segments.length > 1 &&
-    segments[0]!.markdown === '' &&
+    $from.parentOffset === $from.parent.content.size &&
     isEmpty(from, firstEnd)
   )
     segments.shift()

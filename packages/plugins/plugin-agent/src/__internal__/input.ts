@@ -11,8 +11,11 @@ import type { JSONSchema } from '../types'
 /// - A property that is not in the schema is an error. A model that
 ///   writes `maxChars` for `max_chars` gets a message, not a silent
 ///   default.
-/// - A property with the value `null` counts as a missing property.
-///   Some models send `null` for an optional property.
+/// - A property with the value `null` or `undefined` counts as a
+///   missing property. This rule is the same for a required and an
+///   optional property. Some models send `null` for an optional property.
+/// - The length of a string counts Unicode code points, as JSON Schema
+///   does, not UTF-16 code units.
 /// - A value of the wrong type, or out of its range, is an error.
 
 /// The result of a check. `error` is a message for the model.
@@ -29,12 +32,13 @@ function describe(value: unknown): string {
 }
 
 /// Check that `input` is an object with only the properties of `schema`.
-/// Returns the object without the properties that are `null`.
+/// Returns the object without the properties that are `null` or
+/// `undefined`.
 export function checkObject(
-  input: unknown,
+  raw: unknown,
   schema: JSONSchema
 ): InputCheck<Record<string, unknown>> {
-  if (input === undefined || input === null) return { ok: true, value: {} }
+  const input = raw ?? {}
   if (typeof input !== 'object' || Array.isArray(input))
     return {
       ok: false,
@@ -51,7 +55,7 @@ export function checkObject(
         error: `The input has the unknown property "${key}". The known properties are: ${list}.`,
       }
     }
-    if (item !== null) value[key] = item
+    if (item !== null && item !== undefined) value[key] = item
   }
 
   for (const key of schema.required ?? []) {
@@ -65,8 +69,15 @@ export function checkObject(
   return { ok: true, value }
 }
 
+/// The number of Unicode code points in `value`. A surrogate pair is one
+/// code point. A lone surrogate is also one code point.
+function codePoints(value: string): number {
+  const pairs = value.match(/[\ud800-\udbff][\udc00-\udfff]/g)
+  return value.length - (pairs?.length ?? 0)
+}
+
 /// Check an optional string property. `minLength` and `maxLength` come
-/// from the schema of the property.
+/// from the schema of the property and count code points.
 export function checkString(
   input: Record<string, unknown>,
   key: string,
@@ -80,15 +91,16 @@ export function checkString(
       error: `"${key}" must be a string. Got ${describe(value)}.`,
     }
   const { minLength = 0, maxLength = Infinity } = schema
-  if (value.length < minLength)
+  const length = codePoints(value)
+  if (length < minLength)
     return {
       ok: false,
       error: `"${key}" must have at least ${minLength} character${minLength === 1 ? '' : 's'}.`,
     }
-  if (value.length > maxLength)
+  if (length > maxLength)
     return {
       ok: false,
-      error: `"${key}" must have at most ${maxLength} characters. It has ${value.length}.`,
+      error: `"${key}" must have at most ${maxLength} characters. It has ${length}.`,
     }
   return { ok: true, value }
 }
