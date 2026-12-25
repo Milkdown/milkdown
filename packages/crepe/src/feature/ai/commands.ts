@@ -282,6 +282,9 @@ export const runAICmd = $command('RunAI', (ctx) => {
       const buildContext = config.buildContext ?? defaultBuildContext
       promptContext = buildContext(ctx, options.instruction)
     } catch (error) {
+      // When `buildContext` destroys the editor and then throws, the
+      // slices are gone and the session is aborted. No ctx is read then.
+      if (!ctx.isInjected(aiSessionCtx.key)) return false
       const milkdownError = aiBuildContextError(error)
       emitAIError(ctx, milkdownError)
       commands.call(abortStreamingCmd.key, { keep: false })

@@ -18,7 +18,15 @@ import {
 } from '@milkdown/kit/plugin/streaming'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import { $ctx, callCommand } from '@milkdown/kit/utils'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import { nextTick } from 'vue'
 
 import type { AIProviderConfigValue } from './index'
@@ -1252,10 +1260,11 @@ describe('AI session when the editor is destroyed', () => {
       reasons.push(reason)
     }
     process.on('unhandledRejection', onRejection)
-    return {
-      reasons,
-      stop: () => process.off('unhandledRejection', onRejection),
-    }
+    // The listener goes when the test ends, also when the setup fails.
+    onTestFinished(() => {
+      process.off('unhandledRejection', onRejection)
+    })
+    return { reasons }
   }
 
   // A provider that yields one chunk, then waits until the test releases
@@ -1300,28 +1309,24 @@ describe('AI session when the editor is destroyed', () => {
     const { provider, state } = makeProvider()
     const onError = vi.fn()
     const crepe = await makeCrepe(provider, { onError })
-    try {
-      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
-      await flushStream()
-      expect(state.signal?.aborted).toBe(false)
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    expect(state.signal?.aborted).toBe(false)
 
-      await crepe.destroy()
-      expect(state.signal?.aborted).toBe(true)
+    await crepe.destroy()
+    expect(state.signal?.aborted).toBe(true)
 
-      // The provider goes on after the destroy, as a provider that does
-      // not read its signal does.
-      state.release()
-      await flushStream()
-      expect(rejections.reasons).toEqual([])
-      expect(onError).not.toHaveBeenCalled()
+    // The provider goes on after the destroy, as a provider that does
+    // not read its signal does.
+    state.release()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
 
-      // A second destroy does nothing.
-      await crepe.destroy()
-      await flushStream()
-      expect(rejections.reasons).toEqual([])
-    } finally {
-      rejections.stop()
-    }
+    // A second destroy does nothing.
+    await crepe.destroy()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
   })
 
   test('a provider that rejects on abort causes no rejection and no onError', async () => {
@@ -1343,17 +1348,13 @@ describe('AI session when the editor is destroyed', () => {
     })
     const onError = vi.fn()
     const crepe = await makeCrepe(provider, { onError })
-    try {
-      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
-      await flushStream()
-      await crepe.destroy()
-      await flushStream()
-      expect(signal?.aborted).toBe(true)
-      expect(rejections.reasons).toEqual([])
-      expect(onError).not.toHaveBeenCalled()
-    } finally {
-      rejections.stop()
-    }
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    await crepe.destroy()
+    await flushStream()
+    expect(signal?.aborted).toBe(true)
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
   })
 
   test('a session whose controller is aborted directly is cleared', async () => {
@@ -1372,7 +1373,6 @@ describe('AI session when the editor is destroyed', () => {
       expect(session().label).toBe('')
       expect(rejections.reasons).toEqual([])
     } finally {
-      rejections.stop()
       await crepe.destroy()
     }
   })
@@ -1390,18 +1390,37 @@ describe('AI session when the editor is destroyed', () => {
         return { document: '', selection: '', instruction }
       },
     })
-    try {
-      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
-      await destroyed
-      await flushStream()
-      expect(state.signal?.aborted).toBe(true)
-      state.release()
-      await flushStream()
-      expect(rejections.reasons).toEqual([])
-      expect(onError).not.toHaveBeenCalled()
-    } finally {
-      rejections.stop()
-    }
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await destroyed
+    await flushStream()
+    expect(state.signal?.aborted).toBe(true)
+    state.release()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('a destroy that buildContext starts, then a throw, ends the command', async () => {
+    const rejections = watchRejections()
+    const { provider } = makeProvider()
+    const onError = vi.fn()
+    let destroyed: Promise<unknown> | undefined
+    let crepe: Crepe | undefined
+    crepe = await makeCrepe(provider, {
+      onError,
+      buildContext: () => {
+        destroyed = crepe!.destroy()
+        throw new Error('fail after destroy')
+      },
+    })
+    const result = crepe.editor.action(
+      callCommand(runAICmd.key, { instruction: 'go' })
+    )
+    expect(result).toBe(false)
+    await destroyed
+    await flushStream()
+    expect(provider).not.toHaveBeenCalled()
+    expect(rejections.reasons).toEqual([])
   })
 
   test('a destroy right after abortAICmd runs no code on the gone editor', async () => {
@@ -1409,19 +1428,15 @@ describe('AI session when the editor is destroyed', () => {
     const { provider, state } = makeProvider()
     const onError = vi.fn()
     const crepe = await makeCrepe(provider, { onError })
-    try {
-      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
-      await flushStream()
-      crepe.editor.action(callCommand(abortAICmd.key))
-      await crepe.destroy()
-      state.release()
-      await flushStream()
-      expect(state.signal?.aborted).toBe(true)
-      expect(rejections.reasons).toEqual([])
-      expect(onError).not.toHaveBeenCalled()
-    } finally {
-      rejections.stop()
-    }
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    crepe.editor.action(callCommand(abortAICmd.key))
+    await crepe.destroy()
+    state.release()
+    await flushStream()
+    expect(state.signal?.aborted).toBe(true)
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
   })
 
   test('a destroy while the diff review is open runs no code on the gone editor', async () => {
@@ -1431,18 +1446,14 @@ describe('AI session when the editor is destroyed', () => {
     })
     const onError = vi.fn()
     const crepe = await makeCrepe(provider, { onError })
-    try {
-      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
-      await flushStream()
-      const view = crepe.editor.ctx.get(editorViewCtx)
-      expect(diffPluginKey.getState(view.state)?.active).toBe(true)
-      await crepe.destroy()
-      await crepe.destroy()
-      await flushStream()
-      expect(rejections.reasons).toEqual([])
-      expect(onError).not.toHaveBeenCalled()
-    } finally {
-      rejections.stop()
-    }
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+    await crepe.destroy()
+    await crepe.destroy()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
   })
 })
