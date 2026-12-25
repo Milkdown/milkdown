@@ -160,6 +160,50 @@ describe('listItemBlockView selection restore', () => {
     expect(view.state.selection.head).toBe(created)
   })
 
+  it('keeps a pointer selection made after a list item mounts', async () => {
+    const { view, restores } = await createEditor('* one')
+    runFrame()
+    const end = textEnd(view.state.doc)
+
+    const split = view.state.tr.split(end, 2)
+    split.setSelection(TextSelection.near(split.doc.resolve(end + 3)))
+    view.dispatch(split)
+    view.dispatch(
+      view.state.tr
+        .setSelection(TextSelection.create(view.state.doc, end))
+        .setMeta('pointer', true)
+    )
+    restores.length = 0
+
+    runFrame()
+
+    expect(restores).toHaveLength(0)
+    expect(view.state.selection.head).toBe(end)
+  })
+
+  it('renumbers a dropped item without overriding a later pointer selection', async () => {
+    const { view } = await createEditor('1. one')
+    runFrame()
+    const { schema, doc } = view.state
+    const item = schema.nodes.list_item!.create(
+      { label: '9.', listType: 'ordered' },
+      schema.nodes.paragraph!.create(null, schema.text('two'))
+    )
+    const list = doc.firstChild!
+    const pos = 1 + list.content.size
+    const drop = view.state.tr.insert(pos, item).setMeta('uiEvent', 'drop')
+    drop.setSelection(NodeSelection.create(drop.doc, pos))
+    view.dispatch(drop)
+    const clicked = TextSelection.atStart(view.state.doc)
+    view.dispatch(view.state.tr.setSelection(clicked).setMeta('pointer', true))
+
+    expect(view.state.doc.nodeAt(pos)?.attrs.label).toBe('9.')
+    runFrame()
+
+    expect(view.state.doc.nodeAt(pos)?.attrs.label).toBe('2.')
+    expect(view.state.selection.eq(clicked)).toBe(true)
+  })
+
   it('keeps a node selection that it captured at mount', async () => {
     const { view } = await createEditor('* one')
     runFrame()

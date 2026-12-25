@@ -3,12 +3,33 @@ import type { Selection } from '@milkdown/prose/state'
 import type { EditorView, NodeViewConstructor } from '@milkdown/prose/view'
 
 import { listItemSchema } from '@milkdown/preset-commonmark'
-import { $view } from '@milkdown/utils'
+import { Plugin, PluginKey } from '@milkdown/prose/state'
+import { $prose, $view } from '@milkdown/utils'
 import { computed, createApp, ref, watchEffect } from 'vue'
 
 import { withMeta } from '../__internal__/meta'
 import { ListItem } from './component'
 import { listItemBlockConfig } from './config'
+
+const pointerSelectionKey = new PluginKey<Selection | null>(
+  'milkdown-list-item-pointer-selection'
+)
+
+export const listItemPointerSelection = $prose(
+  () =>
+    new Plugin<Selection | null>({
+      key: pointerSelectionKey,
+      state: {
+        init: () => null,
+        apply(tr, previous) {
+          if (tr.selectionSet) {
+            return tr.getMeta('pointer') ? tr.selection : null
+          }
+          return tr.docChanged ? null : previous
+        },
+      },
+    })
+)
 
 // Each list item restores the selection that it saw at mount, one frame later.
 // One dispatch per item runs every plugin once per item, so the cost grows
@@ -17,9 +38,8 @@ import { listItemBlockConfig } from './config'
 // dispatches once, with the latest capture.
 // A capture applies only to the document it was taken from. Text typed within
 // the frame changes the document, and a restore would put the caret before it.
-// So any document change in the frame cancels the restore. A selection change
-// does not cancel it, because the browser moving the caret after the mount is
-// a selection change, and undoing that move is the point of the restore.
+// A document change cancels the restore. An unmarked selection change can
+// come from the browser moving the caret after mount, so keep the capture.
 const pendingRestores = new WeakMap<EditorView, Map<HTMLElement, Selection>>()
 
 function scheduleRestore(
@@ -39,10 +59,13 @@ function scheduleRestore(
       let last: Selection | undefined
       for (const entry of frameCaptures.values()) last = entry
       if (!last || last.$anchor.doc !== state.doc) return
-      // Dispatch even when the selection is equal. syncListOrderPlugin skips
-      // transactions with metadata, such as a drop, and relies on this
-      // generic transaction to normalize a moved list item.
-      view.dispatch(state.tr.setSelection(last))
+      const keepPointerSelection =
+        last !== state.selection &&
+        pointerSelectionKey.getState(state) === state.selection
+      // The list order plugin needs a generic transaction to normalize a drop.
+      const tr = state.tr
+      if (!keepPointerSelection) tr.setSelection(last)
+      view.dispatch(tr)
     })
   }
   // All captures in the map share one document. A capture from a newer
@@ -220,5 +243,10 @@ export const listItemBlockView = $view(
 
 withMeta(listItemBlockView, {
   displayName: 'NodeView<list-item-block>',
+  group: 'ListItemBlock',
+})
+
+withMeta(listItemPointerSelection, {
+  displayName: 'Prose<list-item-pointer-selection>',
   group: 'ListItemBlock',
 })
