@@ -1231,11 +1231,15 @@ describe('table block pointer hover', () => {
       expect(view.state.doc.textContent).toBe(expected)
       const shown = group.dataset.show
       const selection = view.state.selection
+      const outside = vi.fn()
+      window.addEventListener('click', outside)
       button.dispatchEvent(
         new MouseEvent('click', { bubbles: true, detail: 1 })
       )
+      window.removeEventListener('click', outside)
       expect(group.dataset.show).toBe(shown)
       expect(view.state.selection.eq(selection)).toBe(true)
+      expect(outside).toHaveBeenCalledTimes(1)
     }
   )
 
@@ -1262,10 +1266,14 @@ describe('table block pointer hover', () => {
       ).querySelector<HTMLElement>('.button-group')!
       expect(group.dataset.show).toBe('true')
       const selection = view.state.selection
+      const outside = vi.fn()
+      window.addEventListener('click', outside)
 
       group.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      window.removeEventListener('click', outside)
       expect(group.dataset.show).toBe('true')
       expect(view.state.selection.eq(selection)).toBe(true)
+      expect(outside).toHaveBeenCalledTimes(1)
     }
   )
 
