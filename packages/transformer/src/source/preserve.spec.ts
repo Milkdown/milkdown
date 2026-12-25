@@ -417,6 +417,28 @@ describe('preserveSource', () => {
 
       expect(result).toBe('\nx\n\n_a_\n\ny changed\n\n')
     })
+
+    it('does not count the line endings of its text', () => {
+      // The text of the block with no place has many `\n`.
+      const parts = sourceOf(
+        ['a', 'a'],
+        `\r\n\r\n${'x\n'.repeat(10)}\r\n\r\n`,
+        ['b', 'b'],
+        '\r\n\r\n',
+        ['c', 'c'],
+        '\r\n'
+      )
+
+      const result = preserveSource({
+        ...parts,
+        blocks: [parts.blocks[0]!, null, parts.blocks[1]!, parts.blocks[2]!],
+        keys: ['a', 'x', 'b', 'c'],
+        current: segmentsOf('a', 'x', 'b', 'c changed'),
+        verify: accept,
+      })
+
+      expect(result).toBe('a\r\n\r\nx\r\n\r\nb\r\n\r\nc changed\r\n')
+    })
   })
 
   describe('when the check fails', () => {

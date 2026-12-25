@@ -268,13 +268,23 @@ export function preserveSource({
 /// Find the line ending that the source uses between its parts. A line
 /// ending inside a part can be literal content, such as a line of a code
 /// block, so it does not count. Only when the text between the parts has
-/// no line ending, the full source counts. The line ending that occurs
+/// no line ending, or no part has a known place next to another, the full
+/// source counts. The line ending that occurs
 /// more often wins, and `\n` wins a tie.
 function lineEndingOf(source: string, items: readonly Item[], tail: number) {
-  const known = items.filter((item) => item.from != null)
-  const gaps = [source.slice(0, known[0]?.from ?? 0), source.slice(tail)]
-  for (let at = 1; at < known.length; at++)
-    gaps.push(source.slice(known[at - 1]!.to, known[at]!.from))
+  // A block with no known place can be in the text before, after or
+  // between the other items, so only a gap next to known items counts.
+  const gaps: string[] = []
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (first?.from != null) gaps.push(source.slice(0, first.from))
+  if (last?.from != null) gaps.push(source.slice(tail))
+  for (let at = 1; at < items.length; at++) {
+    const left = items[at - 1]!
+    const right = items[at]!
+    if (left.to != null && right.from != null)
+      gaps.push(source.slice(left.to, right.from))
+  }
 
   const count = (texts: readonly string[]) => {
     let crlf = 0
