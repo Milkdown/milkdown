@@ -1,3 +1,5 @@
+import type { Ctx } from '@milkdown/kit/ctx'
+import type { EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
@@ -2004,6 +2006,124 @@ describe('AI onAbort', () => {
       expect(session.lastInstruction).toBe('nested')
       expect(provider).toHaveBeenCalledTimes(1)
       expect(provider.mock.calls[0]?.[0].instruction).toBe('nested')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  // A Crepe with a plugin whose view calls `onUpdate` on each update.
+  async function makeCrepeWithView(
+    config: Partial<AIFeatureConfig>,
+    provider: AIProvider,
+    onUpdate: (ctx: Ctx, view: EditorView, prevState: EditorState) => void
+  ) {
+    const crepe = new Crepe({
+      defaultValue: 'hello world',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider, ...config } },
+    })
+    crepe.editor.use(
+      $prose(
+        (ctx) =>
+          new Plugin({
+            view: () => ({
+              update: (view, prevState) => onUpdate(ctx, view, prevState),
+            }),
+          })
+      )
+    )
+    await crepe.create()
+    return crepe
+  }
+
+  test('leaves a stream that a host callback starts in the start dispatch', async () => {
+    const provider = vi.fn(hangingProvider)
+    let replaced = false
+    const crepe = await makeCrepeWithView({}, provider, (ctx, view, prev) => {
+      if (replaced) return
+      const was = streamingPluginKey.getState(prev)?.active
+      if (was || !streamingPluginKey.getState(view.state)?.active) return
+      replaced = true
+      const commands = ctx.get(commandsCtx)
+      commands.call(endStreamingCmd.key, { diffReview: false })
+      commands.call(startStreamingCmd.key, { insertAt: 'cursor' })
+    })
+    try {
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(false)
+      await flushStream()
+      expect(provider).not.toHaveBeenCalled()
+      const session = crepe.editor.ctx.get(aiSessionCtx.key)
+      expect(session.abortController).toBeNull()
+      expect(session.streamOwnedByAI).toBe(false)
+      crepe.setReadonly(true)
+      expect(stateOf(crepe).streaming).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('signals the provider also when the stream abort throws', async () => {
+    let failFlush = false
+    let signal: AbortSignal | undefined
+    const provider: AIProvider = async function* (_context, s) {
+      signal = s
+      yield 'partial'
+      await new Promise(() => {})
+      yield ''
+    }
+    const crepe = await makeCrepe(
+      {
+        streaming: {
+          insertStrategy: () => {
+            if (failFlush) throw new Error('boom')
+            return { type: 'split-block' }
+          },
+        },
+      },
+      provider
+    )
+    try {
+      await startSession(crepe)
+      failFlush = true
+      expect(() =>
+        crepe.editor.action(callCommand(abortAICmd.key, { keep: true }))
+      ).toThrow('boom')
+      expect(signal?.aborted).toBe(true)
+      expect(stateOf(crepe).session).toBeNull()
+    } finally {
+      failFlush = false
+      await crepe.destroy()
+    }
+  })
+
+  test('calls onError also when the stream abort of a failed run throws', async () => {
+    const onError = vi.fn()
+    let thrown = false
+    const crepe = await makeCrepeWithView(
+      {
+        onError,
+        buildContext: () => {
+          throw new Error('context failed')
+        },
+      },
+      hangingProvider,
+      (_ctx, view, prev) => {
+        const was = streamingPluginKey.getState(prev)?.active
+        if (thrown || !was || streamingPluginKey.getState(view.state)?.active)
+          return
+        thrown = true
+        throw new Error('listener failed')
+      }
+    )
+    try {
+      expect(() =>
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toThrow('listener failed')
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError.mock.calls[0]?.[0].code).toBe('aiBuildContextError')
+      expect(stateOf(crepe).session).toBeNull()
     } finally {
       await crepe.destroy()
     }

@@ -168,9 +168,14 @@ function abortSession(
   // first, so that a listener that calls `abortAICmd` finds no session
   // and one session gives one `onAbort`. Abort the stream before the
   // signal, so that a stream that a listener starts is not aborted.
+  // The provider gets the signal also when the stream abort throws, for
+  // example in a custom `insertStrategy` or in a host listener.
   clearActiveSession(ctx)
-  abortOwnedStream(ctx, streamOwnedByAI, options)
-  abortController.abort()
+  try {
+    abortOwnedStream(ctx, streamOwnedByAI, options)
+  } finally {
+    abortController.abort()
+  }
   emitAIAbort(ctx, reason)
   return true
 }
@@ -219,9 +224,13 @@ function failSession(
   const ownsStream = ownsActiveStream(ctx, abortController)
   // Clear the session before the stream abort, so that the read-only
   // hook in the abort dispatch finds no session.
+  // The host gets the error also when the stream abort throws.
   clearActiveSession(ctx)
-  abortOwnedStream(ctx, ownsStream, { keep: false })
-  emitAIError(ctx, error)
+  try {
+    abortOwnedStream(ctx, ownsStream, { keep: false })
+  } finally {
+    emitAIError(ctx, error)
+  }
 }
 
 /// Clear the live (`abortController`, `label`) portion of the session
@@ -383,7 +392,11 @@ export const runAICmd = $command('RunAI', (ctx) => {
       // Reset every run; only the success path that hands off to diff
       // review flips it back on.
       diffOwnedByAI: false,
-      streamOwnedByAI: false,
+      // On before the start dispatch, so that the streaming indicator
+      // turns it off when a host callback ends the stream in that
+      // dispatch. With no `abortController`, the read-only hook aborts
+      // nothing yet.
+      streamOwnedByAI: true,
     })
 
     // Start streaming. A non-empty selection is replaced.
@@ -396,19 +409,15 @@ export const runAICmd = $command('RunAI', (ctx) => {
       return false
     }
     // A host callback in the start dispatch can end the stream, and can
-    // start a new run. Leave that run alone, and do not run the provider
-    // with no stream.
+    // start a new run or a stream of its own. Leave that run or stream
+    // alone, and do not run the provider.
     const started = ctx.get(aiSessionCtx.key)
     if (started.abortController) return false
-    if (!streamingPluginKey.getState(ctx.get(editorViewCtx).state)?.active) {
+    if (!started.streamOwnedByAI) {
       clearActiveSession(ctx)
       return false
     }
-    ctx.set(aiSessionCtx.key, {
-      ...started,
-      abortController,
-      streamOwnedByAI: true,
-    })
+    ctx.set(aiSessionCtx.key, { ...started, abortController })
     if (!ctx.get(editorViewCtx).editable) {
       abortAIForReadonly(ctx)
       return false
