@@ -5,6 +5,7 @@ import { agentSessionActive } from '@milkdown/exception'
 import { createNodeSignature } from '@milkdown/prose'
 import { $ctx } from '@milkdown/utils'
 
+import type { Listeners } from './overlay'
 import type {
   ReadRecord,
   ToolContext,
@@ -13,6 +14,7 @@ import type {
 } from './tools/context'
 import type {
   AgentSession,
+  AgentSessionMode,
   AgentSessionOptions,
   AgentTool,
   AgentToolCallOptions,
@@ -27,6 +29,8 @@ import {
   defaultMaxWriteChars,
 } from './agent-config'
 import { createBlockSerializer } from './format'
+import { createOverlay } from './overlay'
+import { agentWatchCtx } from './review'
 import { buildToolSpecs } from './tool-builder'
 import { readTools, writeTools } from './tools'
 
@@ -50,13 +54,17 @@ withMeta(agentSessionCtx, {
 /// Create an agent session for the editor. Use it with `editor.action`:
 ///
 /// ```ts
-/// const session = editor.action(createAgentSession({ mode: 'direct' }))
+/// const session = editor.action(createAgentSession({ mode: 'review' }))
 /// const result = await session.call('read_document', { from: 'b3' })
 /// ```
 ///
-/// `options.mode` is required. In the `'direct'` mode, each call of a
-/// write tool changes the document at once. For a bad mode, this
-/// function throws a `TypeError`.
+/// `options.mode` is required. See `AgentSessionMode`. In the
+/// `'direct'` mode, each call of a write tool changes the document at
+/// once. In the `'review'` mode, the session keeps the changes of the
+/// agent as pending changes, and `commit` starts a diff review of them.
+/// For a bad mode, this function throws a `TypeError`. The `'review'`
+/// mode needs the diff plugin of `@milkdown/plugin-diff` in the editor.
+/// Without it, this function throws an `Error`.
 ///
 /// The editor must apply a dispatched transaction at once, in
 /// `view.dispatch`, as Milkdown does by default. A write tool finds a
@@ -76,12 +84,12 @@ withMeta(agentSessionCtx, {
 /// starts.
 export function createAgentSession(options: AgentSessionOptions) {
   const mode = (options as Partial<AgentSessionOptions> | undefined)?.mode
-  if (mode !== 'direct')
+  if (mode !== 'direct' && mode !== 'review')
     throw new TypeError(
-      `createAgentSession needs the option mode: 'direct'. Got ${mode === undefined ? 'no mode' : JSON.stringify(mode)}.`
+      `createAgentSession needs the option mode: 'direct' or 'review'. Got ${mode === undefined ? 'no mode' : JSON.stringify(mode)}.`
     )
   return (ctx: Ctx): AgentSession =>
-    openSession(ctx, [...readTools, ...writeTools]).session
+    openSession(ctx, [...readTools, ...writeTools], mode).session
 }
 
 /// Open a session with the tools of `factories`. Returns the session and
@@ -89,7 +97,8 @@ export function createAgentSession(options: AgentSessionOptions) {
 /// the tools of this package. It is not part of the public API.
 export function openSession(
   ctx: Ctx,
-  factories: readonly ToolFactory[]
+  factories: readonly ToolFactory[],
+  mode: AgentSessionMode = 'direct'
 ): { session: AgentSession; context: ToolContext } {
   if (ctx.get(agentSessionCtx.key)) throw agentSessionActive()
 
@@ -109,13 +118,19 @@ export function openSession(
   const reads = new Map<string, ReadRecord>()
   // The names of the tools of the session, when the list is complete.
   let toolNames: ReadonlySet<string> = new Set()
+  const signature = createNodeSignature(config.ignoreAttrs)
+  const listeners: Listeners = { change: new Set(), review: new Set() }
+  const overlay =
+    mode === 'review'
+      ? createOverlay(ctx, { signature, reads, listeners })
+      : undefined
   const context: ToolContext = {
     ctx,
     maxReadChars,
     maxWriteChars,
-    getState: () => ctx.get(editorViewCtx).state,
+    getState: () => overlay?.getState() ?? ctx.get(editorViewCtx).state,
     serializeBlock: createBlockSerializer(ctx.get(serializerCtx)),
-    signature: createNodeSignature(config.ignoreAttrs),
+    signature,
     markRead: (blocks, { full }) => {
       for (const { ref, rev } of blocks) {
         const last = reads.get(ref)
@@ -134,6 +149,7 @@ export function openSession(
       )
     },
     dispatch: (tr) => {
+      if (overlay) return overlay.dispatch(tr)
       const view = ctx.get(editorViewCtx)
       const before = view.state.doc
       const endWrite = () => {
@@ -197,7 +213,7 @@ export function openSession(
       readOnly: spec.readOnly,
       execute: async (input, maybeOptions) => {
         const options = maybeOptions ?? {}
-        const blocked = check(options)
+        const blocked = check(options) ?? overlay?.locked(tool.name)
         if (blocked) return blocked
 
         // An error of `canUse` is an error of the host. It rejects the
@@ -208,24 +224,42 @@ export function openSession(
         // waited.
         const approved = canUse ? context.getState() : undefined
         if (canUse && !(await canUse(tool, input))) {
-          return fail(
-            'denied',
-            `The host did not allow this call of ${tool.name}. Do not try the same call again. Continue without it, or ask the user.`
+          return notify(
+            fail(
+              'denied',
+              `The host did not allow this call of ${tool.name}. Do not try the same call again. Continue without it, or ask the user.`
+            )
           )
         }
 
         // `canUse` can wait for the user. Check again after it.
-        const late = check(options)
+        const late = check(options) ?? overlay?.locked(tool.name)
         if (late) return late
         try {
-          return await spec.run(input, options.signal, approved)
+          return notify(await spec.run(input, options.signal, approved))
         } catch (error) {
-          return internalError(tool.name, error)
+          return notify(internalError(tool.name, error))
         }
       },
     }
     // A frozen tool cannot change after the session lists it.
     return Object.freeze(tool)
+  }
+
+  /// Add the notice about dropped changes to a result. A session tells
+  /// the agent about a dropped change once.
+  function notify(result: AgentToolResult): AgentToolResult {
+    const notice = isActive() ? overlay?.takeNotice() : undefined
+    if (!notice) return result
+    return result.ok
+      ? { ok: true, content: `${notice}\n${result.content}` }
+      : {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: `${notice}\n${result.error.message}`,
+          },
+        }
   }
 
   function check({
@@ -259,11 +293,34 @@ export function openSession(
       }
       return tool.execute(input, options)
     },
+    get pending() {
+      return isActive() && overlay ? overlay.pending() : []
+    },
+    commit: () =>
+      isActive() && overlay ? overlay.commit() : { status: 'empty' },
+    discard: () => {
+      if (isActive()) overlay?.discard()
+    },
+    on: (event, listener) => {
+      // Each call adds a listener, also for the same function.
+      const own = (value: never) => listener(value)
+      const set = listeners[event] as Set<typeof own>
+      set.add(own)
+      return () => {
+        set.delete(own)
+      }
+    },
     dispose: () => {
-      if (isActive()) ctx.set(agentSessionCtx.key, null)
+      if (!isActive()) return
+      ctx.set(agentSessionCtx.key, null)
+      ctx.set(agentWatchCtx.key, null)
+      listeners.change.clear()
+      listeners.review.clear()
+      overlay?.dispose()
     },
   }
 
   ctx.set(agentSessionCtx.key, session)
+  if (overlay) ctx.set(agentWatchCtx.key, overlay.watch)
   return { session, context }
 }

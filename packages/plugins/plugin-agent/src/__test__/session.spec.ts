@@ -75,15 +75,15 @@ describe('createAgentSession', () => {
     )
   })
 
-  it('needs the direct mode', async () => {
+  it('needs a mode', async () => {
     expect(() => createAgentSession(undefined as never)).toThrow(
       new TypeError(
-        "createAgentSession needs the option mode: 'direct'. Got no mode."
+        "createAgentSession needs the option mode: 'direct' or 'review'. Got no mode."
       )
     )
-    expect(() => createAgentSession({ mode: 'review' } as never)).toThrow(
+    expect(() => createAgentSession({ mode: 'draft' } as never)).toThrow(
       new TypeError(
-        'createAgentSession needs the option mode: \'direct\'. Got "review".'
+        "createAgentSession needs the option mode: 'direct' or 'review'. Got \"draft\"."
       )
     )
   })

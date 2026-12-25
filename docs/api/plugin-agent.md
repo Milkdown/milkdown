@@ -7,8 +7,10 @@ The plugin gives only the tools. It does not call a model, it does not run the a
 ## Usage
 
 ```typescript
+import { diffComponent } from '@milkdown/kit/component/diff'
 import { Editor } from '@milkdown/kit/core'
 import { agent } from '@milkdown/kit/plugin/agent'
+import { diff } from '@milkdown/kit/plugin/diff'
 import { history } from '@milkdown/kit/plugin/history'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
 
@@ -16,24 +18,32 @@ const editor = await Editor.make()
   .use(commonmark)
   .use(history)
   .use(agent)
+  .use(diff)
+  .use(diffComponent)
   .create()
 ```
 
-The package is also available alone as `@milkdown/plugin-agent`.
+The package is also available alone as `@milkdown/plugin-agent`. `agent` does not add the diff plugin. Add `diff` for the review mode, and `diffComponent` or your own UI to show the review.
 
-Then create a session for the editor. A session holds the tools and what the agent read. Use one session for one conversation, and dispose it at the end of the conversation:
+Then create a session for the editor. A session holds the tools, what the agent read, and the pending changes of the agent. Use one session for one conversation, and dispose it at the end of the conversation:
 
 ```typescript
 import { createAgentSession } from '@milkdown/kit/plugin/agent'
 
-const session = editor.action(createAgentSession({ mode: 'direct' }))
+const session = editor.action(createAgentSession({ mode: 'review' }))
 
 session.tools // the tools to give to the model
 await session.call('read_document', { from: 'b3' }) // run one tool call
+session.commit() // when the agent loop ends: start the review
 session.dispose()
 ```
 
-`'direct'` is the only mode now. In this mode, each call of a write tool changes the document at once. An editor has at most one active session. A second `createAgentSession` before `dispose` throws.
+`mode` is required. It has two values:
+
+- `'review'`: a write tool does not change the document of the editor. The session keeps the change as a pending change. The tools read and change the working document: the document of the editor with the pending changes. Thus the agent sees its own changes, and the user and the remote peers do not. `session.commit()` starts a diff review of the pending changes, and the user accepts or rejects them. This mode needs `diff` in the editor. Without it, `createAgentSession` throws. See [Review Mode](#review-mode).
+- `'direct'`: each call of a write tool changes the document of the editor at once. `commit` and `discard` do nothing.
+
+An editor has at most one active session. A second `createAgentSession` before `dispose` throws.
 
 ## Connect a Model
 
@@ -41,7 +51,7 @@ Connect the session to a model in three steps:
 
 1. Map `session.tools` to the tool format of the model provider, and send the tools with each request. The package has a helper for each supported provider. When a backend sends the request, keep a copy of the mapped tools on the backend. See the example below.
 2. For each tool call of the model, call `session.call(name, input)`. Map the result to the tool result format of the provider, and send it back in the next request. Answer each tool call, also a call that you do not run. Most providers reject a request with a tool call that has no result.
-3. When the model stops calling tools, the turn is done. Show the answer to the user. Keep the session for the next message of the same conversation.
+3. When the model stops calling tools, the turn is done. In the review mode, call `session.commit()` to show the changes to the user. Show the answer to the user. Keep the session for the next message of the same conversation.
 
 Run the tool calls of one response in order, one after the other. Do not run them in parallel, because a write can change the blocks that the next call uses.
 
@@ -98,16 +108,37 @@ import type { AgentSession, AgentToolResult } from '@milkdown/kit/plugin/agent'
 
 import {
   createAgentSession,
+  formatReviewResult,
   toAnthropicToolResult,
 } from '@milkdown/kit/plugin/agent'
 
 export function createConversation(editor: Editor) {
-  const session = editor.action(createAgentSession({ mode: 'direct' }))
+  const session = editor.action(createAgentSession({ mode: 'review' }))
   const messages: Anthropic.MessageParam[] = []
+
+  // The model does not see the review of the user. Tell it in the next
+  // message which of its changes the user accepted.
+  let reviewNotes: string[] = []
+  session.on('review', (result) => {
+    reviewNotes.push(formatReviewResult(result))
+  })
 
   // Send one message of the user. Returns the last response of the model.
   async function send(text: string, signal?: AbortSignal) {
-    messages.push({ role: 'user', content: text })
+    const notes = reviewNotes.join('\n\n')
+    reviewNotes = []
+    messages.push({
+      role: 'user',
+      content: notes ? `${notes}\n\n${text}` : text,
+    })
+    const response = await loop(signal)
+    // Show the pending changes to the user in a diff review. With no
+    // pending change, `commit` does nothing.
+    session.commit()
+    return response
+  }
+
+  async function loop(signal?: AbortSignal) {
     while (true) {
       const reply = await fetch('/api/agent', {
         method: 'POST',
@@ -165,6 +196,8 @@ async function runCall(
   }
 }
 ```
+
+While the review is active, each tool call returns an `editor_locked` error. So let the user send the next message only after the review ends: wait for the `review` event, or check `diffPluginKey.getState(view.state)?.active` of `@milkdown/kit/plugin/diff`.
 
 This example is small on purpose. A real app also does these things:
 
@@ -282,9 +315,100 @@ A write result gives the refs of the new blocks, so the model does not need to r
 Inserted 2 blocks after block b6: b7 and b8.
 ```
 
+## Review Mode
+
+In the review mode, the session keeps the changes of the agent until `commit`. The editor does not change, and the user can edit the document while the agent works.
+
+The session keeps each pending change for a range of top-level blocks: the refs and revisions of the blocks of the editor that the change replaces, and the new blocks. It does not keep positions or steps. The working document is the document of the editor with each pending change in its place. The session makes it again after each change of the editor. The new blocks of the agent get refs from the same counter as the blocks of the editor, so a ref never names two blocks.
+
+### Session API
+
+| Member                        | What it does                                                                                                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `session.pending`             | The pending changes, in document order. Each item has `after`, `replaces` and `blocks`: refs that the agent knows.                                                             |
+| `session.commit()`            | Starts a diff review with the working document as the target (`startDiffReviewFromDocCmd`). Synchronous. Returns a status: `review`, `empty`, `busy` or `locked`. See below.   |
+| `session.discard()`           | Drops all pending changes. The next tool result tells the agent.                                                                                                               |
+| `session.on(event, listener)` | Adds a listener and returns a function that removes it. `'change'` gives the new value of `pending`. `'review'` gives an `AgentReviewResult` when the review of `commit` ends. |
+| `session.dispose()`           | Drops the pending changes and closes the session.                                                                                                                              |
+
+The statuses of `commit`:
+
+| Status   | Meaning                                                                                                                                                                                                                                 |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review` | The diff review started. `changes` are the changes in it.                                                                                                                                                                               |
+| `empty`  | Nothing to review. There is no pending change, or the diff plugin found no change in them, for example only an attr in `diffConfig.ignoreAttrs` or the delete of an empty block at the end. In the second case, the session drops them. |
+| `busy`   | A diff review is already active. The pending changes stay.                                                                                                                                                                              |
+| `locked` | The editor did not accept the transaction that starts the review, for example because another plugin locks the editor. The pending changes stay.                                                                                        |
+
+Events come in a microtask, never inside a tool call, a dispatch or a command. Thus a listener can call each method of the session. Several changes in one task give one `change` event, with the value of `pending` at the time of the event. The session does not send two `change` events with the same value. When a listener throws, the session reports the error with `console.error` and calls the other listeners. Reading `session.pending` has no side effect.
+
+```typescript
+import { formatReviewResult } from '@milkdown/kit/plugin/agent'
+
+const offChange = session.on('change', (pending) => {
+  showPendingCount(pending.length) // a function of your app
+})
+const offReview = session.on('review', (result) => {
+  // Put the text in the next message to the model.
+  notes.push(formatReviewResult(result))
+})
+```
+
+### The Review
+
+`commit` starts the review of `@milkdown/plugin-diff`. The user accepts or rejects the changes with the UI of `@milkdown/kit/component/diff` or with the commands of the diff plugin, such as `acceptAllDiffsCmd`, `acceptDiffChunkCmd`, `rejectDiffChunkCmd` and `clearDiffReviewCmd`. While the review is active, each tool call returns an `editor_locked` error.
+
+When the diff plugin ends the review, the session emits `review` with an `AgentReviewResult`, and it goes on with no pending changes:
+
+- `end` is `resolved` when a command of the diff plugin ended the review: accept all, the last accept or reject of a chunk, or `clearDiffReviewCmd`. It is `interrupted` when something else ended it: a remote change that conflicts with the review, a remote change after a reject (see [Collaborative Editing](#collaborative-editing)), or a new editor state, such as one from `replaceAll(markdown, true)`.
+- `changes` has one item for each pending change, with `status` and `refs`. The session compares the blocks between the two blocks of the editor around the change, which the review does not change. `refs` are the refs of these blocks now. A block that the agent inserted has a new ref after the review.
+
+| Status     | Meaning                                                                                                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `accepted` | The place of the change has the blocks of the agent.                                                                                   |
+| `rejected` | The place of the change has the blocks from before the change.                                                                         |
+| `partial`  | The place has other blocks, for example after an accept of only a part of the change, or a change of another person during the review. |
+| `unknown`  | The place is not in the document now, because a block around it was deleted or the document was replaced. `refs` is empty.             |
+
+The comparison uses the signatures of whole blocks, with the attrs of `agentConfig.ignoreAttrs` ignored. It does not know which chunk the user clicked. The text of `formatReviewResult` says only what the status tells, and for `unknown` it tells the model to read the document again.
+
+`formatReviewResult(result)` makes a short text for the model, such as:
+
+```text
+The user reviewed your changes and accepted 1 of 2.
+- Accepted: your change of block b2. The blocks there are now b2.
+- Rejected: your insert of 1 block (b9) after block b5. The document did not change there.
+The refs of the blocks that you inserted are no longer valid. Use the refs above, or call get_outline or read_document.
+```
+
+After the review, a read record of the agent stays valid for an accepted block. The agent must read a rejected or a partial block again before `replace_blocks` or `delete_blocks`, because it last saw its own version.
+
+### Conflicts
+
+A change of the user or of a remote peer to a block that has no pending change does not touch the pending changes. The working document shows the new content of that block.
+
+A pending change is dropped when another person changed or deleted a block that it replaces, or added a block inside its range. The working document then shows the content of the editor for these blocks. The next tool result, of any tool, starts with status lines that tell the agent once, for example:
+
+```text
+Your change of block b4 was dropped, because someone else changed block b4.
+The document now has the current content of these blocks. Read them again before you change them.
+```
+
+The granularity is the block: a change of the user in the same paragraph as a change of the agent is a conflict, also in another sentence. When the block before an insert of the agent is deleted, the insert moves after the nearest block before it that is still there, or to the start of the document.
+
+When the agent moves blocks, for example with `replace_blocks` that writes two blocks in the other order, the move is one change, from the first to the last block that it touches. It stays or it is dropped as a whole. A ref never names two blocks of the working document.
+
+When the user splits the block before an insert of the agent, or adds blocks right after it, the insert moves after these new blocks.
+
+The `change` event tells the host in the next microtask when a change is dropped.
+
+### The Selection
+
+`get_selection` maps the selection of the user to the working document. A position in a block that a pending change replaces goes to the edge of the new blocks, so a cursor there gives the first new block.
+
 ## Stale Blocks and Concurrent Edits
 
-The user can edit the document while the agent works. The editor is not locked. After each transaction, the plugin matches the old blocks to the new blocks, and a block whose content changed keeps its ref and gets a new revision.
+The user can edit the document while the agent works. The editor is not locked. After each transaction, the plugin matches the old blocks to the new blocks, and a block whose content changed keeps its ref and gets a new revision. In the review mode, the same is true for the working document, and a change of the agent gives the block a new revision there.
 
 The session records the revision of each block that the agent read. `replace_blocks` and `delete_blocks` write only blocks that the agent read in full at their current revision. When a block changed after the last read, the call does not run. The result is a `stale` error with the current Markdown of the block. The model checks its change against the new content and calls again:
 
@@ -301,7 +425,9 @@ A change of the user to one block does not make the other blocks stale. There is
 
 ## Undo
 
-Each call of a write tool is one transaction. To make each call one undo step, set `proseHistoryAdapter` with `@milkdown/plugin-history`:
+In the review mode, the changes of the agent come into the document through the diff review. The accept all of the diff plugin is one undo step.
+
+In the direct mode, each call of a write tool is one transaction. To make each call one undo step, set `proseHistoryAdapter` with `@milkdown/plugin-history`:
 
 ```typescript
 import { Editor } from '@milkdown/kit/core'
@@ -365,7 +491,7 @@ The block refs read `ignoreAttrs` when the editor starts. A session reads `ignor
 ```typescript
 import type { AgentToolDefinition } from '@milkdown/kit/plugin/agent'
 
-import { Editor, editorViewCtx } from '@milkdown/kit/core'
+import { Editor } from '@milkdown/kit/core'
 import { agent, agentConfig, resolveBlockRef } from '@milkdown/kit/plugin/agent'
 
 const imageOrigin = 'https://images.example.com'
@@ -385,7 +511,7 @@ const insertImage: AgentToolDefinition = {
     additionalProperties: false,
   },
   readOnly: false,
-  run: (input, { ctx, approvedState, dispatch }) => {
+  run: (input, { getState, approvedState, dispatch }) => {
     const { after, src, alt = '' } = (input ?? {}) as Record<string, string>
     if (typeof after !== 'string' || typeof src !== 'string')
       return {
@@ -405,7 +531,9 @@ const insertImage: AgentToolDefinition = {
           message: `"src" must start with ${imageOrigin}/. Ask the user to upload the image.`,
         },
       }
-    const { state } = ctx.get(editorViewCtx)
+    // The working document in the review mode, the document of the
+    // editor in the direct mode.
+    const state = getState()
     const block = resolveBlockRef(state, after)
     if (!block)
       return {
@@ -453,11 +581,12 @@ Editor.make()
 
 The rules:
 
-- `run` gets the raw input of the model and an `AgentToolRunContext`: the `ctx` of the editor, the `signal` of the call, `approvedState` and `dispatch`.
-- `approvedState` is the editor state before the wait for `canUse`. Compare the target of the tool in this state and in the current state, as the example does, so that the tool does not write to a block that changed while `canUse` waited.
-- The session checks the state of the session, the signal and `canUse` before `run`, as for the tools of this package. When `run` throws, the result is an `internal_error`. When `dispatch` applied a change in the call before the error, the message tells the model that the document changed, and that it must not make the same call again for this change. When `run` returns an error result after such a change, the session keeps its code and message, and adds a sentence that tells the model to read the document again before it repeats the call.
+- `run` gets the raw input of the model and an `AgentToolRunContext`: the `ctx` of the editor, the `signal` of the call, `getState`, `approvedState` and `dispatch`.
+- Make the transaction from `getState()`, in the same synchronous step as `dispatch`. In the direct mode, `getState()` gives the state of the editor. In the review mode, it gives a state with the working document, and `dispatch` makes the change a pending change of the agent, as a write tool of this package does. A transaction that does not start from this document makes `dispatch` throw, so the result is an `internal_error`. Do not change the editor in another way, such as with `view.dispatch`: in the review mode, the agent would not see that change until it reads again.
+- `approvedState` is the state of `getState()` before the wait for `canUse`. Compare the target of the tool in this state and in the current state, as the example does, so that the tool does not write to a block that changed while `canUse` waited.
+- The session checks the state of the session, the signal and `canUse` before `run`, as for the tools of this package. When `run` throws, the result is an `internal_error`. When `dispatch` applied a change in the call before the error, the message tells the model that the document changed, and that it must not make the same call again for this change. When `run` returns an error result after such a change, the session keeps its code and message, and adds a sentence that tells the model to read the document again before it repeats the call. In the review mode, a pending change counts as a change.
 - The session does not check the input against `inputSchema`. Check it in `run`.
-- Use `dispatch` for each change of the document. It calls `agentConfig.history`, so each change is one undo step, and it returns `false` when the editor did not accept the transaction. When an error occurs after the editor applied the change, for example in a plugin view, `dispatch` returns `true` and writes the error to `console.error`.
+- Use `dispatch` for each change of the document. It returns `false` when the editor did not accept the transaction, for example during a review. In the direct mode, it calls `agentConfig.history`, so each change is one undo step. When an error occurs after the change, for example in a plugin view, `dispatch` returns `true` and writes the error to `console.error`.
 - Each call gets its own `dispatch`. It throws, and does not change the document, when the session is not active, or when `run` of this call has returned or thrown. Thus a tool that waits for an upload cannot change the document after `dispose`. A throw inside `run` makes the result an `internal_error`. Use `dispatch` only inside `run`, before `run` returns or its promise settles. A call from a callback that runs later is not supported: it can throw, or it can still apply in the same tick as the end of the call.
 - `readOnly` is a claim of the host. The session does not check what `run` does. It only makes `dispatch` throw for a tool with `readOnly: true`, and it gives the value to `canUse`, to the model and to the provider helpers.
 - The session keeps the fields of the definition from the time of `add`. The list and each tool in `session.tools` are frozen.
@@ -524,13 +653,19 @@ When you are done, tell the user in one or two sentences what you changed. Do no
 - Refs and read records are local to one client. They are not in the shared document and not in the awareness state. Each client can have its own session.
 - The plugin works with a Yjs binding such as `@milkdown/plugin-collab`. A remote change of the binding replaces the full document in one transaction. The plugin does not use position mapping. It matches the old blocks to the new blocks by node, so the refs stay stable. A remote change to a block makes the block stale for the agent, as a local change does.
 - The undo of a Yjs binding does not use `prosemirror-history`, so `proseHistoryAdapter` has no effect there. Write an adapter for the undo manager of the binding: call `undoManager.stopCapturing()` in `beginWrite` and in `endWrite`, return the transaction from `beginWrite`, and return nothing from `endWrite`. This package has no test with a Yjs binding yet.
+- Use the review mode with a binding. The pending changes are local, so the peers see only the changes that the user accepts. A remote change before `commit` is a change of another person: see [Conflicts](#conflicts). The tests use a transaction of the same shape as a remote change of y-prosemirror, not a real binding.
+- During the review, the diff plugin rejects each change of the document that is not its own, also a remote change, unless `diffConfig.isRemoteTransaction` lets it through. The session does not set `isRemoteTransaction` or `onReviewInvalidated`. Configure them as in the [Collaborative review](./plugin-diff.md#collaborative-review) section of the diff plugin. With the hook, a remote change in blocks before or after all changes of the review moves the review target, and the review goes on. A remote change that overlaps a change, or any remote change after a reject, ends the review. The session then emits `review` with `end: 'interrupted'`, and the document has the changes that the user accepted before, and the remote change. The status of a change that the remote change touched is `partial`.
 
 ## Known Limits
 
 - One write costs about one parse of the full document. The tools parse the new Markdown together with the Markdown of the other blocks, so that references such as footnotes resolve. A write on a large document is slower than a write on a small one.
 - The read tools do work in proportion to the size of the document, on the main thread. `get_outline` serializes all blocks. `search_document` serializes each block and scans its Markdown until it has more matches than `limit`, so a search with few matches serializes and scans all blocks. Each call is synchronous and does not yield. A session keeps the Markdown of each block node object, so a later call does not serialize a block again while its node object stays the same. A change of a block makes a new node object. Each call still goes through all blocks, and a new session starts with no stored Markdown.
 - The editor must apply a dispatched transaction at once, in `view.dispatch`, as Milkdown does by default. A write tool compares the document before and after the dispatch. With a `dispatchTransaction` that applies later, each write returns `editor_locked`.
-- There is no review mode yet. Each write changes the document at once. A host can use `canUse` to ask the user before each write.
+- In the review mode, the editor does not show the pending changes before `commit`. The `change` event tells the host the refs, and the host can show them.
+- In the review mode, a conflict is found per block. A change of another person in the same block drops the change of the agent, and a dropped change does not come back.
+- The status of a change in `AgentReviewResult` compares whole blocks. It does not tell which chunk of a change the user accepted.
+- After a review, the blocks that the agent inserted have new refs. `AgentReviewResult` and `formatReviewResult` give the new refs.
+- In the review mode, each write also makes the working document again, which costs time in proportion to the number of top-level blocks.
 - Only top-level blocks have refs.
 - Two top-level blocks with equal content are a limit of the block refs. When one transaction replaces the full document with new node objects and removes one of two equal blocks, the plugin cannot know which one was removed. Then the block that stays can get the ref of the removed block, and a write of the agent to that ref changes the block that stays. A remote change of y-prosemirror keeps the node objects of the blocks that did not change, so it does not have this problem. `replaceAll(markdown)` without `flush` makes new node objects for all blocks, so it has this problem.
 
@@ -544,6 +679,7 @@ When you are done, tell the user in one or two sentences what you changed. Do no
 ## Session
 
 @createAgentSession
+@formatReviewResult
 @proseHistoryAdapter
 
 ## Provider Helpers
@@ -568,7 +704,13 @@ When you are done, tell the user in one or two sentences what you changed. Do no
 
 @AgentConfig
 @AgentSession
+@AgentSessionMode
 @AgentSessionOptions
+@AgentSessionEvents
+@AgentPendingChange
+@AgentCommitResult
+@AgentReviewResult
+@AgentReviewedChange
 @AgentTool
 @AgentToolCallOptions
 @AgentToolResult

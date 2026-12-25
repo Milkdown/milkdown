@@ -1,3 +1,4 @@
+import type { Node } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 
 import { createNodeSignature } from '@milkdown/prose'
@@ -14,6 +15,10 @@ import { alignBlockRefs } from './align'
 type BlockRefState = readonly BlockRefEntry[]
 
 const blockRefKey = new PluginKey<BlockRefState>('MILKDOWN_AGENT_BLOCK_REFS')
+
+/// The name of the property of the plugin spec that holds the function
+/// that gives a new ref. See `getRefAllocator`.
+const allocateProp = 'allocateBlockRef'
 
 /// Make the ProseMirror plugin that keeps the block references.
 ///
@@ -32,6 +37,7 @@ export function createBlockRefPlugin(
 
   return new Plugin<BlockRefState>({
     key: blockRefKey,
+    [allocateProp]: allocate,
     state: {
       init: (_, { doc }) =>
         doc.children.map(() => ({ ref: allocate(), rev: 0 })),
@@ -48,6 +54,63 @@ export function createBlockRefPlugin(
           entries.length === value.length &&
           entries.every((entry, i) => entry === value[i])
         return same ? value : entries
+      },
+    },
+  })
+}
+
+/// Get the function that gives a new ref from the counter of the block
+/// reference plugin of `state`. The working document of a session in
+/// the review mode uses it, so that an editor never gives the same ref
+/// to two blocks. Returns `undefined` when `state` does not have the
+/// plugin.
+export function getRefAllocator(
+  state: EditorState
+): (() => string) | undefined {
+  return blockRefKey.get(state)?.spec[allocateProp] as
+    | (() => string)
+    | undefined
+}
+
+/// The options of `createWorkingRefPlugin`.
+export interface WorkingRefOptions {
+  /// The entries of the blocks of the first document.
+  readonly entries: readonly BlockRefEntry[]
+  /// Gives a new ref. Use the counter of the editor.
+  readonly allocate: () => string
+  /// The signature of a block. See `AlignBlockRefsOptions.signature`.
+  readonly signature: (node: Node) => string
+  /// Gives a new rev for a block that a transaction changed. It must
+  /// never give a rev that a block of the editor can have.
+  readonly pendingRev: () => number
+}
+
+/// Make the plugin that keeps the block references of a working
+/// document of a session. It uses the same key as the plugin of the
+/// editor, so `getBlockRefs` reads it. It starts with `entries`. After a
+/// change of the document, it aligns the refs as the plugin of the
+/// editor does. Each block that does not keep its entry gets a rev from
+/// `pendingRev`, so that a read record of the agent for a pending block
+/// never matches a block of the editor.
+export function createWorkingRefPlugin(
+  options: WorkingRefOptions
+): Plugin<BlockRefState> {
+  const { entries, allocate, signature, pendingRev } = options
+  return new Plugin<BlockRefState>({
+    key: blockRefKey,
+    state: {
+      init: () => entries,
+      apply: (tr, value, oldState, newState) => {
+        if (!tr.docChanged) return value
+        const old = new Set(value)
+        return alignBlockRefs(
+          oldState.doc.children,
+          value,
+          newState.doc.children,
+          { allocate, signature }
+        ).map((entry) =>
+          old.has(entry) ? entry : { ref: entry.ref, rev: pendingRev() }
+        )
       },
     },
   })

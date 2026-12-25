@@ -23,7 +23,8 @@ export interface AgentConfig {
   /// step. Without an adapter, the history of the editor groups the
   /// changes of the agent as it groups all other transactions. Use
   /// `proseHistoryAdapter` with `@milkdown/plugin-history`. A session
-  /// reads this value when you create it.
+  /// reads this value when you create it. A session in the `'review'`
+  /// mode does not use it, because its changes do not go to the editor.
   history?: AgentHistory
   /// The permission hook. A session calls it before each tool call, with
   /// the tool and the raw input of the model. When it returns `false`,
@@ -109,6 +110,8 @@ export interface JSONSchema {
 /// - `parse_failed`: the markdown is not valid for this position.
 /// - `editor_locked`: the editor does not accept changes now, for
 ///   example during a review of changes or while text streams into it.
+///   In the `'review'` mode, each tool returns it while a diff review is
+///   active.
 /// - `denied`: `agentConfig.canUse` did not allow the call.
 /// - `aborted`: the signal of the call was aborted.
 /// - `session_closed`: the session is disposed, or its editor is destroyed.
@@ -178,7 +181,13 @@ export interface AgentToolRunContext {
   /// The signal of the call. The session checks it before `run`. A tool
   /// that waits, for example for an upload, can check it again.
   readonly signal?: AbortSignal
-  /// The editor state before the session waited for
+  /// Get the state that the tools of the session read and change. In the
+  /// `'direct'` mode, it is the state of the editor. In the `'review'`
+  /// mode, it is a state with the working document: the document of the
+  /// editor with the pending changes of the agent. Make the transaction
+  /// for `dispatch` from this state, in the same synchronous step.
+  readonly getState: () => EditorState
+  /// The state of `getState` before the session waited for
   /// `agentConfig.canUse`. The host allowed the call for this state.
   /// Without `canUse`, it is the state when `run` starts. The document
   /// can change while `canUse` waits, for example when the user types.
@@ -188,16 +197,27 @@ export interface AgentToolRunContext {
   /// changed, as the write tools of this package do. Do not make a
   /// transaction from this state.
   readonly approvedState: EditorState
-  /// Dispatch a change of the tool, with the calls of
-  /// `agentConfig.history` around it, as the write tools of this package
-  /// do. Thus the change is one undo step. Returns `false` when the
-  /// editor did not accept the transaction, for example because the
-  /// editor is locked during a review. Then the document did not change.
+  /// Dispatch a change of the tool, as the write tools of this package
+  /// do. Returns `false` when the editor did not accept the transaction,
+  /// for example because the editor is locked during a review. Then the
+  /// document did not change.
   ///
-  /// When the editor applied the change, but an error occurred after
-  /// it, for example in a plugin view or in `agentConfig.history`,
-  /// `dispatch` does not throw. The change stays in the document, so
-  /// `dispatch` returns `true`, and the session writes the error to
+  /// In the `'direct'` mode, the session dispatches the transaction to
+  /// the editor, with the calls of `agentConfig.history` around it. Thus
+  /// the change is one undo step.
+  ///
+  /// In the `'review'` mode, the change does not go to the editor. It
+  /// becomes a pending change of the agent, as a change of a write tool
+  /// of this package does. The transaction must start from the document
+  /// of `getState`. Else `dispatch` throws a `RangeError`. Do not change
+  /// the editor in another way, for example with `view.dispatch`: the
+  /// agent would not see that change in the working document until it
+  /// reads again, and `commit` would show it as a change to undo.
+  ///
+  /// When the change is in the document of `getState`, but an error
+  /// occurred after it, for example in a plugin view or in
+  /// `agentConfig.history`, `dispatch` does not throw. The change stays,
+  /// so `dispatch` returns `true`, and the session writes the error to
   /// `console.error`. A model that gets an error result could make the
   /// change a second time. When an error occurs before the change,
   /// `dispatch` throws it, and the document did not change.
@@ -251,7 +271,8 @@ export interface AgentToolDefinition {
   /// make the change again. When `run` returns an error result after
   /// such a change, the session keeps its code and message, and adds a
   /// sentence that tells the model to read the document again before it
-  /// repeats the call.
+  /// repeats the call. In the `'review'` mode, a pending change counts
+  /// as a change.
   readonly run: (
     input: unknown,
     context: AgentToolRunContext
@@ -313,16 +334,120 @@ export interface AgentHistory {
   readonly endWrite?: (state: EditorState) => Transaction | null | void
 }
 
+/// How the write tools of a session change the document.
+///
+/// - `'direct'`: each call of a write tool changes the document of the
+///   editor at once, with one transaction.
+/// - `'review'`: a write tool does not change the document of the
+///   editor. The session keeps the change as a pending change. All tools
+///   read and change the working document: the document of the editor
+///   with the pending changes. The user and the peers of a
+///   collaborative binding do not see the pending changes.
+///   `AgentSession.commit` starts a diff review of them with
+///   `@milkdown/plugin-diff`. This mode needs the diff plugin in the
+///   editor.
+export type AgentSessionMode = 'direct' | 'review'
+
 /// The options of `createAgentSession`.
 export interface AgentSessionOptions {
-  /// How the tools change the document. `'direct'`: each write tool
-  /// changes the document at once, with one transaction for each call.
-  /// This is the only mode now.
-  mode: 'direct'
+  /// How the tools change the document. See `AgentSessionMode`.
+  mode: AgentSessionMode
+}
+
+/// A pending change of the agent in the `'review'` mode. The refs are
+/// the refs that the agent knows.
+export interface AgentPendingChange {
+  /// The ref of the block of the editor right before the change, or
+  /// `null` at the start of the document. An insert goes after this
+  /// block.
+  readonly after: string | null
+  /// The refs of the blocks of the editor that the change replaces or
+  /// deletes, in document order. Empty for an insert.
+  readonly replaces: readonly string[]
+  /// The refs of the blocks that the change puts in their place, in
+  /// document order. A block that the agent changed keeps its ref. Empty
+  /// for a delete.
+  readonly blocks: readonly string[]
+}
+
+/// The result of `AgentSession.commit`.
+///
+/// - `review`: the diff review started. `changes` are the changes in it.
+/// - `empty`: there was nothing to commit. In the `'direct'` mode, the
+///   result is always `empty`. When the diff plugin finds no change in
+///   the pending changes, for example only a change of an attr in
+///   `diffConfig.ignoreAttrs` or of an empty block at the end that the
+///   diff plugin ignores, no review starts. Then the session drops the
+///   pending changes, and the result is also `empty`.
+/// - `busy`: a diff review is already active. The pending changes stay.
+/// - `locked`: the editor did not accept the transaction that starts
+///   the review, for example because another plugin locks the editor.
+///   The pending changes stay.
+export type AgentCommitResult =
+  | {
+      readonly status: 'review'
+      readonly changes: readonly AgentPendingChange[]
+    }
+  | { readonly status: 'empty' }
+  | { readonly status: 'busy' }
+  | { readonly status: 'locked' }
+
+/// What a review did with one change of the agent.
+export interface AgentReviewedChange extends AgentPendingChange {
+  /// - `accepted`: the place of the change has the blocks of the agent.
+  /// - `rejected`: the place of the change has the blocks of the editor
+  ///   from before the change.
+  /// - `partial`: the place has other blocks, for example when the user
+  ///   accepted only a part of the change, or another person changed the
+  ///   blocks during the review.
+  /// - `unknown`: the place of the change is not in the document now,
+  ///   because a block of the editor around it was deleted or the
+  ///   document was replaced. Nothing is known about the change.
+  ///
+  /// The session compares the signatures of the blocks between the two
+  /// blocks of the editor around the change. See `AgentReviewResult`.
+  readonly status: 'accepted' | 'rejected' | 'partial' | 'unknown'
+  /// The refs of the blocks at the place of the change after the review,
+  /// in document order. A block that the agent inserted has a new ref
+  /// now. Empty for the status `unknown`.
+  readonly refs: readonly string[]
+}
+
+/// The result of a diff review that `AgentSession.commit` started.
+export interface AgentReviewResult {
+  /// - `resolved`: the user ended the review with a command of the diff
+  ///   plugin, such as accept all, reject all, the last accept or reject
+  ///   of a chunk, or `clearDiffReviewCmd`.
+  /// - `interrupted`: something else ended the review, for example a
+  ///   remote change that conflicts with the review, a remote change
+  ///   after a reject (see `onReviewInvalidated` in `diffConfig`), or a
+  ///   new editor state such as one from `replaceAll(markdown, true)`.
+  readonly end: 'resolved' | 'interrupted'
+  /// One item for each change of the review, in document order.
+  readonly changes: readonly AgentReviewedChange[]
+}
+
+/// The events of an `AgentSession`, with the argument of each listener.
+///
+/// The session never calls a listener inside a tool call, a dispatch or
+/// a command. It queues the event and sends it in a microtask, so a
+/// listener can call each method of the session. Several changes in one
+/// task give one `change` event with the value at the time of the
+/// event. When a listener throws, the session reports the error with
+/// `console.error` and calls the other listeners.
+export interface AgentSessionEvents {
+  /// The pending changes changed: after a write, after a change of
+  /// another person drops or moves a pending change, after `commit` and
+  /// after `discard`. The argument is the value of `pending` when the
+  /// event comes. The session does not send an event with the same value
+  /// as the last event.
+  change: readonly AgentPendingChange[]
+  /// A diff review that `commit` started ended.
+  review: AgentReviewResult
 }
 
 /// The tools of an agent for one editor. Get one with
-/// `editor.action(createAgentSession({ mode: 'direct' }))`.
+/// `editor.action(createAgentSession({ mode: 'review' }))`.
 export interface AgentSession {
   /// The tools of the session. Give them to the model. The list and each
   /// tool are frozen.
@@ -337,8 +462,36 @@ export interface AgentSession {
     input: unknown,
     options?: AgentToolCallOptions | null
   ) => Promise<AgentToolResult>
-  /// Close the session. After this call, each tool call returns a
-  /// `session_closed` error, and you can create a new session for the
-  /// editor. A second call does nothing.
+  /// The pending changes of the agent, in document order. In the
+  /// `'direct'` mode, and while a review that `commit` started is
+  /// active, the list is empty. Reading it has no side effect.
+  readonly pending: readonly AgentPendingChange[]
+  /// Start a diff review of the pending changes, with the working
+  /// document as the target of `startDiffReviewFromDocCmd`. Call it when
+  /// the agent loop ends. The function is synchronous.
+  ///
+  /// While the review is active, each tool call returns an
+  /// `editor_locked` error. When the review ends, the session sends a
+  /// `review` event, and continues with no pending changes. A read
+  /// record of the agent stays valid for each block that has the content
+  /// that the agent saw.
+  ///
+  /// In the `'direct'` mode, it does nothing and returns `empty`.
+  commit: () => AgentCommitResult
+  /// Drop all pending changes. The next tool result tells the agent. It
+  /// does not end an active diff review. In the `'direct'` mode, it does
+  /// nothing.
+  discard: () => void
+  /// Listen to an event of the session. Returns a function that removes
+  /// the listener. Events come in a microtask. See
+  /// `AgentSessionEvents`. In the `'direct'` mode, no event comes.
+  on: <E extends keyof AgentSessionEvents>(
+    event: E,
+    listener: (value: AgentSessionEvents[E]) => void
+  ) => () => void
+  /// Close the session and drop the pending changes. After this call,
+  /// each tool call returns a `session_closed` error, and you can create
+  /// a new session for the editor. A second call does nothing. An active
+  /// diff review stays in the editor, and no `review` event comes.
   dispose: () => void
 }

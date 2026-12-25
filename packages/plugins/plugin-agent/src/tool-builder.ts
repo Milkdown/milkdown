@@ -212,6 +212,7 @@ function toSpec(
         returned = run(input, {
           ctx: context.ctx,
           signal,
+          getState: context.getState,
           approvedState: approved ?? context.getState(),
           dispatch,
         })
