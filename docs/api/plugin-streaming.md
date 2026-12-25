@@ -150,6 +150,30 @@ editor.action((ctx) => {
 })
 ```
 
+## Session Id
+
+Only one session is active at a time, and the commands act on the session that is active. A producer of an old session can thus continue to run after you abort the session and start a new one. Its chunks then go into the new session, and its call of `endStreamingCmd` ends the new session.
+
+To prevent this, give each session an id and pass the id with each command. A command with an id does nothing and returns `false` when a different session is active.
+
+```typescript
+async function run(aiStream: AsyncIterable<string>) {
+  const id = crypto.randomUUID()
+  const commands = editor.ctx.get(commandsCtx)
+
+  if (!commands.call(startStreamingCmd.key, { id })) return
+
+  for await (const chunk of aiStream) {
+    // Stop when the session is aborted or replaced.
+    if (!commands.call(pushChunkCmd.key, { chunk, id })) return
+  }
+
+  commands.call(endStreamingCmd.key, { id })
+}
+```
+
+The id is optional. A command without an id acts on each active session, also on a session that has an id. `abortStreamingCmd` accepts an id in the same way. To read the id of the active session, use `streamingPluginKey.getState(state)?.id`.
+
 ## Plugin Configuration
 
 ```typescript
@@ -223,6 +247,7 @@ editor.config((ctx) => {
 @StreamingState
 @StreamingConfig
 @StartStreamingOptions
+@PushChunkOptions
 @EndStreamingOptions
 @AbortStreamingOptions
 @InsertStrategy

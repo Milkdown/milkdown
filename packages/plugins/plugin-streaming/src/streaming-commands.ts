@@ -8,8 +8,10 @@ import { $command } from '@milkdown/utils'
 import type {
   AbortStreamingOptions,
   EndStreamingOptions,
+  PushChunkOptions,
   StartStreamingOptions,
   StreamingAction,
+  StreamingState,
 } from './types'
 
 import { withMeta } from './__internal__/with-meta'
@@ -55,9 +57,16 @@ export function skipLeadingChildren(doc: Node, pos: number): number {
   return pos
 }
 
+/// Whether a command that names the session `id` can act on `session`.
+/// A command that names no session acts on each active session.
+function isSameSession(session: StreamingState, id: string | undefined) {
+  return id == null || session.id === id
+}
+
 /// Start a streaming session. The command captures the current doc and
 /// locks editing. Pass `{ insertAt: 'cursor' }` or `{ insertAt: <pos> }`
-/// for insert-at-cursor mode.
+/// for insert-at-cursor mode. Pass `{ id }` to name the session, so the
+/// other commands can refuse a call that is for a different session.
 export const startStreamingCmd = $command('StartStreaming', () => {
   return (options?: StartStreamingOptions) => (state, dispatch) => {
     const existing = streamingPluginKey.getState(state)
@@ -121,6 +130,7 @@ export const startStreamingCmd = $command('StartStreaming', () => {
 
       const tr = state.tr.setMeta(streamingPluginKey, {
         type: 'start',
+        id: options?.id,
         originalDoc: state.doc,
         insertPos,
         insertEndPos,
@@ -137,13 +147,18 @@ withMeta(startStreamingCmd, {
   group: 'Streaming',
 })
 
-/// Push a token chunk to the streaming buffer.
+/// Push a token chunk to the streaming buffer. Pass `{ chunk, id }`
+/// instead of the chunk to push only to the session with that id.
 export const pushChunkCmd = $command('PushChunk', () => {
-  return (token?: string) => (state, dispatch) => {
-    if (token == null) return false
+  return (payload?: string | PushChunkOptions) => (state, dispatch) => {
+    if (payload == null) return false
+    const { chunk: token, id }: PushChunkOptions =
+      typeof payload === 'string' ? { chunk: payload } : payload
+    if (typeof token !== 'string') return false
 
     const streamingState = streamingPluginKey.getState(state)
     if (!streamingState?.active) return false
+    if (!isSameSession(streamingState, id)) return false
 
     if (dispatch) {
       const tr = state.tr.setMeta(streamingPluginKey, {
@@ -167,6 +182,7 @@ export const endStreamingCmd = $command('EndStreaming', (ctx) => {
   return (options?: EndStreamingOptions) => (state, dispatch) => {
     const streamingState = streamingPluginKey.getState(state)
     if (!streamingState?.active) return false
+    if (!isSameSession(streamingState, options?.id)) return false
 
     if (dispatch) {
       const config = ctx.get(streamingConfig.key)
@@ -220,6 +236,7 @@ export const abortStreamingCmd = $command('AbortStreaming', (ctx) => {
   return (options?: AbortStreamingOptions) => (state, dispatch) => {
     const streamingState = streamingPluginKey.getState(state)
     if (!streamingState?.active) return false
+    if (!isSameSession(streamingState, options?.id)) return false
 
     if (dispatch) {
       const keep = options?.keep ?? false
