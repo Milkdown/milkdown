@@ -91,15 +91,6 @@ export function preserveSource({
 }: PreserveSourceOptions): string | null {
   if (blocks.length !== keys.length) return null
 
-  const eol = source.includes('\r\n') ? '\r\n' : '\n'
-  // The serializer writes `\n`. Follow the line endings of the source.
-  const fresh = (text: string) =>
-    eol === '\n' ? text : text.replace(/\r?\n/g, eol)
-  // Whether the result has line endings that the serializer did not
-  // write. They can be inside literal content, such as a code block, so
-  // a result with them is checked by what it reads back as.
-  const converted = (text: string) => eol !== '\n' && text.includes('\n')
-
   // The items in the order of the text. A block with no known place still
   // has its place in that order.
   const items: Item[] = []
@@ -127,6 +118,15 @@ export function preserveSource({
   })
   const firstKnown = items.find((item) => item.from != null)
   if (!firstKnown) return null
+
+  const eol = lineEndingOf(source, items, tail)
+  // The serializer writes `\n`. Follow the line endings of the source.
+  const fresh = (text: string) =>
+    eol === '\n' ? text : text.replace(/\r?\n/g, eol)
+  // Whether the result has line endings that the serializer did not
+  // write. They can be inside literal content, such as a code block, so
+  // a result with them is checked by what it reads back as.
+  const converted = (text: string) => eol !== '\n' && text.includes('\n')
 
   // A block with no known place has its text somewhere between the
   // blocks around it. Nothing between those two blocks is kept, also not
@@ -263,6 +263,38 @@ export function preserveSource({
   }
 
   return null
+}
+
+/// Find the line ending that the source uses between its parts. A line
+/// ending inside a part can be literal content, such as a line of a code
+/// block, so it does not count. Only when the text between the parts has
+/// no line ending, the full source counts. The line ending that occurs
+/// more often wins, and `\n` wins a tie.
+function lineEndingOf(source: string, items: readonly Item[], tail: number) {
+  const known = items.filter((item) => item.from != null)
+  const gaps = [source.slice(0, known[0]?.from ?? 0), source.slice(tail)]
+  for (let at = 1; at < known.length; at++)
+    gaps.push(source.slice(known[at - 1]!.to, known[at]!.from))
+
+  const count = (texts: readonly string[]) => {
+    let crlf = 0
+    let lf = 0
+    texts.forEach((text) => {
+      for (
+        let at = text.indexOf('\n');
+        at !== -1;
+        at = text.indexOf('\n', at + 1)
+      ) {
+        if (text[at - 1] === '\r') crlf++
+        else lf++
+      }
+    })
+    return { crlf, lf }
+  }
+
+  let { crlf, lf } = count(gaps)
+  if (crlf + lf === 0) ({ crlf, lf } = count([source]))
+  return crlf > lf ? '\r\n' : '\n'
 }
 
 /// Find for each block of the document as it is now a block of the loaded

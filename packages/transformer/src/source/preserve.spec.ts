@@ -143,6 +143,37 @@ describe('preserveSource', () => {
     expect(result).toBe('- a\r\n\r\nb\r\nc\r\n\r\nd\r\n')
   })
 
+  it('ignores the line endings inside a block', () => {
+    const source = sourceOf(
+      ['```\na\r\nb\n```', '```\na\r\nb\n```'],
+      '\n\n',
+      ['c', 'c'],
+      '\n\n',
+      ['d', 'd'],
+      '\n'
+    )
+
+    const result = preserveSource({
+      ...source,
+      current: segmentsOf('```\na\r\nb\n```', 'c changed', 'd'),
+      verify: accept,
+    })
+
+    expect(result).toBe('```\na\r\nb\n```\n\nc changed\n\nd\n')
+  })
+
+  it('follows the line endings of a block when nothing is between blocks', () => {
+    const source = sourceOf(['a\r\nb', 'a\nb'])
+
+    const result = preserveSource({
+      ...source,
+      current: segmentsOf('a\nb', 'c'),
+      verify: accept,
+    })
+
+    expect(result).toBe('a\r\nb\r\n\r\nc')
+  })
+
   describe('blocks with the same text', () => {
     const twins = sourceOf(['---', '***'], '\n\n', ['text', 'text'], '\n\n', [
       '* * *',
