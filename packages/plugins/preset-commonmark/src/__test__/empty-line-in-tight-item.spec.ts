@@ -140,35 +140,63 @@ describe('empty paragraph before a block in a tight list item', () => {
   })
 })
 
-// Without the plugin an empty paragraph writes nothing, so there is no
+// Without the plugin an empty paragraph writes no node, so there is no
 // placeholder to keep away from the next block.
 describe('empty paragraph before a block, without remarkPreserveEmptyLinePlugin', () => {
   const preset = commonmark.filter(
     (plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin)
   )
 
-  it.each([
-    ['* ```js\n  code\n  ```\n', '*\n  ```js\n  code\n  ```\n'],
-    ['- ***\n', '-\n  ***\n'],
-    ['* * a\n', '*\n  * a\n'],
-  ])('should write %j as before', async (markdown, expected) => {
-    await withEditor(
-      markdown,
-      (editor) => {
-        const doc = editor.ctx.get(editorViewCtx).state.doc
-        const output = editor.action(getMarkdown())
-        expect(output).toBe(expected)
-        expect(editor.ctx.get(parserCtx)(output).eq(doc)).toBe(true)
-      },
-      preset
-    )
-  })
+  it.each(['* ```js\n  code\n  ```\n', '- ***\n', '* * a\n'])(
+    'should write %j unchanged',
+    async (markdown) => {
+      await withEditor(
+        markdown,
+        (editor) => {
+          const doc = editor.ctx.get(editorViewCtx).state.doc
+          const output = editor.action(getMarkdown())
+          expect(output).toBe(markdown)
+          expect(editor.ctx.get(parserCtx)(output).eq(doc)).toBe(true)
+        },
+        preset
+      )
+    }
+  )
 
-  it('should stop skipping the paragraph once the plugin is removed', async () => {
+  it('should still write the item unchanged once the plugin is removed', async () => {
     await withEditor('* ```js\n  code\n  ```\n', async (editor) => {
       expect(editor.action(getMarkdown())).toBe('* ```js\n  code\n  ```\n')
       await editor.remove(remarkPreserveEmptyLinePlugin)
-      expect(editor.action(getMarkdown())).toBe('*\n  ```js\n  code\n  ```\n')
+      expect(editor.action(getMarkdown())).toBe('* ```js\n  code\n  ```\n')
     })
   })
+
+  // An empty paragraph at the start of an item used to write `1.` and a
+  // blank line. A list item that starts with a blank line followed by
+  // another blank line is empty, so the rest of the list became a
+  // paragraph after a reload.
+  it.each(['1. a\n2. b\n', '* a\n* b\n'])(
+    'should keep the list of %j after Enter at the start of an item',
+    async (markdown) => {
+      await withEditor(
+        markdown,
+        (editor) => {
+          const view = editor.ctx.get(editorViewCtx)
+          const { paragraph } = view.state.schema.nodes
+          // Position 2 is the start of the first paragraph in the first item.
+          view.dispatch(view.state.tr.insert(2, paragraph!.create()))
+          const doc = view.state.doc
+          expect(doc.firstChild!.firstChild!.childCount).toBe(2)
+
+          const output = editor.action(getMarkdown())
+          expect(output).toBe(markdown)
+          const reparsed = editor.ctx.get(parserCtx)(output)
+          expect(reparsed.childCount).toBe(1)
+          expect(reparsed.firstChild!.childCount).toBe(2)
+          expect(reparsed.textContent).toBe('ab')
+        },
+        preset
+      )
+    }
+  )
 })

@@ -271,6 +271,18 @@ describe('preserveSourceCtx with an edited document', () => {
       })
     })
 
+    it('follows the line endings between the blocks, not inside them', async () => {
+      // The only windows line ending is inside the code block.
+      const source =
+        'First.\n\n```\nline one\r\nline two\n```\n\nSecond.\n\nThird.\n'
+      await withEditor(source, (editor) => {
+        typeIn(editor, 2, '!')
+        expect(markdownOf(editor)).toBe(
+          'First.\n\n```\nline one\r\nline two\n```\n\nSecond.!\n\nThird.\n'
+        )
+      })
+    })
+
     it('keeps a byte order mark', async () => {
       await withEditor('\uFEFFTitle\n===\n\ntext\n', (editor) => {
         typeIn(editor, 1, '!')

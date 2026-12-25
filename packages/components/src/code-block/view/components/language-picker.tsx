@@ -99,28 +99,26 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
 
       const all = getAllLanguages() ?? []
 
-      const selected = all.find(
-        (languageInfo) =>
-          languageInfo.name.toLowerCase() === language.value.toLowerCase()
+      const query = filter.value.toLowerCase()
+      const filtered = all.filter(
+        ({ name, alias }) =>
+          name.toLowerCase().includes(query) ||
+          alias.some((item) => item.toLowerCase().includes(query))
       )
 
-      const filtered = all.filter((languageInfo) => {
-        const currentValue = filter.value.toLowerCase()
-
-        return (
-          (languageInfo.name.toLowerCase().includes(currentValue) ||
-            languageInfo.alias.some((alias) =>
-              alias.toLowerCase().includes(currentValue)
-            )) &&
-          languageInfo !== selected
+      const current = language.value.toLowerCase()
+      const selected =
+        all.find(({ name }) => name.toLowerCase() === current) ??
+        all.find(({ alias }) =>
+          alias.some((item) => item.toLowerCase() === current)
         )
-      })
+      const index = selected ? filtered.indexOf(selected) : -1
+      if (index > 0) filtered.unshift(...filtered.splice(index, 1))
 
-      if (filtered.length === 0) return []
-
-      if (!selected) return filtered
-
-      return [selected, ...filtered]
+      return filtered.map((item) => ({
+        name: item.name,
+        selected: item === selected,
+      }))
     })
 
     const clickHandler = (e: MouseEvent) => {
@@ -208,26 +206,19 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
                       {config.noResultText}
                     </li>
                   ) : (
-                    languages.value.map((languageInfo) => (
+                    languages.value.map(({ name, selected }) => (
                       <li
                         role="listitem"
                         tabindex="0"
                         class="language-list-item"
-                        aria-selected={
-                          languageInfo.name.toLowerCase() ===
-                          language.value.toLowerCase()
-                        }
-                        data-language={languageInfo.name}
+                        aria-selected={selected}
+                        data-language={name}
                         onClick={() => {
-                          setLanguage(languageInfo.name)
+                          setLanguage(name)
                           showPicker.value = false
                         }}
                       >
-                        {config.renderLanguage(
-                          languageInfo.name,
-                          languageInfo.name.toLowerCase() ===
-                            language.value.toLowerCase()
-                        )}
+                        {config.renderLanguage(name, selected)}
                       </li>
                     ))
                   )}

@@ -1,7 +1,8 @@
-import type { Ctx } from '@milkdown/kit/ctx'
+import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
+import { createSlice } from '@milkdown/kit/ctx'
 import { aiBuildContextError, aiProviderError } from '@milkdown/kit/exception'
 import { diffPluginKey } from '@milkdown/kit/plugin/diff'
 import {
@@ -11,7 +12,7 @@ import {
   startStreamingCmd,
   streamingPluginKey,
 } from '@milkdown/kit/plugin/streaming'
-import { $command, $ctx } from '@milkdown/kit/utils'
+import { $command, $ctx, type $Ctx } from '@milkdown/kit/utils'
 
 import type {
   AIAbortReason,
@@ -87,6 +88,31 @@ export function useAIProviderConfig(ctx: Ctx) {
   return ctx.get<AIProviderConfigValue, 'aiProviderConfig'>('aiProviderConfig')
 }
 
+interface AISession {
+  abortController: AbortController | null
+  label: string
+  streamOwnedByAI: boolean
+  lastInstruction: string
+  lastLabel: string | undefined
+  lastFrom: number
+  lastTo: number
+  diffOwnedByAI: boolean
+}
+
+const aiSessionSlice = createSlice<AISession, 'aiSession'>(
+  {
+    abortController: null,
+    label: '',
+    streamOwnedByAI: false,
+    lastInstruction: '',
+    lastLabel: undefined,
+    lastFrom: -1,
+    lastTo: -1,
+    diffOwnedByAI: false,
+  },
+  'aiSession'
+)
+
 /// Holds the AbortController and active-form label for the current AI
 /// session (null/empty when idle). `label` is shown in the streaming
 /// indicator. `lastInstruction`, `lastLabel`, `lastFrom`, `lastTo` are
@@ -100,18 +126,20 @@ export function useAIProviderConfig(ctx: Ctx) {
 /// stream stops. Host code can end the AI stream and start its own stream
 /// while the provider still runs. An abort of the AI session then leaves
 /// the host stream alone.
-export const aiSessionCtx = $ctx(
-  {
-    abortController: null as AbortController | null,
-    label: '',
-    streamOwnedByAI: false,
-    lastInstruction: '',
-    lastLabel: undefined as string | undefined,
-    lastFrom: -1,
-    lastTo: -1,
-    diffOwnedByAI: false,
-  },
-  'aiSession'
+///
+/// The slice is the owner of the active session, so its cleanup aborts
+/// the session when the editor is destroyed or the AI feature is
+/// removed. The `AbortSignal` of the provider then is aborted too, and
+/// `runProvider` reads no ctx after the slice is gone.
+export const aiSessionCtx: $Ctx<AISession, 'aiSession'> = Object.assign(
+  ((ctx) => {
+    ctx.inject(aiSessionSlice)
+    return () => () => {
+      ctx.get(aiSessionSlice).abortController?.abort()
+      ctx.remove(aiSessionSlice)
+    }
+  }) satisfies MilkdownPlugin,
+  { key: aiSessionSlice }
 )
 
 // ---------------------------------------------------------------------------
@@ -197,8 +225,12 @@ export function releaseAIStream(ctx: Ctx): void {
 
 /// Return true while the session of `abortController` is the active
 /// session. An abort clears the session, and a new run can replace it.
+/// Also false after a destroy, when the slice is gone.
 function isActiveSession(ctx: Ctx, abortController: AbortController): boolean {
-  return ctx.get(aiSessionCtx.key).abortController === abortController
+  return (
+    ctx.isInjected(aiSessionCtx.key) &&
+    ctx.get(aiSessionCtx.key).abortController === abortController
+  )
 }
 
 /// Return true while the session of `abortController` is the active
@@ -326,9 +358,10 @@ async function runProvider(
     if (abortController.signal.aborted) return
     failSession(ctx, abortController, aiProviderError(error))
   } finally {
-    // Clean up only while this session stays the active one. After an
-    // abort and an immediate restart, the new session owns the ctx, and
-    // this one must leave it alone.
+    // Clean up only while the slice exists and this session stays the
+    // active one. After a destroy the slice is gone, so no ctx is read.
+    // After an abort and an immediate restart, the new session owns the
+    // ctx, and this one must leave it alone.
     if (isActiveSession(ctx, abortController)) clearActiveSession(ctx)
   }
 }
@@ -441,6 +474,9 @@ export const runAICmd = $command('RunAI', (ctx) => {
       const buildContext = config.buildContext ?? defaultBuildContext
       promptContext = buildContext(ctx, options.instruction)
     } catch (error) {
+      // When `buildContext` destroys the editor and then throws, the
+      // slices are gone and the session is aborted. No ctx is read then.
+      if (!ctx.isInjected(aiSessionCtx.key)) return false
       // `buildContext` can make the editor read-only before it throws.
       // The read-only abort then cleared this session, and `onAbort` can
       // have started a new run. `failSession` then leaves that run alone,

@@ -22,7 +22,15 @@ import {
 } from '@milkdown/kit/plugin/streaming'
 import { Plugin, TextSelection } from '@milkdown/kit/prose/state'
 import { $ctx, $prose, callCommand } from '@milkdown/kit/utils'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import { nextTick } from 'vue'
 
 import type { AIProviderConfigValue } from './index'
@@ -2403,5 +2411,224 @@ describe('AI onAbort', () => {
       consoleWarn.mockRestore()
       await crepe.destroy()
     }
+  })
+})
+
+describe('AI session when the editor is destroyed', () => {
+  // `runProvider` runs with no caller that awaits it, so a throw in it is
+  // an unhandled rejection. Collect them for the time of each test.
+  function watchRejections() {
+    // The tsconfig of the package has no Node types.
+    const { process } = globalThis as unknown as {
+      process: {
+        on: (event: string, listener: (reason: unknown) => void) => void
+        off: (event: string, listener: (reason: unknown) => void) => void
+      }
+    }
+    const reasons: unknown[] = []
+    const onRejection = (reason: unknown) => {
+      reasons.push(reason)
+    }
+    process.on('unhandledRejection', onRejection)
+    // The listener goes when the test ends, also when the setup fails.
+    onTestFinished(() => {
+      process.off('unhandledRejection', onRejection)
+    })
+    return { reasons }
+  }
+
+  // A provider that yields one chunk, then waits until the test releases
+  // it, then yields one more chunk.
+  function makeProvider() {
+    const state = {
+      signal: undefined as AbortSignal | undefined,
+      release: () => {},
+    }
+    const provider = vi.fn(async function* (
+      _context: AIPromptContext,
+      signal: AbortSignal
+    ) {
+      state.signal = signal
+      yield 'partial'
+      await new Promise<void>((resolve) => {
+        state.release = resolve
+      })
+      yield ' rest'
+    })
+    return { provider, state }
+  }
+
+  async function makeCrepe(
+    provider: AIProvider,
+    extra: Partial<{
+      onError: (error: unknown) => void
+      buildContext: (ctx: unknown, instruction: string) => AIPromptContext
+    }> = {}
+  ) {
+    const crepe = new Crepe({
+      defaultValue: 'hello world',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider, ...extra } },
+    })
+    await crepe.create()
+    return crepe
+  }
+
+  test('aborts the provider, and runs no code on the gone editor', async () => {
+    const rejections = watchRejections()
+    const { provider, state } = makeProvider()
+    const onError = vi.fn()
+    const crepe = await makeCrepe(provider, { onError })
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    expect(state.signal?.aborted).toBe(false)
+
+    await crepe.destroy()
+    expect(state.signal?.aborted).toBe(true)
+
+    // The provider goes on after the destroy, as a provider that does
+    // not read its signal does.
+    state.release()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+
+    // A second destroy does nothing.
+    await crepe.destroy()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
+  })
+
+  test('a provider that rejects on abort causes no rejection and no onError', async () => {
+    const rejections = watchRejections()
+    let signal: AbortSignal | undefined
+    // The usual `fetch` case: the read rejects when the signal aborts.
+    const provider = vi.fn(async function* (
+      _context: AIPromptContext,
+      abortSignal: AbortSignal
+    ) {
+      signal = abortSignal
+      yield 'partial'
+      await new Promise<void>((_resolve, reject) => {
+        abortSignal.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError'))
+        )
+      })
+      yield ' rest'
+    })
+    const onError = vi.fn()
+    const crepe = await makeCrepe(provider, { onError })
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    await crepe.destroy()
+    await flushStream()
+    expect(signal?.aborted).toBe(true)
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('a session whose controller is aborted directly is cleared', async () => {
+    const rejections = watchRejections()
+    const { provider, state } = makeProvider()
+    const crepe = await makeCrepe(provider)
+    try {
+      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      await flushStream()
+      const session = () =>
+        crepe.editor.action((ctx) => ctx.get(aiSessionCtx.key))
+      session().abortController?.abort()
+      state.release()
+      await flushStream()
+      expect(session().abortController).toBeNull()
+      expect(session().label).toBe('')
+      expect(rejections.reasons).toEqual([])
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a destroy that buildContext starts aborts the session', async () => {
+    const rejections = watchRejections()
+    const { provider, state } = makeProvider()
+    const onError = vi.fn()
+    let destroyed: Promise<unknown> | undefined
+    let crepe: Crepe | undefined
+    crepe = await makeCrepe(provider, {
+      onError,
+      buildContext: (_ctx, instruction) => {
+        destroyed = crepe!.destroy()
+        return { document: '', selection: '', instruction }
+      },
+    })
+    expect(
+      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    ).toBe(false)
+    await destroyed
+    await flushStream()
+    // The destroy aborted the session, so the provider does not get the
+    // prompt context.
+    expect(provider).not.toHaveBeenCalled()
+    state.release()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('a destroy that buildContext starts, then a throw, ends the command', async () => {
+    const rejections = watchRejections()
+    const { provider } = makeProvider()
+    const onError = vi.fn()
+    let destroyed: Promise<unknown> | undefined
+    let crepe: Crepe | undefined
+    crepe = await makeCrepe(provider, {
+      onError,
+      buildContext: () => {
+        destroyed = crepe!.destroy()
+        throw new Error('fail after destroy')
+      },
+    })
+    const result = crepe.editor.action(
+      callCommand(runAICmd.key, { instruction: 'go' })
+    )
+    expect(result).toBe(false)
+    await destroyed
+    await flushStream()
+    expect(provider).not.toHaveBeenCalled()
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('a destroy right after abortAICmd runs no code on the gone editor', async () => {
+    const rejections = watchRejections()
+    const { provider, state } = makeProvider()
+    const onError = vi.fn()
+    const crepe = await makeCrepe(provider, { onError })
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    crepe.editor.action(callCommand(abortAICmd.key))
+    await crepe.destroy()
+    state.release()
+    await flushStream()
+    expect(state.signal?.aborted).toBe(true)
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('a destroy while the diff review is open runs no code on the gone editor', async () => {
+    const rejections = watchRejections()
+    const provider = vi.fn(async function* () {
+      yield 'replacement'
+    })
+    const onError = vi.fn()
+    const crepe = await makeCrepe(provider, { onError })
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+    await crepe.destroy()
+    await crepe.destroy()
+    await flushStream()
+    expect(rejections.reasons).toEqual([])
+    expect(onError).not.toHaveBeenCalled()
   })
 })

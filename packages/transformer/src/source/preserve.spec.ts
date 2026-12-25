@@ -143,6 +143,37 @@ describe('preserveSource', () => {
     expect(result).toBe('- a\r\n\r\nb\r\nc\r\n\r\nd\r\n')
   })
 
+  it('ignores the line endings inside a block', () => {
+    const source = sourceOf(
+      ['```\na\r\nb\n```', '```\na\r\nb\n```'],
+      '\n\n',
+      ['c', 'c'],
+      '\n\n',
+      ['d', 'd'],
+      '\n'
+    )
+
+    const result = preserveSource({
+      ...source,
+      current: segmentsOf('```\na\r\nb\n```', 'c changed', 'd'),
+      verify: accept,
+    })
+
+    expect(result).toBe('```\na\r\nb\n```\n\nc changed\n\nd\n')
+  })
+
+  it('follows the line endings of a block when nothing is between blocks', () => {
+    const source = sourceOf(['a\r\nb', 'a\nb'])
+
+    const result = preserveSource({
+      ...source,
+      current: segmentsOf('a\nb', 'c'),
+      verify: accept,
+    })
+
+    expect(result).toBe('a\r\nb\r\n\r\nc')
+  })
+
   describe('blocks with the same text', () => {
     const twins = sourceOf(['---', '***'], '\n\n', ['text', 'text'], '\n\n', [
       '* * *',
@@ -385,6 +416,28 @@ describe('preserveSource', () => {
       })
 
       expect(result).toBe('\nx\n\n_a_\n\ny changed\n\n')
+    })
+
+    it('does not count the line endings of its text', () => {
+      // The text of the block with no place has many `\n`.
+      const parts = sourceOf(
+        ['a', 'a'],
+        `\r\n\r\n${'x\n'.repeat(10)}\r\n\r\n`,
+        ['b', 'b'],
+        '\r\n\r\n',
+        ['c', 'c'],
+        '\r\n'
+      )
+
+      const result = preserveSource({
+        ...parts,
+        blocks: [parts.blocks[0]!, null, parts.blocks[1]!, parts.blocks[2]!],
+        keys: ['a', 'x', 'b', 'c'],
+        current: segmentsOf('a', 'x', 'b', 'c changed'),
+        verify: accept,
+      })
+
+      expect(result).toBe('a\r\n\r\nx\r\n\r\nb\r\n\r\nc changed\r\n')
     })
   })
 

@@ -286,8 +286,9 @@ describe('preset without remarkPreserveEmptyLinePlugin', () => {
 
         expect(view.state.doc.childCount).toBe(3)
         const output = editor.action(getMarkdown())
-        expect(output).toBe('para one\n\n\n\npara two\n')
-        // Blank lines are not a paragraph, so it is gone after a reload.
+        // Markdown has no form for an empty paragraph, so it is not
+        // written and it is gone after a reload.
+        expect(output).toBe('para one\n\npara two\n')
         expect(editor.ctx.get(parserCtx)(output).childCount).toBe(2)
       },
       plugins
