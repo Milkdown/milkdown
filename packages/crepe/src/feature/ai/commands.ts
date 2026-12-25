@@ -4,7 +4,7 @@ import type { MilkdownError } from '@milkdown/kit/exception'
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { createSlice } from '@milkdown/kit/ctx'
 import { aiBuildContextError, aiProviderError } from '@milkdown/kit/exception'
-import { diffPluginKey } from '@milkdown/kit/plugin/diff'
+import { clearDiffReviewCmd, diffPluginKey } from '@milkdown/kit/plugin/diff'
 import {
   abortStreamingCmd,
   endStreamingCmd,
@@ -123,9 +123,9 @@ const aiSessionSlice = createSlice<AISession, 'aiSession'>(
 /// that `startDiffReviewCmd` starts by hand then inherits no Retry
 /// affordance from the previous AI session. `streamOwnedByAI` is turned
 /// on when the session starts its stream, and turned off when that
-/// stream stops. Host code can end the AI stream and start its own stream
-/// while the provider still runs. An abort of the AI session then leaves
-/// the host stream alone.
+/// stream stops. When host code ends the AI stream while the provider
+/// runs, the session ends too, and a stream that host code starts after
+/// it is left alone.
 ///
 /// The slice is the owner of the active session, so its cleanup aborts
 /// the session when the editor is destroyed or the AI feature is
@@ -216,11 +216,25 @@ export function abortAIForReadonly(ctx: Ctx): boolean {
 }
 
 /// Record that the stream of the AI session stopped. The streaming
-/// indicator calls this when the streaming plugin becomes inactive.
+/// indicator calls this when the streaming plugin becomes inactive. The
+/// session clears itself before it ends or aborts its own stream, so a
+/// session that still owns the stream here lost it to host code. That
+/// session ends: the provider gets the abort signal, so that it stops
+/// its request, and `onAbort` is not called. The session is cleared
+/// before the signal, so that an abort listener that calls `abortAICmd`
+/// finds no session.
 export function releaseAIStream(ctx: Ctx): void {
   const current = ctx.get(aiSessionCtx.key)
   if (!current.streamOwnedByAI) return
-  ctx.set(aiSessionCtx.key, { ...current, streamOwnedByAI: false })
+  const { abortController } = current
+  if (!abortController) {
+    // The start dispatch of `runAICmd` is in progress. The command sees
+    // the flag and returns false.
+    ctx.set(aiSessionCtx.key, { ...current, streamOwnedByAI: false })
+    return
+  }
+  clearActiveSession(ctx)
+  abortController.abort()
 }
 
 /// Return true while the session of `abortController` is the active
@@ -332,12 +346,20 @@ async function runProvider(
     // the stream of this session, so abort it and report the error here.
     const { state: endState } = ctx.get(editorViewCtx)
     const stream = streamingPluginKey.getState(endState)
+    const reviewBefore = !!diffPluginKey.getState(endState)?.active
     clearActiveSession(ctx)
     // Abort the stream while it is still the stream of this run, and
     // report the error. The host gets the error also when the stream
     // abort throws.
+    // `endStreamingCmd` starts the diff review also when a filter rejects
+    // its end transaction. The diff plugin then blocks the rollback, so
+    // clear that review first.
     const failEnd = (failure: MilkdownError) => {
       try {
+        const { state: before } = ctx.get(editorViewCtx)
+        if (!reviewBefore && diffPluginKey.getState(before)?.active) {
+          commands.call(clearDiffReviewCmd.key)
+        }
         const { state: current } = ctx.get(editorViewCtx)
         if (streamingPluginKey.getState(current) === stream) {
           commands.call(abortStreamingCmd.key, { keep: false })

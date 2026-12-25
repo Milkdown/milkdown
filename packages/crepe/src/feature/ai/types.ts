@@ -119,11 +119,12 @@ export interface AIFeatureConfig {
   /// the `keep` option of the abort says. An abort for `'readonly'`
   /// restores the document.
   ///
-  /// These guarantees are for the stream of the AI session only. Host
-  /// code can end that stream, for example with `endStreamingCmd`, while
-  /// the provider still runs. The output of that stream then stays, and
-  /// the abort does not touch a stream that host code starts after it.
-  /// That stream can still be active when `onAbort` is called.
+  /// These guarantees are for the stream of the AI session only. When
+  /// host code ends that stream, for example with `endStreamingCmd`,
+  /// while the provider still runs, the session ends too. The provider
+  /// gets the abort signal, `onAbort` is not called, and the output of
+  /// the stream stays. A stream that host code starts after it is not
+  /// touched by the AI session.
   ///
   /// It is not called at the normal end of a run, for a provider error
   /// (see `onError`), when the editor is destroyed, for a stream that

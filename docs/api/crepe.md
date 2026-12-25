@@ -1556,12 +1556,12 @@ these reasons:
 The call comes after the abort is complete: the session is cleared, the
 stream of the session is not active, and the document is restored or
 keeps the partial output, as the `keep` option of the abort says. These
-guarantees are for the stream of the AI session only. Host code can end
+guarantees are for the stream of the AI session only. When host code ends
 that stream, for example with `endStreamingCmd`, while the provider still
-runs. The output of that stream then stays, and the abort does not touch
-a stream that host code starts after it. That stream can still be active
-when `onAbort` is called. The AI session also does not push its output
-into that stream or end it. `onAbort` is not
+runs, the session ends too. The provider gets the abort signal, `onAbort`
+is not called, and the output of the stream stays. The AI session does
+not push its output into a stream that host code starts after it, and
+does not abort or end that stream. `onAbort` is not
 called at the normal end of a run, for a provider error (that is
 `onError`), when the editor is destroyed, for a stream that host code
 starts with the streaming plugin, or for an abort when no session runs.

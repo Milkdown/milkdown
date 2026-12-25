@@ -1654,9 +1654,16 @@ describe('AI onAbort', () => {
     }
   })
 
-  test('an abort leaves a stream that host code starts after the AI stream', async () => {
+  test('the session ends when host code ends its stream, and a later host stream stays', async () => {
+    let signal: AbortSignal | undefined
+    const provider: AIProvider = async function* (_context, s) {
+      signal = s
+      yield 'partial'
+      await new Promise(() => {})
+      yield ''
+    }
     const onAbort = vi.fn()
-    const crepe = await makeCrepe({ onAbort })
+    const crepe = await makeCrepe({ onAbort }, provider)
     try {
       await startSession(crepe)
       // Host code ends the AI stream while the provider still runs, and
@@ -1672,14 +1679,12 @@ describe('AI onAbort', () => {
         commands.call(pushChunkCmd.key, 'host')
       })
       await flushStream()
-      expect(crepe.editor.ctx.get(aiSessionCtx.key).abortController).not.toBe(
-        null
-      )
+      // The provider gets the signal at once, while it waits.
+      expect(signal?.aborted).toBe(true)
+      expect(stateOf(crepe).session).toBeNull()
 
       crepe.setReadonly(true)
-      expect(onAbort).toHaveBeenCalledTimes(1)
-      expect(onAbort).toHaveBeenCalledWith('readonly')
-      expect(stateOf(crepe).session).toBeNull()
+      expect(onAbort).not.toHaveBeenCalled()
       expect(stateOf(crepe).streaming).toBe(true)
 
       // The host stream goes on, and its output stays.
@@ -2069,6 +2074,36 @@ describe('AI onAbort', () => {
       await startSession(crepe)
       expect(onError).toHaveBeenCalledTimes(1)
       expect(onError.mock.calls[0]?.[0].code).toBe('aiProviderError')
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: false,
+        markdown: 'hello world\n',
+      })
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a rejected end with diff review clears the review and aborts the stream', async () => {
+    const provider: AIProvider = async function* () {
+      yield 'partial'
+    }
+    const onError = vi.fn()
+    const crepe = await makeCrepeWithPlugin(
+      { onError },
+      provider,
+      () =>
+        new Plugin({
+          filterTransaction: (tr) =>
+            tr.getMeta(streamingPluginKey)?.type !== 'end',
+        })
+    )
+    try {
+      await startSession(crepe)
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(diffPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(crepe.editor.ctx.get(aiSessionCtx.key).diffOwnedByAI).toBe(false)
       expect(stateOf(crepe)).toEqual({
         session: null,
         streaming: false,
