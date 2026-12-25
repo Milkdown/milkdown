@@ -2019,7 +2019,6 @@ describe('AI onAbort', () => {
     }
   })
 
-  // A Crepe with one more ProseMirror plugin.
   async function makeCrepeWithPlugin(
     config: Partial<AIFeatureConfig>,
     provider: AIProvider,
@@ -2035,7 +2034,6 @@ describe('AI onAbort', () => {
     return crepe
   }
 
-  // A Crepe with a plugin whose view calls `onUpdate` on each update.
   function makeCrepeWithView(
     config: Partial<AIFeatureConfig>,
     provider: AIProvider,
@@ -2052,6 +2050,64 @@ describe('AI onAbort', () => {
         })
     )
   }
+
+  test('aborts the stream and reports an error when a filter rejects the end', async () => {
+    const provider: AIProvider = async function* () {
+      yield 'partial'
+    }
+    const onError = vi.fn()
+    const crepe = await makeCrepeWithPlugin(
+      { onError, diffReviewOnEnd: false },
+      provider,
+      () =>
+        new Plugin({
+          filterTransaction: (tr) =>
+            tr.getMeta(streamingPluginKey)?.type !== 'end',
+        })
+    )
+    try {
+      await startSession(crepe)
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError.mock.calls[0]?.[0].code).toBe('aiProviderError')
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: false,
+        markdown: 'hello world\n',
+      })
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('signals the provider when host code takes over the stream', async () => {
+    let signal: AbortSignal | undefined
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const provider: AIProvider = async function* (_context, s) {
+      signal = s
+      yield 'partial'
+      await gate
+      yield 'late'
+      await new Promise(() => {})
+    }
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      await startSession(crepe)
+      crepe.editor.action(
+        callCommand(endStreamingCmd.key, { diffReview: false })
+      )
+      release()
+      await flushStream()
+      expect(signal?.aborted).toBe(true)
+      expect(onAbort).not.toHaveBeenCalled()
+      expect(stateOf(crepe).session).toBeNull()
+    } finally {
+      await crepe.destroy()
+    }
+  })
 
   test('returns false when a filter rejects the start transaction', async () => {
     const provider = vi.fn(hangingProvider)
@@ -2091,12 +2147,13 @@ describe('AI onAbort', () => {
       failFlush = true
     }
     const onError = vi.fn()
+    const flushError = new Error('boom')
     const crepe = await makeCrepeWithView(
       {
         onError,
         streaming: {
           insertStrategy: () => {
-            if (failFlush) throw new Error('boom')
+            if (failFlush) throw flushError
             return { type: 'split-block' }
           },
         },
@@ -2117,6 +2174,7 @@ describe('AI onAbort', () => {
       expect(thrown).toBe(true)
       expect(onError).toHaveBeenCalledTimes(1)
       expect(onError.mock.calls[0]?.[0].code).toBe('aiProviderError')
+      expect(onError.mock.calls[0]?.[0].cause).toBe(flushError)
       const session = crepe.editor.ctx.get(aiSessionCtx.key)
       expect(session.abortController).toBeNull()
       expect(session.diffOwnedByAI).toBe(false)

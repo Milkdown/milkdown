@@ -293,14 +293,20 @@ async function runProvider(
     const commands = ctx.get(commandsCtx)
     // Host code can end the AI stream and start its own stream while the
     // provider runs. The AI output then must not go into that stream, and
-    // the AI session must not end it.
+    // the AI session must not end it. The provider still gets the signal,
+    // so that it stops its request. The session is cleared first, so that
+    // an abort listener that calls `abortAICmd` finds no session.
+    const releaseProvider = () => {
+      if (isActiveSession(ctx, abortController)) clearActiveSession(ctx)
+      abortController.abort()
+    }
     for await (const chunk of iterable) {
       if (abortController.signal.aborted) return
-      if (!ownsActiveStream(ctx, abortController)) return
+      if (!ownsActiveStream(ctx, abortController)) return releaseProvider()
       commands.call(pushChunkCmd.key, chunk)
     }
     if (abortController.signal.aborted) return
-    if (!ownsActiveStream(ctx, abortController)) return
+    if (!ownsActiveStream(ctx, abortController)) return releaseProvider()
     // Streaming is complete, so hand off to diff review when the config
     // asks for it. The ownership flag flips before the dispatch, so the
     // diff-actions panel reads `true` in the update cycle of the same
@@ -327,14 +333,10 @@ async function runProvider(
     const { state: endState } = ctx.get(editorViewCtx)
     const stream = streamingPluginKey.getState(endState)
     clearActiveSession(ctx)
-    let dispatched: boolean
-    try {
-      dispatched = commands.call(endStreamingCmd.key, {
-        diffReview: config.diffReviewOnEnd,
-      })
-    } catch (error) {
-      // The host gets the error also when the stream abort throws.
-      const failure = aiProviderError(error)
+    // Abort the stream while it is still the stream of this run, and
+    // report the error. The host gets the error also when the stream
+    // abort throws.
+    const failEnd = (failure: MilkdownError) => {
       try {
         const { state: current } = ctx.get(editorViewCtx)
         if (streamingPluginKey.getState(current) === stream) {
@@ -345,6 +347,21 @@ async function runProvider(
         ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: false })
         emitAIError(ctx, failure)
       }
+    }
+    let dispatched: boolean
+    try {
+      dispatched = commands.call(endStreamingCmd.key, {
+        diffReview: config.diffReviewOnEnd,
+      })
+    } catch (error) {
+      failEnd(aiProviderError(error))
+      return
+    }
+    // A `filterTransaction` can reject the end transaction, and
+    // `endStreamingCmd` then still returns true. The stream then stays
+    // active and blocks edits, so abort it.
+    if (streamingPluginKey.getState(ctx.get(editorViewCtx).state) === stream) {
+      failEnd(aiProviderError(new Error('The end of the stream was rejected')))
       return
     }
     const reviewStarted =
