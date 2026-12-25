@@ -78,7 +78,14 @@ function createDiffEncoder(
   function encodeNodeType(node: Node): string {
     const attrs = node.attrs
     if (attrs && Object.keys(attrs).length > 0) {
-      const ignored = ignoreAttrs[node.type.name] ?? []
+      // An own-property check: a node type can have the name of an
+      // inherited property, such as `constructor`.
+      const ignored = Object.prototype.hasOwnProperty.call(
+        ignoreAttrs,
+        node.type.name
+      )
+        ? (ignoreAttrs[node.type.name] ?? [])
+        : []
       const relevantKeys = Object.keys(attrs).filter((key) => {
         if (ignored.includes(key)) return false
         const defaultVal = (node.type.spec.attrs as any)?.[key]?.default
@@ -151,6 +158,19 @@ function nodeSignature(
   const sig = parts.join('')
   cache.set(node, sig)
   return sig
+}
+
+/// Make a function that returns a signature of a node. Two nodes have
+/// the same signature when they have the same content, marks and attrs.
+/// The comparison is deep. It skips the attrs in `ignoreAttrs` at each
+/// level, and an attr with its default value is the same as an attr that
+/// is not set. The function keeps the signature of each node in a cache.
+export function createNodeSignature(
+  ignoreAttrs?: DiffIgnoreAttrs
+): (node: Node) => string {
+  const encoder = createDiffEncoder(ignoreAttrs)
+  const cache = new WeakMap<Node, string>()
+  return (node) => nodeSignature(node, encoder, cache)
 }
 
 interface TopChild {
