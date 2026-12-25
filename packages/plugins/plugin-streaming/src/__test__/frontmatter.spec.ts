@@ -603,6 +603,7 @@ describe('a stream with no frontmatter', () => {
     const end = state.doc.content.size
     const flush = () =>
       performFlush(custom, state.tr, {
+        id: null,
         buffer: 'b\n\nc',
         originalDoc: state.doc,
         active: true,
@@ -624,6 +625,7 @@ describe('a stream with no frontmatter', () => {
     (from, to) => {
       const state = EditorState.create({ doc: parse(from) })
       const { tr, newDoc } = performFlush(ctx, state.tr, {
+        id: null,
         buffer: to,
         originalDoc: state.doc,
         active: true,

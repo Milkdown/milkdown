@@ -2,6 +2,9 @@ import type { Node, ResolvedPos } from '@milkdown/prose/model'
 
 /// The streaming plugin state.
 export interface StreamingState {
+  /// The id of the session, as given to `startStreamingCmd`
+  /// (null = the session has no id).
+  id: string | null
   /// The full accumulated markdown buffer.
   buffer: string
   /// Snapshot of the editor doc before streaming started.
@@ -67,16 +70,38 @@ export interface StartStreamingOptions {
   /// that must be the first child of the doc. `insertAt: 0` in a document
   /// that starts with a frontmatter thus inserts after the frontmatter.
   insertAt?: 'cursor' | 'selection' | number
+  /// An id for the session. Give the same id to `pushChunkCmd`,
+  /// `endStreamingCmd` and `abortStreamingCmd`, and each of them then
+  /// does nothing when a different session is active. This stops a
+  /// producer of an old session that continues to run after a new
+  /// session starts. The caller makes the id, and each session must get
+  /// a different one.
+  id?: string
+}
+
+/// A chunk for `pushChunkCmd`, with the id of its session.
+export interface PushChunkOptions {
+  /// The token chunk to add to the streaming buffer.
+  chunk: string
+  /// The id of the session that the chunk is for. When set, the command
+  /// does nothing unless the active session has this id.
+  id?: string
 }
 
 /// Options for ending a streaming session.
 export interface EndStreamingOptions {
+  /// The id of the session to end. When set, the command does nothing
+  /// unless the active session has this id.
+  id?: string
   /// Override the default diffReviewOnEnd config.
   diffReview?: boolean
 }
 
 /// Options for aborting a streaming session.
 export interface AbortStreamingOptions {
+  /// The id of the session to abort. When set, the command does nothing
+  /// unless the active session has this id.
+  id?: string
   /// If true, keep the partial content. If false, restore the original
   /// doc. Defaults to false.
   keep?: boolean
@@ -86,6 +111,7 @@ export interface AbortStreamingOptions {
 export type StreamingAction =
   | {
       type: 'start'
+      id?: string
       originalDoc: Node
       insertPos?: number
       insertEndPos?: number

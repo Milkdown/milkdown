@@ -26,6 +26,7 @@ export function applyStreamingAction(
   switch (action.type) {
     case 'start':
       return {
+        id: action.id ?? null,
         buffer: '',
         originalDoc: action.originalDoc,
         active: true,

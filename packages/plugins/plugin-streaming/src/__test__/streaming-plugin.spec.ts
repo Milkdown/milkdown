@@ -28,6 +28,7 @@ function text(str: string) {
 
 function createStreamingState(buffer = ''): StreamingState {
   return {
+    id: null,
     buffer,
     originalDoc: doc(p(text('original'))),
     active: true,
@@ -54,6 +55,24 @@ describe('streaming state transitions', () => {
     expect(state!.active).toBe(true)
     expect(state!.buffer).toBe('')
     expect(state!.originalDoc).toBe(originalDoc)
+    expect(state!.id).toBeNull()
+  })
+
+  it('keeps the id of the start action', () => {
+    let state = applyStreamingAction(null, {
+      type: 'start',
+      id: 'a',
+      originalDoc: doc(p(text('hello'))),
+      lastApplyTime: Date.now(),
+    })
+    expect(state!.id).toBe('a')
+
+    state = applyStreamingAction(state, { type: 'push', token: 'x' })
+    state = applyStreamingAction(state, {
+      type: 'apply',
+      lastApplyTime: Date.now(),
+    })
+    expect(state!.id).toBe('a')
   })
 
   it('accumulates tokens via push', () => {
