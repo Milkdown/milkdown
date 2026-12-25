@@ -5,7 +5,7 @@ import { editorViewCtx, parserCtx } from '@milkdown/core'
 import { Fragment, Slice } from '@milkdown/prose/model'
 
 import type { AgentToolResult, BlockRefEntry } from '../types'
-import type { Block, ToolContext } from './context'
+import type { Block, ToolContext, WriteRange } from './context'
 
 import { codePoints } from '../__internal__/input'
 import { errorReason, fail, ok } from '../__internal__/result'
@@ -683,6 +683,23 @@ export function lockedResult(
   )
 }
 
+/// The maximum number of characters of the reason of the host in a
+/// `refused` result.
+const maxReasonChars = 1000
+
+/// The result for a change that `agentConfig.checkWrite` refused.
+export function refusedResult(tool: string, reason: string): AgentToolResult {
+  // One line, so that a reason cannot look like a list of blocks with
+  // marker lines.
+  const text = reason.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim()
+  const shown =
+    text.length > maxReasonChars ? `${cutText(text, maxReasonChars)}…` : text
+  return fail(
+    'refused',
+    `The host does not allow this change of ${tool}, so the document did not change. This call did not change the refs or your reads. Do not try the same change again. Make a different change that follows the reason of the host, or tell the user why you cannot make the change. The reason of the host:\n${shown}`
+  )
+}
+
 /// The place of a write: it replaces the blocks from index `from` to
 /// index `to` (not included) of `blocks` with the top-level nodes of
 /// `content`. See `findWritten`.
@@ -702,12 +719,15 @@ export interface Written {
   readonly removed: string[]
 }
 
-/// Dispatch the change of a write tool, then make the text of its result
-/// with `report`. Returns the editor_locked result when the editor does
-/// not accept the change. When `report` returns, record the written
-/// blocks as read, with `full`. When the function does not find all
-/// written blocks, it does not call `report` and records no read, so
-/// that no other block gets the read record of a written block.
+/// Check the change of a write tool with `context.checkWrite`, dispatch
+/// it, then make the text of its result with `report`. `input` is the
+/// input of the tool. Returns the error result when the check refuses the
+/// change or the editor does not accept it. When `report` returns,
+/// record the written blocks as read, with `full`. When the function
+/// does not find all written blocks, it does not call `report` and
+/// records no read, so that no other block gets the read record of a
+/// written block. Call it in the same synchronous step as the stale
+/// check.
 ///
 /// After the change is in the document, an error must not look like a
 /// failed write, because a model that calls the tool again makes the
@@ -717,11 +737,20 @@ export interface Written {
 export function commitWrite(
   context: ToolContext,
   tool: string,
+  input: unknown,
   tr: Transaction,
   place: WritePlace,
   full: boolean,
   report: (written: Written) => string
 ): AgentToolResult {
+  const range: WriteRange = {
+    index: place.from,
+    removed: place.to - place.from,
+    added: place.content.childCount,
+  }
+  const refused = context.checkWrite(tool, input, tr, range)
+  if (refused) return refused
+
   const before = context.getState().doc
   let failure: { error: unknown } | undefined
   try {

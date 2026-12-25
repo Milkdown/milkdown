@@ -103,7 +103,7 @@ export const insertBlocks: ToolFactory = (context) => {
         to: index,
         content: fit.content,
       }
-      return commitWrite(context, name, tr, at, true, (result) => {
+      return commitWrite(context, name, raw, tr, at, true, (result) => {
         const { state: next, written } = result
         const stored = storedForm(context, next, written, markdown)
         return formatResult(

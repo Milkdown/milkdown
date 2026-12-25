@@ -131,7 +131,7 @@ export const replaceBlocks: ToolFactory = (context) => {
         to: end,
         content: fit.content,
       }
-      return commitWrite(context, name, tr, place, true, (result) => {
+      return commitWrite(context, name, raw, tr, place, true, (result) => {
         const { state: next, written, removed } = result
         const status = [
           `Replaced ${span} with ${countBlocks(written.length)}: ${refList(written)}.`,

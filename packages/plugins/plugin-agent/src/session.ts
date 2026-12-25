@@ -33,6 +33,7 @@ import { createOverlay } from './overlay'
 import { agentWatchCtx } from './review'
 import { buildToolSpecs } from './tool-builder'
 import { readTools, writeTools } from './tools'
+import { lockedResult, refusedResult } from './tools/write'
 
 /// The smallest value of `AgentConfig.maxReadChars`.
 const minReadChars = 100
@@ -78,10 +79,10 @@ withMeta(agentSessionCtx, {
 /// Call `dispose` on the active session first.
 ///
 /// The session reads `maxReadChars`, `maxWriteChars`, `history` and
-/// `buildTools` from `agentConfig` when you create it, and `canUse` at
-/// each call. An error of `buildTools`, such as a duplicate tool name,
-/// is an error of the host: this function throws it, and no session
-/// starts.
+/// `buildTools` from `agentConfig` when you create it, `canUse` at each
+/// call, and `checkWrite` at each write. An error of `buildTools`, such
+/// as a duplicate tool name, is an error of the host: this function
+/// throws it, and no session starts.
 export function createAgentSession(options: AgentSessionOptions) {
   const mode = (options as Partial<AgentSessionOptions> | undefined)?.mode
   if (mode !== 'direct' && mode !== 'review')
@@ -185,6 +186,41 @@ export function openSession(
       return applied
     },
     writable: () => !!overlay || ctx.get(editorViewCtx).editable,
+    checkWrite: (tool, input, tr, range) => {
+      // A write to a read-only editor cannot happen, so the hook does
+      // not run, and the model gets the message that tells it to stop.
+      if (!context.writable()) return lockedResult(context, tool)
+      const hook = ctx.get(agentConfig.key).checkWrite
+      if (!hook) return undefined
+      const reason = runHook(() =>
+        hook({ tool, input, before: tr.before, after: tr.doc, ...range })
+      )
+      // The session does not wait for a promise. Its rejection is
+      // reported below, not as an unhandled rejection.
+      const thenable = isThenable(reason)
+      if (thenable) Promise.resolve(reason).catch(() => {})
+      // The hook must not change the document of the write: the refs and
+      // the stale check are valid only for this document.
+      const now = overlay
+        ? overlay.getState().doc
+        : ctx.get(editorViewCtx).state.doc
+      if (!isActive() || now !== tr.before)
+        throw hostError(
+          'agentConfig.checkWrite changed the editor or the agent session. It must not change them'
+        )
+      if (reason === undefined) return undefined
+      // The write cannot wait: the refs and the stale check are valid
+      // only in this synchronous step.
+      if (thenable)
+        throw hostError(
+          'agentConfig.checkWrite returned a promise, but it must be synchronous'
+        )
+      if (typeof reason !== 'string' || reason.trim() === '')
+        throw hostError(
+          `agentConfig.checkWrite must return a reason with text, or undefined. It returned ${typeof reason === 'string' ? 'an empty reason' : reason === null ? 'null' : `a value of the type ${typeof reason}`}`
+        )
+      return refusedResult(tool, reason)
+    },
     reads,
     hasTool: (name) => toolNames.has(name),
   }
@@ -317,6 +353,11 @@ export function openSession(
       }
       return tool.execute(input, options)
     },
+    get workingDoc() {
+      return isActive() && overlay
+        ? overlay.getState().doc
+        : ctx.get(editorViewCtx).state.doc
+    },
     get pending() {
       return isActive() && overlay ? overlay.pending() : []
     },
@@ -350,4 +391,36 @@ export function openSession(
   ctx.set(agentSessionCtx.key, session)
   if (overlay) ctx.set(agentWatchCtx.key, overlay.watch)
   return { session, context }
+}
+
+/// Report an error of `agentConfig.checkWrite` to the host developer,
+/// who otherwise sees it only in the result for the model.
+function reportHookError(error: unknown): void {
+  console.error('[Milkdown]: agentConfig.checkWrite failed.', error)
+}
+
+/// Make and report an error of `agentConfig.checkWrite`.
+function hostError(message: string): Error {
+  const error = new Error(message)
+  reportHookError(error)
+  return error
+}
+
+/// Call the hook. Report the error that it throws, and throw it again.
+function runHook(call: () => unknown): unknown {
+  try {
+    return call()
+  } catch (error) {
+    reportHookError(error)
+    throw error
+  }
+}
+
+/// `true` for a promise or another object with a `then` function.
+function isThenable(value: unknown): boolean {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
 }

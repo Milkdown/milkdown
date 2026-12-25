@@ -82,6 +82,10 @@ declare global {
     name: string,
     input?: unknown
   ) => Promise<{ ok: boolean; text: string }>
+  /// Set `agentConfig.checkWrite` to refuse a write of the agent that
+  /// removes a top-level block with the text `text`. `null` removes the
+  /// hook.
+  var __protectBlock__: (text: string | null) => void
   var __runAgentScript__: (
     steps: AgentScriptStep[]
   ) => Promise<AgentScriptCall[]>

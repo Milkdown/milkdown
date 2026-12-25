@@ -100,7 +100,7 @@ export const deleteBlocks: ToolFactory = (context) => {
         to: end,
         content: fit.content,
       }
-      return commitWrite(context, name, tr, place, true, (result) => {
+      return commitWrite(context, name, raw, tr, place, true, (result) => {
         const { written, removed } = result
         const status = [`Deleted ${span}.`]
         if (removed.length > 0) status.push(invalidRefs(removed))

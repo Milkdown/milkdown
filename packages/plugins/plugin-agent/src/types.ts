@@ -33,6 +33,28 @@ export interface AgentConfig {
   /// this value at each call. When the hook throws, the call throws the
   /// same error.
   canUse?: (tool: AgentTool, input: unknown) => boolean | Promise<boolean>
+  /// The write hook. A session calls it before each change of a write
+  /// tool of this package, with the document before and after the
+  /// change. See `AgentWrite`. Return a reason to refuse the change:
+  /// then the document does not change, and the result is a `refused`
+  /// error with the reason for the model. Return `undefined` to allow
+  /// the change.
+  ///
+  /// The session calls it after the input checks, after the `stale`
+  /// check, and after the read-only check of the `'direct'` mode, in the
+  /// same synchronous step as the change. It does not call it for a
+  /// write that changes nothing, or for the `dispatch` of a host tool.
+  /// The hook must be synchronous, and it must not change the editor or
+  /// the session, for example with `view.dispatch` or
+  /// `AgentSession.discard`. When it throws, returns a promise, returns a
+  /// value that is not a string with text or `undefined`, or changes the
+  /// document of the write, the change does not happen, the result is an
+  /// `internal_error`, and the session reports the error with
+  /// `console.error`. A session reads this value at each write.
+  ///
+  /// The hook sees only the changes of the agent. It is not a security
+  /// boundary.
+  checkWrite?: (write: AgentWrite) => string | undefined
   /// Change the list of tools of a session. The builder has the tools of
   /// this package. The callback can remove tools, and add tools of the
   /// host. See `AgentToolsBuilder`. A session calls the callback once,
@@ -42,6 +64,51 @@ export interface AgentConfig {
   /// editor, `createAgentSession` throws the error for an active
   /// session, and the other session stays active.
   buildTools?: (builder: AgentToolsBuilder) => void
+}
+
+/// One change of a write tool, for `agentConfig.checkWrite`.
+///
+/// In the `'direct'` mode, `before` is the document of the editor. In
+/// the `'review'` mode, `before` and `after` are the working document:
+/// the document of the editor with the pending changes of the agent,
+/// because the agent changes this document. To check the document that
+/// `AgentSession.commit` proposes, read `AgentSession.workingDoc` before
+/// `commit`. See `AgentSession.workingDoc` for how the target of
+/// `commit` comes from it.
+export interface AgentWrite {
+  /// The name of the write tool, such as `delete_blocks`.
+  readonly tool: string
+  /// The raw input of the model. It passed the input checks of the tool.
+  readonly input: unknown
+  /// The document before the change.
+  readonly before: Node
+  /// The document after the change.
+  ///
+  /// The new blocks have only the attrs that the Markdown parser gives.
+  /// An attr that a plugin sets later is not set yet, for example the
+  /// `id` of a heading, which a plugin view sets after the change. In the
+  /// `'review'` mode, no plugin of the editor runs on the working
+  /// document. Thus compare the content of the blocks, or attrs that come
+  /// from the Markdown, such as the level of a heading. Do not compare
+  /// the `id` of a heading. In the `'direct'` mode, plugins of the editor
+  /// can change the document more when the editor applies the change,
+  /// for example with `appendTransaction`.
+  readonly after: Node
+  /// The index of the first top-level block that the change replaces. It
+  /// is the same in `before` and in `after`: the blocks before this index
+  /// do not change.
+  readonly index: number
+  /// The number of top-level blocks of `before`, from `index`, that the
+  /// change replaces or deletes: `before.child(index)` to
+  /// `before.child(index + removed - 1)`. It is 0 for an insert.
+  readonly removed: number
+  /// The number of top-level blocks of `after`, from `index`, that take
+  /// their place: `after.child(index)` to `after.child(index + added -
+  /// 1)`. It is 0 for a delete. A document must have one block, so a
+  /// delete of all blocks adds one empty block: `removed` is the number
+  /// of blocks of `before`, and `added` is 1. The blocks after the range
+  /// do not change.
+  readonly added: number
 }
 
 /// The reference of one top-level block of the document.
@@ -112,8 +179,12 @@ export interface JSONSchema {
 ///   example during a review of changes or while text streams into it.
 ///   In the `'direct'` mode, each write returns it while the editor is
 ///   read-only (`view.editable` is `false`). In the `'review'` mode,
-///   each tool returns it while a diff review is active.
+///   each tool returns it while a diff review is active. To refuse a
+///   change of the agent with a reason for the model, use
+///   `agentConfig.checkWrite`, not `filterTransaction` of a plugin.
 /// - `denied`: `agentConfig.canUse` did not allow the call.
+/// - `refused`: `agentConfig.checkWrite` refused the change. The
+///   message has the reason of the host.
 /// - `aborted`: the signal of the call was aborted.
 /// - `session_closed`: the session is disposed, or its editor is destroyed.
 /// - `internal_error`: the tool threw an error, for example the serializer
@@ -128,6 +199,7 @@ export type AgentErrorCode =
   | 'parse_failed'
   | 'editor_locked'
   | 'denied'
+  | 'refused'
   | 'aborted'
   | 'session_closed'
   | 'internal_error'
@@ -224,6 +296,10 @@ export interface AgentToolRunContext {
   /// `console.error`. A model that gets an error result could make the
   /// change a second time. When an error occurs before the change,
   /// `dispatch` throws it, and the document did not change.
+  ///
+  /// `dispatch` does not call `agentConfig.checkWrite`. A tool that must
+  /// follow the same rules calls the rule of the host in `run`, before
+  /// `dispatch`, and returns a `refused` error with the reason.
   ///
   /// Each call gets its own `dispatch`. It throws, and does not change
   /// the document, in these cases: the tool has `readOnly: true`, the
@@ -510,6 +586,26 @@ export interface AgentSession {
   /// target of the review, but it is the same review, so `reviewing`
   /// stays `true`, also when the change comes during the start.
   readonly reviewing: boolean
+  /// The working document: the document that the tools of the session
+  /// read and change. In the `'review'` mode, it is the document of the
+  /// editor with the pending changes. The target of `commit` is the
+  /// document that the editor has after the user accepts each change of
+  /// the review from the document of the editor to this document
+  /// without the pending changes that the review does not show
+  /// (`computeAcceptedDoc` of `@milkdown/plugin-diff`). Where the review
+  /// shows no difference, the target has the content of the editor: in
+  /// an attr of `diffConfig.ignoreAttrs`, in an empty paragraph at the
+  /// end, and in a block that differs from the editor only in attrs of
+  /// `agentConfig.ignoreAttrs`. Thus each change that the user can
+  /// accept is in this document. In the `'direct'` mode, and after
+  /// `dispose`, it is the document of the editor.
+  ///
+  /// Reading it brings the working document up to date with the editor,
+  /// as a tool call does. The value is a snapshot: a later change of the
+  /// editor or of the session does not change it. To check the document
+  /// before `commit`, read it, check it and call `commit` in the same
+  /// synchronous step.
+  readonly workingDoc: Node
   /// Start a diff review of the pending changes with
   /// `startDiffReviewFromDocCmd`. The target is the document that the
   /// editor has after the user accepts each change that the review
