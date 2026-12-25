@@ -188,6 +188,42 @@ test.describe('block diff', () => {
     expect(markdown).toContain('Item 3')
   })
 
+  test('inline code in a block insertion stays inline', async ({ page }) => {
+    await applyDiff(
+      page,
+      '- Item 1',
+      '- Item 1\n- Call `getMarkdown` to read the content.\n\n```js\nconst a = 1\n```'
+    )
+
+    const addedBlock = page.locator('.editor .milkdown-diff-added-block')
+    const inlineCode = addedBlock.locator('li code')
+    await expect(inlineCode).toHaveText('getMarkdown')
+    await expect(inlineCode).not.toHaveCSS('display', 'block')
+
+    // The inline code is on the same line as the text before it.
+    const offset = await inlineCode.evaluate((code) => {
+      const range = document.createRange()
+      range.selectNodeContents(code.previousSibling!)
+      const text = range.getBoundingClientRect()
+      const box = code.getBoundingClientRect()
+      return Math.abs(text.top + text.height / 2 - (box.top + box.height / 2))
+    })
+    expect(offset).toBeLessThan(4)
+
+    // A code block keeps its block style.
+    const pre = addedBlock.locator('pre')
+    await expect(pre).toHaveCSS('display', 'block')
+    await expect(pre).toHaveCSS('white-space', 'pre')
+
+    // The code in a code block is a block and keeps the font size of `pre`.
+    const preCode = pre.locator('code')
+    await expect(preCode).toHaveCSS('display', 'block')
+    const preFontSize = await pre.evaluate(
+      (element) => getComputedStyle(element).fontSize
+    )
+    await expect(preCode).toHaveCSS('font-size', preFontSize)
+  })
+
   test('cross-boundary change splits into inline and block segments', async ({
     page,
   }) => {
