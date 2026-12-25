@@ -62,8 +62,11 @@ export const getOutline: ToolFactory = (context) => ({
       blockSeparator.length * Math.max(0, end - start - 1)
 
     const headings = blocks.filter((block) => headingLevel(block) > 0)
-    const first = blocks[0]!
-    const last = blocks[blocks.length - 1]!
+    const first = blocks[0]
+    const last = blocks[blocks.length - 1]
+    // A schema can allow a document with no blocks.
+    if (!first || !last)
+      return ok(formatResult(['The document is empty. It has no blocks.'], ''))
     const summary = `The document has ${count(blocks.length, 'block')} (${span(first, last)}) and ${sizeOf(0, blocks.length)} characters.`
 
     if (headings.length === 0)
@@ -169,8 +172,11 @@ function listBlocks(
     const lineOf = (chars: number) => {
       const preview = cutText(markdown, chars)
       const cut = preview.length < markdown.length
-      const line = `${formatMarker(block.ref)} ${block.node.type.name}, ${sizeOf(block.index, block.index + 1)} characters: ${JSON.stringify(preview)}${cut ? '…' : ''}`
-      return { line, cut }
+      const quoted = JSON.stringify(preview)
+      const line = `${formatMarker(block.ref)} ${block.node.type.name}, ${sizeOf(block.index, block.index + 1)} characters: ${quoted}${cut ? '…' : ''}`
+      // The read is full only when the line shows the exact markdown. A
+      // preview with an escape, such as a newline, is not the exact text.
+      return { line, exact: !cut && quoted === `"${preview}"` }
     }
     let chars = previewChars
     let item = lineOf(chars)
@@ -183,8 +189,8 @@ function listBlocks(
     }
     lines.push(item.line)
     used += separator + item.line.length
-    if (item.cut) partial.push(block)
-    else full.push(block)
+    if (item.exact) full.push(block)
+    else partial.push(block)
   }
   context.markRead(full, { full: true })
   context.markRead(partial, { full: false })

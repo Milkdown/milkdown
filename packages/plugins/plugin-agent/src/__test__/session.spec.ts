@@ -396,6 +396,14 @@ describe('the reads of the agent', () => {
     expect(reads()).toEqual({ b1: '0 full', b2: '0 part' })
   })
 
+  it('records a preview with an escape as partial', async () => {
+    // The preview is a JSON string. A list has a newline, which the
+    // preview shows as an escape, so the line is not the exact markdown.
+    const { session, reads } = await setup('A\n\n- one\n- two\n\nSay "hi"')
+    await session.call('get_outline', {})
+    expect(reads()).toEqual({ b1: '0 full', b2: '0 part', b3: '0 part' })
+  })
+
   it('records only the previews of get_outline in the read budget', async () => {
     const long = 'z'.repeat(100)
     const { session, reads } = await setup(
