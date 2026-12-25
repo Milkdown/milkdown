@@ -11,6 +11,14 @@ export type {
   AISuggestionsBuilder,
 } from './instruction-tooltip/suggestions'
 
+/// Why a running AI session was aborted before its normal end:
+/// - `'user'`: `abortAICmd` aborted it, for example with Esc or from host
+///   code.
+/// - `'readonly'`: the editor became read-only while the session ran.
+/// - `'stream'`: host code ended the stream of the session, for example
+///   with `endStreamingCmd`, while the provider still ran.
+export type AIAbortReason = 'user' | 'readonly' | 'stream'
+
 export interface AIPromptContext {
   document: string
   selection: string
@@ -101,7 +109,36 @@ export interface AIFeatureConfig {
   /// Called when an error occurs during AI processing.
   /// Receives a `MilkdownError` with code `aiProviderError` or
   /// `aiBuildContextError`.
+  /// The call comes after the failed session is cleaned up: the session
+  /// is cleared, and the stream of the session is aborted and its
+  /// document restored. The handler can start a new run.
   onError?: (error: MilkdownError) => void
+
+  /// Called once each time a running AI session is aborted before its
+  /// normal end. `reason` tells why. The call comes after the abort is
+  /// complete: the session is cleared, the stream of the session is not
+  /// active, and the document is restored or keeps the partial output, as
+  /// the `keep` option of the abort says. An abort for `'readonly'`
+  /// restores the document.
+  ///
+  /// These guarantees are for the stream of the AI session only. When
+  /// host code ends that stream, for example with `endStreamingCmd`,
+  /// while the provider still runs, the session ends too. The provider
+  /// gets the abort signal, and then `onAbort` gets `'stream'`, after the
+  /// command of the host is complete. The output of the stream stays. A
+  /// stream that host code starts after it is not touched by the AI
+  /// session.
+  ///
+  /// It is not called at the normal end of a run, for a provider error
+  /// (see `onError`), when the editor is destroyed, for a stream that
+  /// host code starts with the streaming plugin, or for an abort when no
+  /// session runs. It has no default.
+  ///
+  /// The callback does not get the instruction. To run the request again
+  /// after a `'readonly'` abort, keep the instruction in your code, and
+  /// call `runAICmd` when the editor is editable again. While the editor
+  /// is read-only, `runAICmd` returns false.
+  onAbort?: (reason: AIAbortReason) => void
 
   /// Custom icon for both the toolbar AI entry point and the prefix slot
   /// inside the instruction input. The toolbar feature can override this

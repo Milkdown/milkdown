@@ -47,6 +47,7 @@ const CREPE_IGNORE_ATTRS: Record<string, string[]> = {
 }
 
 export type {
+  AIAbortReason,
   AIDiffActionsConfig,
   AIFeatureConfig,
   AIPromptContext,
@@ -128,6 +129,7 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
           : {}),
         diffReviewOnEnd: config?.diffReviewOnEnd ?? prev.diffReviewOnEnd,
         ...(config?.onError !== undefined ? { onError: config.onError } : {}),
+        ...(config?.onAbort !== undefined ? { onAbort: config.onAbort } : {}),
         ...(config?.aiIcon !== undefined ? { aiIcon: config.aiIcon } : {}),
       }))
     })

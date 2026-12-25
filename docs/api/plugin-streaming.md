@@ -26,6 +26,8 @@ const crepe = new Crepe({
 await crepe.create()
 ```
 
+The plugin and its commands do not check if the editor is editable. They also stream into a read-only editor, for example a viewer of chat messages. The host decides if a stream can start. The AI feature of Crepe does not start one in a read-only editor, and it stops its own AI session when the editor becomes read-only. A stream that other code starts goes on.
+
 ## Streaming Content
 
 Use the commands to control the streaming lifecycle:
