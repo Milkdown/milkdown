@@ -11,6 +11,11 @@
       position: absolute;
       z-index: 1;
       padding-top: 16px;
+
+      &[data-placement^='top'] {
+        padding-top: 0;
+        padding-bottom: 16px;
+      }
     }
 
     .tools {

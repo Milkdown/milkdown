@@ -86,7 +86,9 @@ export const LanguagePicker = defineComponent<LanguagePickerProps>({
               }),
             ],
           })
-            .then(({ x, y }) => {
+            .then(({ x, y, placement }) => {
+              // Themes use this to put the gap on the side next to the button.
+              languageList.dataset.placement = placement
               Object.assign(languageList.style, {
                 left: `${x}px`,
                 top: `${y}px`,

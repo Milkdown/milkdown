@@ -33,6 +33,7 @@ test('positions and sizes the language list on open, resize and scroll', async (
     const list = picker.getByRole('listbox')
     Object.defineProperty(list, 'offsetHeight', { value: 150 })
     await waitFor(() => expect(menu.style.top).toBe('350px'))
+    expect(menu.dataset.placement).toBe('top-start')
     // Neither side fits. Reserve 50px for the search row and padding.
     Object.defineProperty(root, 'clientHeight', { value: 300 })
     top = 160
@@ -42,6 +43,7 @@ test('positions and sizes the language list on open, resize and scroll', async (
     top = 10
     await fireEvent.scroll(window)
     await waitFor(() => expect(menu.style.top).toBe('40px'))
+    expect(menu.dataset.placement).toBe('bottom-start')
     expect(list.style.maxHeight).toBe('210px')
   } finally {
     Reflect.deleteProperty(root, 'clientHeight')
