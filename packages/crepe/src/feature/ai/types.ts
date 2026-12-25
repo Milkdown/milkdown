@@ -107,6 +107,9 @@ export interface AIFeatureConfig {
   /// Called when an error occurs during AI processing.
   /// Receives a `MilkdownError` with code `aiProviderError` or
   /// `aiBuildContextError`.
+  /// The call comes after the failed session is cleaned up: the session
+  /// is cleared, and the stream of the session is aborted and its
+  /// document restored. The handler can start a new run.
   onError?: (error: MilkdownError) => void
 
   /// Called once each time a running AI session is aborted before its

@@ -1824,9 +1824,13 @@ describe('AI onAbort', () => {
   })
 
   test('aborts the stream when the start dispatch makes the editor read-only', async () => {
+    let crepe: Crepe | undefined
+    const seen: unknown[] = []
     const provider = vi.fn(hangingProvider)
-    const onAbort = vi.fn()
-    const crepe = await makeCrepe({ onAbort }, provider)
+    const onAbort = vi.fn(() => {
+      seen.push(stateOf(crepe!))
+    })
+    crepe = await makeCrepe({ onAbort }, provider)
     try {
       const view = crepe.editor.ctx.get(editorViewCtx)
       view.setProps({
@@ -1839,12 +1843,79 @@ describe('AI onAbort', () => {
       expect(provider).not.toHaveBeenCalled()
       expect(onAbort).toHaveBeenCalledTimes(1)
       expect(onAbort).toHaveBeenCalledWith('readonly')
-      expect(stateOf(crepe)).toEqual({
-        session: null,
-        streaming: false,
-        markdown: 'hello world\n',
-      })
+      // The stream cleanup is complete when `onAbort` is called.
+      expect(seen).toEqual([
+        { session: null, streaming: false, markdown: 'hello world\n' },
+      ])
+      expect(stateOf(crepe)).toEqual(seen[0])
       expect(view.editable).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a run that onError starts after a buildContext error stays', async () => {
+    let crepe: Crepe | undefined
+    let calls = 0
+    const runs: boolean[] = []
+    const seen: unknown[] = []
+    const onAbort = vi.fn()
+    const onError = vi.fn(() => {
+      seen.push(stateOf(crepe!))
+      crepe!.setReadonly(true)
+      crepe!.setReadonly(false)
+      runs.push(
+        crepe!.editor.action(
+          callCommand(runAICmd.key, { instruction: 'again' })
+        )
+      )
+    })
+    crepe = await makeCrepe({
+      onAbort,
+      onError,
+      buildContext: (_ctx, instruction) => {
+        calls += 1
+        if (calls === 1) throw new Error('boom')
+        return { instruction, document: '', selection: '' }
+      },
+    })
+    try {
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(false)
+      await flushStream()
+      // The failed session is cleaned up before `onError` is called, so
+      // the read-only editor aborts nothing.
+      expect(seen).toEqual([
+        { session: null, streaming: false, markdown: 'hello world\n' },
+      ])
+      expect(onAbort).not.toHaveBeenCalled()
+      expect(runs).toEqual([true])
+      const session = crepe.editor.ctx.get(aiSessionCtx.key)
+      expect(session.abortController).not.toBeNull()
+      expect(session.lastInstruction).toBe('again')
+      expect(stateOf(crepe).streaming).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('is not called when the end of a run makes the editor read-only', async () => {
+    const onAbort = vi.fn()
+    const provider: AIProvider = async function* () {
+      yield 'replacement'
+    }
+    const crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      view.setProps({
+        editable: (state) => !diffPluginKey.getState(state)?.active,
+      })
+      await startSession(crepe)
+      expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+      expect(view.editable).toBe(false)
+      expect(onAbort).not.toHaveBeenCalled()
+      expect(stateOf(crepe).session).toBeNull()
     } finally {
       await crepe.destroy()
     }

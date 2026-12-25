@@ -205,6 +205,25 @@ function ownsActiveStream(ctx: Ctx, abortController: AbortController): boolean {
   )
 }
 
+/// End a session that failed, then report the error with `onError`. The
+/// cleanup comes first, so that the handler sees no running session and
+/// no stream of the session. A handler that makes the editor read-only
+/// then aborts nothing, and a run that the handler starts stays. Does
+/// nothing when the session is not active, because it was aborted.
+function failSession(
+  ctx: Ctx,
+  abortController: AbortController,
+  error: MilkdownError
+): void {
+  if (!isActiveSession(ctx, abortController)) return
+  const ownsStream = ownsActiveStream(ctx, abortController)
+  // Clear the session before the stream abort, so that the read-only
+  // hook in the abort dispatch finds no session.
+  clearActiveSession(ctx)
+  abortOwnedStream(ctx, ownsStream, { keep: false })
+  emitAIError(ctx, error)
+}
+
 /// Clear the live (`abortController`, `label`) portion of the session
 /// while preserving the `last*` fields used by the diff-actions Retry
 /// button.
@@ -257,6 +276,11 @@ async function runProvider(
       const cur = ctx.get(aiSessionCtx.key)
       ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: true })
     }
+    // The run is complete, so clear the session before the end dispatch.
+    // The editor can become read-only in that dispatch, for example with
+    // an `editable` prop that reads the diff state. The read-only hook
+    // then finds no session, and reports no abort for a complete run.
+    clearActiveSession(ctx)
     const dispatched = commands.call(endStreamingCmd.key, {
       diffReview: config.diffReviewOnEnd,
     })
@@ -269,11 +293,7 @@ async function runProvider(
     }
   } catch (error) {
     if (abortController.signal.aborted) return
-    const milkdownError = aiProviderError(error)
-    emitAIError(ctx, milkdownError)
-    abortOwnedStream(ctx, ownsActiveStream(ctx, abortController), {
-      keep: false,
-    })
+    failSession(ctx, abortController, aiProviderError(error))
   } finally {
     // Clean up only while this session stays the active one. After an
     // abort and an immediate restart, the new session owns the ctx, and
@@ -329,10 +349,15 @@ export const runAICmd = $command('RunAI', (ctx) => {
     // no label, and the widget falls back to its configured
     // `fallbackLabel`. `lastInstruction` and `lastLabel` are stored here
     // too, so the diff-actions Retry button can re-run the same prompt.
+    // `abortController` is set only after the start dispatch. The editor
+    // can become read-only in that dispatch, for example with an
+    // `editable` prop that reads the streaming state. The read-only hook
+    // then finds no session, and this command does the abort below, with
+    // the stream cleanup before `onAbort`.
     const abortController = new AbortController()
     const { from, to } = state.selection
     ctx.set(aiSessionCtx.key, {
-      abortController,
+      abortController: null,
       label: options.label ?? '',
       lastInstruction: options.instruction,
       lastLabel: options.label,
@@ -353,18 +378,15 @@ export const runAICmd = $command('RunAI', (ctx) => {
       clearActiveSession(ctx)
       return false
     }
-    // The editor can become read-only in the start dispatch, for example
-    // with an `editable` prop that reads the streaming state. The
-    // read-only abort then cleared this session before the session owned
-    // the stream, so that abort left the stream active. Abort it here.
-    if (!isActiveSession(ctx, abortController)) {
-      commands.call(abortStreamingCmd.key, { keep: false })
-      return false
-    }
     ctx.set(aiSessionCtx.key, {
       ...ctx.get(aiSessionCtx.key),
+      abortController,
       streamOwnedByAI: true,
     })
+    if (!ctx.get(editorViewCtx).editable) {
+      abortAIForReadonly(ctx)
+      return false
+    }
 
     // A try/catch guards everything after `startStreamingCmd`. A throw
     // from `buildContext` or from any other call has to abort the
@@ -376,15 +398,9 @@ export const runAICmd = $command('RunAI', (ctx) => {
     } catch (error) {
       // `buildContext` can make the editor read-only before it throws.
       // The read-only abort then cleared this session, and `onAbort` can
-      // have started a new run. Leave that run alone, and report no
-      // error for a session that is already aborted.
-      if (!isActiveSession(ctx, abortController)) return false
-      const milkdownError = aiBuildContextError(error)
-      emitAIError(ctx, milkdownError)
-      abortOwnedStream(ctx, ownsActiveStream(ctx, abortController), {
-        keep: false,
-      })
-      clearActiveSession(ctx)
+      // have started a new run. `failSession` then leaves that run alone,
+      // and reports no error for a session that is already aborted.
+      failSession(ctx, abortController, aiBuildContextError(error))
       return false
     }
 
