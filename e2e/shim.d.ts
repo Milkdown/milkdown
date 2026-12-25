@@ -8,8 +8,16 @@ import type { Editor, commandsCtx } from '@milkdown/core'
 import type { Crepe } from '@milkdown/crepe'
 import type { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 import type { Telemetry } from '@milkdown/ctx'
+import type { AgentSession, AgentSessionMode } from '@milkdown/plugin-agent'
 import type { EditorView } from '@milkdown/prose/view'
 import type { insert, replaceAll } from '@milkdown/utils'
+
+import type {
+  AgentScriptCall,
+  AgentScriptStep,
+  findRef,
+  resultBlocks,
+} from './src/crepe-agent/scripted-agent'
 
 declare global {
   var __milkdown__: Editor
@@ -63,4 +71,22 @@ declare global {
   var __pushChunk__: (token: string) => boolean
   var __endStreaming__: (options?: { diffReview?: boolean }) => boolean
   var __abortStreaming__: (options?: { keep?: boolean }) => boolean
+
+  var __agentSession__: AgentSession | undefined
+  /// The texts of `formatReviewResult` of the reviews of the session.
+  var __agentReviews__: string[]
+  /// Close the active agent session and start a new one.
+  var __createAgentSession__: (mode: AgentSessionMode) => void
+  /// Run one tool call. `text` is the text that the model reads.
+  var __agentCall__: (
+    name: string,
+    input?: unknown
+  ) => Promise<{ ok: boolean; text: string }>
+  var __runAgentScript__: (
+    steps: AgentScriptStep[]
+  ) => Promise<AgentScriptCall[]>
+  var __agentRefs__: {
+    findRef: typeof findRef
+    resultBlocks: typeof resultBlocks
+  }
 }

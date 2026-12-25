@@ -389,6 +389,9 @@ importers:
       '@milkdown/ctx':
         specifier: workspace:*
         version: link:../packages/ctx
+      '@milkdown/plugin-agent':
+        specifier: workspace:*
+        version: link:../packages/plugins/plugin-agent
       '@milkdown/plugin-automd':
         specifier: workspace:*
         version: link:../packages/plugins/plugin-automd

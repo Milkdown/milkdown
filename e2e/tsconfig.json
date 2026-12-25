@@ -22,6 +22,7 @@
     { "path": "../packages/core" },
     { "path": "../packages/crepe" },
     { "path": "../packages/ctx" },
+    { "path": "../packages/plugins/plugin-agent" },
     { "path": "../packages/plugins/plugin-automd" },
     { "path": "../packages/plugins/plugin-clipboard" },
     { "path": "../packages/plugins/plugin-frontmatter" },

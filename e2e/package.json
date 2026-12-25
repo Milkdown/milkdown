@@ -17,6 +17,7 @@
     "@milkdown/core": "workspace:*",
     "@milkdown/crepe": "workspace:*",
     "@milkdown/ctx": "workspace:*",
+    "@milkdown/plugin-agent": "workspace:*",
     "@milkdown/plugin-automd": "workspace:*",
     "@milkdown/plugin-clipboard": "workspace:*",
     "@milkdown/plugin-frontmatter": "workspace:*",
