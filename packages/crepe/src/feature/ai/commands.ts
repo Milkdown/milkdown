@@ -301,13 +301,18 @@ async function runProvider(
         diffReview: config.diffReviewOnEnd,
       })
     } catch (error) {
-      const { state: current } = ctx.get(editorViewCtx)
-      if (streamingPluginKey.getState(current) === stream) {
-        commands.call(abortStreamingCmd.key, { keep: false })
+      // The host gets the error also when the stream abort throws.
+      const failure = aiProviderError(error)
+      try {
+        const { state: current } = ctx.get(editorViewCtx)
+        if (streamingPluginKey.getState(current) === stream) {
+          commands.call(abortStreamingCmd.key, { keep: false })
+        }
+      } finally {
+        const cur = ctx.get(aiSessionCtx.key)
+        ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: false })
+        emitAIError(ctx, failure)
       }
-      const cur = ctx.get(aiSessionCtx.key)
-      ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: false })
-      emitAIError(ctx, aiProviderError(error))
       return
     }
     const reviewStarted =
@@ -411,9 +416,14 @@ export const runAICmd = $command('RunAI', (ctx) => {
     // A host callback in the start dispatch can end the stream, and can
     // start a new run or a stream of its own. Leave that run or stream
     // alone, and do not run the provider.
+    // A `filterTransaction` can also reject the start transaction, and
+    // `startStreamingCmd` then still returns true with no active stream.
     const started = ctx.get(aiSessionCtx.key)
     if (started.abortController) return false
-    if (!started.streamOwnedByAI) {
+    const streamActive = !!streamingPluginKey.getState(
+      ctx.get(editorViewCtx).state
+    )?.active
+    if (!started.streamOwnedByAI || !streamActive) {
       clearActiveSession(ctx)
       return false
     }
