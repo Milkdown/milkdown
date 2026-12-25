@@ -203,6 +203,60 @@ describe('the accept button of a chunk', () => {
     expect(diffPluginKey.getState(stateOf(editor))).toBeNull()
     expect(markdownOf(editor)).toBe('> # para two\n')
   })
+
+  it('is disabled and does nothing in a read-only editor', async () => {
+    const editor = await review('one\n\ntwo\n', 'one!\n\ntwo!\n', {
+      ui: true,
+    })
+    const view = editor.ctx.get(editorViewCtx)
+    expect(buttons(editor, 'accept')).toHaveLength(2)
+    view.setProps({ editable: () => false })
+    const accepts = buttons(editor, 'accept')
+    expect(accepts.map((b) => b.disabled)).toEqual([true, true])
+    expect(accepts[0]!.getAttribute('aria-disabled')).toBe('true')
+    expect(buttons(editor, 'reject').some((b) => b.disabled)).toBe(false)
+    // A click on a disabled button does not fire. The handler also
+    // checks the view.
+    accepts[0]!.disabled = false
+    accepts[0]!.click()
+    expect(markdownOf(editor)).toBe('one\n\ntwo\n')
+
+    // A reject does not change the document. The widgets that the view
+    // draws again in a read-only view are disabled too.
+    buttons(editor, 'reject')[1]!.click()
+    expect(buttons(editor, 'accept').map((b) => b.disabled)).toEqual([true])
+    expect(markdownOf(editor)).toBe('one\n\ntwo\n')
+
+    view.setProps({ editable: () => true })
+    const left = buttons(editor, 'accept')
+    expect(left.map((b) => b.disabled)).toEqual([false])
+    expect(left[0]!.hasAttribute('aria-disabled')).toBe(false)
+    left[0]!.click()
+    expect(diffPluginKey.getState(stateOf(editor))).toBeNull()
+    expect(markdownOf(editor)).toBe('one!\n\ntwo\n')
+  })
+
+  it('keeps a chunk that cannot apply disabled when the view becomes editable', async () => {
+    const editor = await review(
+      '> para one\n>\n> para two\n',
+      '> ```\n> para one\n> ```\n>\n> # para two\n',
+      { ui: true }
+    )
+    buttons(editor, 'reject')[2]!.click()
+    buttons(editor, 'accept')[0]!.click()
+    buttons(editor, 'accept')[0]!.click()
+    const view = editor.ctx.get(editorViewCtx)
+    view.setProps({ editable: () => false })
+    expect(buttons(editor, 'accept').map((b) => b.disabled)).toEqual([
+      true,
+      true,
+    ])
+    view.setProps({ editable: () => true })
+    expect(buttons(editor, 'accept').map((b) => b.disabled)).toEqual([
+      true,
+      false,
+    ])
+  })
 })
 
 describe('the chunks of a table', () => {

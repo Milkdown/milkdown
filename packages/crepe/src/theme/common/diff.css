@@ -147,8 +147,9 @@
       border: 1px solid;
       font-weight: 500;
 
-      /* A chunk that an accept cannot apply. Neutral colours of the
-         theme tell it apart in light and dark themes. */
+      /* A chunk that an accept cannot apply, or an accept in a
+         read-only editor. Neutral colours of the theme tell it apart in
+         light and dark themes. */
       &:disabled {
         cursor: default;
         pointer-events: none;

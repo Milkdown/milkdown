@@ -1985,7 +1985,8 @@ What the user sees:
    number of changes, such as _2 pending changes_, with two buttons.
    _Review_ calls `session.commit()`. _Discard_ calls
    `session.discard()`. In a read-only editor, _Review_ is hidden, and
-   _Accept all_ of the diff actions panel does nothing.
+   _Accept all_ of the diff actions panel and the _Accept_ button of
+   each change do nothing.
 2. **During the review**, the editor shows the diff of the changes, and
    the diff actions panel shows _Reject all_ and _Accept all_. _Retry_
    does not show, because your app owns the agent loop. _Accept all_ is
