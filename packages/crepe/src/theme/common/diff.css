@@ -106,8 +106,9 @@
       border-radius: 4px;
     }
 
-    pre,
-    code {
+    /* Only a code block gets the block style. Inline code keeps the
+       inline code style of the theme. */
+    pre {
       background: color-mix(
         in srgb,
         var(--crepe-color-diff-added),
@@ -120,6 +121,11 @@
       overflow-x: auto;
       display: block;
       white-space: pre;
+
+      code {
+        display: block;
+        font-size: inherit;
+      }
     }
   }
 
