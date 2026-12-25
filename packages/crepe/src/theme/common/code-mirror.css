@@ -11,6 +11,11 @@
       width: max-content;
       position: absolute;
       z-index: 999;
+
+      &[data-placement^='top'] {
+        padding-top: 0;
+        padding-bottom: 10px;
+      }
     }
 
     .hidden {
