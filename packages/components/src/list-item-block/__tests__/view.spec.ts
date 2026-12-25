@@ -160,6 +160,27 @@ describe('listItemBlockView selection restore', () => {
     expect(view.state.selection.head).toBe(created)
   })
 
+  it('keeps a pointer selection made after a list item mounts', async () => {
+    const { view, restores } = await createEditor('* one')
+    runFrame()
+    const end = textEnd(view.state.doc)
+
+    const split = view.state.tr.split(end, 2)
+    split.setSelection(TextSelection.near(split.doc.resolve(end + 3)))
+    view.dispatch(split)
+    view.dispatch(
+      view.state.tr
+        .setSelection(TextSelection.create(view.state.doc, end))
+        .setMeta('pointer', true)
+    )
+    restores.length = 0
+
+    runFrame()
+
+    expect(restores).toHaveLength(0)
+    expect(view.state.selection.head).toBe(end)
+  })
+
   it('keeps a node selection that it captured at mount', async () => {
     const { view } = await createEditor('* one')
     runFrame()
