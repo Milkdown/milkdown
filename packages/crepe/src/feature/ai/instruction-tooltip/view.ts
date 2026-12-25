@@ -123,6 +123,8 @@ export class AIInstructionTooltipView implements PluginView {
   }
 
   show = (from: number, to: number) => {
+    // A read-only editor runs no AI action, so the palette does not open.
+    if (!this.ctx.get(editorViewCtx).editable) return
     this.#from = from
     this.#to = to
     this.#resetSignal.value++
@@ -145,7 +147,8 @@ export class AIInstructionTooltipView implements PluginView {
     const isTextSelection = selection instanceof TextSelection
     const movedRange =
       selection.from !== this.#from || selection.to !== this.#to
-    if (!isTextSelection || movedRange) {
+    // The palette also closes when the editor becomes read-only.
+    if (!isTextSelection || movedRange || !view.editable) {
       this.#wantsShow = false
       this.#provider.hide()
       return

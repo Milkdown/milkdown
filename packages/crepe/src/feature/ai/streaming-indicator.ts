@@ -151,6 +151,18 @@ export function streamingIndicatorPlugin(
       },
       view() {
         return {
+          // Read-only means that no party changes the document. An AI
+          // session that runs when the editor becomes read-only stops,
+          // and the document goes back to its state before the session.
+          // `setProps` and each transaction call this update. The view of
+          // the streaming plugin can flush one chunk before this hook runs
+          // on the same update. The abort then restores the document.
+          // A stream that host code starts with no AI session goes on.
+          update(view) {
+            if (view.editable) return
+            if (!ctx.get(aiSessionCtx.key).abortController) return
+            ctx.get(commandsCtx).call(abortAICmd.key, { keep: false })
+          },
           destroy() {
             dropWidget()
           },

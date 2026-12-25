@@ -13,6 +13,8 @@ import {
   startDiffReviewCmd,
 } from '@milkdown/kit/plugin/diff'
 import {
+  endStreamingCmd,
+  pushChunkCmd,
   startStreamingCmd,
   streamingPluginKey,
 } from '@milkdown/kit/plugin/streaming'
@@ -1228,5 +1230,274 @@ describe('AI diff of list markers', () => {
 
   test('still sees a change in the text of a list', async () => {
     expect(await changesOf('* a\n* b', '- a\n- c')).not.toHaveLength(0)
+  })
+})
+
+describe('AI in a read-only editor', () => {
+  // Read-only means that no party changes the document. The AI flow is a
+  // user action, so it does nothing while `view.editable` is false, and
+  // works again when the editor is editable again.
+  function makeProvider() {
+    return vi.fn(async function* () {
+      yield 'replacement'
+    })
+  }
+
+  async function makeCrepe(
+    provider: AIProvider,
+    extra: { diffReviewOnEnd?: boolean } = {}
+  ) {
+    const crepe = new Crepe({
+      defaultValue: 'hello world',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider, ...extra } },
+    })
+    await crepe.create()
+    return crepe
+  }
+
+  function hostOf(crepe: Crepe): Element {
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    return view.dom.closest('.milkdown') ?? document.body
+  }
+
+  test('runAICmd and its dry run refuse, and work again when editable', async () => {
+    const provider = makeProvider()
+    const crepe = await makeCrepe(provider, { diffReviewOnEnd: false })
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      const canRun = () =>
+        crepe.editor.action((ctx) =>
+          ctx.get(commandsCtx).get(runAICmd.key)({ instruction: 'go' })(
+            view.state
+          )
+        )
+      crepe.setReadonly(true)
+
+      expect(canRun()).toBe(false)
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(false)
+      await flushStream()
+      expect(provider).not.toHaveBeenCalled()
+      expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(crepe.getMarkdown()).toBe('hello world\n')
+      const session = crepe.editor.action((ctx) => ctx.get(aiSessionCtx.key))
+      expect(session.abortController).toBeNull()
+      expect(session.lastInstruction).toBe('')
+
+      crepe.setReadonly(false)
+      expect(canRun()).toBe(true)
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(true)
+      await flushStream()
+      expect(provider).toHaveBeenCalledTimes(1)
+      expect(crepe.getMarkdown()).toContain('replacement')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('the palette does not open, and a confirm in it does nothing', async () => {
+    const provider = makeProvider()
+    const crepe = await makeCrepe(provider)
+    try {
+      const palette = () =>
+        hostOf(crepe).querySelector<HTMLElement>('.milkdown-ai-instruction')!
+
+      crepe.setReadonly(true)
+      useAIInstructionTooltipAPI(crepe.editor.ctx).show(1, 1)
+      await nextTick()
+      expect(palette().dataset.show).not.toBe('true')
+
+      // The palette is open when the editor becomes read-only. It closes,
+      // and an Enter that still reaches its input runs nothing.
+      crepe.setReadonly(false)
+      useAIInstructionTooltipAPI(crepe.editor.ctx).show(1, 1)
+      await nextTick()
+      expect(palette().dataset.show).toBe('true')
+      crepe.setReadonly(true)
+      expect(palette().dataset.show).toBe('false')
+
+      const input = palette().querySelector<HTMLInputElement>('input')!
+      input.value = 'Make it longer'
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+      )
+      await flushStream()
+      expect(provider).not.toHaveBeenCalled()
+      expect(crepe.getMarkdown()).toBe('hello world\n')
+
+      crepe.setReadonly(false)
+      useAIInstructionTooltipAPI(crepe.editor.ctx).show(1, 1)
+      await nextTick()
+      expect(palette().dataset.show).toBe('true')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  // This test guards existing behavior: the toolbar already hides in a
+  // read-only editor, and a press on a focused button already does
+  // nothing. It passes without the read-only check of the AI feature.
+  test('the toolbar AI button is not offered (existing behavior)', async () => {
+    const provider = makeProvider()
+    const crepe = await makeCrepe(provider)
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      vi.spyOn(view, 'hasFocus').mockReturnValue(true)
+      const toolbar = () =>
+        hostOf(crepe).querySelector<HTMLElement>('.milkdown-toolbar')!
+      const palette = () =>
+        hostOf(crepe).querySelector<HTMLElement>('.milkdown-ai-instruction')!
+
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 6))
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const button = toolbar().querySelector<HTMLElement>(
+        '[data-toolbar-item="ai"]'
+      )!
+      expect(button).not.toBeNull()
+
+      crepe.setReadonly(true)
+      // A press on a button that is still focused does nothing.
+      button.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
+      )
+      await nextTick()
+      expect(palette().dataset.show).not.toBe('true')
+      // The toolbar does not show again for a new selection.
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 5))
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(toolbar().dataset.show).toBe('false')
+      expect(provider).not.toHaveBeenCalled()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a stream that runs when the editor becomes read-only is aborted and restored', async () => {
+    let signal: AbortSignal | undefined
+    let release = () => {}
+    const provider: AIProvider = async function* (_context, abortSignal) {
+      signal = abortSignal
+      yield 'partial'
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      yield ' rest'
+    }
+    const crepe = await makeCrepe(provider)
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      await flushStream()
+      expect(streamingPluginKey.getState(view.state)?.active).toBe(true)
+
+      crepe.setReadonly(true)
+      expect(signal?.aborted).toBe(true)
+      expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(diffPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(crepe.getMarkdown()).toBe('hello world\n')
+      expect(
+        crepe.editor.action((ctx) => ctx.get(aiSessionCtx.key).abortController)
+      ).toBeNull()
+
+      // A chunk that the provider yields after the abort changes nothing.
+      release()
+      await flushStream()
+      expect(crepe.getMarkdown()).toBe('hello world\n')
+
+      // A dry run starts no provider, so no session runs at the destroy.
+      crepe.setReadonly(false)
+      expect(
+        crepe.editor.action((ctx) =>
+          ctx.get(commandsCtx).get(runAICmd.key)({ instruction: 'go' })(
+            view.state
+          )
+        )
+      ).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a stream that host code starts is not aborted, and finishes', async () => {
+    // The abort is for an AI session only. A host can stream into a
+    // read-only editor on purpose with the commands of the streaming
+    // plugin.
+    const crepe = await makeCrepe(makeProvider())
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      crepe.editor.action(
+        callCommand(startStreamingCmd.key, { insertAt: 'cursor' })
+      )
+      expect(streamingPluginKey.getState(view.state)?.active).toBe(true)
+
+      crepe.setReadonly(true)
+      expect(streamingPluginKey.getState(view.state)?.active).toBe(true)
+
+      crepe.editor.action(callCommand(pushChunkCmd.key, 'streamed'))
+      await flushStream()
+      expect(
+        crepe.editor.action(
+          callCommand(endStreamingCmd.key, { diffReview: false })
+        )
+      ).toBe(true)
+      expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(crepe.getMarkdown()).toContain('streamed')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('Retry of an open review is disabled and does nothing', async () => {
+    const provider = vi.fn(async function* () {
+      await new Promise(() => {})
+      yield ''
+    })
+    const crepe = await makeCrepe(provider)
+    try {
+      crepe.editor.action((ctx) => {
+        const session = ctx.get(aiSessionCtx.key)
+        ctx.set(aiSessionCtx.key, {
+          ...session,
+          lastInstruction: 'Improve writing',
+          lastFrom: 0,
+          lastTo: 5,
+          diffOwnedByAI: true,
+        })
+        ctx.get(commandsCtx).call(startDiffReviewCmd.key, 'goodbye')
+      })
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      const retryBtn = hostOf(crepe).querySelector<HTMLButtonElement>(
+        '.milkdown-ai-diff-actions-btn-retry'
+      )!
+      expect(retryBtn.disabled).toBe(false)
+
+      crepe.setReadonly(true)
+      expect(retryBtn.disabled).toBe(true)
+      retryBtn.click()
+      await waitForAsync()
+      // The review stays open, and no new stream starts.
+      expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+      expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
+      expect(provider).not.toHaveBeenCalled()
+
+      crepe.setReadonly(false)
+      expect(retryBtn.disabled).toBe(false)
+      retryBtn.click()
+      await waitForAsync()
+      expect(streamingPluginKey.getState(view.state)?.active).toBe(true)
+      expect(provider).toHaveBeenCalledTimes(1)
+    } finally {
+      await crepe.destroy()
+    }
   })
 })

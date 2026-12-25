@@ -46,7 +46,8 @@ withMeta(aiInstructionTooltipAPI, {
 
 /// Open the AI instruction palette over a document range, the same as a
 /// click on the Crepe toolbar button. Read the range from the selection
-/// at click time, not at the time the toolbar is built.
+/// at click time, not at the time the toolbar is built. In a read-only
+/// editor the call does nothing.
 ///
 /// Throws if the AI feature is disabled, so gate the call on
 /// `useCrepeFeatures(ctx).get().includes(CrepeFeature.AI)`.

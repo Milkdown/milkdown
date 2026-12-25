@@ -192,6 +192,9 @@ export class DiffActionsPanelView implements PluginView {
   #canRetry(): boolean {
     if (!this.#diffStartDoc) return false
     const editorView = this.ctx.get(editorViewCtx)
+    // `runAICmd` rejects in a read-only editor. Retry then must not clear
+    // the review first.
+    if (!editorView.editable) return false
     return editorView.state.doc.eq(this.#diffStartDoc)
   }
 
@@ -245,7 +248,8 @@ export class DiffActionsPanelView implements PluginView {
       const session = this.ctx.get(aiSessionCtx.key)
       const docUntouched =
         !!this.#diffStartDoc && view.state.doc.eq(this.#diffStartDoc)
-      this.#retryBtn.disabled = !session.lastInstruction || !docUntouched
+      this.#retryBtn.disabled =
+        !session.lastInstruction || !docUntouched || !view.editable
       // A dry run, with no dispatch, tells if accept all can apply a
       // change. When it cannot, the button is disabled.
       const canAcceptAll = this.ctx

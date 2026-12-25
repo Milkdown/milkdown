@@ -1530,6 +1530,19 @@ with the AI output. The provider receives the selected text in
 `AIPromptContext.selection` for context-aware generation. When the
 selection is empty, content is inserted at the cursor position.
 
+In a read-only editor (`view.editable` is `false`, for example after
+`crepe.setReadonly(true)`), the AI flow does not change the document.
+`runAICmd` returns `false`, also in a dry run, and does not call the
+provider. The toolbar does not show the AI button, the instruction
+palette does not open, and an open palette closes. An AI session that
+runs when the editor becomes read-only stops, and the document goes back
+to its state before the session, as with `abortAICmd` without `keep`.
+The streamed output is lost, and `onError` is not called. Thus a host
+that makes the editor read-only for a short time during a run loses that
+output. In a diff review that is open, Retry is disabled. The editor reads
+`view.editable` at the time of each action, so the AI flow works again
+when the editor is editable again.
+
 ```typescript
 import type { AIFeatureConfig } from '@milkdown/crepe/feature/ai'
 
@@ -1897,6 +1910,12 @@ function onAIButtonClick() {
   })
 }
 ```
+
+In a read-only editor, `show` does nothing. To hide your button there,
+read `ctx.get(editorViewCtx).editable`, or a dry run of `runAICmd`, at the
+time that you draw the button. The dry run needs an `instruction`, for
+example `get(runAICmd.key)({ instruction: 'x' })(view.state)`. It is also
+`false` while an AI session, a stream or a diff review is active.
 
 Use `defaultAIIcon` to match the built-in button's icon. `AIFeatureConfig.aiIcon`
 only overrides Crepe's own toolbar entry — it is `undefined` on

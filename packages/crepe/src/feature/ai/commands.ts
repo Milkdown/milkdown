@@ -55,7 +55,12 @@ export const aiProviderConfig = $ctx<AIProviderConfigValue, 'aiProviderConfig'>(
 /// Read the AI configuration. The most useful field is `provider`, which
 /// stays `undefined` until the host configures one. A custom toolbar
 /// hides its AI entry while the field is unset, because the palette
-/// would open and every action would be rejected.
+/// would open and every action would be rejected. A read-only editor
+/// also rejects every action, so a toolbar that is shown in a read-only
+/// editor also hides its entry while `view.editable` is `false`. A dry
+/// run of `runAICmd` reports both conditions. The dry run needs an
+/// `instruction`, and it is also false while an AI session, a stream or
+/// a diff review is active.
 ///
 /// Throws if the AI feature is disabled, so gate the call on
 /// `useCrepeFeatures(ctx).get().includes(CrepeFeature.AI)`.
@@ -194,12 +199,19 @@ async function runProvider(
 /// When the user has a text selection, the streamed output replaces the
 /// selected text. The provider also receives the selected text in
 /// `AIPromptContext.selection` for context-aware generation.
+///
+/// In a read-only editor (`view.editable` is `false`) the command returns
+/// false, also in a dry run, and calls no provider.
 export const runAICmd = $command('RunAI', (ctx) => {
   return (options?: RunAIOptions) => (state, dispatch) => {
     if (!options?.instruction) return false
 
     const config = ctx.get(aiProviderConfig.key)
     if (!config.provider) return false
+
+    // Read-only means that no party changes the document. Read the value
+    // each time, so the command works again when the editor is editable.
+    if (!ctx.get(editorViewCtx).editable) return false
 
     // Reject if a session is already running, streaming is active, or
     // diff review is active (the diff plugin blocks non-diff transactions,

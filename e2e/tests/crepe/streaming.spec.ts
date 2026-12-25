@@ -840,3 +840,54 @@ test.describe('frontmatter', () => {
       .toBe('---\na: 1\n---\n\nFirst.\n\nBody.\n')
   })
 })
+
+test.describe('read-only editor', () => {
+  test('the streaming plugin still streams into a read-only editor', async ({
+    page,
+  }) => {
+    await setMarkdown(page, 'Original')
+    await page.evaluate(() => window.__crepe__.setReadonly(true))
+    await simulateStream(page, ['Streamed'], { insertAt: 'cursor' })
+    await waitForFlush(page, 'Streamed')
+    await page.evaluate(() => window.__endStreaming__({ diffReview: false }))
+    expect(await getMarkdown(page)).toContain('Streamed')
+  })
+
+  test('the AI flow does not change a read-only editor', async ({ page }) => {
+    await setMarkdown(page, 'Original')
+    // The page has no provider, so the test gives one. The slice and the
+    // command are found by their names.
+    await page.evaluate(() => {
+      const { ctx } = window.__crepe__.editor
+      const config = ctx.get<Record<string, unknown>, string>(
+        'aiProviderConfig'
+      )
+      ctx.set('aiProviderConfig', {
+        ...config,
+        diffReviewOnEnd: false,
+        provider: async function* () {
+          yield 'Generated'
+        },
+      })
+    })
+    const runAI = () =>
+      page.evaluate(() =>
+        window.__crepe__.editor.action((ctx) =>
+          ctx
+            .get<{ call: (key: string, payload: unknown) => boolean }, string>(
+              'commands'
+            )
+            .call('RunAI', { instruction: 'Write' })
+        )
+      )
+
+    await page.evaluate(() => window.__crepe__.setReadonly(true))
+    expect(await runAI()).toBe(false)
+    await page.waitForTimeout(100)
+    expect(await getMarkdown(page)).toBe('Original\n')
+
+    await page.evaluate(() => window.__crepe__.setReadonly(false))
+    expect(await runAI()).toBe(true)
+    await waitForFlush(page, 'Generated')
+  })
+})
