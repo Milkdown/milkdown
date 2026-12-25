@@ -116,8 +116,9 @@ export const preservesEmptyLine = (ctx: Ctx) =>
 ///
 /// The serializer writes the placeholder only while this plugin is in
 /// use. To write no `<br />` for an empty paragraph, leave the plugin out
-/// of the preset. An empty paragraph then has no markdown form and is gone
-/// after a reload.
+/// of the preset. An empty paragraph then has no markdown form. The
+/// serializer does not write it, so it is gone after a reload, and the
+/// blocks around it read back the same.
 ///
 /// ```typescript
 /// const plugins = commonmark.filter(

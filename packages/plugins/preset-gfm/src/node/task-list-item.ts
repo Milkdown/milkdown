@@ -92,6 +92,21 @@ export const extendListItemSchemaForTask = listItemSchema.extendSchema(
               checked,
             })
             state.next(node.content)
+            // remark-gfm writes the checkbox only in front of a
+            // paragraph. Without the empty-line placeholder, an empty
+            // first paragraph writes no node. Put an empty one back, so
+            // that the item keeps its checkbox.
+            const item = state.top()
+            if (
+              item &&
+              node.firstChild?.type.name === 'paragraph' &&
+              item.children?.[0]?.type !== 'paragraph'
+            ) {
+              item.children = [
+                { type: 'paragraph', children: [] },
+                ...(item.children ?? []),
+              ]
+            }
             state.closeNode()
           },
         },
