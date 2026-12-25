@@ -153,10 +153,22 @@ export const TableBlock = defineComponent<TableBlockProps>({
       ...labelOf(renderType),
       onPointerdown: run,
       onClick: (e: MouseEvent) => {
-        e.stopPropagation()
         if (e.detail === 0) run(e)
       },
     })
+
+    /// A click on a drag handle selects its column or row. A click in
+    /// the button group of the handle does not. The click still goes up,
+    /// so the listeners for a click outside, such as the language picker
+    /// of a code block, get it.
+    const handleClick = (select: () => void) => (e: MouseEvent) => {
+      const handle = e.currentTarget
+      const target = e.target
+      const group =
+        target instanceof Element ? target.closest('.button-group') : null
+      if (group && handle instanceof Element && handle.contains(group)) return
+      select()
+    }
 
     /// The buttons that show now, in the order of the focus.
     const shownButtons = () =>
@@ -354,7 +366,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
             data-role="col-drag-handle"
             class="handle cell-handle"
             onDragstart={dragCol}
-            onClick={selectCol}
+            onClick={handleClick(selectCol)}
             onPointerdown={(e: PointerEvent) => e.stopPropagation()}
             onPointermove={(e: PointerEvent) => e.stopPropagation()}
             ref={colHandleRef}
@@ -395,7 +407,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
             data-role="row-drag-handle"
             class="handle cell-handle"
             onDragstart={dragRow}
-            onClick={selectRow}
+            onClick={handleClick(selectRow)}
             onPointerdown={(e: PointerEvent) => e.stopPropagation()}
             onPointermove={(e: PointerEvent) => e.stopPropagation()}
             ref={rowHandleRef}

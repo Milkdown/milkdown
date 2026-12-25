@@ -1231,13 +1231,70 @@ describe('table block pointer hover', () => {
       expect(view.state.doc.textContent).toBe(expected)
       const shown = group.dataset.show
       const selection = view.state.selection
+      const outside = vi.fn()
+      window.addEventListener('click', outside)
       button.dispatchEvent(
         new MouseEvent('click', { bubbles: true, detail: 1 })
       )
+      window.removeEventListener('click', outside)
       expect(group.dataset.show).toBe(shown)
       expect(view.state.selection.eq(selection)).toBe(true)
+      expect(outside).toHaveBeenCalledTimes(1)
     }
   )
+
+  it.each([
+    ['col', 'name'],
+    ['row', 'Alice'],
+  ])(
+    'keeps the %s buttons on a click in the button group',
+    async (axis, text) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const view = await createEditor()
+      const cell = view.dom.querySelector(axis === 'col' ? 'th' : 'td')!
+      setCellRect(cell, { x: 0, y: 0, width: 100, height: 40 })
+      pointAt(view, findText(view, text))
+      pointerMove(view, 50, 20)
+      await vi.advanceTimersByTimeAsync(30)
+
+      handleOf(view, `${axis}-drag-handle`).click()
+      await vi.advanceTimersByTimeAsync(30)
+      runFrame()
+      const group = handleOf(
+        view,
+        `${axis}-drag-handle`
+      ).querySelector<HTMLElement>('.button-group')!
+      expect(group.dataset.show).toBe('true')
+      const selection = view.state.selection
+      const outside = vi.fn()
+      window.addEventListener('click', outside)
+
+      group.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      window.removeEventListener('click', outside)
+      expect(group.dataset.show).toBe('true')
+      expect(view.state.selection.eq(selection)).toBe(true)
+      expect(outside).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('selects the column when an ancestor of the editor is a button group', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const view = await createEditor()
+    view.dom.parentElement!.classList.add('button-group')
+    const cell = view.dom.querySelector('th')!
+    setCellRect(cell, { x: 0, y: 0, width: 100, height: 40 })
+    pointAt(view, findText(view, 'name'))
+    pointerMove(view, 50, 20)
+    await vi.advanceTimersByTimeAsync(30)
+
+    handleOf(view, 'col-drag-handle').click()
+    await vi.advanceTimersByTimeAsync(30)
+    runFrame()
+    const group = handleOf(view, 'col-drag-handle').querySelector<HTMLElement>(
+      '.button-group'
+    )!
+    expect(group.dataset.show).toBe('true')
+  })
 
   it('keeps column and row handles visible near header row horizontal edges', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
