@@ -1615,6 +1615,76 @@ describe('AI onAbort', () => {
     }
   })
 
+  test('calls it once when an abort listener of the provider aborts again', async () => {
+    const onAbort = vi.fn()
+    const nested: boolean[] = []
+    let crepe: Crepe | undefined
+    const provider: AIProvider = async function* (_context, signal) {
+      signal.addEventListener('abort', () => {
+        nested.push(crepe!.editor.action(callCommand(abortAICmd.key)))
+      })
+      yield 'partial'
+      await new Promise(() => {})
+      yield ''
+    }
+    crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      await startSession(crepe)
+      expect(crepe.editor.action(callCommand(abortAICmd.key))).toBe(true)
+      expect(nested).toEqual([false])
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('user')
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: false,
+        markdown: 'hello world\n',
+      })
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('an abort leaves a stream that host code starts after the AI stream', async () => {
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort })
+    try {
+      await startSession(crepe)
+      // Host code ends the AI stream while the provider still runs, and
+      // starts its own stream.
+      crepe.editor.action((ctx) => {
+        const commands = ctx.get(commandsCtx)
+        expect(commands.call(endStreamingCmd.key, { diffReview: false })).toBe(
+          true
+        )
+        expect(
+          commands.call(startStreamingCmd.key, { insertAt: 'cursor' })
+        ).toBe(true)
+        commands.call(pushChunkCmd.key, 'host')
+      })
+      await flushStream()
+      expect(crepe.editor.ctx.get(aiSessionCtx.key).abortController).not.toBe(
+        null
+      )
+
+      crepe.setReadonly(true)
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('readonly')
+      expect(stateOf(crepe).session).toBeNull()
+      expect(stateOf(crepe).streaming).toBe(true)
+
+      // The host stream goes on, and its output stays.
+      expect(
+        crepe.editor.action(
+          callCommand(endStreamingCmd.key, { diffReview: false })
+        )
+      ).toBe(true)
+      expect(crepe.getMarkdown()).toContain('partial')
+      expect(crepe.getMarkdown()).toContain('host')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
   test("calls 'user' once for Esc", async () => {
     const onAbort = vi.fn()
     const crepe = await makeCrepe({ onAbort })

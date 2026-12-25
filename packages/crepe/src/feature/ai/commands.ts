@@ -1,6 +1,5 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
-import type { EditorState } from '@milkdown/kit/prose/state'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { aiBuildContextError, aiProviderError } from '@milkdown/kit/exception'
@@ -96,11 +95,16 @@ export function useAIProviderConfig(ctx: Ctx) {
 /// turned on right before `endStreamingCmd` activates diff review, and
 /// turned off when the diff panel sees the diff close. A diff review
 /// that `startDiffReviewCmd` starts by hand then inherits no Retry
-/// affordance from the previous AI session.
+/// affordance from the previous AI session. `streamOwnedByAI` is turned
+/// on when the session starts its stream, and turned off when that
+/// stream stops. Host code can end the AI stream and start its own stream
+/// while the provider still runs. An abort of the AI session then leaves
+/// the host stream alone.
 export const aiSessionCtx = $ctx(
   {
     abortController: null as AbortController | null,
     label: '',
+    streamOwnedByAI: false,
     lastInstruction: '',
     lastLabel: undefined as string | undefined,
     lastFrom: -1,
@@ -133,28 +137,39 @@ function emitAIAbort(ctx: Ctx, reason: AIAbortReason): void {
   }
 }
 
-/// Abort the running AI session: signal the provider to stop, clear the
-/// session, and abort the streaming plugin while it is active. Then tell
-/// the host with `onAbort`, after the abort is complete. Returns false,
-/// and calls nothing, when no AI session runs.
+/// Abort the stream of the AI session. Call `abortStreamingCmd` only
+/// while the streaming plugin stays active and the stream belongs to the
+/// AI session. The stream can finish or fail before the abort, and host
+/// code can start its own stream after it ends the AI stream.
+function abortOwnedStream(
+  ctx: Ctx,
+  ownsStream: boolean,
+  options: { keep?: boolean } | undefined
+): void {
+  if (!ownsStream) return
+  const { state } = ctx.get(editorViewCtx)
+  if (!streamingPluginKey.getState(state)?.active) return
+  ctx.get(commandsCtx).call(abortStreamingCmd.key, options)
+}
+
+/// Abort the running AI session: clear the session, signal the provider
+/// to stop, and abort the stream of the session while it is active. Then
+/// tell the host with `onAbort`, after the abort is complete. Returns
+/// false, and calls nothing, when no AI session runs.
 function abortSession(
   ctx: Ctx,
-  state: EditorState,
   options: { keep?: boolean } | undefined,
   reason: AIAbortReason
 ): boolean {
-  const session = ctx.get(aiSessionCtx.key)
-  if (!session.abortController) return false
+  const { abortController, streamOwnedByAI } = ctx.get(aiSessionCtx.key)
+  if (!abortController) return false
 
-  session.abortController.abort()
+  // Clear the session before the signal. Abort listeners of the provider
+  // run synchronously, and one of them can call `abortAICmd`. That nested
+  // call then finds no session, so one session gives one `onAbort`.
   clearActiveSession(ctx)
-
-  // Call `abortStreamingCmd` only while the streaming plugin stays
-  // active. It can finish or fail before the user clicks abort.
-  if (streamingPluginKey.getState(state)?.active) {
-    const commands = ctx.get(commandsCtx)
-    commands.call(abortStreamingCmd.key, options)
-  }
+  abortController.abort()
+  abortOwnedStream(ctx, streamOwnedByAI, options)
   emitAIAbort(ctx, reason)
   return true
 }
@@ -163,8 +178,15 @@ function abortSession(
 /// The document goes back to its state before the session. `onAbort`
 /// gets `'readonly'`. Returns false when no AI session runs.
 export function abortAIForReadonly(ctx: Ctx): boolean {
-  const { state } = ctx.get(editorViewCtx)
-  return abortSession(ctx, state, { keep: false }, 'readonly')
+  return abortSession(ctx, { keep: false }, 'readonly')
+}
+
+/// Record that the stream of the AI session stopped. The streaming
+/// indicator calls this when the streaming plugin becomes inactive.
+export function releaseAIStream(ctx: Ctx): void {
+  const current = ctx.get(aiSessionCtx.key)
+  if (!current.streamOwnedByAI) return
+  ctx.set(aiSessionCtx.key, { ...current, streamOwnedByAI: false })
 }
 
 /// Clear the live (`abortController`, `label`) portion of the session
@@ -176,6 +198,7 @@ function clearActiveSession(ctx: Ctx): void {
     ...current,
     abortController: null,
     label: '',
+    streamOwnedByAI: false,
   })
 }
 
@@ -227,8 +250,12 @@ async function runProvider(
     if (abortController.signal.aborted) return
     const milkdownError = aiProviderError(error)
     emitAIError(ctx, milkdownError)
-    const commands = ctx.get(commandsCtx)
-    commands.call(abortStreamingCmd.key, { keep: false })
+    const { abortController: current, streamOwnedByAI } = ctx.get(
+      aiSessionCtx.key
+    )
+    abortOwnedStream(ctx, current === abortController && streamOwnedByAI, {
+      keep: false,
+    })
   } finally {
     // Clean up only while this session stays the active one. After an
     // abort and an immediate restart, the new session owns the ctx, and
@@ -296,6 +323,7 @@ export const runAICmd = $command('RunAI', (ctx) => {
       // Reset every run; only the success path that hands off to diff
       // review flips it back on.
       diffOwnedByAI: false,
+      streamOwnedByAI: false,
     })
 
     // Start streaming. A non-empty selection is replaced.
@@ -307,6 +335,10 @@ export const runAICmd = $command('RunAI', (ctx) => {
       clearActiveSession(ctx)
       return false
     }
+    ctx.set(aiSessionCtx.key, {
+      ...ctx.get(aiSessionCtx.key),
+      streamOwnedByAI: true,
+    })
 
     // A try/catch guards everything after `startStreamingCmd`. A throw
     // from `buildContext` or from any other call has to abort the
@@ -338,13 +370,13 @@ export const runAICmd = $command('RunAI', (ctx) => {
 /// Returns true whenever an AI session was actually cleaned up. Then
 /// `AIFeatureConfig.onAbort` gets `'user'`.
 export const abortAICmd = $command('AbortAI', (ctx) => {
-  return (options?: { keep?: boolean }) => (state, dispatch) => {
+  return (options?: { keep?: boolean }) => (_state, dispatch) => {
     const session = ctx.get(aiSessionCtx.key)
     // Dry-run: return whether there's something to abort, without
     // performing any side effects.
     if (!dispatch) return !!session.abortController
 
-    return abortSession(ctx, state, options, 'user')
+    return abortSession(ctx, options, 'user')
   }
 })
 
