@@ -1,5 +1,6 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
+import type { EditorState } from '@milkdown/kit/prose/state'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { aiBuildContextError, aiProviderError } from '@milkdown/kit/exception'
@@ -13,7 +14,12 @@ import {
 } from '@milkdown/kit/plugin/streaming'
 import { $command, $ctx } from '@milkdown/kit/utils'
 
-import type { AIProvider, AIPromptContext, RunAIOptions } from './types'
+import type {
+  AIAbortReason,
+  AIProvider,
+  AIPromptContext,
+  RunAIOptions,
+} from './types'
 
 import { withMeta } from '../../utils'
 import { defaultBuildContext } from './context'
@@ -32,6 +38,7 @@ export interface AIProviderConfigValue {
   buildContext: ((ctx: Ctx, instruction: string) => AIPromptContext) | undefined
   diffReviewOnEnd: boolean
   onError: (error: MilkdownError) => void
+  onAbort: ((reason: AIAbortReason) => void) | undefined
   aiIcon: string | undefined
 }
 
@@ -47,6 +54,7 @@ export const aiProviderConfig = $ctx<AIProviderConfigValue, 'aiProviderConfig'>(
     onError: (error: MilkdownError) => {
       console.error(`[milkdown/ai] [${error.code}]`, error)
     },
+    onAbort: undefined,
     aiIcon: undefined,
   },
   'aiProviderConfig'
@@ -113,6 +121,50 @@ function emitAIError(ctx: Ctx, error: MilkdownError): void {
   } catch (handlerError) {
     console.error('[milkdown/ai] onError handler failed:', handlerError)
   }
+}
+
+function emitAIAbort(ctx: Ctx, reason: AIAbortReason): void {
+  const { onAbort } = ctx.get(aiProviderConfig.key)
+  if (!onAbort) return
+  try {
+    onAbort(reason)
+  } catch (handlerError) {
+    console.error('[milkdown/ai] onAbort handler failed:', handlerError)
+  }
+}
+
+/// Abort the running AI session: signal the provider to stop, clear the
+/// session, and abort the streaming plugin while it is active. Then tell
+/// the host with `onAbort`, after the abort is complete. Returns false,
+/// and calls nothing, when no AI session runs.
+function abortSession(
+  ctx: Ctx,
+  state: EditorState,
+  options: { keep?: boolean } | undefined,
+  reason: AIAbortReason
+): boolean {
+  const session = ctx.get(aiSessionCtx.key)
+  if (!session.abortController) return false
+
+  session.abortController.abort()
+  clearActiveSession(ctx)
+
+  // Call `abortStreamingCmd` only while the streaming plugin stays
+  // active. It can finish or fail before the user clicks abort.
+  if (streamingPluginKey.getState(state)?.active) {
+    const commands = ctx.get(commandsCtx)
+    commands.call(abortStreamingCmd.key, options)
+  }
+  emitAIAbort(ctx, reason)
+  return true
+}
+
+/// Abort the running AI session because the editor became read-only.
+/// The document goes back to its state before the session. `onAbort`
+/// gets `'readonly'`. Returns false when no AI session runs.
+export function abortAIForReadonly(ctx: Ctx): boolean {
+  const { state } = ctx.get(editorViewCtx)
+  return abortSession(ctx, state, { keep: false }, 'readonly')
 }
 
 /// Clear the live (`abortController`, `label`) portion of the session
@@ -283,7 +335,8 @@ export const runAICmd = $command('RunAI', (ctx) => {
 
 /// Abort the current AI session. Signals the provider to stop and
 /// delegates to `abortStreamingCmd` if streaming is still active.
-/// Returns true whenever an AI session was actually cleaned up.
+/// Returns true whenever an AI session was actually cleaned up. Then
+/// `AIFeatureConfig.onAbort` gets `'user'`.
 export const abortAICmd = $command('AbortAI', (ctx) => {
   return (options?: { keep?: boolean }) => (state, dispatch) => {
     const session = ctx.get(aiSessionCtx.key)
@@ -291,18 +344,7 @@ export const abortAICmd = $command('AbortAI', (ctx) => {
     // performing any side effects.
     if (!dispatch) return !!session.abortController
 
-    if (!session.abortController) return false
-
-    session.abortController.abort()
-    clearActiveSession(ctx)
-
-    // Call `abortStreamingCmd` only while the streaming plugin stays
-    // active. It can finish or fail before the user clicks abort.
-    if (streamingPluginKey.getState(state)?.active) {
-      const commands = ctx.get(commandsCtx)
-      commands.call(abortStreamingCmd.key, options)
-    }
-    return true
+    return abortSession(ctx, state, options, 'user')
   }
 })
 

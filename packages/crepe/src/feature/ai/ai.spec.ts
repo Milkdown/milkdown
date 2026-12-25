@@ -24,12 +24,22 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import type { AIProviderConfigValue } from './index'
-import type { AIPromptContext, AIProvider } from './types'
+import type {
+  AIAbortReason,
+  AIFeatureConfig,
+  AIPromptContext,
+  AIProvider,
+} from './types'
 
 import { Crepe, useCrepeFeatures } from '../../core'
 import { CrepeFeature } from '../index'
 import { mathInlineId } from '../latex/constants'
-import { aiProviderConfig, aiSessionCtx, runAICmd } from './commands'
+import {
+  abortAICmd,
+  aiProviderConfig,
+  aiSessionCtx,
+  runAICmd,
+} from './commands'
 // Imported through the package's public entry on purpose: these are the
 // helpers a host with its own toolbar gets, so the tests exercise the same
 // path a consumer does rather than the internal modules.
@@ -1497,6 +1507,305 @@ describe('AI in a read-only editor', () => {
       expect(streamingPluginKey.getState(view.state)?.active).toBe(true)
       expect(provider).toHaveBeenCalledTimes(1)
     } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
+describe('AI onAbort', () => {
+  // A provider that yields one chunk and then waits for ever, so that
+  // the session stays active until it is aborted.
+  const hangingProvider: AIProvider = async function* () {
+    yield 'partial'
+    await new Promise(() => {})
+    yield ''
+  }
+
+  async function makeCrepe(
+    config: Partial<AIFeatureConfig> = {},
+    provider: AIProvider = hangingProvider
+  ) {
+    const crepe = new Crepe({
+      defaultValue: 'hello world',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: { [CrepeFeature.AI]: { provider, ...config } },
+    })
+    await crepe.create()
+    return crepe
+  }
+
+  async function startSession(crepe: Crepe) {
+    expect(
+      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    ).toBe(true)
+    await flushStream()
+  }
+
+  function stateOf(crepe: Crepe) {
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    return {
+      session: crepe.editor.ctx.get(aiSessionCtx.key).abortController,
+      streaming: !!streamingPluginKey.getState(view.state)?.active,
+      markdown: crepe.getMarkdown(),
+    }
+  }
+
+  test("calls 'readonly' once, after the document is restored", async () => {
+    let crepe: Crepe | undefined
+    const seen: unknown[] = []
+    const onAbort = vi.fn((reason: AIAbortReason) => {
+      seen.push({ reason, ...stateOf(crepe!) })
+    })
+    const onError = vi.fn()
+    crepe = await makeCrepe({ onAbort, onError })
+    try {
+      await startSession(crepe)
+      crepe.setReadonly(true)
+      expect(seen).toEqual([
+        {
+          reason: 'readonly',
+          session: null,
+          streaming: false,
+          markdown: 'hello world\n',
+        },
+      ])
+      // Later updates of the read-only editor do not call it again.
+      crepe.setReadonly(true)
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      view.dispatch(view.state.tr)
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onError).not.toHaveBeenCalled()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test("calls 'user' once for abortAICmd, after the abort is complete", async () => {
+    let crepe: Crepe | undefined
+    const seen: unknown[] = []
+    const onAbort = vi.fn((reason: AIAbortReason) => {
+      const { session, streaming } = stateOf(crepe!)
+      seen.push({ reason, session, streaming })
+    })
+    crepe = await makeCrepe({ onAbort })
+    try {
+      await startSession(crepe)
+      expect(
+        crepe.editor.action(callCommand(abortAICmd.key, { keep: true }))
+      ).toBe(true)
+      expect(seen).toEqual([
+        { reason: 'user', session: null, streaming: false },
+      ])
+
+      // A call that aborts nothing calls nothing.
+      expect(crepe.editor.action(callCommand(abortAICmd.key))).toBe(false)
+      expect(onAbort).toHaveBeenCalledTimes(1)
+
+      // `keep` kept the partial output. With no `keep`, the document
+      // goes back to its state before the next session.
+      const kept = crepe.getMarkdown()
+      expect(kept).toContain('partial')
+      await startSession(crepe)
+      crepe.editor.action(callCommand(abortAICmd.key))
+      expect(onAbort).toHaveBeenCalledTimes(2)
+      expect(onAbort).toHaveBeenLastCalledWith('user')
+      expect(crepe.getMarkdown()).toBe(kept)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test("calls 'user' once for Esc", async () => {
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort })
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      await startSession(crepe)
+      expect(dispatchKeyDown(view, 'Escape')).toBe(true)
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('user')
+      // Esc with no session does not abort an AI session.
+      dispatchKeyDown(view, 'Escape')
+      expect(onAbort).toHaveBeenCalledTimes(1)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('is not called at the normal end of a run', async () => {
+    const onAbort = vi.fn()
+    const provider: AIProvider = async function* () {
+      yield 'replacement'
+    }
+    const crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      await startSession(crepe)
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+      // Retry of the review starts a new run and aborts nothing.
+      const retryBtn = (
+        view.dom.closest('.milkdown') ?? document.body
+      ).querySelector<HTMLButtonElement>('.milkdown-ai-diff-actions-btn-retry')!
+      retryBtn.click()
+      await flushStream()
+      expect(onAbort).not.toHaveBeenCalled()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('is not called for a provider error', async () => {
+    const onAbort = vi.fn()
+    const onError = vi.fn()
+    const provider: AIProvider = async function* () {
+      yield 'partial'
+      throw new Error('boom')
+    }
+    const crepe = await makeCrepe({ onAbort, onError }, provider)
+    try {
+      await startSession(crepe)
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onAbort).not.toHaveBeenCalled()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('is not called when the editor is destroyed', async () => {
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort })
+    await startSession(crepe)
+    await crepe.destroy()
+    await flushStream()
+    expect(onAbort).not.toHaveBeenCalled()
+  })
+
+  test('is not called for a stream that host code starts', async () => {
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort })
+    try {
+      crepe.editor.action(
+        callCommand(startStreamingCmd.key, { insertAt: 'cursor' })
+      )
+      crepe.setReadonly(true)
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      expect(dispatchKeyDown(view, 'Escape')).toBe(true)
+      expect(onAbort).not.toHaveBeenCalled()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('is not called when no session runs', async () => {
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort })
+    try {
+      crepe.setReadonly(true)
+      crepe.setReadonly(false)
+      crepe.editor.action(callCommand(abortAICmd.key))
+      expect(onAbort).not.toHaveBeenCalled()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a handler that throws does not break the editor', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onAbort = vi.fn(() => {
+      throw new Error('handler failed')
+    })
+    const crepe = await makeCrepe({ onAbort })
+    try {
+      await startSession(crepe)
+      expect(() => crepe.setReadonly(true)).not.toThrow()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(consoleError).toHaveBeenCalledWith(
+        '[milkdown/ai] onAbort handler failed:',
+        expect.any(Error)
+      )
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: false,
+        markdown: 'hello world\n',
+      })
+      crepe.setReadonly(false)
+      await startSession(crepe)
+    } finally {
+      consoleError.mockRestore()
+      await crepe.destroy()
+    }
+  })
+
+  test('a handler can make the editor editable and run the request again', async () => {
+    let crepe: Crepe | undefined
+    const runs: boolean[] = []
+    const onAbort = vi.fn(() => {
+      crepe!.setReadonly(false)
+      runs.push(
+        crepe!.editor.action(
+          callCommand(runAICmd.key, { instruction: 'again' })
+        )
+      )
+    })
+    crepe = await makeCrepe({ onAbort })
+    try {
+      await startSession(crepe)
+      crepe.setReadonly(true)
+      await flushStream()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(runs).toEqual([true])
+      expect(crepe.readonly).toBe(false)
+      const session = crepe.editor.action((ctx) => ctx.get(aiSessionCtx.key))
+      expect(session.abortController).not.toBeNull()
+      expect(session.lastInstruction).toBe('again')
+      expect(stateOf(crepe).streaming).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a handler can destroy the editor', async () => {
+    let crepe: Crepe | undefined
+    let destroyed: Promise<unknown> | undefined
+    const onAbort = vi.fn(() => {
+      destroyed = crepe!.destroy()
+    })
+    crepe = await makeCrepe({ onAbort })
+    await startSession(crepe)
+    expect(() => crepe.setReadonly(true)).not.toThrow()
+    await destroyed
+    await flushStream()
+    expect(onAbort).toHaveBeenCalledTimes(1)
+  })
+
+  test('the default onError still logs each error with console.error', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const provider: AIProvider = async function* () {
+      yield 'partial'
+      throw new Error('boom')
+    }
+    const crepe = await makeCrepe({}, provider)
+    try {
+      await startSession(crepe)
+      expect(consoleError).toHaveBeenCalledTimes(1)
+      expect(consoleError.mock.calls[0]?.[0]).toBe(
+        '[milkdown/ai] [aiProviderError]'
+      )
+      // A read-only abort logs nothing: it is no error, and `onAbort` has
+      // no default.
+      crepe.setReadonly(false)
+      crepe.editor.ctx.update(aiProviderConfig.key, (prev) => ({
+        ...prev,
+        provider: hangingProvider,
+      }))
+      await startSession(crepe)
+      crepe.setReadonly(true)
+      expect(consoleError).toHaveBeenCalledTimes(1)
+      expect(consoleWarn).not.toHaveBeenCalled()
+    } finally {
+      consoleError.mockRestore()
+      consoleWarn.mockRestore()
       await crepe.destroy()
     }
   })

@@ -1537,11 +1537,34 @@ provider. The toolbar does not show the AI button, the instruction
 palette does not open, and an open palette closes. An AI session that
 runs when the editor becomes read-only stops, and the document goes back
 to its state before the session, as with `abortAICmd` without `keep`.
-The streamed output is lost, and `onError` is not called. Thus a host
-that makes the editor read-only for a short time during a run loses that
-output. In a diff review that is open, Retry is disabled. The editor reads
-`view.editable` at the time of each action, so the AI flow works again
-when the editor is editable again.
+The streamed output is lost. `onError` is not called, because this is
+not a failure. `onAbort` is called with `'readonly'` (see below). Thus a
+host that makes the editor read-only for a short time during a run loses
+that output. In a diff review that is open, Retry is disabled. The editor
+reads `view.editable` at the time of each action, so the AI flow works
+again when the editor is editable again.
+
+`onAbort` tells the host that a running AI session was aborted before
+its normal end. It is called once for each aborted session, with one of
+these reasons:
+
+- `'user'`: `abortAICmd` aborted the session. <kbd>Esc</kbd> during a
+  session calls `abortAICmd`, and host code can call it too.
+- `'readonly'`: the editor became read-only while the session ran.
+
+The call comes after the abort is complete: the session is cleared,
+streaming is not active, and the document is restored or keeps the
+partial output, as the `keep` option of the abort says. `onAbort` is not
+called at the normal end of a run, for a provider error (that is
+`onError`), when the editor is destroyed, for a stream that host code
+starts with the streaming plugin, or for an abort when no session runs.
+It has no default. A handler that throws does not break the editor: the
+error is logged with `console.error`.
+
+The callback does not get the instruction. To run the request again
+after a `'readonly'` abort, keep the instruction in your code, and call
+`runAICmd` when the editor is editable again. While the editor is
+read-only, `runAICmd` returns `false`.
 
 ```typescript
 import type { AIFeatureConfig } from '@milkdown/crepe/feature/ai'
@@ -1567,6 +1590,9 @@ const crepe = new Crepe({
         // Handle AI errors (provider failures, buildContext errors).
         // Defaults to console.error if not provided.
         showToast(error.message)
+      },
+      onAbort: (reason) => {
+        // 'user' or 'readonly'. Called after the abort is complete.
       },
     } satisfies AIFeatureConfig,
   },

@@ -14,7 +14,7 @@ import type { AIStreamingIndicatorConfig } from './types'
 
 import { useCrepeLocale } from '../../core/slice'
 import { withMeta } from '../../utils'
-import { abortAICmd, aiSessionCtx } from './commands'
+import { abortAICmd, abortAIForReadonly, aiSessionCtx } from './commands'
 
 const CLASS_PREFIX = 'milkdown-ai-streaming'
 const SPINNER_PERIOD_MS = 800
@@ -158,10 +158,10 @@ export function streamingIndicatorPlugin(
           // the streaming plugin can flush one chunk before this hook runs
           // on the same update. The abort then restores the document.
           // A stream that host code starts with no AI session goes on.
+          // `onAbort` gets `'readonly'`.
           update(view) {
             if (view.editable) return
-            if (!ctx.get(aiSessionCtx.key).abortController) return
-            ctx.get(commandsCtx).call(abortAICmd.key, { keep: false })
+            abortAIForReadonly(ctx)
           },
           destroy() {
             dropWidget()
