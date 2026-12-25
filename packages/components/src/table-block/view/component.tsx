@@ -363,6 +363,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
             <div
               data-show="false"
               class="button-group"
+              onClick={(e: MouseEvent) => e.stopPropagation()}
               onPointermove={(e: PointerEvent) => e.stopPropagation()}
             >
               <button
@@ -404,6 +405,7 @@ export const TableBlock = defineComponent<TableBlockProps>({
             <div
               data-show="false"
               class="button-group"
+              onClick={(e: MouseEvent) => e.stopPropagation()}
               onPointermove={(e: PointerEvent) => e.stopPropagation()}
             >
               <button type="button" {...press('delete_row', deleteSelected)}>
