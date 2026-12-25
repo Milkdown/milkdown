@@ -1685,6 +1685,171 @@ describe('AI onAbort', () => {
     }
   })
 
+  test('the AI session does not push into or end a stream that host code starts', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const provider: AIProvider = async function* () {
+      yield 'partial'
+      await gate
+      yield 'late'
+    }
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      await startSession(crepe)
+      crepe.editor.action((ctx) => {
+        const commands = ctx.get(commandsCtx)
+        commands.call(endStreamingCmd.key, { diffReview: false })
+        commands.call(startStreamingCmd.key, { insertAt: 'cursor' })
+      })
+      release()
+      await flushStream()
+      // The provider is done, and the host stream goes on.
+      expect(stateOf(crepe).session).toBeNull()
+      expect(stateOf(crepe).streaming).toBe(true)
+      crepe.editor.action(
+        callCommand(endStreamingCmd.key, { diffReview: false })
+      )
+      expect(crepe.getMarkdown()).toContain('partial')
+      expect(crepe.getMarkdown()).not.toContain('late')
+      expect(onAbort).not.toHaveBeenCalled()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('an abort leaves a stream that an abort listener of the provider starts', async () => {
+    let crepe: Crepe | undefined
+    const provider: AIProvider = async function* (_context, signal) {
+      signal.addEventListener('abort', () => {
+        crepe!.editor.action(
+          callCommand(startStreamingCmd.key, { insertAt: 'cursor' })
+        )
+      })
+      yield 'partial'
+      await new Promise(() => {})
+      yield ''
+    }
+    const onAbort = vi.fn()
+    crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      await startSession(crepe)
+      crepe.setReadonly(true)
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: true,
+        markdown: 'hello world\n',
+      })
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('does not call the provider when buildContext makes the editor read-only', async () => {
+    let crepe: Crepe | undefined
+    const provider = vi.fn(hangingProvider)
+    const onAbort = vi.fn()
+    const onError = vi.fn()
+    crepe = await makeCrepe(
+      {
+        onAbort,
+        onError,
+        buildContext: (_ctx, instruction) => {
+          crepe!.setReadonly(true)
+          return { instruction, document: '', selection: '' }
+        },
+      },
+      provider
+    )
+    try {
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(false)
+      await flushStream()
+      expect(provider).not.toHaveBeenCalled()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('readonly')
+      expect(onError).not.toHaveBeenCalled()
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: false,
+        markdown: 'hello world\n',
+      })
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a throw from buildContext leaves the run that onAbort starts', async () => {
+    let crepe: Crepe | undefined
+    let calls = 0
+    const onError = vi.fn()
+    const onAbort = vi.fn(() => {
+      crepe!.setReadonly(false)
+      expect(
+        crepe!.editor.action(
+          callCommand(runAICmd.key, { instruction: 'again' })
+        )
+      ).toBe(true)
+    })
+    crepe = await makeCrepe({
+      onAbort,
+      onError,
+      buildContext: (_ctx, instruction) => {
+        calls += 1
+        if (calls === 1) {
+          crepe!.setReadonly(true)
+          throw new Error('boom')
+        }
+        return { instruction, document: '', selection: '' }
+      },
+    })
+    try {
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(false)
+      await flushStream()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onError).not.toHaveBeenCalled()
+      const session = crepe.editor.ctx.get(aiSessionCtx.key)
+      expect(session.abortController).not.toBeNull()
+      expect(session.lastInstruction).toBe('again')
+      expect(stateOf(crepe).streaming).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('aborts the stream when the start dispatch makes the editor read-only', async () => {
+    const provider = vi.fn(hangingProvider)
+    const onAbort = vi.fn()
+    const crepe = await makeCrepe({ onAbort }, provider)
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      view.setProps({
+        editable: (state) => !streamingPluginKey.getState(state)?.active,
+      })
+      expect(
+        crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      ).toBe(false)
+      await flushStream()
+      expect(provider).not.toHaveBeenCalled()
+      expect(onAbort).toHaveBeenCalledTimes(1)
+      expect(onAbort).toHaveBeenCalledWith('readonly')
+      expect(stateOf(crepe)).toEqual({
+        session: null,
+        streaming: false,
+        markdown: 'hello world\n',
+      })
+      expect(view.editable).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
   test("calls 'user' once for Esc", async () => {
     const onAbort = vi.fn()
     const crepe = await makeCrepe({ onAbort })

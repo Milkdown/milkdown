@@ -111,10 +111,16 @@ export interface AIFeatureConfig {
 
   /// Called once each time a running AI session is aborted before its
   /// normal end. `reason` tells why. The call comes after the abort is
-  /// complete: the session is cleared, streaming is not active, and the
-  /// document is restored or keeps the partial output, as the `keep`
-  /// option of the abort says. An abort for `'readonly'` restores the
-  /// document.
+  /// complete: the session is cleared, the stream of the session is not
+  /// active, and the document is restored or keeps the partial output, as
+  /// the `keep` option of the abort says. An abort for `'readonly'`
+  /// restores the document.
+  ///
+  /// These guarantees are for the stream of the AI session only. Host
+  /// code can end that stream, for example with `endStreamingCmd`, while
+  /// the provider still runs. The output of that stream then stays, and
+  /// the abort does not touch a stream that host code starts after it.
+  /// That stream can still be active when `onAbort` is called.
   ///
   /// It is not called at the normal end of a run, for a provider error
   /// (see `onError`), when the editor is destroyed, for a stream that

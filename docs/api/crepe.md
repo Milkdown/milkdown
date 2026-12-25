@@ -1533,7 +1533,8 @@ selection is empty, content is inserted at the cursor position.
 In a read-only editor (`view.editable` is `false`, for example after
 `crepe.setReadonly(true)`), the AI flow does not change the document.
 `runAICmd` returns `false`, also in a dry run, and does not call the
-provider. The toolbar does not show the AI button, the instruction
+provider. This is also true when the editor becomes read-only while
+`runAICmd` runs, for example in `buildContext`. The toolbar does not show the AI button, the instruction
 palette does not open, and an open palette closes. An AI session that
 runs when the editor becomes read-only stops, and the document goes back
 to its state before the session, as with `abortAICmd` without `keep`.
@@ -1552,9 +1553,15 @@ these reasons:
   session calls `abortAICmd`, and host code can call it too.
 - `'readonly'`: the editor became read-only while the session ran.
 
-The call comes after the abort is complete: the session is cleared,
-streaming is not active, and the document is restored or keeps the
-partial output, as the `keep` option of the abort says. `onAbort` is not
+The call comes after the abort is complete: the session is cleared, the
+stream of the session is not active, and the document is restored or
+keeps the partial output, as the `keep` option of the abort says. These
+guarantees are for the stream of the AI session only. Host code can end
+that stream, for example with `endStreamingCmd`, while the provider still
+runs. The output of that stream then stays, and the abort does not touch
+a stream that host code starts after it. That stream can still be active
+when `onAbort` is called. The AI session also does not push its output
+into that stream or end it. `onAbort` is not
 called at the normal end of a run, for a provider error (that is
 `onError`), when the editor is destroyed, for a stream that host code
 starts with the streaming plugin, or for an abort when no session runs.

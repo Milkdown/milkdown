@@ -152,8 +152,8 @@ function abortOwnedStream(
   ctx.get(commandsCtx).call(abortStreamingCmd.key, options)
 }
 
-/// Abort the running AI session: clear the session, signal the provider
-/// to stop, and abort the stream of the session while it is active. Then
+/// Abort the running AI session: clear the session, abort the stream of
+/// the session while it is active, and signal the provider to stop. Then
 /// tell the host with `onAbort`, after the abort is complete. Returns
 /// false, and calls nothing, when no AI session runs.
 function abortSession(
@@ -164,12 +164,13 @@ function abortSession(
   const { abortController, streamOwnedByAI } = ctx.get(aiSessionCtx.key)
   if (!abortController) return false
 
-  // Clear the session before the signal. Abort listeners of the provider
-  // run synchronously, and one of them can call `abortAICmd`. That nested
-  // call then finds no session, so one session gives one `onAbort`.
+  // Abort listeners of the provider run synchronously. Clear the session
+  // first, so that a listener that calls `abortAICmd` finds no session
+  // and one session gives one `onAbort`. Abort the stream before the
+  // signal, so that a stream that a listener starts is not aborted.
   clearActiveSession(ctx)
-  abortController.abort()
   abortOwnedStream(ctx, streamOwnedByAI, options)
+  abortController.abort()
   emitAIAbort(ctx, reason)
   return true
 }
@@ -187,6 +188,21 @@ export function releaseAIStream(ctx: Ctx): void {
   const current = ctx.get(aiSessionCtx.key)
   if (!current.streamOwnedByAI) return
   ctx.set(aiSessionCtx.key, { ...current, streamOwnedByAI: false })
+}
+
+/// Return true while the session of `abortController` is the active
+/// session. An abort clears the session, and a new run can replace it.
+function isActiveSession(ctx: Ctx, abortController: AbortController): boolean {
+  return ctx.get(aiSessionCtx.key).abortController === abortController
+}
+
+/// Return true while the session of `abortController` is the active
+/// session and owns the current stream.
+function ownsActiveStream(ctx: Ctx, abortController: AbortController): boolean {
+  return (
+    isActiveSession(ctx, abortController) &&
+    ctx.get(aiSessionCtx.key).streamOwnedByAI
+  )
 }
 
 /// Clear the live (`abortController`, `label`) portion of the session
@@ -215,11 +231,16 @@ async function runProvider(
   try {
     const iterable = provider(promptContext, abortController.signal)
     const commands = ctx.get(commandsCtx)
+    // Host code can end the AI stream and start its own stream while the
+    // provider runs. The AI output then must not go into that stream, and
+    // the AI session must not end it.
     for await (const chunk of iterable) {
-      if (abortController.signal.aborted) break
+      if (abortController.signal.aborted) return
+      if (!ownsActiveStream(ctx, abortController)) return
       commands.call(pushChunkCmd.key, chunk)
     }
     if (abortController.signal.aborted) return
+    if (!ownsActiveStream(ctx, abortController)) return
     // Streaming is complete, so hand off to diff review when the config
     // asks for it. The ownership flag flips before the dispatch, so the
     // diff-actions panel reads `true` in the update cycle of the same
@@ -250,20 +271,14 @@ async function runProvider(
     if (abortController.signal.aborted) return
     const milkdownError = aiProviderError(error)
     emitAIError(ctx, milkdownError)
-    const { abortController: current, streamOwnedByAI } = ctx.get(
-      aiSessionCtx.key
-    )
-    abortOwnedStream(ctx, current === abortController && streamOwnedByAI, {
+    abortOwnedStream(ctx, ownsActiveStream(ctx, abortController), {
       keep: false,
     })
   } finally {
     // Clean up only while this session stays the active one. After an
     // abort and an immediate restart, the new session owns the ctx, and
     // this one must leave it alone.
-    const current = ctx.get(aiSessionCtx.key)
-    if (current.abortController === abortController) {
-      clearActiveSession(ctx)
-    }
+    if (isActiveSession(ctx, abortController)) clearActiveSession(ctx)
   }
 }
 
@@ -280,7 +295,10 @@ async function runProvider(
 /// `AIPromptContext.selection` for context-aware generation.
 ///
 /// In a read-only editor (`view.editable` is `false`) the command returns
-/// false, also in a dry run, and calls no provider.
+/// false, also in a dry run, and calls no provider. When the editor
+/// becomes read-only while the command runs, for example in
+/// `buildContext`, the session is aborted, the command returns false, and
+/// the provider is not called.
 export const runAICmd = $command('RunAI', (ctx) => {
   return (options?: RunAIOptions) => (state, dispatch) => {
     if (!options?.instruction) return false
@@ -335,6 +353,14 @@ export const runAICmd = $command('RunAI', (ctx) => {
       clearActiveSession(ctx)
       return false
     }
+    // The editor can become read-only in the start dispatch, for example
+    // with an `editable` prop that reads the streaming state. The
+    // read-only abort then cleared this session before the session owned
+    // the stream, so that abort left the stream active. Abort it here.
+    if (!isActiveSession(ctx, abortController)) {
+      commands.call(abortStreamingCmd.key, { keep: false })
+      return false
+    }
     ctx.set(aiSessionCtx.key, {
       ...ctx.get(aiSessionCtx.key),
       streamOwnedByAI: true,
@@ -348,12 +374,24 @@ export const runAICmd = $command('RunAI', (ctx) => {
       const buildContext = config.buildContext ?? defaultBuildContext
       promptContext = buildContext(ctx, options.instruction)
     } catch (error) {
+      // `buildContext` can make the editor read-only before it throws.
+      // The read-only abort then cleared this session, and `onAbort` can
+      // have started a new run. Leave that run alone, and report no
+      // error for a session that is already aborted.
+      if (!isActiveSession(ctx, abortController)) return false
       const milkdownError = aiBuildContextError(error)
       emitAIError(ctx, milkdownError)
-      commands.call(abortStreamingCmd.key, { keep: false })
+      abortOwnedStream(ctx, ownsActiveStream(ctx, abortController), {
+        keep: false,
+      })
       clearActiveSession(ctx)
       return false
     }
+
+    // `buildContext` can make the editor read-only. The read-only abort
+    // then cleared this session, so the provider must not get the prompt
+    // context.
+    if (!isActiveSession(ctx, abortController)) return false
 
     // Fire and forget: the provider pushes chunks asynchronously.
     // `startStreamingCmd` already dispatched its own transaction, so a
