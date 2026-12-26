@@ -1,11 +1,12 @@
 import type { ToolContext, ToolSpec } from './tools/context'
 import type {
+  AgentErrorCode,
   AgentToolDefinition,
   AgentToolResult,
   AgentToolsBuilder,
 } from './types'
 
-import { fail } from './__internal__/result'
+import { errorReason, fail, internalError } from './__internal__/result'
 
 /// The names that all supported providers accept. The Chat Completions
 /// API of OpenAI accepts at most 64 characters.
@@ -69,7 +70,7 @@ export function buildToolSpecs(
   if (isThenable(returned)) {
     // The host gets the `TypeError` below. Thus handle the rejection of
     // the promise, so that it is not an unhandled rejection.
-    Promise.resolve(returned).catch(() => {})
+    new Promise((resolve) => resolve(returned)).catch(() => {})
     throw new TypeError(
       'agentConfig.buildTools must be synchronous. It returned a promise. Add the tools before the callback returns.'
     )
@@ -114,9 +115,12 @@ function checkDefinition(tool: AgentToolDefinition): void {
 /// still runs after `dispose`, or a callback that the tool left behind,
 /// cannot change the document without the checks of the session. For a
 /// synchronous `run`, the call settles when `run` returns, before a
-/// microtask of the tool can run. Each exit ends the call, also an error
-/// in the check of the result. A reaction that an async `run` adds to
-/// its own promise can run before the end. This is a documented limit.
+/// microtask of the tool can run. All values from the host are not
+/// trusted: a read of a field, a call of `then` or a conversion to text
+/// can throw. Thus each call has one way out, `finish`, which ends the
+/// call before it reads a value, and which never throws. A reaction
+/// that an async `run` adds to its own promise can run before the end.
+/// This is a documented limit.
 function toSpec(
   tool: AgentToolDefinition,
   context: ToolContext,
@@ -165,27 +169,37 @@ function toSpec(
           return true
         }
       }
-      // End the call for an error. The session makes an `internal_error`
-      // from a thrown error. After a change, the result must tell the
-      // model that the change is in the document, so that it does not
-      // make the change a second time.
-      const failed = (error: unknown): AgentToolResult => {
+      // The one way out of a call. It ends the call first, then makes
+      // the result only from values that it holds. It never throws, so
+      // the session does not format a value of the host.
+      const finish = (outcome: Outcome): AgentToolResult => {
         settled = true
-        if (!changed) throw error
-        return changedResult(name, error)
-      }
-      const finish = (result: AgentToolResult) => {
-        settled = true
-        if (!isResult(result))
-          return failed(
-            new Error(
-              'the tool did not return a result of the form { ok: true, content } or { ok: false, error: { code, message } }'
-            )
+        let result: AgentToolResult | undefined
+        let error: unknown
+        if (outcome.ok) {
+          try {
+            result = readResult(outcome.value)
+          } catch (thrown) {
+            error = thrown
+          }
+        } else {
+          error = outcome.error
+        }
+        if (!result)
+          return changed
+            ? changedResult(name, error)
+            : internalError(name, error)
+        // The model must know that the change is in the document, also
+        // for an error that the tool reports.
+        if (changed && !result.ok)
+          return fail(
+            result.error.code,
+            `${result.error.message} ${name} changed the document before this error, so read the document again with read_document before you repeat the call.`
           )
         return result
       }
-      let returned: AgentToolResult | Promise<AgentToolResult>
-      let promise: Promise<AgentToolResult> | undefined
+
+      let returned: unknown
       try {
         returned = run(input, {
           ctx: context.ctx,
@@ -193,32 +207,63 @@ function toSpec(
           approvedState: approved ?? context.getState(),
           dispatch,
         })
-        // A `then` getter of the result can throw.
-        if (isThenable(returned)) promise = Promise.resolve(returned)
       } catch (error) {
-        return failed(error)
+        return finish({ ok: false, error })
       }
-      if (!promise) return finish(returned as AgentToolResult)
-      return promise.then(finish, failed)
+      let thenable: boolean
+      try {
+        thenable = isThenable(returned)
+      } catch (error) {
+        return finish({ ok: false, error })
+      }
+      if (!thenable) return finish({ ok: true, value: returned })
+      // The promise of this package reads `then` of the value of the
+      // host. When the read or the call throws, the promise rejects.
+      // Thus no method of the value runs here.
+      return new Promise<unknown>((resolve) => resolve(returned)).then(
+        (value) => finish({ ok: true, value }),
+        (error: unknown) => finish({ ok: false, error })
+      )
     },
   }
 }
 
+/// What `run` of a host tool gave: a value, or a thrown or rejected
+/// error.
+type Outcome =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: unknown }
+
 /// The result for a host tool that failed after it changed the
 /// document.
 function changedResult(name: string, error: unknown): AgentToolResult {
-  const reason = error instanceof Error ? error.message : String(error)
   return fail(
     'internal_error',
-    `${name} changed the document, but an internal error occurred after the change: ${reason}. Do not call ${name} again for this change. Read the document again with read_document before you change it.`
+    `${name} changed the document, but an internal error occurred after the change: ${errorReason(error)}. Do not call ${name} again for this change. Read the document again with read_document before you change it.`
   )
 }
 
-function isResult(value: unknown): value is AgentToolResult {
-  if (typeof value !== 'object' || value === null) return false
-  const result = value as Record<string, unknown>
-  if (result.ok === true) return typeof result.content === 'string'
-  if (result.ok !== false) return false
-  const error = result.error as Record<string, unknown> | null | undefined
-  return typeof error?.code === 'string' && typeof error.message === 'string'
+/// Make a result from the value that `run` returned. Each field is read
+/// once, and the result is a new object with these values. Thus a getter
+/// cannot give one value to the check and another to the model. Throws
+/// for a value that is not a result. A getter of the value can also
+/// throw.
+function readResult(value: unknown): AgentToolResult {
+  if (typeof value === 'object' && value !== null) {
+    const { ok } = value as { ok?: unknown }
+    if (ok === true) {
+      const { content } = value as { content?: unknown }
+      if (typeof content === 'string') return { ok: true, content }
+    } else if (ok === false) {
+      const { error } = value as { error?: unknown }
+      if (typeof error === 'object' && error !== null) {
+        const { code, message } = error as { code?: unknown; message?: unknown }
+        if (typeof code === 'string' && typeof message === 'string')
+          return fail(code as AgentErrorCode, message)
+      }
+    }
+  }
+  throw new Error(
+    'the tool did not return a result of the form { ok: true, content } or { ok: false, error: { code, message } }'
+  )
 }

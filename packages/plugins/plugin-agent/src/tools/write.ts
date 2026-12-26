@@ -8,7 +8,7 @@ import type { AgentToolResult, BlockRefEntry } from '../types'
 import type { Block, ToolContext } from './context'
 
 import { codePoints } from '../__internal__/input'
-import { fail, ok } from '../__internal__/result'
+import { errorReason, fail, ok } from '../__internal__/result'
 import {
   blockSeparator,
   cutText,
@@ -140,7 +140,7 @@ function parseInContext(
     try {
       parsed = parser(`${markdown}\n\n${token}\n\n${around}`)
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = errorReason(error)
       return {
         ok: false,
         reason: `the parser failed with the error "${reason}".`,
@@ -258,7 +258,7 @@ export function parseBlocks(
   try {
     content.forEach((node) => node.check())
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
+    const reason = errorReason(error)
     return parseFailed(
       `the parsed content is not valid in this editor (${reason}).`
     )
@@ -756,7 +756,7 @@ function appliedResult(
   error: unknown,
   written: Written | undefined
 ): AgentToolResult {
-  const reason = error instanceof Error ? error.message : String(error)
+  const reason = errorReason(error)
   const status = [
     `${tool} changed the document. An internal error occurred after the change, so the result has no other details: ${reason}. Do not call ${tool} again for this change.`,
   ]

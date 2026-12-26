@@ -678,6 +678,232 @@ describe('an error of a host tool after a change', () => {
   })
 })
 
+describe('hostile values from a host tool', () => {
+  const markdownOf = (editor: Editor) =>
+    editor.action((ctx) =>
+      ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)
+    )
+  /// A value that `String` cannot convert.
+  const noText = () => Object.create(null) as unknown
+  /// An object whose `toString` throws.
+  const badText = () => ({
+    toString: () => {
+      throw new Error('toString failed')
+    },
+  })
+  const thrown: [string, () => unknown][] = [
+    ['an Error', () => new Error('The upload failed')],
+    ['a string', () => 'The upload failed'],
+    ['an object without a prototype', noText],
+    ['an object whose toString throws', badText],
+  ]
+  /// An object whose `then` getter throws at the read `failAt`.
+  const badThen = (failAt: number) => {
+    let reads = 0
+    const value = { ok: true, content: 'Done.' }
+    // The test needs a `then` getter that throws.
+    // oxlint-disable-next-line unicorn/no-thenable
+    Object.defineProperty(value, 'then', {
+      get: () => {
+        reads++
+        if (reads >= failAt) throw new Error('The then getter failed')
+        return (resolve: (value: unknown) => void) => resolve(value)
+      },
+    })
+    return value
+  }
+
+  type Case = {
+    name: string
+    // What `run` returns, or throws when `throws` is set.
+    make: () => unknown
+    throws?: boolean
+    code: string
+    // The start of the message when no change was applied.
+    message?: string
+  }
+  const cases: Case[] = [
+    ...thrown.map(([label, make]) => ({
+      name: `throws ${label}`,
+      make,
+      throws: true,
+      code: 'internal_error',
+    })),
+    ...thrown.map(([label, make]) => ({
+      name: `rejects with ${label}`,
+      make: () => Promise.reject(make()),
+      code: 'internal_error',
+    })),
+    {
+      name: 'returns a then getter that throws at the first read',
+      make: () => badThen(1),
+      code: 'internal_error',
+    },
+    {
+      name: 'returns a then getter that throws at the second read',
+      make: () => badThen(2),
+      code: 'internal_error',
+    },
+    {
+      name: 'returns a promise whose then getter throws at the second read',
+      make: () => {
+        const promise = Promise.resolve({ ok: true, content: 'Done.' })
+        const then = promise.then.bind(promise)
+        let reads = 0
+        // The test needs a `then` getter that throws.
+        // oxlint-disable-next-line unicorn/no-thenable, typescript/no-floating-promises
+        Object.defineProperty(promise, 'then', {
+          get: () => {
+            reads++
+            if (reads >= 2) throw new Error('The then getter failed')
+            return then
+          },
+        })
+        return promise
+      },
+      code: 'internal_error',
+    },
+    {
+      name: 'returns a content getter that throws',
+      make: () => ({
+        ok: true,
+        get content(): string {
+          throw new Error('The content getter failed')
+        },
+      }),
+      code: 'internal_error',
+    },
+    {
+      name: 'returns an error getter that throws',
+      make: () => ({
+        ok: false,
+        get error(): never {
+          throw new Error('The error getter failed')
+        },
+      }),
+      code: 'internal_error',
+    },
+    {
+      name: 'returns an error.message getter that throws',
+      make: () => ({
+        ok: false,
+        error: {
+          code: 'denied',
+          get message(): string {
+            throw new Error('The message getter failed')
+          },
+        },
+      }),
+      code: 'internal_error',
+    },
+    { name: 'returns a non-object', make: () => 42, code: 'internal_error' },
+    {
+      name: 'returns a valid error result',
+      make: () => ({
+        ok: false,
+        error: { code: 'unknown_block', message: 'No block b9.' },
+      }),
+      code: 'unknown_block',
+      message: 'No block b9.',
+    },
+  ]
+
+  const warning =
+    'hostile changed the document, but an internal error occurred after the change'
+  const errorNotice =
+    'hostile changed the document before this error, so read the document again with read_document before you repeat the call.'
+
+  for (const item of cases) {
+    for (const change of [true, false]) {
+      it(`${item.name}, ${change ? 'after a change' : 'without a change'}`, async () => {
+        const kept: { dispatch?: () => boolean } = {}
+        const { editor, session } = await createSession('Text', {
+          buildTools: (builder) => {
+            builder.add({
+              ...appendNote,
+              name: 'hostile',
+              run: (_input, { ctx, dispatch }) => {
+                kept.dispatch = () => {
+                  const { state } = ctx.get(editorViewCtx)
+                  const note = state.schema.nodes.paragraph!.create(
+                    null,
+                    state.schema.text('Late')
+                  )
+                  return dispatch(state.tr.insert(state.doc.content.size, note))
+                }
+                if (change) expect(kept.dispatch()).toBe(true)
+                const value = item.make()
+                if (item.throws) throw value
+                return value as AgentToolResult
+              },
+            })
+          },
+        })
+        const error = failure(await session.call('hostile', {}))
+        expect(error.code).toBe(item.code)
+        if (item.code === 'internal_error') {
+          expect(error.message.startsWith(warning)).toBe(change)
+          if (!change)
+            expect(error.message).toMatch(
+              /^hostile failed with an internal error: .+\. The cause is not your input\./
+            )
+        } else {
+          expect(error.message).toBe(
+            change ? `${item.message} ${errorNotice}` : item.message
+          )
+        }
+        expect(() => kept.dispatch!()).toThrow(
+          'The call of hostile has ended, so it cannot change the document.'
+        )
+        expect(markdownOf(editor)).toBe(change ? 'Text\n\nLate\n' : 'Text\n')
+      })
+    }
+  }
+
+  for (const change of [true, false]) {
+    it(`passes a success through, ${change ? 'after a change' : 'without a change'}`, async () => {
+      const kept: { dispatch?: () => boolean } = {}
+      const { session } = await createSession('Text', {
+        buildTools: (builder) => {
+          builder.add({
+            ...appendNote,
+            name: 'hostile',
+            run: (_input, context) => {
+              kept.dispatch = () =>
+                context.dispatch(context.ctx.get(editorViewCtx).state.tr)
+              return change
+                ? appendNote.run({ after: 'b1' }, context)
+                : { ok: true, content: 'Nothing.' }
+            },
+          })
+        },
+      })
+      expect(await session.call('hostile', {})).toEqual({
+        ok: true,
+        content: change ? 'Added a note after b1.' : 'Nothing.',
+      })
+      expect(() => kept.dispatch!()).toThrow('The call of hostile has ended')
+    })
+  }
+
+  it('caps the reason of a long error', async () => {
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          name: 'hostile',
+          run: () => {
+            throw new Error('x'.repeat(5000))
+          },
+        })
+      },
+    })
+    const error = failure(await session.call('hostile', {}))
+    expect(error.message.length).toBeLessThan(1000)
+    expect(error.message).toContain('x'.repeat(500))
+  })
+})
+
 describe('the approved state of a host tool', () => {
   it('is the state when run starts without canUse', async () => {
     const states: boolean[] = []

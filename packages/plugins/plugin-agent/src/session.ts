@@ -19,7 +19,7 @@ import type {
   AgentToolResult,
 } from './types'
 
-import { fail } from './__internal__/result'
+import { fail, internalError } from './__internal__/result'
 import { withMeta } from './__internal__/with-meta'
 import {
   agentConfig,
@@ -216,11 +216,7 @@ export function openSession(
         try {
           return await spec.run(input, options.signal, approved)
         } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error)
-          return fail(
-            'internal_error',
-            `${tool.name} failed with an internal error: ${reason}. The cause is not your input. The same call can fail again. Try a different call, or tell the user.`
-          )
+          return internalError(tool.name, error)
         }
       },
     }

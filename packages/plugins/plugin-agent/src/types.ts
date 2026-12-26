@@ -248,7 +248,10 @@ export interface AgentToolDefinition {
   /// `internal_error` with the message of the error. When `dispatch`
   /// applied a change in this call before the error, the message also
   /// tells the model that the document changed, so that it does not
-  /// make the change again.
+  /// make the change again. When `run` returns an error result after
+  /// such a change, the session keeps its code and message, and adds a
+  /// sentence that tells the model to read the document again before it
+  /// repeats the call.
   readonly run: (
     input: unknown,
     context: AgentToolRunContext
