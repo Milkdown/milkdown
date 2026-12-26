@@ -2,7 +2,7 @@ import type { DiffAction } from '@milkdown/kit/plugin/diff'
 
 import { commandsCtx } from '@milkdown/kit/core'
 import { acceptAllDiffsCmd, diffPluginKey } from '@milkdown/kit/plugin/diff'
-import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
+import { Plugin } from '@milkdown/kit/prose/state'
 import { $prose } from '@milkdown/kit/utils'
 
 import type { CrepeLocale } from '../../../core/locale'
@@ -16,15 +16,8 @@ import {
   retryIcon as defaultRetryIcon,
 } from '../../../icons'
 import { withMeta } from '../../../utils'
-import {
-  DiffActionsPanelView,
-  type DiffOwner,
-  type ResolvedDiffActionsConfig,
-} from './view'
-
-/// The state of the plugin counts the starts of a diff review, so that
-/// the panel sees a new review that takes the place of an active one.
-const diffActionsPanelKey = new PluginKey<number>('CREPE_AI_DIFF_ACTIONS_PANEL')
+import { currentDiffOwner, diffActionsPanelKey } from './owner'
+import { DiffActionsPanelView, type ResolvedDiffActionsConfig } from './view'
 
 function detectModSymbol(): string {
   if (typeof navigator === 'undefined') return '⌘'
@@ -73,8 +66,6 @@ function resolveDiffActionsConfig(
 
 export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
   const plugin = $prose((ctx) => {
-    // One owner per editor, for the panel and for Mod-Enter.
-    const owner: DiffOwner = { current: null }
     return new Plugin<number>({
       key: diffActionsPanelKey,
       state: {
@@ -88,9 +79,7 @@ export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
         const panel = new DiffActionsPanelView(
           ctx,
           view,
-          resolveDiffActionsConfig(options, useCrepeLocale(ctx)),
-          owner,
-          (view) => diffActionsPanelKey.getState(view.state) ?? 0
+          resolveDiffActionsConfig(options, useCrepeLocale(ctx))
         )
         const offLocale = onCrepeLocale(ctx, (locale) => {
           panel.setLabels(resolveDiffActionsConfig(options, locale))
@@ -112,7 +101,7 @@ export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
           // active agent session started. Manual `startDiffReviewCmd`
           // flows shouldn't have their key bindings mutated just because
           // the AI feature is loaded. The panel sets the owner.
-          if (!owner.current) return false
+          if (!currentDiffOwner(ctx, view.state)?.owner) return false
           // A read-only view does not take a change of the review.
           if (!view.editable) return false
           event.preventDefault()

@@ -3,10 +3,17 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { agentConfig, createAgentSession } from '@milkdown/kit/plugin/agent'
-import { diffPluginKey, startDiffReviewCmd } from '@milkdown/kit/plugin/diff'
-import { streamingPluginKey } from '@milkdown/kit/plugin/streaming'
-import { TextSelection } from '@milkdown/kit/prose/state'
-import { callCommand } from '@milkdown/kit/utils'
+import {
+  diffConfig,
+  diffPluginKey,
+  startDiffReviewCmd,
+} from '@milkdown/kit/plugin/diff'
+import {
+  streamingConfig,
+  streamingPluginKey,
+} from '@milkdown/kit/plugin/streaming'
+import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state'
+import { callCommand, replaceAll } from '@milkdown/kit/utils'
 import { describe, expect, test, vi } from 'vitest'
 
 import type { AIFeatureConfig } from './types'
@@ -32,11 +39,14 @@ async function setup(value: string, config: AIFeatureConfig = {}) {
   const view = crepe.editor.ctx.get(editorViewCtx)
   const host = (view.dom.closest('.milkdown') as HTMLElement) ?? document.body
   // Look up the panels in the host of this editor, so that a panel of an
-  // earlier test cannot make an assertion pass.
+  // earlier test cannot make an assertion pass. New plugin views put the
+  // editor in a new `.milkdown` container, so look it up each time.
+  const liveHost = () =>
+    (view.dom.closest('.milkdown') as HTMLElement | null) ?? document.body
   const indicator = () =>
-    host.querySelector<HTMLElement>('.milkdown-ai-agent-pending')
+    liveHost().querySelector<HTMLElement>('.milkdown-ai-agent-pending')
   const diffPanel = () =>
-    host.querySelector<HTMLElement>('.milkdown-ai-diff-actions')!
+    liveHost().querySelector<HTMLElement>('.milkdown-ai-diff-actions')!
   const button = (panel: HTMLElement | null, name: string) =>
     panel?.querySelector<HTMLButtonElement>(`[class~="${name}"]`) ?? null
   const reviewing = () => !!diffPluginKey.getState(view.state)?.active
@@ -721,6 +731,197 @@ describe('the accessibility of the agent pending indicator', () => {
       crepe.setLocale({ 'ai.pendingChangesGroup': 'Agent' })
       expect(panel.getAttribute('aria-label')).toBe('Agent')
       session.dispose()
+    } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
+describe('the owner of the diff review across new plugin views', () => {
+  /// Add a plugin with no effect through `state.reconfigure`, as the
+  /// collab service does. ProseMirror then makes each plugin view again.
+  function reconfigure(view: EditorView) {
+    const extra = new Plugin({ key: new PluginKey('CREPE_TEST_EXTRA') })
+    view.updateState(
+      view.state.reconfigure({ plugins: [...view.state.plugins, extra] })
+    )
+  }
+
+  async function stage() {
+    const provider = vi.fn(async function* () {
+      yield 'Changed'
+    })
+    const env = await setup('Alpha\n\nBeta', { provider })
+    const session = env.crepe.editor.action(
+      createAgentSession({ mode: 'review' })
+    )
+    const select = () =>
+      env.view.dispatch(
+        env.view.state.tr.setSelection(
+          TextSelection.create(env.view.state.doc, 1, 6)
+        )
+      )
+    const runAI = async () => {
+      select()
+      env.crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+      await settle()
+    }
+    const commitAgent = async (oldText = 'Beta', newText = 'Two') => {
+      const edit = await session.call('edit_block', {
+        block: 'b2',
+        old_text: oldText,
+        new_text: newText,
+      })
+      expect(edit.ok).toBe(true)
+      expect(session.commit()).toMatchObject({ status: 'review' })
+    }
+    const retry = () =>
+      env.button(env.diffPanel(), 'milkdown-ai-diff-actions-btn-retry')!
+    return { ...env, session, runAI, commitAgent, retry }
+  }
+
+  test('keeps the AI review after a reconfigure', async () => {
+    const { crepe, view, diffPanel, reviewing, runAI, retry } = await stage()
+    try {
+      await runAI()
+      expect(diffPanel().dataset.owner).toBe('ai')
+      reconfigure(view)
+      expect(reviewing()).toBe(true)
+      expect(diffPanel().dataset.show).toBe('true')
+      expect(diffPanel().dataset.owner).toBe('ai')
+      expect(retry().hidden).toBe(false)
+      expect(retry().disabled).toBe(false)
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(true)
+      expect(reviewing()).toBe(false)
+      expect(crepe.getMarkdown()).toContain('Changed')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('keeps the agent review after a reconfigure', async () => {
+    const { crepe, view, diffPanel, reviewing, commitAgent, retry } =
+      await stage()
+    try {
+      await commitAgent()
+      reconfigure(view)
+      expect(diffPanel().dataset.show).toBe('true')
+      expect(diffPanel().dataset.owner).toBe('agent')
+      expect(retry().hidden).toBe(true)
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(true)
+      expect(reviewing()).toBe(false)
+      expect(crepe.getMarkdown()).toBe('Alpha\n\nTwo\n')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('keeps the agent review after dispose and a reconfigure', async () => {
+    const { crepe, view, diffPanel, session, commitAgent } = await stage()
+    try {
+      await commitAgent()
+      session.dispose()
+      reconfigure(view)
+      expect(diffPanel().dataset.owner).toBe('agent')
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(true)
+      expect(crepe.getMarkdown()).toBe('Alpha\n\nTwo\n')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a manual review after a reconfigure does not take the owner', async () => {
+    const { crepe, view, diffPanel, commitAgent } = await stage()
+    try {
+      await commitAgent()
+      reconfigure(view)
+      crepe.editor.action((ctx) => {
+        ctx.get(commandsCtx).call(startDiffReviewCmd.key, 'Other')
+      })
+      expect(diffPanel().dataset.owner).toBe('')
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(false)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a new state ends the review and its owner', async () => {
+    const { crepe, view, diffPanel, reviewing, commitAgent } = await stage()
+    try {
+      await commitAgent()
+      crepe.editor.action(replaceAll('New text', true))
+      expect(reviewing()).toBe(false)
+      expect(diffPanel().dataset.owner).toBe('')
+      crepe.editor.action((ctx) => {
+        ctx.get(commandsCtx).call(startDiffReviewCmd.key, 'Other')
+      })
+      expect(reviewing()).toBe(true)
+      expect(diffPanel().dataset.owner).toBe('')
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(false)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('runAICmd after an agent review, and an agent review after runAICmd', async () => {
+    const { crepe, view, diffPanel, runAI, commitAgent, retry } = await stage()
+    try {
+      await commitAgent()
+      expect(diffPanel().dataset.owner).toBe('agent')
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(true)
+      await settle()
+
+      await runAI()
+      expect(diffPanel().dataset.owner).toBe('ai')
+      expect(retry().hidden).toBe(false)
+      expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(true)
+      await settle()
+      expect(diffPanel().dataset.owner).toBe('')
+
+      await commitAgent('Two', 'Three')
+      expect(diffPanel().dataset.owner).toBe('agent')
+      expect(retry().hidden).toBe(true)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+})
+
+describe('the ignore attrs of two editors', () => {
+  test('are not the same arrays', async () => {
+    const first = await setup('A')
+    const second = await setup('A')
+    try {
+      const ofEditor = (crepe: Crepe) => ({
+        agent: crepe.editor.ctx.get(agentConfig.key).ignoreAttrs!,
+        diff: crepe.editor.ctx.get(diffConfig.key).ignoreAttrs!,
+        streaming: crepe.editor.ctx.get(streamingConfig.key).ignoreAttrs!,
+      })
+      const a = ofEditor(first.crepe)
+      const b = ofEditor(second.crepe)
+      for (const name of ['agent', 'diff', 'streaming'] as const) {
+        expect(a[name]).toEqual(b[name])
+        expect(a[name]).not.toBe(b[name])
+        expect(a[name].heading).not.toBe(b[name].heading)
+      }
+      // The agent and the diff of one editor do not share them either.
+      expect(a.agent).not.toBe(a.diff)
+      a.agent.heading!.push('changed')
+      expect(b.agent.heading).toEqual(['id'])
+      expect(a.diff.heading).toEqual(['id'])
+    } finally {
+      await first.crepe.destroy()
+      await second.crepe.destroy()
+    }
+  })
+
+  test('keep an explicit value of the config', async () => {
+    const ignoreAttrs = { heading: ['id'] }
+    const { crepe } = await setup('A', { agent: { ignoreAttrs } })
+    try {
+      expect(crepe.editor.ctx.get(agentConfig.key).ignoreAttrs).toBe(
+        ignoreAttrs
+      )
     } finally {
       await crepe.destroy()
     }

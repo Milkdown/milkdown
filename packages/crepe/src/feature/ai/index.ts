@@ -24,6 +24,7 @@ import {
   runAICmd,
 } from './commands'
 import { diffActionsPanelPlugin } from './diff-actions'
+import { aiDiffOwnerCtx } from './diff-actions/owner'
 import {
   aiInstructionTooltip,
   aiInstructionTooltipAPI,
@@ -46,6 +47,18 @@ const CREPE_IGNORE_ATTRS: Record<string, string[]> = {
   heading: ['id'],
   bullet_list: ['marker'],
   ordered_list: ['delimiter'],
+}
+
+/// A copy of `CREPE_IGNORE_ATTRS` with its own arrays. Each slice of each
+/// editor gets its own copy, so that a change of one does not reach the
+/// others.
+function crepeIgnoreAttrs(): Record<string, string[]> {
+  return Object.fromEntries(
+    Object.entries(CREPE_IGNORE_ATTRS).map(([type, attrs]) => [
+      type,
+      [...attrs],
+    ])
+  )
 }
 
 export type {
@@ -74,7 +87,6 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
   const diffCfg = config?.diff ?? {}
   const streamingCfg = config?.streaming ?? {}
   const agentCfg = config?.agent ?? {}
-  const diffIgnoreAttrs = diffCfg.ignoreAttrs ?? CREPE_IGNORE_ATTRS
 
   editor
     .config(crepeFeatureConfig(CrepeFeature.AI))
@@ -82,7 +94,7 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
     .config((ctx) => {
       ctx.update(diffConfig.key, (prev) => ({
         ...prev,
-        ignoreAttrs: diffIgnoreAttrs,
+        ignoreAttrs: diffCfg.ignoreAttrs ?? crepeIgnoreAttrs(),
       }))
       const { ignoreAttrs: _, ...componentConfig } = diffCfg
       const texts = (locale: CrepeLocale) => ({
@@ -110,7 +122,7 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
       ctx.update(streamingConfig.key, (prev) => ({
         ...prev,
         ...streamingCfg,
-        ignoreAttrs: streamingCfg.ignoreAttrs ?? CREPE_IGNORE_ATTRS,
+        ignoreAttrs: streamingCfg.ignoreAttrs ?? crepeIgnoreAttrs(),
         // `diffReviewOnEnd` reaches the streaming plugin, so an
         // `endStreamingCmd` call outside `runAICmd` respects it too. An
         // override happens only on an explicit user value. Otherwise the
@@ -129,7 +141,8 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
       ctx.update(agentConfig.key, (prev) => ({
         ...prev,
         ...agentCfg,
-        ignoreAttrs: agentCfg.ignoreAttrs ?? diffIgnoreAttrs,
+        ignoreAttrs:
+          agentCfg.ignoreAttrs ?? diffCfg.ignoreAttrs ?? crepeIgnoreAttrs(),
       }))
     })
     .use(agent)
@@ -158,6 +171,7 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
     .use(aiInstructionTooltip)
     .use(streamingIndicatorPlugin({ config: config?.streamingIndicator }))
     // -- Diff actions panel --
+    .use(aiDiffOwnerCtx)
     .use(
       diffActionsPanelPlugin({
         config: config?.diffActions,

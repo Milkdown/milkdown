@@ -1996,7 +1996,8 @@ What the user sees:
 
 The panel knows the review of the session from `session.reviewing`, and
 keeps the owner of a review until the review ends, also after
-`session.dispose()`. A review that `runAICmd` or other code starts does
+`session.dispose()` and after a change of the plugins of the editor,
+such as `state.reconfigure` of a collab service. A review that `runAICmd` or other code starts does
 not change: `runAICmd` shows _Retry_, and a review that
 `startDiffReviewCmd` starts gets no panel. While another review is
 active, `session.commit()` returns `busy`, and `runAICmd` does not run

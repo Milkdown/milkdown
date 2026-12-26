@@ -1,5 +1,4 @@
 import type { Ctx } from '@milkdown/kit/ctx'
-import type { Node } from '@milkdown/kit/prose/model'
 import type { PluginView } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
@@ -14,6 +13,7 @@ import DOMPurify from 'dompurify'
 
 import { isAgentReview } from '../agent-session'
 import { aiSessionCtx, runAICmd } from '../commands'
+import { aiDiffOwnerCtx, currentDiffOwner, diffStarts } from './owner'
 
 const PANEL_CLASS = 'milkdown-ai-diff-actions'
 
@@ -44,18 +44,6 @@ function createIcon(svg: string): HTMLElement {
   return span
 }
 
-/// Who started the active diff review: the streaming hand-off of
-/// `runAICmd` (`ai`), the `commit` of the active agent session
-/// (`agent`), or other code (`null`), such as a manual
-/// `startDiffReviewCmd` call. The panel and the Mod-Enter key read this
-/// one value. The panel sets it when a review starts, also when a new
-/// review takes the place of an active one, and clears it when the
-/// review ends. The panel only renders for an owner, so it doesn't take
-/// over non-AI diff flows that exist independently of the AI feature.
-export interface DiffOwner {
-  current: 'ai' | 'agent' | null
-}
-
 export class DiffActionsPanelView implements PluginView {
   readonly #panel: HTMLElement
   readonly #host: HTMLElement
@@ -64,31 +52,17 @@ export class DiffActionsPanelView implements PluginView {
   readonly #acceptBtn: HTMLButtonElement
   readonly #config: ResolvedDiffActionsConfig
   #visible = false
-  /// Tracks the diff plugin's `active` flag across transactions so we
-  /// can detect false→true / true→false edges independently of whether
-  /// the panel is actually being shown.
-  #diffActive = false
-  /// The doc snapshot taken when diff review activated. A live doc that
-  /// drifts from the snapshot means the user accepted a per-change diff.
-  /// The stored `lastFrom` and `lastTo` then point past the original
-  /// range, which makes Retry unsafe.
-  #diffStartDoc: Node | null = null
-  readonly #owner: DiffOwner
-  /// Counts the starts of a diff review, from the state of the plugin.
-  readonly #getStarts: (view: EditorView) => number
-  #starts = 0
 
+  /// The panel keeps no state of the review. The owner of the review,
+  /// and the document at its start, are in `aiDiffOwnerCtx`, so that a
+  /// new panel, which ProseMirror makes when the plugins change, goes on
+  /// with the same review.
   constructor(
     readonly ctx: Ctx,
     view: EditorView,
-    config: ResolvedDiffActionsConfig,
-    owner: DiffOwner,
-    getStarts: (view: EditorView) => number
+    config: ResolvedDiffActionsConfig
   ) {
     this.#config = config
-    this.#owner = owner
-    this.#getStarts = getStarts
-    this.#starts = getStarts(view)
     this.#host = this.#findHost(view)
 
     const panel = document.createElement('div')
@@ -187,7 +161,7 @@ export class DiffActionsPanelView implements PluginView {
     // individual diff. `clearDiffReviewCmd` only exits diff mode and
     // rolls back no accepted change, so the stored range would point at
     // shifted text.
-    if (this.#owner.current !== 'ai' || !this.#canRetry()) return
+    if (!this.#canRetry()) return
 
     const commands = this.ctx.get(commandsCtx)
     commands.call(clearDiffReviewCmd.key)
@@ -207,12 +181,13 @@ export class DiffActionsPanelView implements PluginView {
   }
 
   #canRetry(): boolean {
-    if (!this.#diffStartDoc) return false
     const editorView = this.ctx.get(editorViewCtx)
+    const record = currentDiffOwner(this.ctx, editorView.state)
+    if (record?.owner !== 'ai') return false
     // `runAICmd` rejects in a read-only editor. Retry then must not clear
     // the review first.
     if (!editorView.editable) return false
-    return editorView.state.doc.eq(this.#diffStartDoc)
+    return editorView.state.doc.eq(record.doc)
   }
 
   #rejectAll = (): void => {
@@ -226,58 +201,55 @@ export class DiffActionsPanelView implements PluginView {
   }
 
   update(view: EditorView): void {
-    const diffActive = !!diffPluginKey.getState(view.state)?.active
-    const starts = this.#getStarts(view)
-    // A new review can take the place of an active one, with no false
-    // to true transition.
-    const started = starts !== this.#starts
-    this.#starts = starts
+    // A handler can destroy the editor inside a dispatch. Its context is
+    // then gone.
+    if (!this.ctx.isInjected(aiDiffOwnerCtx.key)) return
+    const { state } = view
+    const diffActive = !!diffPluginKey.getState(state)?.active
+    const last = this.ctx.get(aiDiffOwnerCtx.key)
+    let record = currentDiffOwner(this.ctx, state)
 
-    if (diffActive && (started || !this.#diffActive)) {
+    if (last && !record) {
+      // The review of the record ended, or a new review took its place.
+      // Clear the record and the session-level flag, so that a later
+      // manual review does not pick up stale ownership.
+      this.ctx.set(aiDiffOwnerCtx.key, null)
+      if (!diffActive) this.#clearAIFlag()
+    }
+
+    if (diffActive && !record) {
       // A review starts. Capture ownership now; from this point on any
       // doc drift means the user has accepted individual diffs. The
       // agent session tells in this update that its `commit` started
       // the review. Retry has no meaning for it, because the host owns
       // the loop of the agent. The AI flag is for one review only.
       const session = this.ctx.get(aiSessionCtx.key)
-      this.#owner.current = isAgentReview(this.ctx)
-        ? 'agent'
-        : session.diffOwnedByAI
-          ? 'ai'
-          : null
-      this.#diffStartDoc = view.state.doc
-      if (session.diffOwnedByAI)
-        this.ctx.set(aiSessionCtx.key, { ...session, diffOwnedByAI: false })
+      record = {
+        owner: isAgentReview(this.ctx)
+          ? 'agent'
+          : session.diffOwnedByAI
+            ? 'ai'
+            : null,
+        start: diffStarts(state),
+        doc: state.doc,
+      }
+      this.ctx.set(aiDiffOwnerCtx.key, record)
+      this.#clearAIFlag()
     }
 
-    if (diffActive !== this.#diffActive) {
-      this.#diffActive = diffActive
-      if (!diffActive) {
-        // true → false. Clear local state and the session-level flag so
-        // a subsequent manual diff doesn't pick up stale ownership.
-        this.#owner.current = null
-        this.#diffStartDoc = null
-        const session = this.ctx.get(aiSessionCtx.key)
-        if (session.diffOwnedByAI) {
-          this.ctx.set(aiSessionCtx.key, {
-            ...session,
-            diffOwnedByAI: false,
-          })
-        }
-      }
-    }
+    const owner = record?.owner ?? null
 
     // Render only for AI-owned diff reviews. Non-AI diffs (started via
     // `startDiffReviewCmd` directly) are left to whatever UX the host
     // had in place before this feature shipped.
-    const shouldShow = diffActive && this.#owner.current !== null
+    const shouldShow = owner !== null
     if (shouldShow !== this.#visible) {
       this.#visible = shouldShow
       this.#panel.dataset.show = shouldShow ? 'true' : 'false'
     }
-    const owner = shouldShow ? (this.#owner.current ?? '') : ''
-    if (this.#panel.dataset.owner !== owner) {
-      this.#panel.dataset.owner = owner
+    const ownerName = owner ?? ''
+    if (this.#panel.dataset.owner !== ownerName) {
+      this.#panel.dataset.owner = ownerName
       this.#retryBtn.hidden = owner === 'agent'
     }
 
@@ -286,8 +258,7 @@ export class DiffActionsPanelView implements PluginView {
       // moment a per-change accept shifts the doc out of its initial
       // form.
       const session = this.ctx.get(aiSessionCtx.key)
-      const docUntouched =
-        !!this.#diffStartDoc && view.state.doc.eq(this.#diffStartDoc)
+      const docUntouched = !!record && view.state.doc.eq(record.doc)
       this.#retryBtn.disabled =
         !session.lastInstruction || !docUntouched || !view.editable
       // A dry run, with no dispatch, tells if accept all can apply a
@@ -299,8 +270,14 @@ export class DiffActionsPanelView implements PluginView {
     }
   }
 
+  #clearAIFlag(): void {
+    const session = this.ctx.get(aiSessionCtx.key)
+    if (session.diffOwnedByAI)
+      this.ctx.set(aiSessionCtx.key, { ...session, diffOwnedByAI: false })
+  }
+
   destroy(): void {
-    this.#owner.current = null
+    // The record of the review stays: a new panel goes on with it.
     this.#panel.remove()
   }
 }
