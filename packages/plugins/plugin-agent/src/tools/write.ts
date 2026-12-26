@@ -654,9 +654,10 @@ export function checkApproved(
 }
 
 /// The result of a write that gives the content that the document
-/// already has, so there is no transaction to dispatch. A read-only
-/// editor gives the same `editor_locked` error as for a write that
-/// changes the document, so that the model stops in the two cases.
+/// already has, so there is no transaction to dispatch. In the
+/// `'direct'` mode, a read-only editor gives the same `editor_locked`
+/// error as for a write that changes the document, so that the model
+/// stops in the two cases. In the `'review'` mode the result is `ok`.
 export function unchangedResult(
   context: ToolContext,
   tool: string,
