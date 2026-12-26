@@ -814,6 +814,39 @@ describe('undo history', () => {
     expect(markdown()).toBe('A\n')
   })
 
+  it('ends the undo step of a write when a plugin view throws after the change', async () => {
+    let fail = false
+    const throwing = $prose(
+      () =>
+        new Plugin({
+          view: () => ({
+            update: () => {
+              if (!fail) return
+              fail = false
+              throw new Error('A plugin view failed')
+            },
+          }),
+        })
+    )
+    const { view, call, markdown } = await setup(
+      'A',
+      { history: proseHistoryAdapter },
+      [...history, throwing]
+    )
+    fail = true
+    expect(
+      content(
+        await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'AB' })
+      ).split('\n')[0]
+    ).toContain('edit_block changed the document.')
+    view.dispatch(view.state.tr.insertText('C', 3))
+    expect(markdown()).toBe('ABC\n')
+    undo(view.state, view.dispatch)
+    expect(markdown()).toBe('AB\n')
+    undo(view.state, view.dispatch)
+    expect(markdown()).toBe('A\n')
+  })
+
   it('keeps a change of the user right after a write in its own step', async () => {
     const { view, call, markdown } = await setup(
       'A',
@@ -881,15 +914,19 @@ describe('markdown in the context of the document', () => {
     })
   })
 
+  const notClosed = (tool: string) =>
+    `${tool} could not use the Markdown: a block of the Markdown is not closed, for example a code fence without its closing fence, or an HTML block such as <pre> or <!-- without its end. A closing fence needs the same indent as its opening fence, and no text after it. The document did not change. Close the block, then call ${tool} again.`
+
   it.each([
     ['a code fence', '```js\ncode'],
     ['an HTML block', '<pre>\ncode'],
     ['an HTML comment', '<!-- note'],
+    // The closing fence is not in the list item, so it opens a new fence.
+    ['a code fence in a list item', '- item\n  ```js\n  code\n```'],
   ])('returns parse_failed when %s is not closed', async (_, unclosed) => {
     const { call, readAll, markdown } = await setup(footnote)
     await readAll()
-    const message = (tool: string) =>
-      `${tool} could not use the Markdown: a block of the Markdown is not closed, for example a code fence without its closing fence, or an HTML block such as <pre> or <!-- without its end. The document did not change. Close the block, then call ${tool} again.`
+    const message = notClosed
     const text = `B[^1].\n\n${unclosed}`
     expect(
       failure(await call('insert_blocks', { after: 'b1', markdown: text }))
@@ -1018,6 +1055,65 @@ describe('markdown in the context of the document', () => {
         'milkdownagentend&#48;',
         'End',
       ])
+    })
+
+    // A decoy before a block that is not closed. The block takes in the
+    // real separator, so only the decoy is a paragraph with the token.
+    it.each([
+      ['a paragraph', '```js\nlost code', 'milkdownagentend&#48;'],
+      ['a heading', '```js\nlost code', '# milkdownagentend&#48;'],
+      ['a paragraph', '<!-- lost', 'milkdownagentend&#48;'],
+    ])(
+      'returns parse_failed for a decoy in %s before %j',
+      async (_, unclosed, decoy) => {
+        const { call, readAll, markdown } = await setup('Keep me.\n\nEnd')
+        await readAll()
+        expect(
+          failure(
+            await call('insert_blocks', {
+              after: 'b1',
+              markdown: `Intro\n\n${decoy}\n\n${unclosed}`,
+            })
+          )
+        ).toEqual({ code: 'parse_failed', message: notClosed('insert_blocks') })
+        expect(
+          failure(
+            await call('edit_block', {
+              block: 'b1',
+              old_text: 'Keep me.',
+              new_text: `${decoy}\n\n${unclosed}`,
+            })
+          )
+        ).toEqual({ code: 'parse_failed', message: notClosed('edit_block') })
+        expect(
+          failure(
+            await call('replace_blocks', {
+              from: 'b1',
+              markdown: `Head\n\n${decoy}\n\n${unclosed}`,
+            })
+          )
+        ).toEqual({
+          code: 'parse_failed',
+          message: notClosed('replace_blocks'),
+        })
+        expect(markdown()).toBe('Keep me.\n\nEnd\n')
+      }
+    )
+
+    it('returns parse_failed when a fence of the document closes a block that is not closed', async () => {
+      // The fence of the input ends at the first fence of the code block
+      // of the document. Then the text of this code block is a paragraph
+      // with the token, and the blocks after it are in the input.
+      const { view, call, markdown } = await setup(
+        'A\n\n```\nmilkdownagentend&#48;\n```\n\nEnd'
+      )
+      expect(view.state.doc.child(1).type.name).toBe('code_block')
+      expect(
+        failure(
+          await call('insert_blocks', { after: 'b1', markdown: '```js\ncode' })
+        )
+      ).toEqual({ code: 'parse_failed', message: notClosed('insert_blocks') })
+      expect(markdown()).toBe('A\n\n```\nmilkdownagentend&#48;\n```\n\nEnd\n')
     })
 
     it('returns parse_failed when each token is ambiguous', async () => {

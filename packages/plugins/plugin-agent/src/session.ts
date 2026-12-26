@@ -130,12 +130,29 @@ export function openSession(
     dispatch: (tr) => {
       const view = ctx.get(editorViewCtx)
       const before = view.state.doc
-      view.dispatch(history?.beginWrite?.(tr) ?? tr)
+      const endWrite = () => {
+        const end = history?.endWrite?.(view.state)
+        if (end) view.dispatch(end)
+      }
+      try {
+        view.dispatch(history?.beginWrite?.(tr) ?? tr)
+      } catch (error) {
+        // A plugin view can throw after the editor set the new state.
+        // Then end the write all the same, so that the next change of
+        // the user does not join the undo step of the agent.
+        if (view.state.doc !== before) {
+          try {
+            endWrite()
+          } catch {
+            // Throw the first error, which tells the cause.
+          }
+        }
+        throw error
+      }
       // The editor applies a transaction at once in `dispatch`. When a
       // plugin filters the transaction out, the document is the same.
       const applied = view.state.doc !== before
-      const end = history?.endWrite?.(view.state)
-      if (end) view.dispatch(end)
+      endWrite()
       return applied
     },
     reads,

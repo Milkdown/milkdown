@@ -98,13 +98,15 @@ type Parsed =
 /// not in the context, because the result replaces them.
 ///
 /// The parser decodes character references, so a text that does not
-/// have the token can give a paragraph with the token. Thus the result
-/// must have exactly one top-level paragraph with the token. When it has
-/// more, the function tries the next token. When it has none, a block of
-/// the markdown is not closed, for example a code fence, and this block
-/// takes in the other blocks. Then the function fails, because a parse of
-/// the markdown alone can lose a reference to a definition in another
-/// block. Markdown with only white space gives no blocks.
+/// have the token can give the token. Thus the token must occur exactly
+/// once in all text of the result, at each depth and in each attr. When
+/// it occurs more than once, the function tries the next token. Else the
+/// one occurrence must be a top-level paragraph with only the token. If it
+/// is not, a block of the markdown is not closed, for example a code
+/// fence, and this block takes in the paragraph with the token. Then the
+/// function fails, because a parse of the markdown alone can lose a
+/// reference to a definition in another block. Markdown with only white
+/// space gives no blocks.
 function parseInContext(
   context: ToolContext,
   state: EditorState,
@@ -148,22 +150,17 @@ function parseInContext(
     if (!parsed || parsed.type !== topNodeType)
       return { ok: false, reason: 'the parser did not return a document.' }
 
+    if (countToken(parsed, token) > 1) continue
     const { children } = parsed
-    const found = children.filter((child) => isToken(child, token))
-    if (found.length === 1)
-      return {
-        ok: true,
-        content: Fragment.fromArray(
-          children.slice(0, children.indexOf(found[0]!))
-        ),
-      }
-    if (found.length === 0)
-      return {
-        ok: false,
-        reason:
-          'a block of the Markdown is not closed, for example a code fence without its closing fence, or an HTML block such as <pre> or <!-- without its end.',
-        fix: 'Close the block',
-      }
+    const index = children.findIndex((child) => isToken(child, token))
+    if (index >= 0)
+      return { ok: true, content: Fragment.fromArray(children.slice(0, index)) }
+    return {
+      ok: false,
+      reason:
+        'a block of the Markdown is not closed, for example a code fence without its closing fence, or an HTML block such as <pre> or <!-- without its end. A closing fence needs the same indent as its opening fence, and no text after it.',
+      fix: 'Close the block',
+    }
   }
   return {
     ok: false,
@@ -200,11 +197,36 @@ export function readsBack(
   return parsed.ok && same(parsed.content)
 }
 
+/// The number of times that `token` occurs in `doc`: in the text of each
+/// textblock, and in the attrs of each node and mark, such as the source
+/// of an HTML node.
+function countToken(doc: Node, token: string): number {
+  const inText = (text: string) => text.split(token).length - 1
+  const inAttrs = (attrs: Record<string, unknown>) => {
+    let count = 0
+    for (const value of Object.values(attrs)) {
+      if (typeof value === 'string') count += inText(value)
+      else if (value && typeof value === 'object')
+        count += inText(JSON.stringify(value))
+    }
+    return count
+  }
+  let count = 0
+  doc.descendants((node) => {
+    count += inAttrs(node.attrs)
+    for (const mark of node.marks) count += inAttrs(mark.attrs)
+    if (node.isTextblock) count += inText(node.textContent)
+    return true
+  })
+  return count
+}
+
 /// `true` for a paragraph that has only the text `token`.
 function isToken(node: Node, token: string): boolean {
   const text = node.firstChild
   return (
     node.isTextblock &&
+    !node.type.spec.code &&
     node.childCount === 1 &&
     !!text?.isText &&
     text.text === token &&
