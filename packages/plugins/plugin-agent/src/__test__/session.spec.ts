@@ -279,7 +279,7 @@ describe('input checks', () => {
     const { session } = await createSession('Text')
     expect(
       failure(
-        await session.call('search_document', { query: undefined, regex: true })
+        await session.call('search_document', { query: undefined, limit: 5 })
       ).message
     ).toBe(
       'Invalid input for search_document: The input must have the property "query".'
@@ -305,10 +305,10 @@ describe('input checks', () => {
       failure(await session.call('read_document', { max_chars: 1.5 })).code
     ).toBe('invalid_input')
     expect(
-      failure(await session.call('search_document', { query: 'a', regex: 1 }))
+      failure(await session.call('search_document', { query: 'a', limit: '5' }))
         .message
     ).toBe(
-      'Invalid input for search_document: "regex" must be true or false. Got number 1.'
+      'Invalid input for search_document: "limit" must be an integer from 1 to 100. Got the string "5".'
     )
   })
 })

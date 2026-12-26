@@ -7,14 +7,10 @@ import {
   TextSelection,
 } from '@milkdown/prose/state'
 import { CellSelection } from '@milkdown/prose/tables'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { resolveBlockRef } from '..'
 import { content, createSession, failure } from './helpers'
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
 
 const guide = [
   'Intro text.',
@@ -434,7 +430,7 @@ describe('search_document', () => {
     ).toContain('[b7] match "**pnpm**"')
   })
 
-  it('does not read regex syntax in plain text', async () => {
+  it('gives no special meaning to a character of the query', async () => {
     const { session } = await createSession('axb\n\na.b')
     const result = content(
       await session.call('search_document', { query: 'a.b' })
@@ -442,26 +438,42 @@ describe('search_document', () => {
     expect(result).toBe(
       '1 match in 1 block for the text "a.b".\n\n[b2] match "a.b", context "a.b"'
     )
+    for (const query of ['(a+)+$', '[x', '\\', '^*?{}|']) {
+      expect(content(await session.call('search_document', { query }))).toBe(
+        `No match for the text ${JSON.stringify(query)}.`
+      )
+    }
   })
 
-  it('finds a regular expression and each match in a block', async () => {
+  it('finds each match in a block', async () => {
     const { session } = await createSession('cat bat\n\nrat')
     expect(
-      content(
-        await session.call('search_document', {
-          query: '[cbr]at',
-          regex: true,
-        })
-      )
+      content(await session.call('search_document', { query: 'AT' }))
     ).toBe(
       [
-        '3 matches in 2 blocks for the regular expression "[cbr]at".',
+        '3 matches in 2 blocks for the text "AT".',
         '',
-        '[b1] match "cat", context "cat bat"',
-        '[b1] match "bat", context "cat bat"',
-        '[b2] match "rat", context "rat"',
+        '[b1] match "at", context "cat bat"',
+        '[b1] match "at", context "cat bat"',
+        '[b2] match "at", context "rat"',
       ].join('\n')
     )
+  })
+
+  it('gives the match and the context from the original text', async () => {
+    // The lower case of "İ" has two UTF-16 code units, and the lower case
+    // of "ß" has one. The match must not move.
+    const { session } = await createSession(
+      `${'İ'.repeat(50)} Key ß ${'İ'.repeat(50)}`
+    )
+    expect(
+      content(await session.call('search_document', { query: 'kEY' }))
+    ).toBe(
+      `1 match in 1 block for the text "kEY".\n\n[b1] match "Key", context …"${'İ'.repeat(39)} Key ß ${'İ'.repeat(37)}"…`
+    )
+    expect(
+      content(await session.call('search_document', { query: 'İİ' }))
+    ).toContain('[b1] match "İİ", context "İİ')
   })
 
   it('stops at the limit', async () => {
@@ -482,22 +494,6 @@ describe('search_document', () => {
     ).toBe('No match for the text "none".')
   })
 
-  it('skips empty matches', async () => {
-    const { session } = await createSession('abc')
-    expect(
-      content(
-        await session.call('search_document', { query: 'x*', regex: true })
-      )
-    ).toBe(
-      'No match for the regular expression "x*".\nThe expression can match empty text, and an empty match does not count. Change the expression so that it matches at least one character.'
-    )
-    expect(
-      content(
-        await session.call('search_document', { query: 'b|', regex: true })
-      )
-    ).toContain('1 match in 1 block')
-  })
-
   it('cuts the context and a long match', async () => {
     const text = `${'a'.repeat(50)}KEY${'b'.repeat(50)}`
     const { session } = await createSession(`${text}\n\n${'c'.repeat(300)}`)
@@ -508,21 +504,21 @@ describe('search_document', () => {
       `[b1] match "KEY", context …"${'a'.repeat(40)}KEY${'b'.repeat(40)}"…`
     )
     const long = content(
-      await session.call('search_document', { query: 'c+', regex: true })
+      await session.call('search_document', { query: 'c'.repeat(300) })
     )
     expect(long.split('\n')[2]).toBe(
       `[b2] match "${'c'.repeat(200)}"… (300 characters), context "${'c'.repeat(200)}"…`
     )
   })
 
-  it('returns invalid_input for a bad regular expression', async () => {
+  it('returns invalid_input for the property regex', async () => {
     const { session } = await createSession('Text')
     const error = failure(
-      await session.call('search_document', { query: '(a', regex: true })
+      await session.call('search_document', { query: 'a.b', regex: true })
     )
     expect(error.code).toBe('invalid_input')
-    expect(error.message).toMatch(
-      /^Invalid input for search_document: "query" is not a valid regular expression: .+\. Fix the expression, or set "regex" to false to search for plain text\.$/
+    expect(error.message).toBe(
+      'Invalid input for search_document: The input has the unknown property "regex". The known properties are: query, limit.'
     )
   })
 
@@ -553,50 +549,6 @@ describe('search_document', () => {
       ).message
     ).toBe(
       'Invalid input for search_document: "query" must have at most 1000 characters. It has 1001.'
-    )
-  })
-
-  it('stops when the time is over before a block', async () => {
-    const { session } = await createSession('alpha\n\nalpha\n\nalpha')
-    // The start, the check before b1, the check after the match in b1,
-    // then the check before b2 is over the time.
-    let calls = 0
-    vi.spyOn(Date, 'now').mockImplementation(() => (calls++ < 3 ? 0 : 1000))
-    const result = content(
-      await session.call('search_document', { query: 'alpha' })
-    )
-    expect(result.split('\n').slice(0, 2)).toEqual([
-      '1 match in 1 block for the text "alpha".',
-      'The search stopped after 200 ms in block b2. The result is incomplete: block b2 and the blocks after it are not fully searched. Use a simpler query.',
-    ])
-  })
-
-  it('stops when the time is over inside a block', async () => {
-    const { session } = await createSession('alpha alpha alpha\n\nalpha')
-    // The start, the check before b1, then the check after the first
-    // match in b1 is over the time.
-    let calls = 0
-    vi.spyOn(Date, 'now').mockImplementation(() => (calls++ < 2 ? 0 : 1000))
-    const result = content(
-      await session.call('search_document', { query: 'alpha' })
-    )
-    expect(result.split('\n').slice(0, 2)).toEqual([
-      '1 match in 1 block for the text "alpha".',
-      'The search stopped after 200 ms in block b1. The result is incomplete: block b1 and the blocks after it are not fully searched. Use a simpler query.',
-    ])
-  })
-
-  it('says that the result is incomplete when the time is over after the last match', async () => {
-    const { session } = await createSession('beta\n\nalpha')
-    // The start, the checks before b1 and b2, then the check after the
-    // match in b2, the last block, is over the time.
-    let calls = 0
-    vi.spyOn(Date, 'now').mockImplementation(() => (calls++ < 3 ? 0 : 1000))
-    const result = content(
-      await session.call('search_document', { query: 'alpha' })
-    )
-    expect(result.split('\n')[1]).toBe(
-      'The search stopped after 200 ms in block b2. The result is incomplete: block b2 and the blocks after it are not fully searched. Use a simpler query.'
     )
   })
 })

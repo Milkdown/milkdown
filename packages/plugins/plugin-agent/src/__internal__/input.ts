@@ -127,18 +127,3 @@ export function checkInteger(
     }
   return { ok: true, value }
 }
-
-/// Check an optional boolean property.
-export function checkBoolean(
-  input: Record<string, unknown>,
-  key: string
-): InputCheck<boolean | undefined> {
-  const value = input[key]
-  if (value === undefined) return { ok: true, value: undefined }
-  if (typeof value !== 'boolean')
-    return {
-      ok: false,
-      error: `"${key}" must be true or false. Got ${describe(value)}.`,
-    }
-  return { ok: true, value }
-}
