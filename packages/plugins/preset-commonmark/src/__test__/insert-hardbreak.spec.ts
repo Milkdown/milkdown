@@ -23,7 +23,10 @@ async function insertBreakAt(pos: number, text: string, withMidBreak = false) {
       )
       view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos)))
       callCommand(insertHardbreakCommand.key)(ctx)
-      return view.state.doc.toString()
+      return {
+        doc: view.state.doc.toString(),
+        selection: view.state.selection.from,
+      }
     })
   )
 }
@@ -32,26 +35,26 @@ async function insertBreakAt(pos: number, text: string, withMidBreak = false) {
 // sits after that trailing break.
 describe('insertHardbreakCommand', () => {
   it('inserts a break inside a paragraph that ends with a hard break', async () => {
-    expect(await insertBreakAt(3, 'foo')).toBe(
+    expect((await insertBreakAt(3, 'foo')).doc).toBe(
       'doc(paragraph("fo", hardbreak, "o", hardbreak))'
     )
   })
 
   it('inserts a break at the start of a paragraph that ends with a hard break', async () => {
-    expect(await insertBreakAt(1, 'foo')).toBe(
+    expect((await insertBreakAt(1, 'foo')).doc).toBe(
       'doc(paragraph(hardbreak, "foo", hardbreak))'
     )
   })
 
-  it('keeps the existing behavior after a mid-paragraph break when another break ends the block', async () => {
-    expect(await insertBreakAt(5, 'bar', true)).toBe(
+  it('does not split the paragraph when inserting after a mid-paragraph hard break and the block ends with a hard break', async () => {
+    expect((await insertBreakAt(5, 'bar', true)).doc).toBe(
       'doc(paragraph("foo", hardbreak, hardbreak, "bar", hardbreak))'
     )
   })
 
   it('splits into a new paragraph after a trailing hard break', async () => {
-    expect(await insertBreakAt(5, 'foo')).toBe(
-      'doc(paragraph("foo"), paragraph)'
-    )
+    const result = await insertBreakAt(5, 'foo')
+    expect(result.doc).toBe('doc(paragraph("foo"), paragraph)')
+    expect(result.selection).toBe(6)
   })
 })
