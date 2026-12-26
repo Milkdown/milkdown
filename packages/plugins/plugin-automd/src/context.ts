@@ -3,7 +3,7 @@ import type { Node } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 
 import { parserCtx, serializerCtx } from '@milkdown/core'
-import { Fragment } from '@milkdown/prose/model'
+import { Fragment, Mark } from '@milkdown/prose/model'
 import { pipe } from '@milkdown/utils'
 
 import { inlineSyncConfig } from './config'
@@ -105,6 +105,23 @@ function onlyHTML(node: Node) {
   return node.childCount === 1 && node.child(0).type.name === 'html'
 }
 
+// Whether `next` can be more of the email address that `prev` links to.
+// Text typed at the end of an email autolink is outside the link, so the
+// two are read as one text again. Text after another link, or text that has
+// other marks, is not a part of the address.
+function continuesEmailLink(prev: Node, next: Node, placeholder: string) {
+  const link = prev.marks.find((m) => m.type.name === 'link')
+  if (!link || !prev.text || !next.isText) return false
+
+  const { href } = link.attrs
+  return (
+    typeof href === 'string' &&
+    href.startsWith('mailto:') &&
+    emailCandidateRegexp.test(prev.text.replace(placeholder, '')) &&
+    Mark.sameSet(link.removeFromSet(prev.marks), next.marks)
+  )
+}
+
 export function getContextByState(
   ctx: Ctx,
   state: EditorState
@@ -129,7 +146,7 @@ export function getContextByState(
     let modified = false
     const children: Node[] = []
 
-    // Pass 1: Merge adjacent Link + Text nodes
+    // Pass 1: Merge an email link with the text right after it
     const rawNodes: Node[] = []
     newNode.content.forEach((c) => rawNodes.push(c))
 
@@ -139,14 +156,9 @@ export function getContextByState(
 
       const prev = mergedNodes[mergedNodes.length - 1]
 
-      const prevIsLink = prev && prev.marks.some((m) => m.type.name === 'link')
-      const currIsText =
-        curr.isText && !curr.marks.some((m) => m.type.name === 'link')
-
-      if (prevIsLink && currIsText && prev.text && curr.text) {
-        const combined = prev.text + curr.text
+      if (prev && continuesEmailLink(prev, curr, placeholder)) {
         mergedNodes[mergedNodes.length - 1] = state.schema.text(
-          combined,
+          `${prev.text}${curr.text}`,
           prev.marks
         )
       } else {
