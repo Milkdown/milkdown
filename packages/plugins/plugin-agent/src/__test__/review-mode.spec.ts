@@ -2321,7 +2321,6 @@ describe('a schema that allows an empty document', () => {
     const { view, session, call, command, markdown } = await setup('', {}, [
       ...emptyDoc,
     ])
-    view.dispatch(view.state.tr.delete(0, view.state.doc.content.size))
     expect(view.state.doc.childCount).toBe(0)
     expect(content(await call('get_outline', {}))).toMatch(
       /^The document is empty/
@@ -2350,6 +2349,55 @@ describe('a schema that allows an empty document', () => {
     command(acceptAllDiffsCmd.key)
     expect(view.state.doc.childCount).toBe(0)
   })
+
+  for (const mode of ['direct', 'review'] as const) {
+    it(`gives a true result of each tool on an empty document: ${mode}`, async () => {
+      let call: (name: string, input: unknown) => Promise<AgentToolResult>
+      if (mode === 'direct') {
+        const { editor, view } = await createEditor('', {}, [...emptyDoc])
+        expect(view.state.doc.childCount).toBe(0)
+        const session = editor.action(createAgentSession({ mode: 'direct' }))
+        call = (name, input) => session.call(name, input)
+      } else {
+        // The working document is empty after a delete of all blocks.
+        const ctx = await setup('A', {}, [...emptyDoc])
+        await ctx.readAll()
+        content(await ctx.call('delete_blocks', { from: 'b1' }))
+        expect(ctx.working()).toBe('')
+        call = ctx.call
+      }
+      const empty = 'The document is empty. It has no blocks.'
+      expect(content(await call('read_document', {}))).toBe(empty)
+      expect(failure(await call('read_document', { from: 'b1' })).code).toBe(
+        'unknown_block'
+      )
+      expect(content(await call('get_selection', {}))).toBe(
+        'The document is empty. It has no blocks, so the selection has no content.'
+      )
+      expect(content(await call('search_document', { query: 'A' }))).toBe(
+        'No match for the text "A".'
+      )
+      expect(
+        failure(
+          await call('edit_block', {
+            block: 'b1',
+            old_text: 'A',
+            new_text: 'Z',
+          })
+        ).code
+      ).toBe('unknown_block')
+      expect(
+        failure(await call('replace_blocks', { from: 'b1', markdown: 'Z' }))
+          .code
+      ).toBe('unknown_block')
+      expect(failure(await call('delete_blocks', { from: 'b1' })).code).toBe(
+        'unknown_block'
+      )
+      expect(
+        content(await call('insert_blocks', { after: 'start', markdown: 'N' }))
+      ).toMatch(/^Inserted 1 block at the start of the document/)
+    })
+  }
 
   it('deletes all blocks in the direct mode', async () => {
     const { editor, view } = await createEditor('A\n\nB', {}, [...emptyDoc])

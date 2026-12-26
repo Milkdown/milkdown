@@ -50,6 +50,17 @@ export const getSelection: ToolFactory = (context) => ({
     const { selection, doc } = state
     const serializer = context.ctx.get(serializerCtx)
 
+    // A schema can allow a document with no blocks.
+    if (blocks.length === 0)
+      return ok(
+        formatResult(
+          [
+            'The document is empty. It has no blocks, so the selection has no content.',
+          ],
+          ''
+        )
+      )
+
     if (selection.empty) {
       const block = blocks[blockIndex(selection.$from, 'start', doc)]!
       const markdown = context.serializeBlock(doc, block.index)

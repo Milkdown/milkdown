@@ -91,6 +91,16 @@ export const readDocument: ToolFactory = (context) => {
 
       const state = context.getState()
       const blocks = getBlocks(state)
+      // A schema can allow a document with no blocks. A ref then gives
+      // the `unknown_block` error below.
+      if (
+        blocks.length === 0 &&
+        from.value === undefined &&
+        to.value === undefined
+      )
+        return ok(
+          formatResult(['The document is empty. It has no blocks.'], '')
+        )
       let first = blocks[0]!
       let last = blocks[blocks.length - 1]!
       if (from.value !== undefined) {
