@@ -86,7 +86,8 @@ export const insertHardbreakCommand = $command(
     if (!(selection instanceof TextSelection)) return false
 
     if (selection.empty) {
-      // Transform two successive hardbreak into a new line
+      // A second break at the end of a block that ends with a break starts
+      // a new paragraph
       const node = selection.$from.node()
       if (
         node.childCount > 0 &&
