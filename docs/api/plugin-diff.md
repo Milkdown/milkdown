@@ -267,6 +267,7 @@ For standalone usage, the main CSS classes are:
 @getPendingUnits
 @acceptableRange
 @computeAcceptedDoc
+@isPlaceholderBlock
 @isChangeRejected
 
 ## Types

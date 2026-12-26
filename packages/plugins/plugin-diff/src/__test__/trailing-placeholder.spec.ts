@@ -5,6 +5,7 @@ import { Schema } from '@milkdown/prose/model'
 import { Transform } from '@milkdown/prose/transform'
 import { describe, expect, it } from 'vitest'
 
+import { isPlaceholderBlock } from '..'
 import {
   settleTrailingPlaceholder,
   trailingEmptyBlockStart,
@@ -192,4 +193,13 @@ describe('accept changes one at a time', () => {
       })
     }
   }
+})
+
+describe('isPlaceholderBlock', () => {
+  it('is true only for an empty block of the default type', () => {
+    const d = doc(p(), h(), p(t('a')))
+    expect(isPlaceholderBlock(d, d.child(0))).toBe(true)
+    expect(isPlaceholderBlock(d, d.child(1))).toBe(false)
+    expect(isPlaceholderBlock(d, d.child(2))).toBe(false)
+  })
 })

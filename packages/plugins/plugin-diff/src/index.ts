@@ -15,6 +15,7 @@ import { diffPlugin } from './diff-plugin'
 
 export * from './types'
 export { diffConfig } from './diff-config'
+export { isPlaceholderBlock } from './__internal__/trailing-placeholder'
 export { computeDocDiff } from '@milkdown/prose'
 export type {
   ComputeDocDiffOptions,
