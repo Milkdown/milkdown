@@ -23,6 +23,7 @@ import { mathBlockInputRule, mathInlineInputRule } from './input-rule'
 import {
   inlineMathStringifyConfig,
   remarkInlineMathGuardPlugin,
+  remarkInlineMathInTablePlugin,
   remarkMathBlockPlugin,
   remarkMathPlugin,
 } from './remark'
@@ -85,6 +86,7 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
     .use(remarkMathPlugin)
     .use(remarkMathBlockPlugin)
     .use(remarkInlineMathGuardPlugin)
+    .use(remarkInlineMathInTablePlugin)
     .use(mathInlineSchema)
     .use(inlineLatexTooltip)
     .use(mathInlineInputRule)
