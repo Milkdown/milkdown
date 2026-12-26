@@ -51,6 +51,19 @@ function recomputeChanges(
   return { ...state, changes }
 }
 
+/// The changes and the units of a new review from `doc` to `newDoc`, as
+/// the plugin computes them when a review starts, or `null` when the
+/// diff finds no change. It is not part of the public API.
+export function computeReview(
+  doc: Node,
+  newDoc: Node,
+  ignoreAttrs: DiffConfig['ignoreAttrs']
+): Pick<DiffState, 'changes' | 'units'> | null {
+  const changes = computeChanges(doc, newDoc, { ignoreAttrs })
+  if (changes.length === 0) return null
+  return { changes, units: groupDiffUnits(doc, newDoc, changes) }
+}
+
 /// Group the pending changes of `state` into units. See `getPendingUnits`.
 function withUnits(doc: Node, state: DiffState): DiffState {
   const pending = getPendingChanges(state)
@@ -262,16 +275,12 @@ export function createDiffPlugin(config: DiffConfig) {
   // A review with no change has nothing to accept or reject, and it
   // would only lock the editor. Do not start it.
   const startReview = (doc: Node, newDoc: Node): DiffState | null => {
-    const changes = computeChanges(doc, newDoc, {
-      ignoreAttrs: config.ignoreAttrs,
-    })
-    if (changes.length === 0) return null
-    const units = groupDiffUnits(doc, newDoc, changes)
+    const review = computeReview(doc, newDoc, config.ignoreAttrs)
+    if (!review) return null
     return {
       version: ++version,
       newDoc,
-      changes,
-      units,
+      ...review,
       rejectedRanges: [],
       active: true,
     }

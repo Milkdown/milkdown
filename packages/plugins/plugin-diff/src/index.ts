@@ -30,6 +30,7 @@ export {
 } from './diff-plugin'
 export {
   acceptableRange,
+  computeAcceptedDoc,
   acceptAllDiffsCmd,
   acceptDiffChunkCmd,
   acceptDiffRangeCmd,

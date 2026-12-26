@@ -52,6 +52,23 @@ import { startDiffReviewFromDocCmd } from '@milkdown/kit/plugin/diff'
 editor.action(callCommand(startDiffReviewFromDocCmd.key, someDocNode))
 ```
 
+A review does not show a difference in an attr of `ignoreAttrs`, or the delete of a trailing empty paragraph. Accept all without a reject puts the whole target in the document, so it also applies such a difference, but the accept of a chunk does not. To make all accept paths give the same document, start the review with the result of `computeAcceptedDoc`: the document after the user accepts each change that the review shows.
+
+```typescript
+import { editorViewCtx } from '@milkdown/kit/core'
+import {
+  computeAcceptedDoc,
+  diffConfig,
+  startDiffReviewFromDocCmd,
+} from '@milkdown/kit/plugin/diff'
+
+editor.action((ctx) => {
+  const { doc } = ctx.get(editorViewCtx).state
+  const target = computeAcceptedDoc(doc, someDocNode, ctx.get(diffConfig.key))
+  callCommand(startDiffReviewFromDocCmd.key, target)(ctx)
+})
+```
+
 ## Accepting and Rejecting Changes
 
 Users can click the Accept/Reject buttons on each change in the UI. You can also control this programmatically:
@@ -247,6 +264,7 @@ For standalone usage, the main CSS classes are:
 @getPendingChanges
 @getPendingUnits
 @acceptableRange
+@computeAcceptedDoc
 @isChangeRejected
 
 ## Types
