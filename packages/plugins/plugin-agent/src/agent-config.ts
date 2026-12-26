@@ -7,6 +7,9 @@ import type { AgentConfig } from './types'
 
 import { withMeta } from './__internal__/with-meta'
 
+/// The default of `AgentConfig.maxReadChars`.
+export const defaultMaxReadChars = 20000
+
 /// Make the default configuration. Each editor gets its own object and
 /// its own arrays, so a change in one editor does not reach another.
 function createDefaultConfig(): AgentConfig {
@@ -16,6 +19,7 @@ function createDefaultConfig(): AgentConfig {
       bullet_list: ['marker'],
       ordered_list: ['delimiter'],
     },
+    maxReadChars: defaultMaxReadChars,
   }
 }
 

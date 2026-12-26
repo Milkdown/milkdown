@@ -721,6 +721,9 @@ importers:
       '@milkdown/ctx':
         specifier: workspace:*
         version: link:../../ctx
+      '@milkdown/exception':
+        specifier: workspace:*
+        version: link:../../exception
       '@milkdown/prose':
         specifier: workspace:*
         version: link:../../prose
@@ -731,6 +734,9 @@ importers:
       '@milkdown/preset-commonmark':
         specifier: workspace:*
         version: link:../preset-commonmark
+      '@milkdown/preset-gfm':
+        specifier: workspace:*
+        version: link:../preset-gfm
 
   packages/plugins/plugin-automd:
     dependencies:

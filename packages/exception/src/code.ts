@@ -22,4 +22,7 @@ export enum ErrorCode {
   // AI plugin
   aiProviderError = 'aiProviderError',
   aiBuildContextError = 'aiBuildContextError',
+
+  // agent plugin
+  agentSessionActive = 'agentSessionActive',
 }

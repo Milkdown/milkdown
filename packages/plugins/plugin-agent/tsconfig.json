@@ -10,8 +10,10 @@
   "references": [
     { "path": "../../core" },
     { "path": "../../ctx" },
+    { "path": "../../exception" },
     { "path": "../../prose" },
     { "path": "../../utils" },
-    { "path": "../preset-commonmark" }
+    { "path": "../preset-commonmark" },
+    { "path": "../preset-gfm" }
   ]
 }
