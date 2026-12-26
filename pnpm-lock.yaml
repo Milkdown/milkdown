@@ -389,6 +389,9 @@ importers:
       '@milkdown/ctx':
         specifier: workspace:*
         version: link:../packages/ctx
+      '@milkdown/plugin-agent':
+        specifier: workspace:*
+        version: link:../packages/plugins/plugin-agent
       '@milkdown/plugin-automd':
         specifier: workspace:*
         version: link:../packages/plugins/plugin-automd
@@ -737,6 +740,9 @@ importers:
         specifier: workspace:*
         version: link:../../utils
     devDependencies:
+      '@milkdown/plugin-collab':
+        specifier: workspace:*
+        version: link:../plugin-collab
       '@milkdown/plugin-history':
         specifier: workspace:*
         version: link:../plugin-history
@@ -749,6 +755,12 @@ importers:
       '@milkdown/preset-gfm':
         specifier: workspace:*
         version: link:../preset-gfm
+      y-prosemirror:
+        specifier: ^1.3.7
+        version: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
+      yjs:
+        specifier: ^13.6.33
+        version: 13.6.33
 
   packages/plugins/plugin-automd:
     dependencies:

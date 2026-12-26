@@ -1,4 +1,5 @@
 import { crepe } from './crepe'
+import { crepeAgent } from './crepe-agent'
 import { crepeDiff } from './crepe-diff'
 import { crepeFrontmatter } from './crepe-frontmatter'
 import { crepeMdx } from './crepe-mdx'
@@ -22,6 +23,7 @@ export const cases: { title: string; link: string }[] = [
   mdx,
   frontmatter,
   crepe,
+  crepeAgent,
   crepeDiff,
   crepeFrontmatter,
   crepeMdx,
