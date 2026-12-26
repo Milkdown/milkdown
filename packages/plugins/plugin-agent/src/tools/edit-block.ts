@@ -168,7 +168,7 @@ export const editBlock: ToolFactory = (context) => {
         to: at + 1,
         content: fit.content,
       }
-      return commitWrite(context, name, tr, place, full, (result) => {
+      return commitWrite(context, name, raw, tr, place, full, (result) => {
         const { state: next, written, removed } = result
         const status = [`Edited block ${target.ref}.`]
         if (fit.filled)

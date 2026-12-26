@@ -658,3 +658,24 @@ test.describe('a read-only editor', () => {
     expect(await getMarkdown(page)).toBe('One\n\nBeta\n\nGamma\n')
   })
 })
+
+test.describe('the write hook', () => {
+  test('refuses a write with the reason of the host, and the next write works', async ({
+    page,
+  }) => {
+    await startSession(page, 'direct')
+    await page.evaluate(() => window.__protectBlock__('Beta'))
+    const beta = await refOf(page, 'Beta')
+
+    const result = await call(page, 'delete_blocks', { from: beta })
+    expect(result.ok).toBe(false)
+    expect(result.text).toBe(
+      'refused error: The host does not allow this change of delete_blocks, so the document did not change. This call did not change the refs or your reads. Do not try the same change again. Make a different change that follows the reason of the host, or tell the user why you cannot make the change. The reason of the host:\nThe block "Beta" must stay. Change the other blocks.'
+    )
+    await waitNextFrame(page)
+    expect(await getMarkdown(page)).toBe(`${original}\n`)
+
+    await edit(page, 'Gamma', 'Three')
+    expect(await getMarkdown(page)).toBe('Alpha\n\nBeta\n\nThree\n')
+  })
+})

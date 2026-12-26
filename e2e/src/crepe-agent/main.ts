@@ -1,9 +1,11 @@
 import type { AgentSessionMode } from '@milkdown/plugin-agent'
+import type { Node } from '@milkdown/prose/model'
 
 import { Crepe, CrepeFeature } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 import {
+  agentConfig,
   createAgentSession,
   formatReviewResult,
   proseHistoryAdapter,
@@ -53,6 +55,25 @@ setup(async () => {
   globalThis.__agentCall__ = async (name: string, input: unknown = {}) => {
     const result = await globalThis.__agentSession__!.call(name, input)
     return { ok: result.ok, text: toolResultText(result) }
+  }
+  globalThis.__protectBlock__ = (text) => {
+    const count = (doc: Node) => {
+      let n = 0
+      doc.forEach((block) => {
+        if (block.textContent === text) n++
+      })
+      return n
+    }
+    crepe.editor.ctx.update(agentConfig.key, (prev) => ({
+      ...prev,
+      checkWrite:
+        text === null
+          ? undefined
+          : ({ before, after }) =>
+              count(after) < count(before)
+                ? `The block "${text}" must stay. Change the other blocks.`
+                : undefined,
+    }))
   }
   globalThis.__runAgentScript__ = (steps: AgentScriptStep[]) =>
     runAgentScript(globalThis.__agentSession__!, steps)
