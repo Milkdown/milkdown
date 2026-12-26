@@ -75,7 +75,9 @@ withMeta(toggleStrikethroughCommand, {
 /// Input rule to create the strikethrough mark.
 export const strikethroughInputRule = $inputRule((ctx) => {
   return markRule(
-    /(?<![\w:/])(~{1,2})(.+?)\1(?!\w|\/)$/,
+    // As in GFM, a delimiter is a whole run of tildes, and the text between
+    // the delimiters does not start or end with a space.
+    /(?<![\w:/~])(~{1,2})(?![\s~])((?:(?!\1).)+?)(?<![\s~])\1(?!\w|\/)$/,
     strikethroughSchema.type(ctx)
   )
 })

@@ -68,3 +68,43 @@ describe('strikethrough input rule around inline code', () => {
     expect(editor.action(getMarkdown())).toBe('~~`code`~~\n')
   })
 })
+
+describe('strikethrough input rule delimiters', () => {
+  it.each([
+    ['~a~', '~~a~~\n'],
+    ['~~a~~', '~~a~~\n'],
+    ['~~a b~~', '~~a b~~\n'],
+    ['x ~~a~~ y', 'x ~~a~~ y\n'],
+    // A single tilde inside double tildes is text.
+    ['~~a~b~~', '~~a\\~b~~\n'],
+    // The closing tilde pairs with the nearest opening one.
+    ['~5 or ~6~', '\\~5 or ~~6~~\n'],
+  ])('creates a strikethrough from %s', async (text, markdown) => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+
+    await user.type(editor.ctx.get(editorViewCtx).dom, text)
+
+    expect(editor.action(getMarkdown())).toBe(markdown)
+  })
+
+  it.each([
+    // A tilde before or after a space does not close or open a strikethrough.
+    '~5 or ~6 minutes',
+    '~ a ~',
+    '~a ~',
+    '~ a~',
+    // The two runs of tildes do not have the same length.
+    '~~a~',
+    '~~~',
+    '~~~~',
+  ])('keeps %s as text', async (text) => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await user.type(view.dom, text)
+
+    expect(view.state.doc.textContent).toBe(text)
+  })
+})
