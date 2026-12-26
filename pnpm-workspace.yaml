@@ -51,3 +51,5 @@ overrides:
   array-flatten: npm:@nolyfill/array-flatten@^1
   safe-buffer: npm:@nolyfill/safe-buffer@^1
   safer-buffer: npm:@nolyfill/safer-buffer@^1
+minimumReleaseAgeExclude:
+  - prosemirror-highlight@0.18.2
