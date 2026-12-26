@@ -6,7 +6,12 @@ import {
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { Schema } from '@milkdown/prose/model'
-import { NodeSelection } from '@milkdown/prose/state'
+import {
+  type EditorState,
+  NodeSelection,
+  type Selection,
+  TextSelection,
+} from '@milkdown/prose/state'
 import { getMarkdown } from '@milkdown/utils'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
@@ -479,10 +484,30 @@ describe('defaultInsertStrategy', () => {
 })
 
 describe('a stream that replaces a block in a container', () => {
-  /// Select the first thematic break, and stream `chunks` in its place. A
-  /// flush runs at each push, because the throttle is 0.
-  async function replaceHr(
+  /// Select the first thematic break, and stream `chunks` in its place.
+  function replaceHr(
     value: string,
+    chunks: string[],
+    insertStrategy?: InsertStrategyResolver
+  ) {
+    return replaceSelection(
+      value,
+      (state) => {
+        let hr = -1
+        state.doc.descendants((node, pos) => {
+          if (hr < 0 && node.type.name === 'hr') hr = pos
+        })
+        return NodeSelection.create(state.doc, hr)
+      },
+      chunks,
+      insertStrategy
+    )
+  }
+
+  /// A flush runs at each push, because the throttle is 0.
+  async function replaceSelection(
+    value: string,
+    select: (state: EditorState) => Selection,
     chunks: string[],
     insertStrategy?: InsertStrategyResolver
   ) {
@@ -504,13 +529,7 @@ describe('a stream that replaces a block in a container', () => {
     await editor.create()
 
     const view = editor.ctx.get(editorViewCtx)
-    let hr = -1
-    view.state.doc.descendants((node, pos) => {
-      if (hr < 0 && node.type.name === 'hr') hr = pos
-    })
-    view.dispatch(
-      view.state.tr.setSelection(NodeSelection.create(view.state.doc, hr))
-    )
+    view.dispatch(view.state.tr.setSelection(select(view.state)))
 
     const commands = editor.ctx.get(commandsCtx)
     commands.call(startStreamingCmd.key, { insertAt: 'selection' })
@@ -540,5 +559,14 @@ describe('a stream that replaces a block in a container', () => {
         type: 'plain-text',
       }))
     ).toBe('> a\n>\n> one two\n')
+  })
+
+  it('keeps the text after a selection that ends in another block', async () => {
+    const markdown = await replaceSelection(
+      '```\nabc\n```\n\n> def\n>\n> ghi\n',
+      ({ doc }) => TextSelection.create(doc, 2, 8),
+      ['one', ' t', 'wo']
+    )
+    expect(markdown).toBe('```\naone twoef\n```\n\n> ghi\n')
   })
 })

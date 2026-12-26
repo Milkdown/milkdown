@@ -165,12 +165,16 @@ function applyPlainText(
   const textContent = preserveNewlines ? buffer : buffer.replace(/\n/g, ' ')
   const textNode = tr.doc.type.schema.text(textContent)
 
-  // The replace can add a paragraph around the text, such as in a table
-  // cell. The end of the range comes from the size change, so the next
-  // flush replaces that paragraph too.
+  const inTextblock = tr.doc.resolve(from).parent.isTextblock
   const sizeBefore = tr.doc.content.size
   tr = tr.replaceWith(from, to, textNode)
-  const insertEndPos = to + tr.doc.content.size - sizeBefore
+
+  // Between blocks, such as in a table cell, the replace adds a paragraph
+  // around the text. The end of the range then comes from the size change,
+  // so the next flush replaces that paragraph too.
+  const insertEndPos = inTextblock
+    ? from + textContent.length
+    : to + tr.doc.content.size - sizeBefore
   return { tr, applied: true, insertEndPos }
 }
 
