@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import {
+  commandsCtx,
   defaultValueCtx,
   Editor,
   editorViewCtx,
@@ -7,9 +8,12 @@ import {
   serializerCtx,
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
+import { TextSelection } from '@milkdown/prose/state'
+import { getMarkdown } from '@milkdown/utils'
 import { expect, it } from 'vitest'
 
-import { gfm } from '..'
+import { addRowBeforeCommand, gfm } from '..'
+import { withEditor } from './test-utils'
 
 function createEditor() {
   const editor = Editor.make()
@@ -60,4 +64,30 @@ it('should serialize a normal table correctly', async () => {
   const result = serializer(view.state.doc)
   expect(result).toContain('head')
   expect(result).toContain('cell')
+})
+
+it('adds a row before a body row, but not before the header row', async () => {
+  const markdown = '| a |\n| - |\n| b |\n'
+  await withEditor(markdown, (editor) => {
+    const view = editor.ctx.get(editorViewCtx)
+    const commands = editor.ctx.get(commandsCtx)
+    const setCaretIn = (type: string) => {
+      const { doc, tr } = view.state
+      doc.descendants((node, pos) => {
+        if (node.type.name === type)
+          tr.setSelection(TextSelection.create(doc, pos + 2))
+      })
+      view.dispatch(tr)
+    }
+
+    setCaretIn('table_header')
+    expect(commands.get(addRowBeforeCommand.key)()(view.state)).toBe(false)
+    expect(commands.call(addRowBeforeCommand.key)).toBe(false)
+    expect(editor.action(getMarkdown())).toBe(markdown)
+
+    setCaretIn('table_cell')
+    expect(commands.get(addRowBeforeCommand.key)()(view.state)).toBe(true)
+    expect(commands.call(addRowBeforeCommand.key)).toBe(true)
+    expect(editor.action(getMarkdown())).toBe('| a |\n| - |\n|   |\n| b |\n')
+  })
 })
