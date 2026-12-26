@@ -341,6 +341,11 @@
   white-space: nowrap;
 }
 
+/* The panel hides Retry for the review of an agent session. */
+.milkdown .milkdown-ai-diff-actions-btn[hidden] {
+  display: none;
+}
+
 .milkdown .milkdown-ai-diff-actions-btn:hover {
   background: var(--crepe-color-hover);
 }
@@ -433,4 +438,132 @@
   height: 12px;
   color: currentColor;
   fill: currentColor;
+}
+
+/* Agent Pending Indicator — the pending changes of an agent session.
+   It has the place and the look of the diff actions panel, which takes
+   its place when the review starts. */
+.milkdown .milkdown-ai-agent-pending {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: calc(var(--crepe-z-index-floating, 10) + 1);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  background: var(--crepe-color-surface);
+  border: 1px solid
+    color-mix(in srgb, var(--crepe-color-primary) 18%, transparent);
+  border-radius: 999px;
+  box-shadow: var(--crepe-shadow-2);
+  font-family: var(--crepe-font-default);
+  user-select: none;
+}
+
+.milkdown .milkdown-ai-agent-pending[data-show='false'] {
+  display: none;
+}
+
+.milkdown .milkdown-ai-agent-pending-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  font-size: calc(var(--crepe-base-font-size, 16px) * 0.8125);
+  line-height: 18px;
+  color: var(--crepe-color-on-background);
+  white-space: nowrap;
+}
+
+.milkdown .milkdown-ai-agent-pending-label .milkdown-ai-agent-pending-icon {
+  color: var(--crepe-color-primary);
+}
+
+.milkdown .milkdown-ai-agent-pending-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  font-family: inherit;
+  font-size: calc(var(--crepe-base-font-size, 16px) * 0.8125);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--crepe-color-on-background);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.milkdown .milkdown-ai-agent-pending-btn[hidden] {
+  display: none;
+}
+
+/* Seen by a screen reader only. */
+.milkdown .milkdown-ai-agent-pending-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.milkdown .milkdown-ai-agent-pending-btn:hover {
+  background: var(--crepe-color-hover);
+}
+
+.milkdown .milkdown-ai-agent-pending-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.milkdown .milkdown-ai-agent-pending-icon svg {
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+  fill: currentColor;
+}
+
+.milkdown .milkdown-ai-agent-pending-btn-discard {
+  color: var(--crepe-color-diff-removed-text, #ba1a1a);
+  background: color-mix(
+    in srgb,
+    var(--crepe-color-diff-removed, #ef4444) 8%,
+    transparent
+  );
+}
+
+.milkdown .milkdown-ai-agent-pending-btn-discard:hover {
+  background: color-mix(
+    in srgb,
+    var(--crepe-color-diff-removed, #ef4444) 16%,
+    transparent
+  );
+}
+
+.milkdown .milkdown-ai-agent-pending-btn-review {
+  color: var(--crepe-color-diff-added-text, #166534);
+  background: color-mix(
+    in srgb,
+    var(--crepe-color-diff-added, #22c55e) 12%,
+    transparent
+  );
+}
+
+.milkdown .milkdown-ai-agent-pending-btn-review:hover {
+  background: color-mix(
+    in srgb,
+    var(--crepe-color-diff-added, #22c55e) 22%,
+    transparent
+  );
 }

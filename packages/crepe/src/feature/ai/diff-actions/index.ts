@@ -1,6 +1,8 @@
+import type { DiffAction } from '@milkdown/kit/plugin/diff'
+
 import { commandsCtx } from '@milkdown/kit/core'
 import { acceptAllDiffsCmd, diffPluginKey } from '@milkdown/kit/plugin/diff'
-import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
+import { Plugin } from '@milkdown/kit/prose/state'
 import { $prose } from '@milkdown/kit/utils'
 
 import type { CrepeLocale } from '../../../core/locale'
@@ -14,10 +16,8 @@ import {
   retryIcon as defaultRetryIcon,
 } from '../../../icons'
 import { withMeta } from '../../../utils'
-import { aiSessionCtx } from '../commands'
+import { currentDiffOwner, diffActionsPanelKey } from './owner'
 import { DiffActionsPanelView, type ResolvedDiffActionsConfig } from './view'
-
-const diffActionsPanelKey = new PluginKey('CREPE_AI_DIFF_ACTIONS_PANEL')
 
 function detectModSymbol(): string {
   if (typeof navigator === 'undefined') return '⌘'
@@ -66,8 +66,15 @@ function resolveDiffActionsConfig(
 
 export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
   const plugin = $prose((ctx) => {
-    return new Plugin({
+    return new Plugin<number>({
       key: diffActionsPanelKey,
+      state: {
+        init: () => 0,
+        apply: (tr, starts) => {
+          const action = tr.getMeta(diffPluginKey) as DiffAction | undefined
+          return action?.type === 'start' ? starts + 1 : starts
+        },
+      },
       view(view) {
         const panel = new DiffActionsPanelView(
           ctx,
@@ -90,10 +97,13 @@ export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
           if (event.key !== 'Enter') return false
           if (!(event.metaKey || event.ctrlKey)) return false
           if (!diffPluginKey.getState(view.state)?.active) return false
-          // Only intercept Mod-Enter for diffs this AI session started.
-          // Manual `startDiffReviewCmd` flows shouldn't have their key
-          // bindings mutated just because the AI feature is loaded.
-          if (!ctx.get(aiSessionCtx.key).diffOwnedByAI) return false
+          // Only intercept Mod-Enter for diffs this AI session or the
+          // active agent session started. Manual `startDiffReviewCmd`
+          // flows shouldn't have their key bindings mutated just because
+          // the AI feature is loaded. The panel sets the owner.
+          if (!currentDiffOwner(ctx, view.state)?.owner) return false
+          // A read-only view does not take a change of the review.
+          if (!view.editable) return false
           event.preventDefault()
           const commands = ctx.get(commandsCtx)
           commands.call(acceptAllDiffsCmd.key)

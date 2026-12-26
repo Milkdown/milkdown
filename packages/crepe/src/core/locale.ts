@@ -103,6 +103,14 @@ export const defaultLocale = Object.freeze({
   'ai.retry': 'Retry',
   'ai.acceptAll': 'Accept all',
   'ai.rejectAll': 'Reject all',
+  // The indicator of the changes that an agent session keeps until a
+  // review. `{count}` is the number of changes.
+  'ai.pendingChange': '1 pending change',
+  'ai.pendingChanges': '{count} pending changes',
+  // The name of the indicator, for a screen reader.
+  'ai.pendingChangesGroup': 'Pending changes of the agent',
+  'ai.review': 'Review',
+  'ai.discard': 'Discard',
 
   // The suggestions of the AI palette. A text that ends in `ing` is
   // shown while the AI runs. The prompts are not here: they are for the

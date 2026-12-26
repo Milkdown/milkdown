@@ -25,6 +25,8 @@ const editor = await Editor.make()
 
 The package is also available alone as `@milkdown/plugin-agent`. `agent` does not add the diff plugin. Add `diff` for the review mode, and `diffComponent` or your own UI to show the review.
 
+The AI feature of Crepe loads `agent`, `diff` and the UI for the review. See [Using an Agent Session](./crepe.md#using-an-agent-session) in the Crepe docs.
+
 Then create a session for the editor. A session holds the tools, what the agent read, and the pending changes of the agent. Use one session for one conversation, and dispose it at the end of the conversation:
 
 ```typescript

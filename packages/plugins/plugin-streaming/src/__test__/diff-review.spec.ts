@@ -14,6 +14,8 @@ import {
   getPendingChanges,
   getPendingUnits,
   rejectDiffChunkCmd,
+  startDiffReviewCmd,
+  startDiffReviewFromDocCmd,
 } from '@milkdown/plugin-diff'
 import { frontmatter } from '@milkdown/plugin-frontmatter'
 import { commonmark } from '@milkdown/preset-commonmark'
@@ -21,11 +23,13 @@ import { getMarkdown } from '@milkdown/utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  abortStreamingCmd,
   endStreamingCmd,
   pushChunkCmd,
   startStreamingCmd,
   streaming,
   streamingConfig,
+  streamingPluginKey,
 } from '..'
 
 const editors: Editor[] = []
@@ -125,5 +129,41 @@ describe('a stream that hands a new frontmatter to the diff review', () => {
       stateOf(editor).doc.check()
     }
     expect(markdownOf(editor)).toBe(meaningOf(editor, FM_TARGET))
+  })
+})
+
+describe('a diff review during streaming', () => {
+  it('does not start, and the stream ends with its own review', async () => {
+    const editor = await createEditor('A\n')
+    expect(call(editor, startStreamingCmd.key, { insertAt: 'cursor' })).toBe(
+      true
+    )
+    call(editor, pushChunkCmd.key, 'B')
+    const before = stateOf(editor)
+    call(editor, startDiffReviewCmd.key, 'Other\n')
+    const other = editor.ctx.get(parserCtx)('Other\n')
+    call(editor, startDiffReviewFromDocCmd.key, other)
+    expect(stateOf(editor)).toBe(before)
+    expect(diffStateOf(editor)).toBeFalsy()
+    expect(streamingPluginKey.getState(stateOf(editor))?.active).toBe(true)
+
+    expect(call(editor, endStreamingCmd.key, { diffReview: true })).toBe(true)
+    expect(streamingPluginKey.getState(stateOf(editor))).toBeNull()
+    expect(diffStateOf(editor)?.active).toBe(true)
+    expect(markdownOf(editor)).toBe('A\n')
+    call(editor, acceptAllDiffsCmd.key)
+    expect(diffStateOf(editor)).toBeNull()
+    expect(markdownOf(editor)).not.toBe('A\n')
+    expect(markdownOf(editor)).toContain('B')
+  })
+
+  it('starts again after the stream ends', async () => {
+    const editor = await createEditor('A\n')
+    call(editor, startStreamingCmd.key, { insertAt: 'cursor' })
+    call(editor, startDiffReviewCmd.key, 'Other\n')
+    expect(diffStateOf(editor)).toBeFalsy()
+    call(editor, abortStreamingCmd.key)
+    call(editor, startDiffReviewCmd.key, 'Other\n')
+    expect(diffStateOf(editor)?.active).toBe(true)
   })
 })

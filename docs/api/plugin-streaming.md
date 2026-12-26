@@ -123,6 +123,8 @@ editor.action((ctx) => {
 
 This restores the original document and shows the streamed content as a diff that users can accept or reject. See [@milkdown/plugin-diff](./plugin-diff.md) for diff review commands.
 
+While streaming is active, the streaming plugin rejects the start of a diff review, for example by `startDiffReviewCmd`. Such a review would block the transaction that ends the stream and lock the editor. `endStreamingCmd` starts its own review after the stream ends.
+
 You can also enable diff review by default in the config:
 
 ```typescript

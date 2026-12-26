@@ -262,6 +262,14 @@ const defaultLocale = {
   'ai.retry': 'Retry',
   'ai.acceptAll': 'Accept all',
   'ai.rejectAll': 'Reject all',
+  // The indicator of the changes that an agent session keeps until a
+  // review. `{count}` is the number of changes.
+  'ai.pendingChange': '1 pending change',
+  'ai.pendingChanges': '{count} pending changes',
+  // The name of the indicator, for a screen reader.
+  'ai.pendingChangesGroup': 'Pending changes of the agent',
+  'ai.review': 'Review',
+  'ai.discard': 'Discard',
 
   // The suggestions of the AI palette. A text that ends in `ing` is
   // shown while the AI runs. The prompts are not here: they are for the
@@ -1637,6 +1645,12 @@ feature wires up four UI surfaces:
    editor while diff review is active for an AI-owned session. Provides
    _Retry_ (re-run the same prompt on the original range), _Reject all_,
    and _Accept all_ buttons. _Accept all_ is also bound to <kbd>Mod</kbd>+<kbd>Enter</kbd>.
+   The panel also shows for the review of an agent session, without
+   _Retry_. See [Using an Agent Session](#using-an-agent-session).
+
+The feature also has an indicator of the pending changes of an agent
+session. It shows only when the host creates a session. See
+[Using an Agent Session](#using-an-agent-session).
 
 ##### Localizing Strings & Overriding Icons
 
@@ -1677,6 +1691,19 @@ interface AIFeatureConfig {
     acceptIcon?: string
     modSymbol?: string // Default: '⌘' on macOS, 'Ctrl' elsewhere
   }
+
+  // ── Agent pending indicator (false hides it) ──────────────────────
+  agentPending?:
+    | false
+    | {
+        label?: (count: number) => string // Default: '1 pending change', '{count} pending changes'
+        groupLabel?: string // aria-label, default: 'Pending changes of the agent'
+        reviewLabel?: string // Default: 'Review'
+        discardLabel?: string // Default: 'Discard'
+        icon?: string // Default: aiIcon
+        reviewIcon?: string // Default: eye icon
+        discardIcon?: string // Default: 'X' icon
+      }
 }
 ```
 
@@ -1911,6 +1938,96 @@ recommended deployment pattern.
 See [@milkdown/plugin-diff](./plugin-diff.md) and
 [@milkdown/plugin-streaming](./plugin-streaming.md) for the underlying
 plugin APIs.
+
+##### Using an Agent Session
+
+The AI feature loads the agent plugin of
+[@milkdown/plugin-agent](./plugin-agent.md) (`agent` of
+`@milkdown/kit/plugin/agent`). An agent session gives a model tools
+that read and change the document. Your app owns the model call, the
+agent loop and the chat UI. Crepe shows the changes of the agent and
+lets the user accept or reject them, with no chat UI.
+
+Create the session after `crepe.create()`. Use the `'review'` mode, so
+that the user reviews the changes of the agent:
+
+```typescript
+import { Crepe } from '@milkdown/crepe'
+import { createAgentSession } from '@milkdown/kit/plugin/agent'
+
+const crepe = new Crepe({
+  root: '#editor',
+  features: { [Crepe.Feature.AI]: true },
+  featureConfigs: {
+    [Crepe.Feature.AI]: {
+      // Pass-through config for `agentConfig`.
+      agent: { maxReadChars: 10000 },
+      agentPending: { reviewLabel: 'Show changes' },
+    },
+  },
+})
+await crepe.create()
+
+const session = crepe.editor.action(createAgentSession({ mode: 'review' }))
+```
+
+Then run the agent loop as in [Connect a Model](./plugin-agent.md#connect-a-model):
+give `session.tools` to the model, and run each tool call with
+`session.call(name, input)`. When the loop ends, call `session.commit()`,
+or let the user click _Review_. Call `session.dispose()` at the end of
+the conversation.
+
+What the user sees:
+
+1. **While the agent works**, the document does not change. When the
+   session has pending changes, and no diff review and no streaming is
+   active, a floating indicator at the bottom of the editor shows the
+   number of changes, such as _2 pending changes_, with two buttons.
+   _Review_ calls `session.commit()`. _Discard_ calls
+   `session.discard()`. In a read-only editor, _Review_ is hidden, and
+   _Accept all_ of the diff actions panel does nothing.
+2. **During the review**, the editor shows the diff of the changes, and
+   the diff actions panel shows _Reject all_ and _Accept all_. _Retry_
+   does not show, because your app owns the agent loop. _Accept all_ is
+   also bound to <kbd>Mod</kbd>+<kbd>Enter</kbd>. While the review is
+   active, each tool call returns an `editor_locked` error.
+3. **When the review ends**, the session emits `review`. Use
+   `formatReviewResult` to tell the model what the user accepted.
+
+The panel knows the review of the session from `session.reviewing`, and
+keeps the owner of a review until the review ends, also after
+`session.dispose()` and after a change of the plugins of the editor,
+such as `state.reconfigure` of a collab service. A review that `runAICmd` or other code starts does
+not change: `runAICmd` shows _Retry_, and a review that
+`startDiffReviewCmd` starts gets no panel. While another review is
+active, `session.commit()` returns `busy`, and `runAICmd` does not run
+during the review of the session. When other code starts a new review
+during the review of the session, the new review takes its place: the
+panel hides, and the session emits `review` with `end: 'interrupted'`.
+
+A diff review cannot start while a stream is active, for example while
+`runAICmd` runs. Then `session.commit()` returns `locked` and keeps the
+pending changes, and the indicator is hidden until the stream ends.
+
+The configuration:
+
+| Option         | Default                   | Description                                                                                                                              |
+| -------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`        | `ignoreAttrs` of the diff | Pass-through config for `agentConfig`. `ignoreAttrs` is `diff.ignoreAttrs` by default, so the agent and the review see the same changes. |
+| `agentPending` | the indicator             | The texts and the icons of the indicator. See the config above. Set it to `false` when your app shows the pending changes in its own UI. |
+
+The default texts of the indicator come from the `locale` of the editor:
+`ai.pendingChange`, `ai.pendingChanges`, `ai.pendingChangesGroup`,
+`ai.review` and `ai.discard`. A text in `agentPending` takes the place of
+the text of the locale.
+
+For a stable selector, the indicator is `.milkdown-ai-agent-pending`,
+with `data-show` and `data-count`. A screen reader hears the count
+from `.milkdown-ai-agent-pending-status`. Its buttons are
+`.milkdown-ai-agent-pending-btn-review` and
+`.milkdown-ai-agent-pending-btn-discard`, with `data-action`. The diff
+actions panel has `data-owner`: `ai` for `runAICmd`, `agent` for an
+agent session.
 
 ##### Driving the AI feature from your own UI
 
