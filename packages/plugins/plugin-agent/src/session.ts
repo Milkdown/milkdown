@@ -254,11 +254,17 @@ export function openSession(
   }
 
   /// Add the notice about dropped changes to a result. A session tells
-  /// the agent about a dropped change once. The `aborted` and
-  /// `session_closed` results of `check` do not get it: a model often
-  /// does not read an `aborted` result, so the notice waits for the next
-  /// result.
+  /// the agent about a dropped change once. An `aborted` or a
+  /// `session_closed` result does not get it, also one of a host tool: a
+  /// model often does not read an `aborted` result, so the notice waits
+  /// for the next result.
   function notify(result: AgentToolResult): AgentToolResult {
+    if (
+      !result.ok &&
+      (result.error.code === 'aborted' ||
+        result.error.code === 'session_closed')
+    )
+      return result
     const notice = isActive() ? overlay?.takeNotice() : undefined
     if (!notice) return result
     return result.ok

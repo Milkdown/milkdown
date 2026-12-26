@@ -47,7 +47,7 @@ export interface Hunk {
 /// Why a hunk was dropped.
 type DropReason =
   | { readonly kind: 'changed' | 'deleted'; readonly ref: string }
-  | { readonly kind: 'moved' | 'invalid' }
+  | { readonly kind: 'moved' | 'invalid' | 'hidden' }
 
 /// A hunk that was dropped, and why.
 export interface DroppedHunk {
@@ -241,43 +241,41 @@ export function rebaseHunks(
   return { hunks: kept, dropped }
 }
 
-/// Keep only the part of the hunks that a diff review shows. `shown` is
-/// the signature of the diff plugin, which leaves out the attrs of
-/// `diffConfig.ignoreAttrs`.
-///
-/// A hunk with the same number of blocks as it replaces, and the same
-/// `shown` signature for each pair in order, has no change that the
-/// review shows. The function drops it. In a hunk that it keeps, a block
-/// with the ref of a block that the hunk replaces, and the same `shown`
-/// signature, becomes that block of the editor. Thus the working
-/// document of the kept hunks differs from the document of the editor
-/// only where the review shows a change, and an accept of the review
-/// cannot apply a change that the review does not show.
-export function shownHunks(
+/// Find the place of each hunk in `target`: the top-level blocks of
+/// `target` between the blocks of the editor (`live`) around the hunk.
+/// `target` must be the document of the editor with replaces in it,
+/// such as the result of `computeAcceptedDoc` for the working document.
+/// A replace keeps the node of each block outside its range, and the
+/// working document has the node of the editor for each block that no
+/// hunk replaces, so the function finds these blocks by node. Returns
+/// `null` when it does not find each of them in order.
+export function placesIn(
+  target: Node,
+  live: readonly RefBlock[],
   hunks: readonly Hunk[],
-  shown: (node: Node) => string
-): Hunk[] {
-  const same = (a: RefBlock, b: RefBlock) =>
-    a.node === b.node || shown(a.node) === shown(b.node)
-  const result: Hunk[] = []
-  for (const hunk of hunks) {
-    const { replaces, blocks } = hunk
-    if (
-      replaces.length === blocks.length &&
-      replaces.every((block, i) => same(block, blocks[i]!))
-    )
-      continue
-    const byRef = new Map(replaces.map((block) => [block.ref, block]))
-    let changed = false
-    const next = blocks.map((block) => {
-      const old = byRef.get(block.ref)
-      if (!old || old.node === block.node || !same(old, block)) return block
-      changed = true
-      return old
-    })
-    result.push(changed ? { ...hunk, blocks: next } : hunk)
+  bounds: ReadonlyMap<Hunk, HunkBounds>
+): Map<Hunk, readonly Node[]> | null {
+  const replaced = new Set(
+    hunks.flatMap((hunk) => hunk.replaces.map((block) => block.ref))
+  )
+  const index = new Map<string, number>()
+  let i = 0
+  for (const block of live) {
+    if (replaced.has(block.ref)) continue
+    while (i < target.childCount && target.child(i) !== block.node) i++
+    if (i === target.childCount) return null
+    index.set(block.ref, i++)
   }
-  return result
+  const places = new Map<Hunk, readonly Node[]>()
+  for (const hunk of hunks) {
+    const { prev, next } = bounds.get(hunk) ?? { prev: null, next: null }
+    const start = prev === null ? 0 : index.get(prev)! + 1
+    const stop = next === null ? target.childCount : index.get(next)!
+    const nodes: Node[] = []
+    for (let k = start; k < stop; k++) nodes.push(target.child(k))
+    places.set(hunk, nodes)
+  }
+  return places
 }
 
 function checkReplaces(

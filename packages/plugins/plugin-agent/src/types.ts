@@ -365,26 +365,35 @@ export interface AgentPendingChange {
   /// deletes, in document order. Empty for an insert.
   readonly replaces: readonly string[]
   /// The refs of the blocks that the change puts in their place, in
-  /// document order. A block that the agent changed keeps its ref. Empty
-  /// for a delete.
+  /// document order. Empty for a delete. The session gives the refs as
+  /// the editor does (see `alignBlockRefs`): a block that the agent
+  /// changes in place keeps its ref, and a new block gets a new ref. When
+  /// one write changes blocks and also adds or removes blocks in the same
+  /// range, the old and the new blocks make pairs in order, so a ref can
+  /// go to another block of the range. For example, a write that puts a
+  /// new paragraph before a changed block can give the ref of that block
+  /// to the paragraph.
   readonly blocks: readonly string[]
 }
 
 /// The result of `AgentSession.commit`.
 ///
 /// - `review`: the diff review started. `changes` are the changes in it.
-///   A pending change that the diff plugin does not show, because it
-///   changes only attrs in `diffConfig.ignoreAttrs`, is not in the
-///   review: the target has the blocks of the editor there. The session
-///   drops it when the review starts. It is not in `changes` and not in
-///   the `AgentReviewResult`.
+///   A pending change that the review does not show, for example one
+///   that changes only an attr in `diffConfig.ignoreAttrs` or deletes an
+///   empty block at the end that the diff plugin ignores, is not in the
+///   review. The session drops it when the review starts. It is not in
+///   `changes` and not in the `AgentReviewResult`, and the next tool
+///   result that the model reads tells the agent that the change was not
+///   applied.
 /// - `empty`: there was nothing to commit. In the `'direct'` mode, the
-///   result is always `empty`. When the diff plugin finds no change in
-///   the pending changes, for example only a change of an attr in
-///   `diffConfig.ignoreAttrs` or of an empty block at the end that the
-///   diff plugin ignores, no review starts. Then the session drops the
-///   pending changes, and the result is also `empty`.
-/// - `busy`: a diff review is already active. The pending changes stay.
+///   result is always `empty`. When the review shows none of the pending
+///   changes, no review starts. Then the session drops the pending
+///   changes, the next tool result tells the agent, and the result is
+///   also `empty`.
+/// - `busy`: a diff review is already active, also one that a plugin view
+///   started when it saw the transaction of `commit`. The pending
+///   changes stay.
 /// - `locked`: the editor did not accept the transaction that starts
 ///   the review, for example because another plugin locks the editor.
 ///   The pending changes stay.
@@ -399,7 +408,8 @@ export type AgentCommitResult =
 
 /// What a review did with one change of the agent.
 export interface AgentReviewedChange extends AgentPendingChange {
-  /// - `accepted`: the place of the change has the blocks of the agent.
+  /// - `accepted`: the place of the change has the blocks that the review
+  ///   proposed there.
   /// - `rejected`: the place of the change has the blocks of the editor
   ///   from before the change.
   /// - `partial`: the place has other blocks, for example when the user
@@ -409,8 +419,11 @@ export interface AgentReviewedChange extends AgentPendingChange {
   ///   because a block of the editor around it was deleted or the
   ///   document was replaced. Nothing is known about the change.
   ///
-  /// The session compares the signatures of the blocks between the two
-  /// blocks of the editor around the change. See `AgentReviewResult`.
+  /// The session compares the blocks between the two blocks of the
+  /// editor around the change, with the signature of the diff plugin:
+  /// the attrs of `diffConfig.ignoreAttrs` do not count. Thus the status
+  /// is the same for each way to accept or reject. See
+  /// `AgentReviewResult`.
   readonly status: 'accepted' | 'rejected' | 'partial' | 'unknown'
   /// The refs of the blocks at the place of the change after the review,
   /// in document order. A block that the agent inserted has a new ref
@@ -472,22 +485,28 @@ export interface AgentSession {
   /// active, the list is empty. Reading it has no side effect.
   readonly pending: readonly AgentPendingChange[]
   /// Start a diff review of the pending changes with
-  /// `startDiffReviewFromDocCmd`. The target is the working document,
-  /// with the blocks of the editor where the diff plugin shows no change.
-  /// Thus an accept cannot apply a change that the review does not show.
-  /// Call it when the agent loop ends. The function is synchronous.
+  /// `startDiffReviewFromDocCmd`. The target is the document that the
+  /// editor has after the user accepts each change that the review
+  /// shows: `computeAcceptedDoc` of `@milkdown/plugin-diff` for the
+  /// document of the editor and the working document. Thus accept all,
+  /// the accept of each chunk and an accept after a reject give the same
+  /// document, and an accept cannot apply a change that the review does
+  /// not show. Call it when the agent loop ends. The function is
+  /// synchronous.
   ///
   /// When an error occurs after the review started, for example in a
   /// plugin view, `commit` writes the error to `console.error` and
   /// returns `review`, because the review is in the editor. When an error
   /// occurs before the start, `commit` throws it, and the pending changes
-  /// stay.
+  /// stay. When a plugin view ends the review, or starts another review,
+  /// while the review starts, `commit` returns `review`, and the session
+  /// sends the `review` event of its review.
   ///
   /// While the review is active, each tool call returns an
   /// `editor_locked` error. When the review ends, the session sends a
   /// `review` event, and continues with no pending changes. A read
   /// record of the agent stays valid for each block that has the content
-  /// that the agent saw.
+  /// that the agent saw, with the attrs of `agentConfig.ignoreAttrs`.
   ///
   /// In the `'direct'` mode, it does nothing and returns `empty`.
   commit: () => AgentCommitResult

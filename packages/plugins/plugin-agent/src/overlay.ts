@@ -4,6 +4,7 @@ import type { Transaction } from '@milkdown/prose/state'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import {
+  computeAcceptedDoc,
   diffConfig,
   diffPluginKey,
   startDiffReviewFromDocCmd,
@@ -13,7 +14,7 @@ import { Fragment } from '@milkdown/prose/model'
 import { EditorState, Selection, TextSelection } from '@milkdown/prose/state'
 import { StepMap } from '@milkdown/prose/transform'
 
-import type { DroppedHunk, Hunk, RefBlock } from './pending'
+import type { DroppedHunk, Hunk, HunkBounds, RefBlock } from './pending'
 import type { AgentWatch, ReviewTrack } from './review'
 import type { ReadRecord } from './tools/context'
 import type {
@@ -29,11 +30,17 @@ import { createWorkingRefPlugin, getRefAllocator } from './block-refs'
 import {
   buildWorking,
   deriveHunks,
+  placesIn,
   rebaseHunks,
-  shownHunks,
   summarize,
 } from './pending'
-import { droppedText, isReviewActive, reviewEnd, reviewResult } from './review'
+import {
+  droppedText,
+  isReviewActive,
+  reviewEnd,
+  reviewRecord,
+  reviewResult,
+} from './review'
 import { getBlocks } from './tools/context'
 
 /// The listeners of the events of a session.
@@ -86,8 +93,8 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     throw new Error(
       "The 'review' mode of createAgentSession needs the diff plugin in the editor. Use `diff` of @milkdown/kit/plugin/diff or @milkdown/plugin-diff."
     )
-  // The signature of the diff plugin. A difference that it does not see
-  // is not shown in a review.
+  // The signature of the diff plugin. The review result compares the
+  // blocks with it, so that it sees what the review showed.
   const shown = createNodeSignature(ctx.get(diffConfig.key).ignoreAttrs)
   const allocate = getRefAllocator(first)
   if (!allocate)
@@ -110,11 +117,14 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
   let hunks: readonly Hunk[] = []
   let working = first
   let map = StepMap.empty
+  let bounds: ReadonlyMap<Hunk, HunkBounds> = new Map()
   // The selection of the editor that the working state has.
   let mapped: Selection | null = null
   let dropped: DroppedHunk[] = []
   let discarded = false
   let review: ReviewTrack | null = null
+  // `true` while `commit` runs the command that starts the review.
+  let starting = false
   let emitted = '[]'
   let closed = false
   // The events that wait for the next microtask.
@@ -152,6 +162,7 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     dropped.push(...invalid)
     working = state
     map = built.map
+    bounds = built.bounds
     mapped = null
   }
   rebuild([])
@@ -217,24 +228,24 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     schedule()
   }
 
-  // End the review that `commit` started, when the diff plugin ended it.
-  const finishReview = () => {
-    if (!review || isReviewActive(live())) return
-    const track = review
+  // End the review that `commit` started, with the result for the
+  // document of the editor now.
+  const endReview = (end: AgentReviewResult['end']) => {
+    const track = review!
     review = null
     const state = live()
     const blocks = getBlocks(state)
-    const result = reviewResult(
-      track,
-      blocks,
-      signature,
-      reviewEnd(state),
-      reads
-    )
+    const result = reviewResult(track, blocks, signature, shown, end, reads)
     base = { doc: state.doc, blocks }
     rebuild([])
     reviewQueue.push(result)
     schedule()
+  }
+
+  // End the review that `commit` started, when the diff plugin ended it.
+  const finishReview = () => {
+    if (!review || isReviewActive(live())) return
+    endReview(reviewEnd(live()))
   }
 
   // Make the hunks and the working document current for the document of
@@ -296,30 +307,67 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       // One hunk for each gap between kept blocks, so that each hunk has
       // its own place after the review.
       rebuild(deriveHunks(base.blocks, getBlocks(working), signature))
-      // The target has only the changes that the review shows. A hunk
-      // with no such change is not in the review, and the session drops
-      // it with the others when the review starts.
-      const target = shownHunks(hunks, shown)
-      const built =
-        target.length > 0 && buildWorking(base.doc, base.blocks, target)
+      // The target is the document after an accept of each change that
+      // the review shows. Thus no accept can apply a change that the
+      // review does not show.
+      const target = computeAcceptedDoc(
+        base.doc,
+        working.doc,
+        ctx.get(diffConfig.key)
+      )
+      // A hunk is in the review when the target differs from the editor
+      // at its place.
+      const places = placesIn(target, base.blocks, hunks, bounds)
+      const isShown = (hunk: Hunk) => {
+        const place = places?.get(hunk)
+        if (!place) return true
+        const { replaces } = hunk
+        return (
+          place.length !== replaces.length ||
+          place.some(
+            (node, k) =>
+              node !== replaces[k]!.node &&
+              shown(node) !== shown(replaces[k]!.node)
+          )
+        )
+      }
+      const shownList = hunks.filter(isShown)
+      const hidden = hunks
+        .filter((hunk) => !isShown(hunk))
+        .map((hunk) => ({ hunk, reason: { kind: 'hidden' as const } }))
+      const track: ReviewTrack = {
+        hunks: shownList,
+        bounds,
+        places: places ?? new Map(),
+      }
       const before = live()
-      if (built) {
+      if (shownList.length > 0) {
         let failure: { error: unknown } | undefined
+        // A plugin view can change the editor inside this call. The
+        // session looks at the result after the call.
+        starting = true
         try {
-          ctx
-            .get(commandsCtx)
-            .call(
-              startDiffReviewFromDocCmd.key,
-              base.doc.copy(Fragment.fromArray([...built.nodes]))
-            )
+          ctx.get(commandsCtx).call(startDiffReviewFromDocCmd.key, target)
         } catch (error) {
-          // An error before the start: the pending changes stay.
-          if (!isReviewActive(live())) throw error
           failure = { error }
+        } finally {
+          starting = false
         }
-        if (isReviewActive(live())) {
-          review = { hunks: target, bounds: built.bounds }
+        const after = live()
+        const own =
+          isReviewActive(after) &&
+          diffPluginKey.getState(after)?.newDoc === target
+        // A command or a change of a review during the call: the review
+        // of the session started, and a plugin view ended it, or started
+        // another review in its place.
+        const ended = !own && reviewRecord(after) !== reviewRecord(before)
+        if (!own && !ended && failure) throw failure.error
+        if (own || ended) {
+          review = track
           rebuild([])
+          dropped.push(...hidden)
+          if (ended)
+            endReview(isReviewActive(after) ? 'interrupted' : reviewEnd(after))
           emitChange()
           // A plugin view can throw after the review started. The review
           // is in the editor, so the session keeps it, as `dispatch` of
@@ -329,13 +377,18 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
               '[Milkdown]: The diff review of the agent session started, but an error occurred after the start.',
               failure.error
             )
-          return { status: 'review', changes: summarize(target) }
+          return { status: 'review', changes: summarize(shownList) }
         }
         // The editor did not apply the transaction.
-        if (live() === before) return { status: 'locked' }
+        if (after === before) return { status: 'locked' }
+        // Another review is active, but not the review of the session.
+        if (isReviewActive(after)) return { status: 'busy' }
       }
-      // The diff plugin found no change, so it did not start a review.
-      // Such pending changes would never start one.
+      // The review shows no change, so it did not start. Such pending
+      // changes would never start one.
+      dropped.push(
+        ...hunks.map((hunk) => ({ hunk, reason: { kind: 'hidden' as const } }))
+      )
       rebuild([])
       emitChange()
       return { status: 'empty' }
@@ -349,7 +402,8 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       emitChange()
     },
     watch: (state) => {
-      if (closed) return
+      // `commit` looks at the editor after the start of the review.
+      if (closed || starting) return
       if (review) finishReview()
       else if (hunks.length > 0 && state.doc !== base.doc) sync()
     },

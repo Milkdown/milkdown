@@ -33,8 +33,10 @@ withMeta(agentWatchCtx, {
 })
 
 /// What ended the last diff review: a command of the diff plugin
-/// (`resolved`) or another change of the document (`interrupted`).
-type ReviewCause = AgentReviewResult['end'] | null
+/// (`resolved`) or another change of the document (`interrupted`). Each
+/// command or change of a review gives a new object, so that a session
+/// can see that a review ended while it started its review.
+type ReviewCause = { readonly end: AgentReviewResult['end'] } | null
 
 const watchKey = new PluginKey<ReviewCause>('MILKDOWN_AGENT_WATCH')
 
@@ -58,8 +60,8 @@ export const agentWatchPlugin = $prose((ctx) => {
       init: () => null,
       apply: (tr, value, oldState) => {
         if (!isReviewActive(oldState)) return value
-        if (tr.getMeta(diffPluginKey)) return 'resolved'
-        return tr.docChanged ? 'interrupted' : value
+        if (tr.getMeta(diffPluginKey)) return { end: 'resolved' }
+        return tr.docChanged ? { end: 'interrupted' } : value
       },
     },
     view: (view) => {
@@ -83,7 +85,13 @@ export function isReviewActive(state: EditorState): boolean {
 /// for example a new state from `replaceAll(markdown, true)`, means that
 /// the review ended without a command of the diff plugin.
 export function reviewEnd(state: EditorState): AgentReviewResult['end'] {
-  return watchKey.getState(state) ?? 'interrupted'
+  return watchKey.getState(state)?.end ?? 'interrupted'
+}
+
+/// The record of the last command or change of a review in `state`. A
+/// new record means that a review got a command or a change.
+export function reviewRecord(state: EditorState): unknown {
+  return watchKey.getState(state)
 }
 
 /// A diff review that a session started.
@@ -92,24 +100,31 @@ export interface ReviewTrack {
   readonly hunks: readonly Hunk[]
   /// The place of each hunk.
   readonly bounds: ReadonlyMap<Hunk, HunkBounds>
+  /// The blocks that the review proposes at the place of each hunk: the
+  /// blocks of the target of the review. Without an entry, the blocks of
+  /// the hunk.
+  readonly places: ReadonlyMap<Hunk, readonly Node[]>
 }
 
 /// Find what a review did with each hunk. `blocks` are the blocks of
 /// the editor after the review. The place of a hunk is between the
 /// blocks of the editor around it, which the review does not change.
-/// The function compares the signatures of the blocks at this place with
-/// the blocks of the hunk and with the blocks that it replaces. Empty
-/// text blocks at the end of the document do not count, because a plugin
-/// can add one.
+/// The function compares the blocks at this place with the blocks that
+/// the review proposed there and with the blocks that the hunk replaces,
+/// with `shown`: the signature of the diff plugin. Thus it sees what the
+/// review showed. Empty text blocks at the end of the document do not
+/// count, because a plugin can add one.
 ///
 /// It also updates `reads`: a read record of a block of a hunk that the
-/// review accepted moves to the block at the same place in the editor.
-/// The function deletes each read record of a pending block, because no
-/// pending block is left.
+/// review accepted moves to the block at the same place in the editor,
+/// when that block has the same `signature` as the block that the agent
+/// read. The function deletes each read record of a pending block,
+/// because no pending block is left.
 export function reviewResult(
   track: ReviewTrack,
   blocks: readonly RefBlock[],
   signature: (node: Node) => string,
+  shown: (node: Node) => string,
   end: AgentReviewResult['end'],
   reads: Map<string, ReadRecord>
 ): AgentReviewResult {
@@ -126,11 +141,9 @@ export function reviewResult(
     if (start < 0 || stop < start) return reviewed(change, 'unknown', [])
 
     const place = blocks.slice(start, stop)
-    const matches = (list: readonly RefBlock[]) =>
+    const matches = (list: readonly Node[]) =>
       list.length <= place.length &&
-      list.every(
-        (block, k) => signature(block.node) === signature(place[k]!.node)
-      ) &&
+      list.every((node, k) => shown(node) === shown(place[k]!.node)) &&
       place
         .slice(list.length)
         .every(
@@ -140,17 +153,24 @@ export function reviewResult(
             block.node.content.size === 0
         )
 
-    if (matches(hunk.blocks)) {
+    const proposed =
+      track.places.get(hunk) ?? hunk.blocks.map((block) => block.node)
+    if (matches(proposed)) {
       hunk.blocks.forEach((block, k) => {
         const read = reads.get(block.ref)
-        const target = place[k]!
-        if (read?.rev === block.rev)
+        const target = place[k]
+        if (
+          target &&
+          k < proposed.length &&
+          read?.rev === block.rev &&
+          signature(block.node) === signature(target.node)
+        )
           moves.push([target.ref, { ...read, rev: target.rev }])
       })
-      const refs = place.slice(0, hunk.blocks.length).map((b) => b.ref)
+      const refs = place.slice(0, proposed.length).map((b) => b.ref)
       return reviewed(change, 'accepted', refs)
     }
-    if (matches(hunk.replaces)) {
+    if (matches(hunk.replaces.map((block) => block.node))) {
       const refs = place.slice(0, hunk.replaces.length).map((b) => b.ref)
       return reviewed(change, 'rejected', refs)
     }
@@ -268,6 +288,10 @@ export function droppedText(
   const changes = summarize(dropped.map(({ hunk }) => hunk))
   const lines = dropped.map(({ reason }, i) => {
     const what = describeChange(changes[i]!)
+    if (reason.kind === 'hidden') {
+      const text = `${what} was not applied, because the review does not show it: it changes only how the Markdown is written, for example the marker of a list, or an empty block at the end of the document. The document did not change there.`
+      return text.charAt(0).toUpperCase() + text.slice(1)
+    }
     const why =
       reason.kind === 'changed'
         ? `someone else changed block ${reason.ref}`

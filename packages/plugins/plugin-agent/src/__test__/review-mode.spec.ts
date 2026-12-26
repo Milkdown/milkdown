@@ -1,8 +1,10 @@
 import type { CmdKey } from '@milkdown/core'
 import type { MilkdownPlugin } from '@milkdown/ctx'
+import type { Node } from '@milkdown/prose/model'
 import type { EditorView } from '@milkdown/prose/view'
 
 import {
+  commandsCtx,
   defaultValueCtx,
   Editor,
   editorViewCtx,
@@ -15,6 +17,7 @@ import {
   diff,
   diffConfig,
   diffPluginKey,
+  getPendingChanges,
   rejectDiffChunkCmd,
 } from '@milkdown/plugin-diff'
 import { trailing } from '@milkdown/plugin-trailing'
@@ -1182,85 +1185,343 @@ describe('a range that changes while canUse waits', () => {
 })
 
 describe('the target of commit', () => {
-  it('does not put a change of only the id of a heading in the review', async () => {
-    // The refs count the id of a heading, and the diff does not. A
-    // heading that the agent writes has no id, and the heading of the
-    // editor has the id `title`.
-    const { view, session, call, command, markdown, reviewing } = await setup(
-      '# Title\n\nM\n\nA',
-      { ignoreAttrs: {} }
+  /// The ways to end a review: accept all, accept each chunk from the
+  /// first, reject the last chunk and accept all, and reject all.
+  type Path = 'all' | 'chunks' | 'reject last' | 'reject all'
+  const PATHS: Path[] = ['all', 'chunks', 'reject last', 'reject all']
+
+  function end(ctx: ReturnType<typeof open>, path: Path) {
+    const { command, reviewing } = ctx
+    if (path === 'all') command(acceptAllDiffsCmd.key)
+    else if (path === 'reject all') command(clearDiffReviewCmd.key)
+    else if (path === 'reject last') {
+      const count = getPendingChanges(diffPluginKey.getState(ctx.view.state)!)
+      command(rejectDiffChunkCmd.key, count.length - 1)
+      if (reviewing()) command(acceptAllDiffsCmd.key)
+    } else
+      for (let step = 0; reviewing(); step++) {
+        expect(step).toBeLessThan(20)
+        expect(command(acceptDiffChunkCmd.key, 0)).toBe(true)
+      }
+    expect(reviewing()).toBe(false)
+  }
+
+  /// Review the changes of `write` on each path, and give the markdown,
+  /// the statuses and the result of `check` for each path.
+  async function review(
+    value: string,
+    config: Partial<AgentConfig>,
+    write: (ctx: ReturnType<typeof open>) => Promise<unknown>,
+    check: (ctx: ReturnType<typeof open>, result: AgentReviewResult) => unknown,
+    plugins: MilkdownPlugin[] = []
+  ) {
+    const out: Record<string, unknown> = {}
+    for (const path of PATHS) {
+      const ctx = await setup(value, config, plugins)
+      const results: AgentReviewResult[] = []
+      ctx.session.on('review', (result) => results.push(result))
+      await ctx.readAll()
+      await write(ctx)
+      const before = ctx.refs()
+      expect(ctx.session.commit()).toMatchObject({ status: 'review' })
+      // The review does not change the refs of the editor.
+      expect(ctx.refs()).toEqual(before)
+      end(ctx, path)
+      await events()
+      expect(results).toHaveLength(1)
+      out[path] = {
+        markdown: ctx.markdown(),
+        statuses: results[0]!.changes.map((change) => change.status),
+        check: await check(ctx, results[0]!),
+      }
+      await ctx.editor.destroy()
+    }
+    return out
+  }
+
+  for (const [name, config] of [
+    ['the same ignoreAttrs as the diff', {}],
+    ['no ignoreAttrs for the refs', { ignoreAttrs: {} }],
+  ] as const) {
+    it(`does not write a hidden marker on any path, with ${name}`, async () => {
+      const out = await review(
+        '* a\n* b\n\nM\n\nZ',
+        config,
+        async ({ call }) => {
+          await call('replace_blocks', { from: 'b1', markdown: '- a\n- c' })
+          await call('edit_block', {
+            block: 'b3',
+            old_text: 'Z',
+            new_text: 'Q',
+          })
+        },
+        ({ view, context }) => {
+          // A read record of b1 is valid only when the agent saw the
+          // content of b1 now. The refs see the marker only with no
+          // ignoreAttrs.
+          const read = context.reads.get('b1')
+          const live = getBlockRefs(view.state).find((e) => e.ref === 'b1')
+          return {
+            marker: view.state.doc.firstChild!.attrs.marker,
+            read: read !== undefined && read.rev === live?.rev,
+          }
+        }
+      )
+      const seen = 'ignoreAttrs' in config ? false : true
+      expect(out).toEqual({
+        all: {
+          markdown: '* a\n* c\n\nM\n\nQ\n',
+          statuses: ['accepted', 'accepted'],
+          check: { marker: '*', read: seen },
+        },
+        chunks: {
+          markdown: '* a\n* c\n\nM\n\nQ\n',
+          statuses: ['accepted', 'accepted'],
+          check: { marker: '*', read: seen },
+        },
+        'reject last': {
+          markdown: '* a\n* c\n\nM\n\nZ\n',
+          statuses: ['accepted', 'rejected'],
+          check: { marker: '*', read: seen },
+        },
+        'reject all': {
+          markdown: '* a\n* b\n\nM\n\nZ\n',
+          statuses: ['rejected', 'rejected'],
+          check: { marker: '*', read: false },
+        },
+      })
+    })
+
+    it(`does not write a hidden nested marker on any path, with ${name}`, async () => {
+      const out = await review(
+        '> * a\n> * b\n\nM\n\nZ',
+        config,
+        async ({ call }) => {
+          await call('replace_blocks', { from: 'b1', markdown: '> - a\n> - c' })
+          await call('edit_block', {
+            block: 'b3',
+            old_text: 'Z',
+            new_text: 'Q',
+          })
+        },
+        () => undefined
+      )
+      expect(
+        Object.values(out).map((o) => (o as { markdown: string }).markdown)
+      ).toEqual([
+        '> * a\n> * c\n\nM\n\nQ\n',
+        '> * a\n> * c\n\nM\n\nQ\n',
+        '> * a\n> * c\n\nM\n\nZ\n',
+        '> * a\n> * b\n\nM\n\nZ\n',
+      ])
+    })
+  }
+
+  it('does not write a hidden marker of a block with a new ref', async () => {
+    // The refs count the marker, so the list gets a new ref, and the
+    // ref b1 goes to the new paragraph.
+    const out = await review(
+      '* a\n* b',
+      { ignoreAttrs: {} },
+      async ({ call, session }) => {
+        await call('replace_blocks', {
+          from: 'b1',
+          markdown: 'Intro\n\n- a\n- b',
+        })
+        expect(session.pending).toEqual([
+          { after: null, replaces: ['b1'], blocks: ['b1', 'b2'] },
+        ])
+      },
+      async ({ reads, call }, result) => {
+        const [intro, list] = result.changes[0]!.refs
+        // The agent saw the paragraph, but not the list with this marker.
+        return {
+          refs: result.changes[0]!.refs.length,
+          intro: intro ? reads()[intro] !== undefined : 'none',
+          list: list ? reads()[list] : 'none',
+          stale: list
+            ? failure(await call('delete_blocks', { from: list })).code
+            : 'none',
+        }
+      }
+    )
+    expect(out.all).toEqual({
+      markdown: 'Intro\n\n* a\n* b\n',
+      statuses: ['accepted'],
+      check: { refs: 2, intro: true, list: undefined, stale: 'stale' },
+    })
+    expect(out.chunks).toEqual(out.all)
+    expect(out['reject all']).toMatchObject({
+      markdown: '* a\n* b\n',
+      statuses: ['rejected'],
+    })
+  })
+
+  it('does not apply the delete of a trailing empty paragraph that the review does not show', async () => {
+    const out = await review(
+      'A',
+      {},
+      async ({ view, call, session }) => {
+        const { state } = view
+        view.dispatch(
+          state.tr.insert(
+            state.doc.content.size,
+            state.schema.nodes.hr!.create()
+          )
+        )
+        expect(getBlockRefs(view.state)).toHaveLength(3)
+        await call('read_document', {})
+        await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+        await call('delete_blocks', { from: 'b3' })
+        expect(session.pending).toHaveLength(2)
+      },
+      async ({ view, call }, result) => ({
+        blocks: view.state.doc.childCount,
+        replaces: result.changes.map((change) => change.replaces),
+        notice: firstLine(await call('get_outline', {})).slice(0, 52),
+      }),
+      trailing
+    )
+    const check = {
+      blocks: 3,
+      replaces: [['b1']],
+      notice: 'Your deletion of block b3 was not applied, because t',
+    }
+    expect(out).toEqual({
+      all: { markdown: 'X\n\n***\n', statuses: ['accepted'], check },
+      chunks: { markdown: 'X\n\n***\n', statuses: ['accepted'], check },
+      'reject last': {
+        markdown: 'A\n\n***\n',
+        statuses: ['rejected'],
+        check,
+      },
+      'reject all': { markdown: 'A\n\n***\n', statuses: ['rejected'], check },
+    })
+  })
+
+  it('tells the agent about a change that the review does not show', async () => {
+    const { session, call, reviewing } = await setup('* a\n\nB', {
+      ignoreAttrs: {},
+    })
+    await call('read_document', {})
+    await call('replace_blocks', { from: 'b1', markdown: '- a' })
+    expect(session.pending).toHaveLength(1)
+    expect(session.commit()).toEqual({ status: 'empty' })
+    expect(reviewing()).toBe(false)
+    expect(session.pending).toEqual([])
+    const text = content(await call('get_outline', {}))
+    expect(text.split('\n').slice(0, 2)).toEqual([
+      'Your change of block b1 was not applied, because the review does not show it: it changes only how the Markdown is written, for example the marker of a list, or an empty block at the end of the document. The document did not change there.',
+      'The document now has the current content of these blocks. Read them again before you change them.',
+    ])
+    expect(content(await call('get_outline', {}))).not.toContain('not applied')
+  })
+})
+
+describe('a plugin view that acts on the start of the review', () => {
+  it('ends the review of the session when a plugin view starts another one', async () => {
+    let armed = true
+    let other: Node | null = null
+    const starter = $prose(
+      () =>
+        new Plugin({
+          view: () => ({
+            update: (view) => {
+              const state = diffPluginKey.getState(view.state)
+              if (!armed || !state?.active) return
+              armed = false
+              other = view.state.schema.node('doc', null, [
+                view.state.schema.text
+                  ? view.state.schema.nodes.paragraph!.create(
+                      null,
+                      view.state.schema.text('Other')
+                    )
+                  : view.state.schema.nodes.paragraph!.create(),
+              ])
+              view.dispatch(
+                view.state.tr.setMeta(diffPluginKey, {
+                  type: 'start',
+                  newDoc: other,
+                })
+              )
+            },
+          }),
+        })
+    )
+    const { session, call, reviewing, view, command, markdown } = await setup(
+      'A\n\nB',
+      {},
+      [starter]
     )
     const results: AgentReviewResult[] = []
     session.on('review', (result) => results.push(result))
-    await call('read_document', {})
-    await call('replace_blocks', { from: 'b1', markdown: '# Title' })
-    expect(getBlockRefs(view.state)[0]!.ref).toBe('b1')
-    await call('edit_block', { block: 'b3', old_text: 'A', new_text: 'X' })
-    expect(session.pending).toHaveLength(2)
-    const live = view.state.doc.firstChild
-    expect(session.commit()).toEqual({
-      status: 'review',
-      changes: [{ after: 'b2', replaces: ['b3'], blocks: ['b3'] }],
-    })
-    expect(diffPluginKey.getState(view.state)!.newDoc.firstChild).toBe(live)
-    command(acceptAllDiffsCmd.key)
-    await events()
-    expect(reviewing()).toBe(false)
-    expect(view.state.doc.firstChild).toBe(live)
-    expect(live!.attrs.id).toBe('title')
-    expect(markdown()).toBe('# Title\n\nM\n\nX\n')
+    await call('edit_block', { block: 'b2', old_text: 'B', new_text: 'X' })
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    expect(diffPluginKey.getState(view.state)?.newDoc).toBe(other)
+    expect(reviewing()).toBe(true)
     expect(session.pending).toEqual([])
+    await events()
+    expect(results).toEqual([
+      {
+        end: 'interrupted',
+        changes: [
+          {
+            after: 'b1',
+            replaces: ['b2'],
+            blocks: ['b2'],
+            status: 'rejected',
+            refs: ['b2'],
+          },
+        ],
+      },
+    ])
+    command(clearDiffReviewCmd.key)
+    await events()
+    expect(results).toHaveLength(1)
+    expect(markdown()).toBe('A\n\nB\n')
+  })
+
+  it('reports a review that a plugin view accepts during the start', async () => {
+    let armed = true
+    const accepter = $prose(
+      (ctx) =>
+        new Plugin({
+          view: () => ({
+            update: (view) => {
+              if (!armed || !diffPluginKey.getState(view.state)?.active) return
+              armed = false
+              ctx.get(commandsCtx).call(acceptAllDiffsCmd.key)
+            },
+          }),
+        })
+    )
+    const { session, call, reviewing, markdown } = await setup('A\n\nB', {}, [
+      accepter,
+    ])
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('edit_block', { block: 'b2', old_text: 'B', new_text: 'X' })
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    expect(reviewing()).toBe(false)
+    expect(markdown()).toBe('A\n\nX\n')
+    expect(session.pending).toEqual([])
+    await events()
     expect(results).toEqual([
       {
         end: 'resolved',
         changes: [
           {
-            after: 'b2',
-            replaces: ['b3'],
-            blocks: ['b3'],
+            after: 'b1',
+            replaces: ['b2'],
+            blocks: ['b2'],
             status: 'accepted',
-            refs: ['b3'],
+            refs: ['b2'],
           },
         ],
       },
     ])
-  })
-
-  it('does not put a change of only the marker of a list in the review', async () => {
-    const { view, session, call, command, markdown } = await setup(
-      '* a\n* b\n\nM\n\nA',
-      { ignoreAttrs: {} }
-    )
-    await call('read_document', {})
-    await call('replace_blocks', { from: 'b1', markdown: '- a\n- b' })
-    await call('edit_block', { block: 'b3', old_text: 'A', new_text: 'X' })
-    expect(session.pending).toHaveLength(2)
-    expect(session.commit()).toMatchObject({
-      status: 'review',
-      changes: [{ replaces: ['b3'] }],
-    })
-    command(acceptAllDiffsCmd.key)
-    await events()
-    expect(view.state.doc.firstChild!.attrs.marker).toBe('*')
-    expect(markdown()).toBe('* a\n* b\n\nM\n\nX\n')
-    expect(session.pending).toEqual([])
-  })
-
-  it('uses the block of the editor for a block in a change that has the same content', async () => {
-    const { view, session, call } = await setup('* a\n\nA\n\nB', {
-      ignoreAttrs: {},
-    })
-    await call('read_document', {})
-    await call('replace_blocks', {
-      from: 'b1',
-      to: 'b2',
-      markdown: '- a\n\nX\n\nY',
-    })
-    const live = view.state.doc.firstChild
-    expect(session.commit()).toMatchObject({ status: 'review' })
-    const target = diffPluginKey.getState(view.state)!.newDoc
-    expect(target.firstChild).toBe(live)
-    expect(target.textContent).toBe('aXYB')
+    // No change was dropped.
+    expect(content(await call('get_outline', {}))).not.toContain('dropped')
   })
 })
 
@@ -1417,6 +1678,36 @@ describe('the place of a kept change', () => {
 })
 
 describe('the notices of the agent and early error results', () => {
+  it('keeps the notice after an aborted result of a host tool', async () => {
+    const { editor, view } = await createEditor(
+      'A\n\nB',
+      {
+        buildTools: (builder) =>
+          builder.add({
+            name: 'cancel',
+            description: 'Return an aborted error.',
+            inputSchema: { type: 'object' },
+            readOnly: true,
+            run: () => ({
+              ok: false,
+              error: { code: 'aborted', message: 'Canceled.' },
+            }),
+          }),
+      },
+      diff
+    )
+    const { session, call } = open(editor, view)
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    session.discard()
+    expect(failure(await call('cancel', {}))).toEqual({
+      code: 'aborted',
+      message: 'Canceled.',
+    })
+    expect(firstLine(await call('get_outline', {}))).toMatch(
+      /^All of your earlier changes were discarded/
+    )
+  })
+
   it('tells the agent in an unknown_tool result', async () => {
     const { session, call } = await setup('A\n\nB')
     await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
