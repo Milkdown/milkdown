@@ -288,6 +288,7 @@ describe.each(modes)('checkWrite in the %s mode', (mode) => {
   it('reports an error of the `then` getter of the return value', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     const value = {
+      // oxlint-disable-next-line unicorn/no-thenable
       get then(): unknown {
         throw new Error('broken then')
       },
