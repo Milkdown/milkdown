@@ -70,6 +70,19 @@ describe('strikethrough input rule around inline code', () => {
 })
 
 describe('strikethrough input rule delimiters', () => {
+  it('creates a strikethrough around inline code with a tilde', async () => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+
+    await user.type(editor.ctx.get(editorViewCtx).dom, 'x `a~b`')
+    moveCaret(editor, 3)
+    await user.keyboard('~')
+    moveCaret(editor, 7)
+    await user.keyboard('~')
+
+    expect(editor.action(getMarkdown())).toBe('x ~~`a~b`~~\n')
+  })
+
   it.each([
     ['~a~', '~~a~~\n'],
     ['~~a~~', '~~a~~\n'],
@@ -77,6 +90,7 @@ describe('strikethrough input rule delimiters', () => {
     ['x ~~a~~ y', 'x ~~a~~ y\n'],
     // A single tilde inside double tildes is text.
     ['~~a~b~~', '~~a\\~b~~\n'],
+    ['~a ~ b~', '~~a \\~ b~~\n'],
     // The closing tilde pairs with the nearest opening one.
     ['~5 or ~6~', '\\~5 or ~~6~~\n'],
   ])('creates a strikethrough from %s', async (text, markdown) => {
