@@ -1,11 +1,10 @@
-import type { Node as ProseNode } from '@milkdown/prose/model'
-
 import { expectDomTypeError } from '@milkdown/exception'
 import { toggleMark } from '@milkdown/prose/commands'
 import { TextSelection } from '@milkdown/prose/state'
 import { $command, $markAttr, $markSchema } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__'
+import { findLink } from './find-link'
 import { sanitizeLinkHref } from './sanitize-href'
 
 /// HTML attributes for the link mark.
@@ -100,44 +99,32 @@ withMeta(toggleLinkCommand, {
 
 /// A command to update the link mark.
 /// You can pass the `href` and `title` to update the link.
+///
+/// The command updates the whole link at the selection, also when the
+/// link has more than one text node, for example a link with a bold part.
+/// It finds the link as `findLink` does: a caret right before or right
+/// after a link counts as in it.
 export const updateLinkCommand = $command(
   'UpdateLink',
   (ctx) =>
     (payload: UpdateLinkCommandPayload = {}) =>
     (state, dispatch) => {
-      if (!dispatch) return false
+      const type = linkSchema.type(ctx)
+      const link = findLink(state, type)
+      if (!link) return false
 
-      let node: ProseNode | undefined
-      let pos = -1
-      const { selection } = state
-      const { from, to } = selection
-      state.doc.nodesBetween(from, from === to ? to + 1 : to, (n, p) => {
-        if (linkSchema.type(ctx).isInSet(n.marks)) {
-          node = n
-          pos = p
-          return false
-        }
+      // Keep all attrs of the current mark, also attrs that an
+      // extension of the schema adds.
+      const current = type.isInSet(state.doc.nodeAt(link.from)?.marks ?? [])
+      if (!current) return false
+      const mark = type.create({ ...current.attrs, ...payload })
+      if (!dispatch) return true
 
-        return undefined
-      })
-
-      if (!node) return false
-
-      const mark = node.marks.find(({ type }) => type === linkSchema.type(ctx))
-      if (!mark) return false
-
-      const start = pos
-      const end = pos + node.nodeSize
       const { tr } = state
-      const linkMark = linkSchema
-        .type(ctx)
-        .create({ ...mark.attrs, ...payload })
-      if (!linkMark) return false
-
       dispatch(
         tr
-          .removeMark(start, end, mark)
-          .addMark(start, end, linkMark)
+          .removeMark(link.from, link.to, type)
+          .addMark(link.from, link.to, mark)
           .setSelection(new TextSelection(tr.selection.$anchor))
           .scrollIntoView()
       )
