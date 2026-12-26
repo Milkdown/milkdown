@@ -42,5 +42,8 @@
     "@milkdown/exception": "workspace:*",
     "@milkdown/prose": "workspace:*",
     "@milkdown/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@milkdown/preset-commonmark": "workspace:*"
   }
 }
