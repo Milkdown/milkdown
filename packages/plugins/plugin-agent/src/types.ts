@@ -388,7 +388,7 @@ export interface AgentPendingChange {
 ///   applied.
 /// - `empty`: there was nothing to commit. In the `'direct'` mode, the
 ///   result is always `empty`. When the review shows none of the pending
-///   changes, no review starts. Then the session drops the pending
+///   changes, also when they cancel each other out, no review starts. Then the session drops the pending
 ///   changes, the next tool result tells the agent, and the result is
 ///   also `empty`.
 /// - `busy`: a diff review is already active, also one that a plugin view
@@ -496,6 +496,12 @@ export interface AgentSession {
   /// other code started, also one that takes the place of the review of
   /// the session, in the `'direct'` mode, and after `dispose`.
   /// Reading it has no side effect.
+  ///
+  /// The session knows its review by the number of starts of a diff
+  /// review: each start command counts. A remote change that the diff
+  /// plugin lets through (`diffConfig.isRemoteTransaction`) moves the
+  /// target of the review, but it is the same review, so `reviewing`
+  /// stays `true`, also when the change comes during the start.
   readonly reviewing: boolean
   /// Start a diff review of the pending changes with
   /// `startDiffReviewFromDocCmd`. The target is the document that the

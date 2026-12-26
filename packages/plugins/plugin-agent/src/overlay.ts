@@ -342,10 +342,16 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       // The working document is valid content, so this does not happen.
       if (!classified) return { status: 'locked' }
       const { shown: shownList, target, working: proposed } = classified
-      const hidden = classified.hidden.map((hunk) => ({
-        hunk,
-        reason: { kind: 'hidden' as const },
-      }))
+      const hidden = [
+        ...classified.hidden.map((hunk) => ({
+          hunk,
+          reason: { kind: 'hidden' as const },
+        })),
+        ...classified.cancelled.map((hunk) => ({
+          hunk,
+          reason: { kind: 'cancelled' as const },
+        })),
+      ]
       const track: Omit<ReviewTrack, 'start'> = {
         hunks: shownList,
         bounds: proposed.bounds,

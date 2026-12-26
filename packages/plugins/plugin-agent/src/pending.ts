@@ -49,7 +49,7 @@ export interface Hunk {
 /// Why a hunk was dropped.
 type DropReason =
   | { readonly kind: 'changed' | 'deleted'; readonly ref: string }
-  | { readonly kind: 'moved' | 'invalid' | 'hidden' }
+  | { readonly kind: 'moved' | 'invalid' | 'hidden' | 'cancelled' }
 
 /// A hunk that was dropped, and why.
 export interface DroppedHunk {
@@ -249,6 +249,10 @@ export interface Classified {
   readonly shown: readonly Hunk[]
   /// The hunks that the review does not show.
   readonly hidden: readonly Hunk[]
+  /// The hunks that change the document, but that give the document of
+  /// the editor together with the other hunks, so that the review shows
+  /// nothing.
+  readonly cancelled: readonly Hunk[]
   /// The working document with the hunks of `shown`.
   readonly working: Working
   /// The target of the review: `accept` of `working`.
@@ -267,7 +271,9 @@ export interface Classified {
 /// then checks the result: `accept` of the working document with only
 /// the shown hunks must give the same signature. When it does not, the
 /// hidden hunks change the review together, so all hunks count as
-/// shown. Returns `null` when the working document is not valid
+/// shown. When the target with all hunks has the same signature as the
+/// document of the editor, no hunk is shown: each hunk that is not
+/// hidden on its own is `cancelled`. Returns `null` when the working document is not valid
 /// content.
 export function classifyHunks(
   doc: Node,
@@ -290,14 +296,31 @@ export function classifyHunks(
     )
     return !!without && shown(target(without)) === key
   })
-  const everything = { shown: hunks, hidden: [], working: all, target: full }
+  // The hunks together give the document of the editor, for example an
+  // insert of a block and the delete of an equal block next to it. The
+  // review shows nothing, so no hunk is in it.
+  if (key === shown(doc))
+    return {
+      shown: [],
+      hidden,
+      cancelled: hunks.filter((hunk) => !hidden.includes(hunk)),
+      working: buildWorking(doc, live, [])!,
+      target: doc,
+    }
+  const everything = {
+    shown: hunks,
+    hidden: [],
+    cancelled: [],
+    working: all,
+    target: full,
+  }
   if (hidden.length === 0) return everything
   const kept = hunks.filter((hunk) => !hidden.includes(hunk))
   const working = buildWorking(doc, live, kept)
   if (!working) return everything
   const next = target(working)
   if (shown(next) !== key) return everything
-  return { shown: kept, hidden, working, target: next }
+  return { shown: kept, hidden, cancelled: [], working, target: next }
 }
 
 /// Give the blocks of `to` the entries of the blocks of `from` that
@@ -309,11 +332,16 @@ export function alignTo(
   to: readonly Node[],
   signature: (node: Node) => string
 ): BlockRefEntry[] {
+  // `entries` can have refs that an earlier call made. A new ref is not
+  // one of them.
+  const used = new Set(entries.map((entry) => entry.ref))
   let count = 0
-  return alignBlockRefs(from, entries, to, {
-    allocate: () => `\u0000${count++}`,
-    signature,
-  })
+  const allocate = () => {
+    let ref = `\u0000${count++}`
+    while (used.has(ref)) ref = `\u0000${count++}`
+    return ref
+  }
+  return alignBlockRefs(from, entries, to, { allocate, signature })
 }
 
 /// The range of indexes of each hunk in `entries`: between the entries

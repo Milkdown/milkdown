@@ -2,7 +2,7 @@ import type { DiffAction } from '@milkdown/plugin-diff'
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 
-import { diffPluginKey } from '@milkdown/plugin-diff'
+import { diffPluginKey, isPlaceholderBlock } from '@milkdown/plugin-diff'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $ctx, $prose } from '@milkdown/utils'
 
@@ -141,16 +141,15 @@ export interface ReviewTrack {
   readonly start: number
 }
 
-/// The signatures of the blocks of `doc`, without the empty text blocks
-/// at the end, which a plugin can add.
+/// The signatures of the blocks of `doc`, without the placeholders at
+/// the end, which a plugin can add and which the review does not show.
+/// See `isPlaceholderBlock` of the diff plugin.
 function bodyOf(doc: Node, shown: (node: Node) => string): string {
   const keys = doc.children.map(shown)
   let end = doc.childCount
-  while (end > 0 && isEmptyText(doc.child(end - 1))) end--
+  while (end > 0 && isPlaceholderBlock(doc, doc.child(end - 1))) end--
   return keys.slice(0, end).join('\n')
 }
-
-const isEmptyText = (node: Node) => node.isTextblock && node.content.size === 0
 
 /// Find what a review did with each hunk. `doc` is the document of the
 /// editor after the review, and `blocks` its blocks.
@@ -158,8 +157,9 @@ const isEmptyText = (node: Node) => node.isTextblock && node.content.size === 0
 /// The function compares with `shown`, the signature of the diff plugin,
 /// so it sees what the review showed. When `doc` is the target of the
 /// review, each change is `accepted`. When `doc` is the document from
-/// before the review, each change is `rejected`. Empty text blocks at
-/// the end do not count, because a plugin can add one. Else the function
+/// before the review, each change is `rejected`. Placeholders at the
+/// end, such as an empty paragraph, do not count, because a plugin can
+/// add one (see `isPlaceholderBlock`). Else the function
 /// finds the place of each hunk in `doc`: it aligns the blocks of `doc`
 /// to the blocks of the target with `alignTo`, and takes the blocks
 /// between the blocks of the editor around the hunk. Thus it does not
@@ -228,7 +228,9 @@ export function reviewResult(
     const matches = (list: readonly Node[]) =>
       list.length <= place.length &&
       list.every((node, k) => shown(node) === shown(place[k]!.node)) &&
-      place.slice(list.length).every((block) => last && isEmptyText(block.node))
+      place
+        .slice(list.length)
+        .every((block) => last && isPlaceholderBlock(doc, block.node))
 
     const proposed = track.target.children.slice(at[0], at[1])
     if (all || matches(proposed)) {
@@ -364,6 +366,10 @@ export function droppedText(
   const changes = summarize(dropped.map(({ hunk }) => hunk))
   const lines = dropped.map(({ reason }, i) => {
     const what = describeChange(changes[i]!)
+    if (reason.kind === 'cancelled') {
+      const text = `${what} was not applied, because together with your other changes it does not change the document. The document is as before.`
+      return text.charAt(0).toUpperCase() + text.slice(1)
+    }
     if (reason.kind === 'hidden') {
       const text = `${what} was not applied, because the review does not show it: it changes only how the Markdown is written, for example the marker of a list, or an empty block at the end of the document. The document did not change there.`
       return text.charAt(0).toUpperCase() + text.slice(1)

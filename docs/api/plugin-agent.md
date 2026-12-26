@@ -346,12 +346,12 @@ The session keeps each pending change for a range of top-level blocks: the refs 
 
 The statuses of `commit`:
 
-| Status   | Meaning                                                                                                                                                                                                                                                                           |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `review` | The diff review started. `changes` are the changes in it. A pending change that the review does not show is not in `changes`. See below.                                                                                                                                          |
-| `empty`  | Nothing to review. There is no pending change, or the review shows none of them, for example when they change only an attr in `diffConfig.ignoreAttrs` or delete an empty block at the end. In the second case, the session drops them, and the next tool result tells the agent. |
-| `busy`   | A diff review is already active. The pending changes stay.                                                                                                                                                                                                                        |
-| `locked` | The editor did not accept the transaction that starts the review, for example because another plugin locks the editor, or the diff plugin did not start the review, which happens only when `diffConfig` changed after the editor started. The pending changes stay.              |
+| Status   | Meaning                                                                                                                                                                                                                                                                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review` | The diff review started. `changes` are the changes in it. A pending change that the review does not show is not in `changes`. See below.                                                                                                                                                                  |
+| `empty`  | Nothing to review. There is no pending change, or the review shows none of them, for example when they change only an attr in `diffConfig.ignoreAttrs`, delete an empty block at the end, or cancel each other out. In the second case, the session drops them, and the next tool result tells the agent. |
+| `busy`   | A diff review is already active. The pending changes stay.                                                                                                                                                                                                                                                |
+| `locked` | The editor did not accept the transaction that starts the review, for example because another plugin locks the editor, or the diff plugin did not start the review, which happens only when `diffConfig` changed after the editor started. The pending changes stay.                                      |
 
 The target of the review is the document that the editor has after the user accepts each change that the review shows: `computeAcceptedDoc` of the diff plugin, for the document of the editor and the working document without the pending changes that the review does not show. Accept all gives this document. A difference that the review does not show, such as the marker of a list (an attr in `diffConfig.ignoreAttrs`), keeps the value of the editor. In most cases the accept of each chunk, and an accept after a reject, give the same document as accept all. See [Known Limits](#known-limits) for the cases where they do not.
 
@@ -360,6 +360,12 @@ The session asks the diff which pending changes the review shows. A pending chan
 ```text
 Your change of block b1 was not applied, because the review does not show it: it changes only how the Markdown is written, for example the marker of a list, or an empty block at the end of the document. The document did not change there.
 The document now has the current content of these blocks. Read them again before you change them.
+```
+
+When the pending changes together give the document of the editor, for example an insert of a block and the delete of an equal block next to it, the review shows nothing. Then the line for each such change is, for example:
+
+```text
+Your insert of 1 block (b4) at the start of the document was not applied, because together with your other changes it does not change the document. The document is as before.
 ```
 
 When an error occurs after the review started, for example in a plugin view, `commit` reports it with `console.error` and returns `review`. When a plugin view ends the review, or starts another review, during the start, `commit` returns `review`, and the session sends the `review` event of its review, with `end: 'interrupted'` for a review that another review replaced.

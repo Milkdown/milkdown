@@ -29,7 +29,7 @@ import { createNodeSignature } from '@milkdown/prose'
 import { Fragment } from '@milkdown/prose/model'
 import { Plugin, TextSelection } from '@milkdown/prose/state'
 import { $prose, callCommand, replaceAll } from '@milkdown/utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import type {
   AgentConfig,
@@ -2095,4 +2095,176 @@ describe('the hunks that a review shows', () => {
       expect(classify(ctx)).toEqual(expected)
     })
   }
+})
+
+/// An editor whose diff plugin lets a transaction with the meta
+/// `remote` through during a review, as a collaborative binding does.
+async function remoteSetup(value: string, plugins: MilkdownPlugin[] = []) {
+  const editor = Editor.make()
+    .config((ctx) => {
+      ctx.set(defaultValueCtx, value)
+      ctx.update(diffConfig.key, (prev) => ({
+        ...prev,
+        isRemoteTransaction: (tr) => tr.getMeta('remote') === true,
+      }))
+    })
+    .use(commonmark)
+    .use(gfm)
+    .use(agent)
+    .use(diff)
+    .use(plugins)
+  await editor.create()
+  onTestFinished(async () => {
+    await editor.destroy()
+  })
+  return open(editor, editor.ctx.get(editorViewCtx))
+}
+
+/// Insert a paragraph with `text` at `pos` as a remote peer.
+function remoteInsert(view: EditorView, pos: number, text: string) {
+  const { schema } = view.state
+  view.dispatch(
+    view.state.tr
+      .insert(pos, schema.nodes.paragraph!.create(null, schema.text(text)))
+      .setMeta('remote', true)
+  )
+}
+
+describe('changes that cancel each other out', () => {
+  it('drops them and tells the agent', async () => {
+    const { session, call, reviewing } = await setup('A\n\nA\n\nA')
+    await call('read_document', {})
+    await call('insert_blocks', { after: 'start', markdown: 'A' })
+    await call('delete_blocks', { from: 'b3' })
+    expect(session.pending).toHaveLength(2)
+    expect(session.commit()).toEqual({ status: 'empty' })
+    expect(reviewing()).toBe(false)
+    expect(session.pending).toEqual([])
+    const text = content(await call('get_outline', {}))
+    expect(text.split('\n').slice(0, 3)).toEqual([
+      'Your insert of 1 block (b4) at the start of the document was not applied, because together with your other changes it does not change the document. The document is as before.',
+      'Your deletion of block b3 was not applied, because together with your other changes it does not change the document. The document is as before.',
+      'The ref b4 is no longer valid.',
+    ])
+    expect(session.commit()).toEqual({ status: 'empty' })
+  })
+})
+
+describe('empty blocks at the end of the review result', () => {
+  for (const path of ['all', 'reject'] as const) {
+    it(`does not count an empty heading as a placeholder: ${path}`, async () => {
+      const { view, session, call, command, markdown } = await setup('#')
+      expect(view.state.doc.firstChild!.type.name).toBe('heading')
+      const results: AgentReviewResult[] = []
+      session.on('review', (result) => results.push(result))
+      await call('read_document', {})
+      await call('replace_blocks', { from: 'b1', markdown: '```\n```' })
+      expect(session.commit()).toMatchObject({ status: 'review' })
+      command(path === 'all' ? acceptAllDiffsCmd.key : clearDiffReviewCmd.key)
+      await events()
+      expect(view.state.doc.firstChild!.type.name).toBe(
+        path === 'all' ? 'code_block' : 'heading'
+      )
+      expect(markdown()).not.toBeUndefined()
+      expect(results[0]!.changes[0]!.status).toBe(
+        path === 'all' ? 'accepted' : 'rejected'
+      )
+    })
+  }
+})
+
+describe('the review of the session and remote changes', () => {
+  it('counts a remote block before an accepted change as not part of it', async () => {
+    const ctx = await remoteSetup('A')
+    const { view, session, call, command, markdown } = ctx
+    const { state } = view
+    view.dispatch(
+      state.tr.insert(
+        state.doc.content.size,
+        state.schema.nodes.paragraph!.create()
+      )
+    )
+    expect(view.state.doc.childCount).toBe(2)
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('read_document', {})
+    await call('replace_blocks', { from: 'b1', to: 'b2', markdown: 'X' })
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    remoteInsert(view, 0, 'R')
+    expect(ctx.reviewing()).toBe(true)
+    command(acceptAllDiffsCmd.key)
+    await events()
+    expect(markdown()).toBe('R\n\nX\n')
+    expect(results[0]).toMatchObject({
+      end: 'resolved',
+      changes: [{ status: 'accepted' }],
+    })
+  })
+
+  for (const when of ['inside the start', 'after commit'] as const) {
+    it(`keeps its review when a remote peer changes another block ${when}`, async () => {
+      let armed = when === 'inside the start'
+      const peer = $prose(
+        () =>
+          new Plugin({
+            view: () => ({
+              update: (view) => {
+                if (!armed || !diffPluginKey.getState(view.state)?.active)
+                  return
+                armed = false
+                remoteInsert(view, 0, 'R')
+              },
+            }),
+          })
+      )
+      const ctx = await remoteSetup('A\n\nB\n\nC', [peer])
+      const { view, session, call, command, markdown } = ctx
+      const results: AgentReviewResult[] = []
+      session.on('review', (result) => results.push(result))
+      await call('edit_block', { block: 'b3', old_text: 'C', new_text: 'X' })
+      expect(session.commit()).toMatchObject({ status: 'review' })
+      if (when === 'after commit') remoteInsert(view, 0, 'R')
+      await events()
+      expect(markdown()).toBe('R\n\nA\n\nB\n\nC\n')
+      expect(ctx.reviewing()).toBe(true)
+      expect(session.reviewing).toBe(true)
+      expect(results).toEqual([])
+      command(acceptAllDiffsCmd.key)
+      await events()
+      expect(markdown()).toBe('R\n\nA\n\nB\n\nX\n')
+      expect(results).toEqual([
+        {
+          end: 'resolved',
+          changes: [
+            {
+              after: 'b2',
+              replaces: ['b3'],
+              blocks: ['b3'],
+              status: 'accepted',
+              refs: ['b3'],
+            },
+          ],
+        },
+      ])
+    })
+  }
+
+  it('ends once as interrupted when a remote change conflicts', async () => {
+    const ctx = await remoteSetup('A\n\nB')
+    const { view, session, call } = ctx
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('edit_block', { block: 'b2', old_text: 'B', new_text: 'X' })
+    session.commit()
+    const block = resolveBlockRef(view.state, 'b2')!
+    view.dispatch(
+      view.state.tr.insertText('R', block.pos + 1).setMeta('remote', true)
+    )
+    await events()
+    await events()
+    expect(ctx.reviewing()).toBe(false)
+    expect(session.reviewing).toBe(false)
+    expect(results).toHaveLength(1)
+    expect(results[0]!.end).toBe('interrupted')
+  })
 })
