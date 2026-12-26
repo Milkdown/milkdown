@@ -64,15 +64,23 @@ export function buildToolSpecs(
   }
   // An async callback adds its tools after the session starts. Then the
   // builder throws, and the host does not see the error.
-  if (
-    (typeof returned === 'object' || typeof returned === 'function') &&
-    returned !== null &&
-    typeof (returned as { then?: unknown }).then === 'function'
-  )
+  if (isThenable(returned)) {
+    // The host gets the `TypeError` below. Thus handle the rejection of
+    // the promise, so that it is not an unhandled rejection.
+    Promise.resolve(returned).catch(() => {})
     throw new TypeError(
       'agentConfig.buildTools must be synchronous. It returned a promise. Add the tools before the callback returns.'
     )
+  }
   return list
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
 }
 
 /// Throw a `TypeError` for a definition that a session cannot use.
@@ -102,7 +110,9 @@ function checkDefinition(tool: AgentToolDefinition): void {
 /// Each call gets its own `dispatch`. It throws when the session is not
 /// active, or when `run` of this call has settled. Thus a tool that
 /// still runs after `dispose`, or a callback that the tool left behind,
-/// cannot change the document without the checks of the session.
+/// cannot change the document without the checks of the session. For a
+/// synchronous `run`, the call settles when `run` returns, before a
+/// microtask of the tool can run.
 function toSpec(
   tool: AgentToolDefinition,
   context: ToolContext,
@@ -114,7 +124,7 @@ function toSpec(
     description,
     inputSchema,
     readOnly,
-    run: async (input, signal) => {
+    run: (input, signal, approved) => {
       let settled = false
       const dispatch: ToolContext['dispatch'] = (tr) => {
         if (readOnly)
@@ -129,19 +139,46 @@ function toSpec(
           throw new Error(
             `The agent session is closed, so ${name} cannot change the document.`
           )
-        return context.dispatch(tr)
+        const before = context.getState().doc
+        try {
+          return context.dispatch(tr)
+        } catch (error) {
+          if (context.getState().doc === before) throw error
+          // The change is in the document. A throw would make the result
+          // an `internal_error`, and the model could make the change a
+          // second time.
+          console.error(
+            `[Milkdown]: The agent tool ${name} changed the document, but an error occurred after the change.`,
+            error
+          )
+          return true
+        }
       }
-      let result: AgentToolResult
-      try {
-        result = await run(input, { ctx: context.ctx, signal, dispatch })
-      } finally {
+      const finish = (result: AgentToolResult) => {
         settled = true
+        if (!isResult(result))
+          throw new Error(
+            'the tool did not return a result of the form { ok: true, content } or { ok: false, error: { code, message } }'
+          )
+        return result
       }
-      if (!isResult(result))
-        throw new Error(
-          'the tool did not return a result of the form { ok: true, content } or { ok: false, error: { code, message } }'
-        )
-      return result
+      let returned: AgentToolResult | Promise<AgentToolResult>
+      try {
+        returned = run(input, {
+          ctx: context.ctx,
+          signal,
+          approvedState: approved ?? context.getState(),
+          dispatch,
+        })
+      } catch (error) {
+        settled = true
+        throw error
+      }
+      if (!isThenable(returned)) return finish(returned)
+      return Promise.resolve(returned).then(finish, (error: unknown) => {
+        settled = true
+        throw error
+      })
     },
   }
 }

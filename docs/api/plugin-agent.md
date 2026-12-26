@@ -385,7 +385,7 @@ const insertImage: AgentToolDefinition = {
     additionalProperties: false,
   },
   readOnly: false,
-  run: (input, { ctx, dispatch }) => {
+  run: (input, { ctx, approvedState, dispatch }) => {
     const { after, src, alt = '' } = (input ?? {}) as Record<string, string>
     if (typeof after !== 'string' || typeof src !== 'string')
       return {
@@ -413,6 +413,15 @@ const insertImage: AgentToolDefinition = {
         error: {
           code: 'unknown_block',
           message: `No block has the ref "${after}". Call get_outline to get the current refs.`,
+        },
+      }
+    // The user can change the block while `canUse` waits.
+    if (resolveBlockRef(approvedState, after)?.rev !== block.rev)
+      return {
+        ok: false,
+        error: {
+          code: 'stale',
+          message: `Block ${after} changed. Read it again.`,
         },
       }
     const { image, paragraph } = state.schema.nodes
@@ -444,10 +453,11 @@ Editor.make()
 
 The rules:
 
-- `run` gets the raw input of the model and an `AgentToolRunContext`: the `ctx` of the editor, the `signal` of the call, and `dispatch`.
+- `run` gets the raw input of the model and an `AgentToolRunContext`: the `ctx` of the editor, the `signal` of the call, `approvedState` and `dispatch`.
+- `approvedState` is the editor state before the wait for `canUse`. Compare the target of the tool in this state and in the current state, as the example does, so that the tool does not write to a block that changed while `canUse` waited.
 - The session checks the state of the session, the signal and `canUse` before `run`, as for the tools of this package. When `run` throws, the result is an `internal_error`.
 - The session does not check the input against `inputSchema`. Check it in `run`.
-- Use `dispatch` for each change of the document. It calls `agentConfig.history`, so each change is one undo step, and it returns `false` when the editor did not accept the transaction.
+- Use `dispatch` for each change of the document. It calls `agentConfig.history`, so each change is one undo step, and it returns `false` when the editor did not accept the transaction. When an error occurs after the editor applied the change, for example in a plugin view, `dispatch` returns `true` and writes the error to `console.error`.
 - Each call gets its own `dispatch`. It throws, and does not change the document, when the session is not active, or when `run` of this call has returned or thrown. Thus a tool that waits for an upload cannot change the document after `dispose`. A throw inside `run` makes the result an `internal_error`.
 - `readOnly` is a claim of the host. The session does not check what `run` does. It only makes `dispatch` throw for a tool with `readOnly: true`, and it gives the value to `canUse`, to the model and to the provider helpers.
 - The session keeps the fields of the definition from the time of `add`. The list and each tool in `session.tools` are frozen.
@@ -477,7 +487,7 @@ Editor.make()
   .use(agent)
 ```
 
-The session checks the state of the session and the signal again after `canUse`. A write tool reads the document after `canUse`, so a change of the user while the dialog is open does not get lost. The write tools also check that the range of the call did not change while `canUse` waited. When a block of the range changed, or a block was added to the range, the result is a `stale` error, and the document does not change. When `canUse` throws, the call rejects with the same error.
+The session checks the state of the session and the signal again after `canUse`. A write tool reads the document after `canUse`, so a change of the user while the dialog is open does not get lost. The write tools also check that the range of the call did not change while `canUse` waited. When a block of the range changed, or a block was added to the range, the result is a `stale` error, and the document does not change. A host tool gets the state from before the wait as `approvedState`, so that it can make the same check. When `canUse` throws, the call rejects with the same error.
 
 ## Recommended System Prompt
 
@@ -518,6 +528,7 @@ When you are done, tell the user in one or two sentences what you changed. Do no
 ## Known Limits
 
 - One write costs about one parse of the full document. The tools parse the new Markdown together with the Markdown of the other blocks, so that references such as footnotes resolve. A write on a large document is slower than a write on a small one.
+- The read tools do work in proportion to the size of the document, on the main thread. `get_outline` serializes all blocks. `search_document` serializes each block and scans its Markdown until it has more matches than `limit`, so a search with few matches serializes and scans all blocks. Each call is synchronous and does not yield. A session keeps the Markdown of each block node object, so a later call does not serialize a block again while its node object stays the same. A change of a block makes a new node object. Each call still goes through all blocks, and a new session starts with no stored Markdown.
 - The editor must apply a dispatched transaction at once, in `view.dispatch`, as Milkdown does by default. A write tool compares the document before and after the dispatch. With a `dispatchTransaction` that applies later, each write returns `editor_locked`.
 - There is no review mode yet. Each write changes the document at once. A host can use `canUse` to ask the user before each write.
 - Only top-level blocks have refs.

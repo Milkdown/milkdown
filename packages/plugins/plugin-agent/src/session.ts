@@ -171,8 +171,12 @@ export function openSession(
     ctx.get(agentSessionCtx.key) === session
 
   let specs = factories.map((factory) => factory(context))
-  if (config.buildTools)
+  if (config.buildTools) {
     specs = buildToolSpecs(specs, context, isActive, config.buildTools)
+    // The callback of the host can open a session on the same editor.
+    // Keep that session, and do not start this one.
+    if (ctx.get(agentSessionCtx.key)) throw agentSessionActive()
+  }
   const tools: AgentTool[] = []
   const byName = new Map<string, AgentTool>()
   for (const spec of specs) {
@@ -195,11 +199,10 @@ export function openSession(
         // An error of `canUse` is an error of the host. It rejects the
         // promise.
         const { canUse } = ctx.get(agentConfig.key)
-        // The state that the host sees when it allows a write. A write
+        // The state that the host sees when it allows a call. A write
         // tool checks that its target did not change while `canUse`
         // waited.
-        const approved =
-          canUse && !spec.readOnly ? context.getState() : undefined
+        const approved = canUse ? context.getState() : undefined
         if (canUse && !(await canUse(tool, input))) {
           return fail(
             'denied',

@@ -15,40 +15,43 @@ import {
 } from '..'
 import { createSession } from './helpers'
 
-const schema: JSONSchema = {
+const schema = Object.freeze<JSONSchema>({
   type: 'object',
   properties: { from: { type: 'string', description: 'The first ref.' } },
   required: ['from'],
   additionalProperties: false,
-}
+})
 
 const execute = async (): Promise<AgentToolResult> => ({
   ok: true,
   content: '',
 })
 
-const tools: AgentTool[] = [
-  {
+const tools: readonly AgentTool[] = Object.freeze([
+  Object.freeze<AgentTool>({
     name: 'read_part',
     description: 'Read a part.',
     inputSchema: schema,
     readOnly: true,
     execute,
-  },
-  {
+  }),
+  Object.freeze<AgentTool>({
     name: 'write_part',
     description: 'Write a part.',
     inputSchema: { type: 'object', properties: {} },
     readOnly: false,
     execute,
-  },
-]
+  }),
+])
 
-const success: AgentToolResult = { ok: true, content: 'Block b1: 1 of 1.' }
-const failure: AgentToolResult = {
+const success = Object.freeze<AgentToolResult>({
+  ok: true,
+  content: 'Block b1: 1 of 1.',
+})
+const failure = Object.freeze<AgentToolResult>({
   ok: false,
   error: { code: 'stale', message: 'Read block b1 again.' },
-}
+})
 
 describe('toolResultText', () => {
   it('gives the content of a success', () => {

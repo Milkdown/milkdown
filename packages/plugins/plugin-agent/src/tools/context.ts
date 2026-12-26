@@ -89,10 +89,10 @@ export interface ReadRecord {
 /// and does its own input checks. The session checks the signal, the
 /// state of the session and `canUse` before it calls `run`.
 ///
-/// For a write tool, `approved` is the state of `getState` before the
-/// session waited for `canUse`, when `canUse` is set. The host allowed
-/// the call for this state, so a write tool checks that its target did
-/// not change after it. See `checkApproved`.
+/// `approved` is the state of `getState` before the session waited for
+/// `canUse`, when `canUse` is set. The host allowed the call for this
+/// state, so a write tool checks that its target did not change after
+/// it. See `checkApproved`. A host tool gets it as `approvedState`.
 export interface ToolSpec {
   readonly name: string
   readonly description: string

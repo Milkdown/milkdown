@@ -37,7 +37,9 @@ export interface AgentConfig {
   /// host. See `AgentToolsBuilder`. A session calls the callback once,
   /// when you create it. The callback must be synchronous. When it
   /// throws, or returns a promise, `createAgentSession` throws, and no
-  /// session starts.
+  /// session starts. When the callback opens a session on the same
+  /// editor, `createAgentSession` throws the error for an active
+  /// session, and the other session stays active.
   buildTools?: (builder: AgentToolsBuilder) => void
 }
 
@@ -176,11 +178,29 @@ export interface AgentToolRunContext {
   /// The signal of the call. The session checks it before `run`. A tool
   /// that waits, for example for an upload, can check it again.
   readonly signal?: AbortSignal
+  /// The editor state before the session waited for
+  /// `agentConfig.canUse`. The host allowed the call for this state.
+  /// Without `canUse`, it is the state when `run` starts. The document
+  /// can change while `canUse` waits, for example when the user types.
+  /// A write tool can compare its target in this state and in the
+  /// current state, for example the `rev` of a block with
+  /// `resolveBlockRef`, and return a `stale` error when the target
+  /// changed, as the write tools of this package do. Do not make a
+  /// transaction from this state.
+  readonly approvedState: EditorState
   /// Dispatch a change of the tool, with the calls of
   /// `agentConfig.history` around it, as the write tools of this package
   /// do. Thus the change is one undo step. Returns `false` when the
   /// editor did not accept the transaction, for example because the
   /// editor is locked during a review. Then the document did not change.
+  ///
+  /// When the editor applied the change, but an error occurred after
+  /// it, for example in a plugin view or in `agentConfig.history`,
+  /// `dispatch` does not throw. The change stays in the document, so
+  /// `dispatch` returns `true`, and the session writes the error to
+  /// `console.error`. A model that gets an error result could make the
+  /// change a second time. When an error occurs before the change,
+  /// `dispatch` throws it, and the document did not change.
   ///
   /// Each call gets its own `dispatch`. It throws, and does not change
   /// the document, in these cases: the tool has `readOnly: true`, the
@@ -228,9 +248,9 @@ export interface AgentToolDefinition {
 
 /// Changes the list of tools of a session in `agentConfig.buildTools`.
 /// The builder starts with the tools of this package, in the order of
-/// `AgentSession.tools`. Each method returns the builder, so that you
-/// can chain the calls. Use the builder only in the callback. After the
-/// callback, each method throws.
+/// `AgentSession.tools`. `add`, `remove` and `filter` return the
+/// builder, so that you can chain the calls. Use the builder only in the
+/// callback. After the callback, each method throws.
 ///
 /// The descriptions and the error messages of the tools of this package
 /// name other tools of this package. For example, `replace_blocks` tells

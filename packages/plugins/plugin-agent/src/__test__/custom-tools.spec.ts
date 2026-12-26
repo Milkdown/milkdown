@@ -1,9 +1,14 @@
 import type { Editor } from '@milkdown/core'
 
 import { editorViewCtx, serializerCtx } from '@milkdown/core'
-import { describe, expect, it, vi } from 'vitest'
+import { ErrorCode, MilkdownError } from '@milkdown/exception'
+import { Plugin } from '@milkdown/prose/state'
+import { $prose } from '@milkdown/utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type {
+  AgentConfig,
+  AgentSession,
   AgentToolDefinition,
   AgentToolRunContext,
   AgentToolsBuilder,
@@ -18,7 +23,11 @@ import {
 } from '..'
 import { content, createEditor, createSession, failure } from './helpers'
 
-const builtIn = [
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+const builtIn = Object.freeze([
   'get_outline',
   'read_document',
   'search_document',
@@ -27,10 +36,10 @@ const builtIn = [
   'replace_blocks',
   'insert_blocks',
   'delete_blocks',
-]
+])
 
-/// A read tool that gives the markdown of the full document.
-const wordCount: AgentToolDefinition = {
+/// A read tool that counts the words of the document.
+const wordCount = Object.freeze<AgentToolDefinition>({
   name: 'count_words',
   description: 'Count the words of the document.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -41,10 +50,10 @@ const wordCount: AgentToolDefinition = {
     const words = markdown.split(/\s+/).filter(Boolean).length
     return { ok: true, content: `The document has ${words} words.` }
   },
-}
+})
 
 /// A write tool that appends a paragraph after a block.
-const appendNote: AgentToolDefinition = {
+const appendNote = Object.freeze<AgentToolDefinition>({
   name: 'append_note',
   description: 'Add a note after a block.',
   inputSchema: {
@@ -75,7 +84,7 @@ const appendNote: AgentToolDefinition = {
       }
     return { ok: true, content: `Added a note after ${after}.` }
   },
-}
+})
 
 describe('agentConfig.buildTools', () => {
   it('starts with the tools of the package', async () => {
@@ -366,6 +375,224 @@ describe('the dispatch of a host tool', () => {
     )
     expect(markdownOf(editor)).toBe('Text\n\nLate\n')
   })
+
+  it('throws for a dispatch that a synchronous run leaves in a microtask', async () => {
+    const errors: unknown[] = []
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          name: 'write_later',
+          run: (_input, { ctx, dispatch }) => {
+            const { state } = ctx.get(editorViewCtx)
+            const note = state.schema.nodes.paragraph!.create(
+              null,
+              state.schema.text('Late')
+            )
+            const tr = state.tr.insert(state.doc.content.size, note)
+            queueMicrotask(() => {
+              try {
+                dispatch(tr)
+              } catch (error) {
+                errors.push(error)
+              }
+            })
+            return { ok: true, content: 'Done.' }
+          },
+        })
+      },
+    })
+    expect(content(await session.call('write_later', {}))).toBe('Done.')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0])).toContain(
+      'The call of write_later has ended, so it cannot change the document.'
+    )
+    expect(markdownOf(editor)).toBe('Text\n')
+  })
+
+  it('throws for a dispatch after the promise of run resolves', async () => {
+    const errors: unknown[] = []
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          name: 'write_later',
+          run: (_input, { ctx, dispatch }) => {
+            const { state } = ctx.get(editorViewCtx)
+            const note = state.schema.nodes.paragraph!.create(
+              null,
+              state.schema.text('Late')
+            )
+            const tr = state.tr.insert(state.doc.content.size, note)
+            const result = Promise.resolve({
+              ok: true as const,
+              content: 'Done.',
+            })
+            void result.then(() =>
+              setTimeout(() => {
+                try {
+                  dispatch(tr)
+                } catch (error) {
+                  errors.push(error)
+                }
+              })
+            )
+            return result
+          },
+        })
+      },
+    })
+    expect(content(await session.call('write_later', {}))).toBe('Done.')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0])).toContain('The call of write_later has ended')
+    expect(markdownOf(editor)).toBe('Text\n')
+  })
+
+  it('returns true when an error occurs after the change', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail = false
+    const throwing = $prose(
+      () =>
+        new Plugin({
+          view: () => ({
+            update: () => {
+              if (!fail) return
+              fail = false
+              throw new Error('A plugin view failed')
+            },
+          }),
+        })
+    )
+    const results: boolean[] = []
+    const { editor } = await createEditor(
+      'First',
+      {
+        buildTools: (builder) => {
+          builder.add({
+            ...appendNote,
+            run: (input, context) => {
+              const { dispatch } = context
+              const recorded: AgentToolRunContext = {
+                ...context,
+                dispatch: (tr) => {
+                  const applied = dispatch(tr)
+                  results.push(applied)
+                  return applied
+                },
+              }
+              return appendNote.run(input, recorded)
+            },
+          })
+        },
+      },
+      [throwing]
+    )
+    const session = editor.action(createAgentSession({ mode: 'direct' }))
+    fail = true
+    expect(content(await session.call('append_note', { after: 'b1' }))).toBe(
+      'Added a note after b1.'
+    )
+    expect(results).toEqual([true])
+    expect(markdownOf(editor)).toBe('First\n\nNote\n')
+    expect(consoleError).toHaveBeenCalledTimes(1)
+    expect(consoleError.mock.calls[0]![0]).toBe(
+      '[Milkdown]: The agent tool append_note changed the document, but an error occurred after the change.'
+    )
+    expect(String(consoleError.mock.calls[0]![1])).toContain(
+      'A plugin view failed'
+    )
+  })
+
+  it('throws for an error before the change', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const throwing = $prose(
+      () =>
+        new Plugin({
+          filterTransaction: (tr) => {
+            if (tr.docChanged) throw new Error('A filter failed')
+            return true
+          },
+        })
+    )
+    const { editor } = await createEditor(
+      'First',
+      {
+        buildTools: (builder) => {
+          builder.add(appendNote)
+        },
+      },
+      [throwing]
+    )
+    const session = editor.action(createAgentSession({ mode: 'direct' }))
+    const error = failure(await session.call('append_note', { after: 'b1' }))
+    expect(error.code).toBe('internal_error')
+    expect(error.message).toContain('A filter failed')
+    expect(markdownOf(editor)).toBe('First\n')
+    expect(consoleError).not.toHaveBeenCalled()
+  })
+})
+
+describe('the approved state of a host tool', () => {
+  it('is the state when run starts without canUse', async () => {
+    const states: boolean[] = []
+    const { session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...wordCount,
+          run: (input, context) => {
+            states.push(
+              context.approvedState === context.ctx.get(editorViewCtx).state
+            )
+            return wordCount.run(input, context)
+          },
+        })
+      },
+    })
+    await session.call('count_words', {})
+    expect(states).toEqual([true])
+  })
+
+  it('is the state before the wait for canUse', async () => {
+    let allow!: (value: boolean) => void
+    const { editor, session } = await createSession('First\n\nSecond', {
+      canUse: () => new Promise<boolean>((resolve) => (allow = resolve)),
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          run: (input, context) => {
+            const { after } = input as { after: string }
+            const { state } = context.ctx.get(editorViewCtx)
+            const now = resolveBlockRef(state, after)
+            const approved = resolveBlockRef(context.approvedState, after)
+            if (!now || approved?.rev !== now.rev)
+              return {
+                ok: false,
+                error: { code: 'stale', message: `Block ${after} changed.` },
+              }
+            return appendNote.run(input, context)
+          },
+        })
+      },
+    })
+    const view = editor.ctx.get(editorViewCtx)
+    const before = view.state
+
+    const pending = session.call('append_note', { after: 'b1' })
+    view.dispatch(view.state.tr.insertText('!', 6))
+    allow(true)
+    expect(failure(await pending)).toEqual({
+      code: 'stale',
+      message: 'Block b1 changed.',
+    })
+
+    const other = session.call('append_note', { after: 'b2' })
+    view.dispatch(view.state.tr.insertText('!', 2))
+    allow(true)
+    expect(content(await other)).toBe('Added a note after b2.')
+    expect(view.state).not.toBe(before)
+  })
 })
 
 describe('the tool list of a session', () => {
@@ -381,6 +608,70 @@ describe('the tool list of a session', () => {
       )
     )
     expect(editor.ctx.get(agentSessionCtx.key)).toBeNull()
+  })
+
+  it('handles the rejection of an async buildTools', async () => {
+    const callbacks: AgentConfig['buildTools'][] = [
+      async () => {
+        throw new Error('The tools failed')
+      },
+      async (builder) => {
+        await Promise.resolve()
+        builder.add(wordCount)
+      },
+    ]
+    for (const buildTools of callbacks) {
+      const { editor } = await createEditor('Text', { buildTools })
+      expect(() =>
+        editor.action(createAgentSession({ mode: 'direct' }))
+      ).toThrow('agentConfig.buildTools must be synchronous.')
+      expect(editor.ctx.get(agentSessionCtx.key)).toBeNull()
+    }
+    // An unhandled rejection fails the test run.
+    await new Promise((resolve) => setTimeout(resolve))
+  })
+
+  it('throws when buildTools opens a session on the same editor', async () => {
+    let nested: AgentSession | undefined
+    let opened = false
+    const { editor } = await createEditor('Text', {
+      buildTools: () => {
+        if (opened) return
+        opened = true
+        nested = editor.action(createAgentSession({ mode: 'direct' }))
+      },
+    })
+    let error: unknown
+    try {
+      editor.action(createAgentSession({ mode: 'direct' }))
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(MilkdownError)
+    expect((error as MilkdownError).code).toBe(ErrorCode.agentSessionActive)
+    expect(editor.ctx.get(agentSessionCtx.key)).toBe(nested)
+    expect(content(await nested!.call('get_outline', {}))).toContain('b1')
+  })
+
+  it('leaves no part of the session when buildTools throws', async () => {
+    let nested: AgentSession | undefined
+    let opened = false
+    const { editor } = await createEditor('Text', {
+      buildTools: () => {
+        if (opened) return
+        opened = true
+        nested = editor.action(createAgentSession({ mode: 'direct' }))
+        throw new Error('The tools failed')
+      },
+    })
+    expect(() => editor.action(createAgentSession({ mode: 'direct' }))).toThrow(
+      'The tools failed'
+    )
+    expect(editor.ctx.get(agentSessionCtx.key)).toBe(nested)
+    nested!.dispose()
+    expect(editor.ctx.get(agentSessionCtx.key)).toBeNull()
+    const session = editor.action(createAgentSession({ mode: 'direct' }))
+    expect(editor.ctx.get(agentSessionCtx.key)).toBe(session)
   })
 
   it('keeps the fields of a definition from the time of add', async () => {
