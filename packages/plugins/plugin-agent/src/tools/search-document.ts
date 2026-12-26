@@ -73,11 +73,12 @@ export const searchDocument: ToolFactory = (context) => ({
     const max = limit.value ?? defaultLimit
 
     // The query is escaped, so no character of it has a special meaning.
-    // The flag i ignores case one UTF-16 code unit at a time, and the
-    // match is in the original markdown. Thus the index and the text of
-    // a match are correct also when the lower case of a character has a
-    // different length, such as "İ".
-    const pattern = new RegExp(escapeRegExp(text), 'gi')
+    // The flags i and u ignore case one code point at a time, also for a
+    // letter outside the basic plane. The match is in the original
+    // markdown. Thus the index and the text of a match are correct also
+    // when the lower case of a character has a different length, such as
+    // "İ".
+    const pattern = new RegExp(escapeRegExp(text), 'giu')
 
     const blocks = getBlocks(context.getState())
     const hits: Hit[] = []
@@ -139,8 +140,9 @@ export const searchDocument: ToolFactory = (context) => ({
   },
 })
 
-/// Escape each syntax character of a regular expression without the flag
-/// u, so that the pattern matches `text` as it is.
+/// Escape each syntax character of a regular expression, so that the
+/// pattern matches `text` as it is. The flag u allows an escape of a
+/// syntax character only, and this function escapes no other character.
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

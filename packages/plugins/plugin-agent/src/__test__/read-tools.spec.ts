@@ -460,6 +460,15 @@ describe('search_document', () => {
     )
   })
 
+  it('ignores the case of a letter outside the basic plane', async () => {
+    // U+10400 and U+10428 are the upper case and the lower case of one
+    // Deseret letter. Each one is a surrogate pair.
+    const { session } = await createSession('A \u{10428} letter')
+    expect(
+      content(await session.call('search_document', { query: '\u{10400}' }))
+    ).toContain('[b1] match "\u{10428}"')
+  })
+
   it('gives the match and the context from the original text', async () => {
     // The lower case of "İ" has two UTF-16 code units, and the lower case
     // of "ß" has one. The match must not move.
