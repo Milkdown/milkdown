@@ -88,7 +88,11 @@ export const insertHardbreakCommand = $command(
     if (selection.empty) {
       // Transform two successive hardbreak into a new line
       const node = selection.$from.node()
-      if (node.childCount > 0 && node.lastChild?.type.name === 'hardbreak') {
+      if (
+        node.childCount > 0 &&
+        selection.$from.parentOffset === node.content.size &&
+        node.lastChild?.type.name === 'hardbreak'
+      ) {
         dispatch?.(
           tr
             .replaceRangeWith(
