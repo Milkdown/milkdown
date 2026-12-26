@@ -59,6 +59,10 @@ export interface ToolContext {
   /// What the agent last saw of each block. A write tool compares it with
   /// the current rev to find a stale block.
   readonly reads: ReadonlyMap<string, ReadRecord>
+  /// `true` when the session has a tool with the name `name`. A host can
+  /// remove tools of this package with `agentConfig.buildTools`. Before
+  /// the list of tools is complete, it is `false` for each name.
+  readonly hasTool: (name: string) => boolean
 }
 
 /// What the agent last saw of one block.
@@ -103,6 +107,13 @@ export interface ToolSpec {
     signal?: AbortSignal,
     approved?: EditorState
   ) => AgentToolResult | Promise<AgentToolResult>
+}
+
+/// The words that tell the model how to read a block again, for a
+/// message such as `Read block b3${hint} before you change it.`: ` with
+/// read_document` when the session has this tool, else no words.
+export function readHint(context: ToolContext): string {
+  return context.hasTool('read_document') ? ' with read_document' : ''
 }
 
 /// Make a tool for the context of a session.

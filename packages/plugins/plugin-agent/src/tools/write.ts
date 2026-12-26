@@ -17,7 +17,7 @@ import {
   formatResult,
   normalizeMarkdown,
 } from '../format'
-import { findBlock, getBlocks, invalidInput } from './context'
+import { findBlock, getBlocks, invalidInput, readHint } from './context'
 
 /// The shared steps of the tools that change the document. A write
 /// tool runs in one synchronous step after the checks of the session.
@@ -720,7 +720,8 @@ export function commitWrite(
       nodes.push(tr.doc.child(from + i))
     const found = findWritten(blocks, from, to, nodes, state, context.signature)
     written = { state, ...found }
-    if (!failure && found.missing > 0) return partialResult(tool, written)
+    if (!failure && found.missing > 0)
+      return partialResult(tool, written, readHint(context))
     if (!failure) {
       const text = report(written)
       context.markRead(written.written, { full })
@@ -729,12 +730,16 @@ export function commitWrite(
   } catch (error) {
     failure ??= { error }
   }
-  return appliedResult(tool, failure!.error, written)
+  return appliedResult(tool, failure!.error, written, readHint(context))
 }
 
 /// The result for a change that is in the document, when a plugin
 /// changed written blocks in the same dispatch.
-function partialResult(tool: string, written: Written): AgentToolResult {
+function partialResult(
+  tool: string,
+  written: Written,
+  hint: string
+): AgentToolResult {
   const status = [
     `${tool} changed the document, but another part of the editor also changed the new content in the same step. Thus the result cannot give the refs of all new blocks. Do not call ${tool} again for this change.`,
   ]
@@ -745,7 +750,7 @@ function partialResult(tool: string, written: Written): AgentToolResult {
   else if (known.length > 1)
     status.push(`The known refs of the new blocks are ${refList(known)}.`)
   status.push(
-    'Read this part of the document again with read_document before you change it.'
+    `Read this part of the document again${hint} before you change it.`
   )
   return ok(formatResult(status))
 }
@@ -754,7 +759,8 @@ function partialResult(tool: string, written: Written): AgentToolResult {
 function appliedResult(
   tool: string,
   error: unknown,
-  written: Written | undefined
+  written: Written | undefined,
+  hint: string
 ): AgentToolResult {
   const reason = errorReason(error)
   const status = [
@@ -764,16 +770,14 @@ function appliedResult(
     status.push(invalidRefs(written.removed))
   const blocks = written?.written ?? []
   if (blocks.length === 0)
-    status.push(
-      'Read the document again with read_document before you change it.'
-    )
+    status.push(`Read the document again${hint} before you change it.`)
   else if (blocks.length === 1)
     status.push(
-      `Read block ${blocks[0]!.ref} with read_document before you change it.`
+      `Read block ${blocks[0]!.ref}${hint || ' again'} before you change it.`
     )
   else
     status.push(
-      `Read the blocks ${refList(blocks)} with read_document before you change them.`
+      `Read the blocks ${refList(blocks)}${hint || ' again'} before you change them.`
     )
   return ok(formatResult(status))
 }

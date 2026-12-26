@@ -7,6 +7,7 @@ import type {
 } from './types'
 
 import { errorReason, fail, internalError } from './__internal__/result'
+import { readHint } from './tools/context'
 
 /// The names that all supported providers accept. The Chat Completions
 /// API of OpenAI accepts at most 64 characters.
@@ -118,9 +119,10 @@ function checkDefinition(tool: AgentToolDefinition): void {
 /// microtask of the tool can run. All values from the host are not
 /// trusted: a read of a field, a call of `then` or a conversion to text
 /// can throw. Thus each call has one way out, `finish`, which ends the
-/// call before it reads a value, and which never throws. A reaction
-/// that an async `run` adds to its own promise can run before the end.
-/// This is a documented limit.
+/// call before it reads a value, and which never throws. `dispatch`
+/// is closed while the session reads the value that `run` returned. See
+/// `CallPhase`. A reaction that an async `run` adds to its own promise
+/// can run before the end. This is a documented limit.
 function toSpec(
   tool: AgentToolDefinition,
   context: ToolContext,
@@ -133,7 +135,7 @@ function toSpec(
     inputSchema,
     readOnly,
     run: (input, signal, approved) => {
-      let settled = false
+      let phase: CallPhase = 'running'
       // `true` when `dispatch` applied a change in this call. In the
       // `'review'` mode, a staged change counts, because the model reads
       // the working document.
@@ -143,9 +145,13 @@ function toSpec(
           throw new Error(
             `The tool ${name} has readOnly: true, so it cannot change the document.`
           )
-        if (settled)
+        if (phase === 'settled')
           throw new Error(
             `The call of ${name} has ended, so it cannot change the document.`
+          )
+        if (phase === 'inspecting')
+          throw new Error(
+            `The run function of ${name} has returned, so it cannot change the document.`
           )
         if (!isActive())
           throw new Error(
@@ -173,7 +179,7 @@ function toSpec(
       // the result only from values that it holds. It never throws, so
       // the session does not format a value of the host.
       const finish = (outcome: Outcome): AgentToolResult => {
-        settled = true
+        phase = 'settled'
         let result: AgentToolResult | undefined
         let error: unknown
         if (outcome.ok) {
@@ -187,15 +193,17 @@ function toSpec(
         }
         if (!result)
           return changed
-            ? changedResult(name, error)
+            ? changedResult(name, error, readHint(context))
             : internalError(name, error)
         // The model must know that the change is in the document, also
         // for an error that the tool reports.
-        if (changed && !result.ok)
+        if (changed && !result.ok) {
+          const hint = readHint(context)
           return fail(
             result.error.code,
-            `${result.error.message} ${name} changed the document before this error, so read the document again with read_document before you repeat the call.`
+            `${result.error.message} ${name} changed the document before this error, so ${hint ? `read the document again${hint} before you repeat the call` : 'do not repeat the call, and read the document again before you change it'}.`
           )
+        }
         return result
       }
 
@@ -210,6 +218,9 @@ function toSpec(
       } catch (error) {
         return finish({ ok: false, error })
       }
+      // `run` returned. The reads of the value below are code of the
+      // host, for example a `then` getter, but not a part of `run`.
+      phase = 'inspecting'
       let thenable: boolean
       try {
         thenable = isThenable(returned)
@@ -220,13 +231,27 @@ function toSpec(
       // The promise of this package reads `then` of the value of the
       // host. When the read or the call throws, the promise rejects.
       // Thus no method of the value runs here.
-      return new Promise<unknown>((resolve) => resolve(returned)).then(
+      const promise = new Promise<unknown>((resolve) => resolve(returned))
+      // The call waits for the promise of an async `run`, which can
+      // still call `dispatch` until it settles.
+      phase = 'pending'
+      return promise.then(
         (value) => finish({ ok: true, value }),
         (error: unknown) => finish({ ok: false, error })
       )
     },
   }
 }
+
+/// The phase of one call of a host tool. `dispatch` works only in
+/// `running` and `pending`.
+///
+/// - `running`: `run` runs.
+/// - `inspecting`: `run` returned, and the session reads the returned
+///   value, for example its `then`.
+/// - `pending`: the call waits for the promise that `run` returned.
+/// - `settled`: the call has a result.
+type CallPhase = 'running' | 'inspecting' | 'pending' | 'settled'
 
 /// What `run` of a host tool gave: a value, or a thrown or rejected
 /// error.
@@ -236,10 +261,14 @@ type Outcome =
 
 /// The result for a host tool that failed after it changed the
 /// document.
-function changedResult(name: string, error: unknown): AgentToolResult {
+function changedResult(
+  name: string,
+  error: unknown,
+  hint: string
+): AgentToolResult {
   return fail(
     'internal_error',
-    `${name} changed the document, but an internal error occurred after the change: ${errorReason(error)}. Do not call ${name} again for this change. Read the document again with read_document before you change it.`
+    `${name} changed the document, but an internal error occurred after the change: ${errorReason(error)}. Do not call ${name} again for this change. Read the document again${hint} before you change it.`
   )
 }
 

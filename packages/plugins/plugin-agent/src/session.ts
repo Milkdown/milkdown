@@ -107,6 +107,8 @@ export function openSession(
   const { history } = config
 
   const reads = new Map<string, ReadRecord>()
+  // The names of the tools of the session, when the list is complete.
+  let toolNames: ReadonlySet<string> = new Set()
   const context: ToolContext = {
     ctx,
     maxReadChars,
@@ -162,6 +164,7 @@ export function openSession(
       return applied
     },
     reads,
+    hasTool: (name) => toolNames.has(name),
   }
 
   // The session is active while the context holds it. The editor
@@ -177,6 +180,7 @@ export function openSession(
     // Keep that session, and do not start this one.
     if (ctx.get(agentSessionCtx.key)) throw agentSessionActive()
   }
+  toolNames = new Set(specs.map((spec) => spec.name))
   const tools: AgentTool[] = []
   const byName = new Map<string, AgentTool>()
   for (const spec of specs) {

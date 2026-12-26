@@ -715,8 +715,9 @@ describe('hostile values from a host tool', () => {
 
   type Case = {
     name: string
-    // What `run` returns, or throws when `throws` is set.
-    make: () => unknown
+    // What `run` returns, or throws when `throws` is set. `write` is the
+    // `dispatch` of the call with a new note.
+    make: (write: () => boolean) => unknown
     throws?: boolean
     code: string
     // The start of the message when no change was applied.
@@ -798,6 +799,20 @@ describe('hostile values from a host tool', () => {
     },
     { name: 'returns a non-object', make: () => 42, code: 'internal_error' },
     {
+      name: 'returns a then getter that dispatches',
+      make: (write) => ({
+        ok: true,
+        content: 'Done.',
+        // The test needs a `then` getter.
+        // oxlint-disable-next-line unicorn/no-thenable
+        get then() {
+          write()
+          throw new Error('The then getter failed')
+        },
+      }),
+      code: 'internal_error',
+    },
+    {
       name: 'returns a valid error result',
       make: () => ({
         ok: false,
@@ -832,7 +847,7 @@ describe('hostile values from a host tool', () => {
                   return dispatch(state.tr.insert(state.doc.content.size, note))
                 }
                 if (change) expect(kept.dispatch()).toBe(true)
-                const value = item.make()
+                const value = item.make(kept.dispatch)
                 if (item.throws) throw value
                 return value as AgentToolResult
               },
@@ -902,6 +917,137 @@ describe('hostile values from a host tool', () => {
     expect(error.message.length).toBeLessThan(1000)
     expect(error.message).toContain('x'.repeat(500))
   })
+})
+
+describe('the inspection of a result', () => {
+  it('refuses a dispatch in a then getter of a synchronous result', async () => {
+    const errors: unknown[] = []
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          name: 'getter_write',
+          run: (_input, { ctx, dispatch }) => {
+            const { state } = ctx.get(editorViewCtx)
+            const note = state.schema.nodes.paragraph!.create(
+              null,
+              state.schema.text('Late')
+            )
+            const tr = state.tr.insert(state.doc.content.size, note)
+            return {
+              ok: true,
+              content: 'Done.',
+              // The test needs a `then` getter.
+              // oxlint-disable-next-line unicorn/no-thenable
+              get then() {
+                try {
+                  dispatch(tr)
+                } catch (error) {
+                  errors.push(error)
+                }
+                return undefined
+              },
+            } as AgentToolResult
+          },
+        })
+      },
+    })
+    expect(content(await session.call('getter_write', {}))).toBe('Done.')
+    expect(errors.length).toBeGreaterThan(0)
+    expect(String(errors[0])).toContain(
+      'The run function of getter_write has returned, so it cannot change the document.'
+    )
+    expect(
+      editor.action((ctx) =>
+        ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)
+      )
+    ).toBe('Text\n')
+  })
+})
+
+describe('the read hint of a session', () => {
+  /// A tool that appends a note, then fails as `fail` says.
+  const writeThenFail = (fail: 'throw' | 'error') => ({
+    ...appendNote,
+    name: 'write_then_fail',
+    run: (input: unknown, context: AgentToolRunContext) => {
+      void appendNote.run(input, context)
+      if (fail === 'throw') throw new Error('The upload failed')
+      return {
+        ok: false as const,
+        error: { code: 'denied' as const, message: 'No upload.' },
+      }
+    },
+  })
+
+  for (const keep of [true, false]) {
+    it(`${keep ? 'names' : 'does not name'} read_document ${keep ? 'with' : 'without'} the tool`, async () => {
+      const { session } = await createSession('First', {
+        buildTools: (builder) => {
+          if (!keep) builder.filter((tool) => !tool.readOnly)
+          builder
+            .add(writeThenFail('throw'))
+            .add({ ...writeThenFail('error'), name: 'write_then_deny' })
+        },
+      })
+      const thrown = failure(
+        await session.call('write_then_fail', { after: 'b1' })
+      )
+      expect(thrown.message).toBe(
+        keep
+          ? 'write_then_fail changed the document, but an internal error occurred after the change: The upload failed. Do not call write_then_fail again for this change. Read the document again with read_document before you change it.'
+          : 'write_then_fail changed the document, but an internal error occurred after the change: The upload failed. Do not call write_then_fail again for this change. Read the document again before you change it.'
+      )
+      const denied = failure(
+        await session.call('write_then_deny', { after: 'b1' })
+      )
+      expect(denied).toEqual({
+        code: 'denied',
+        message: keep
+          ? 'No upload. write_then_deny changed the document before this error, so read the document again with read_document before you repeat the call.'
+          : 'No upload. write_then_deny changed the document before this error, so do not repeat the call, and read the document again before you change it.',
+      })
+    })
+
+    it(`${keep ? 'names' : 'does not name'} read_document after an error of a write tool`, async () => {
+      let fail = false
+      const throwing = $prose(
+        () =>
+          new Plugin({
+            view: () => ({
+              update: () => {
+                if (!fail) return
+                fail = false
+                throw new Error('A plugin view failed')
+              },
+            }),
+          })
+      )
+      const { editor } = await createEditor(
+        'A',
+        keep
+          ? {}
+          : {
+              buildTools: (builder) => {
+                builder.remove('read_document')
+              },
+            },
+        [throwing]
+      )
+      const session = editor.action(createAgentSession({ mode: 'direct' }))
+      expect(content(await session.call('get_outline', {}))).toContain('b1')
+      fail = true
+      const lines = content(
+        await session.call('insert_blocks', { after: 'b1', markdown: 'B' })
+      ).split('\n')
+      expect(lines[0]).toContain('insert_blocks changed the document.')
+      expect(lines.at(-1)).toBe(
+        keep
+          ? 'Read block b2 with read_document before you change it.'
+          : 'Read block b2 again before you change it.'
+      )
+    })
+  }
 })
 
 describe('the approved state of a host tool', () => {
