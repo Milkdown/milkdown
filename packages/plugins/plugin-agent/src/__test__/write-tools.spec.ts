@@ -1665,6 +1665,79 @@ describe('plugins that change the document in the same dispatch', () => {
     expect(view.state.doc.child(2).attrs.language).toBe('ts')
     expect(reads()).toEqual({})
   })
+  it('records no read when a plugin makes the written block ambiguous', async () => {
+    // The plugin puts a copy of the written block before it, and replaces
+    // the written block with an equal node.
+    const { flag, plugin } = oncePlugin((state) => {
+      const pos = blockWith(state, 'P')
+      const node = state.doc.nodeAt(pos)!
+      return state.tr
+        .replaceWith(pos, pos + node.nodeSize, node.copy(node.content))
+        .insert(pos, node.copy(node.content))
+    })
+    const { view, call, reads } = await setup('A\n\nB', {}, [plugin])
+    flag.armed = true
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: 'P' }))
+    ).toBe(
+      [
+        'insert_blocks changed the document, but another part of the editor also changed the new content in the same step. Thus the result cannot give the refs of all new blocks. Do not call insert_blocks again for this change.',
+        'Read this part of the document again with read_document before you change it.',
+      ].join('\n')
+    )
+    expect(view.state.doc.children.map((node) => node.textContent)).toEqual([
+      'A',
+      'P',
+      'P',
+      'B',
+    ])
+    expect(reads()).toEqual({})
+  })
+})
+
+describe('a write of equal blocks', () => {
+  it('finds the blocks of insert_blocks', async () => {
+    const { call, reads } = await setup('X\n\nB')
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: 'X\n\nX' }))
+    ).toBe('Inserted 2 blocks after block b1: b3 and b4.')
+    expect(reads()).toEqual({ b3: '0 full', b4: '0 full' })
+  })
+
+  it('finds the blocks of edit_block', async () => {
+    const { call, readAll, reads } = await setup('X\n\nEnd')
+    await readAll()
+    expect(
+      content(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'X',
+          new_text: 'X\n\nX\n\nX',
+        })
+      )
+    ).toBe('Edited block b1.\nThe new Markdown makes 3 blocks: b1, b3 and b4.')
+    expect(reads()).toEqual({
+      b1: '0 full',
+      b2: '0 full',
+      b3: '0 full',
+      b4: '0 full',
+    })
+  })
+
+  it('finds the blocks of replace_blocks', async () => {
+    const { call, readAll, reads } = await setup('A\n\nB\n\nEnd')
+    await readAll()
+    expect(
+      content(
+        await call('replace_blocks', {
+          from: 'b1',
+          to: 'b2',
+          markdown: 'X\n\nX',
+        })
+      )
+    ).toBe('Replaced blocks b1 to b2 with 2 blocks: b1 and b2.')
+    expect(reads()).toEqual({ b1: '1 full', b2: '1 full', b3: '0 full' })
+  })
 })
 
 describe('a range that changes while canUse waits', () => {

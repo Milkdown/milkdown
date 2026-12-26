@@ -366,23 +366,28 @@ export function replaceBlocks(
 
 /// The blocks of the new state that hold the content of a write. The
 /// write replaced the blocks from index `from` to index `to` (not
-/// included) of `blocks` with the nodes of `content`.
+/// included) of `blocks` with `nodes`: the top-level nodes that the
+/// transaction of the write put there, in the document of the
+/// transaction.
 ///
 /// A plugin can change the document in the same dispatch: add a block,
 /// such as a trailing paragraph, remove a block around the range, or
 /// change a written block. Thus the function finds the written blocks by
 /// node, not by position. It looks between the nearest blocks around the
-/// range that are still in the new state, and takes the nodes of
-/// `content` in order: first the same node object, then an equal node,
-/// then a node with the same `signature`, which ignores the attrs of
-/// `agentConfig.ignoreAttrs`. `missing` is the number of nodes of
-/// `content` that it did not find. `removed` has the refs of the range
-/// that are not in the new state.
+/// range that are still in the new state, and takes `nodes` in order. A
+/// change of a plugin keeps the node objects of the blocks that it does
+/// not change, so the function first looks for the same node object.
+/// Else it takes an equal node, and else a node with the same
+/// `signature`, which ignores the attrs of `agentConfig.ignoreAttrs`. It
+/// takes such a node only when it is the only match in the rest of the
+/// range, because a plugin can add a copy of a written block. `missing`
+/// is the number of nodes that it did not find. `removed` has the refs of
+/// the range that are not in the new state.
 export function findWritten(
   blocks: readonly Block[],
   from: number,
   to: number,
-  content: Fragment,
+  nodes: readonly Node[],
   state: EditorState,
   signature: (node: Node) => string
 ): { written: Block[]; removed: string[]; missing: number } {
@@ -406,24 +411,28 @@ export function findWritten(
   const written: Block[] = []
   let missing = 0
   let cursor = start
-  content.forEach((node) => {
-    const find = (same: (block: Block) => boolean) => {
-      for (let i = cursor; i < end; i++) if (same(next[i]!)) return i
-      return -1
+  for (const node of nodes) {
+    // The indexes of the blocks in the rest of the range that match.
+    const matches = (same: (block: Block) => boolean) => {
+      const found: number[] = []
+      for (let i = cursor; i < end; i++) if (same(next[i]!)) found.push(i)
+      return found
     }
-    let found = find((block) => block.node === node)
-    if (found < 0) found = find((block) => block.node.eq(node))
-    if (found < 0) {
+    let found = matches((block) => block.node === node)
+    if (found.length === 0) found = matches((block) => block.node.eq(node))
+    if (found.length === 0) {
       const expected = signature(node)
-      found = find((block) => signature(block.node) === expected)
+      found = matches((block) => signature(block.node) === expected)
     }
-    if (found < 0) {
+    // The same node object occurs only once. For an equal node, more
+    // than one match does not tell which block holds the content.
+    if (found.length !== 1) {
       missing++
-      return
+      continue
     }
-    written.push(next[found]!)
-    cursor = found + 1
-  })
+    written.push(next[found[0]!]!)
+    cursor = found[0]! + 1
+  }
 
   const removed = blocks
     .slice(from, to)
@@ -627,12 +636,13 @@ export function lockedResult(tool: string): AgentToolResult {
 }
 
 /// The place of a write: it replaces the blocks from index `from` to
-/// index `to` (not included) of `blocks` with `count` blocks. See
-/// `findWritten`.
+/// index `to` (not included) of `blocks` with the top-level nodes of
+/// `content`. See `findWritten`.
 export interface WritePlace {
   readonly blocks: readonly Block[]
   readonly from: number
   readonly to: number
+  /// The new blocks, in the same order as in the transaction.
   readonly content: Fragment
 }
 
@@ -677,14 +687,12 @@ export function commitWrite(
   try {
     const state = context.getState()
     const { blocks, from, to, content } = place
-    const found = findWritten(
-      blocks,
-      from,
-      to,
-      content,
-      state,
-      context.signature
-    )
+    // The transaction can make new node objects, for example for a
+    // change of a part of a block. Thus take the nodes of its document.
+    const nodes: Node[] = []
+    for (let i = 0; i < content.childCount; i++)
+      nodes.push(tr.doc.child(from + i))
+    const found = findWritten(blocks, from, to, nodes, state, context.signature)
     written = { state, ...found }
     if (!failure && found.missing > 0) return partialResult(tool, written)
     if (!failure) {
