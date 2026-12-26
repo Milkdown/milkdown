@@ -22,6 +22,7 @@ import type {
 } from './types'
 
 import { fail, internalError } from './__internal__/result'
+import { isThenable } from './__internal__/thenable'
 import { withMeta } from './__internal__/with-meta'
 import {
   agentConfig,
@@ -414,13 +415,4 @@ function runHook(call: () => unknown): unknown {
     reportHookError(error)
     throw error
   }
-}
-
-/// `true` for a promise or another object with a `then` function.
-function isThenable(value: unknown): boolean {
-  return (
-    (typeof value === 'object' || typeof value === 'function') &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === 'function'
-  )
 }

@@ -7,6 +7,7 @@ import type {
 } from './types'
 
 import { errorReason, fail, internalError } from './__internal__/result'
+import { isThenable } from './__internal__/thenable'
 import { readHint } from './tools/context'
 
 /// The names that all supported providers accept. The Chat Completions
@@ -77,14 +78,6 @@ export function buildToolSpecs(
     )
   }
   return list
-}
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    (typeof value === 'object' || typeof value === 'function') &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === 'function'
-  )
 }
 
 /// Throw a `TypeError` for a definition that a session cannot use.
