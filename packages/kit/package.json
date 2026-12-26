@@ -57,6 +57,7 @@
     "./plugin/tooltip": "./src/plugin/tooltip.ts",
     "./plugin/trailing": "./src/plugin/trailing.ts",
     "./plugin/upload": "./src/plugin/upload.ts",
+    "./plugin/agent": "./src/plugin/agent.ts",
     "./plugin/diff": "./src/plugin/diff.ts",
     "./plugin/streaming": "./src/plugin/streaming.ts",
     "./plugin/mdx": "./src/plugin/mdx.ts",
@@ -191,6 +192,9 @@
         ],
         "component/table-block": [
           "lib/component/table-block.d.ts"
+        ],
+        "plugin/agent": [
+          "lib/plugin/agent.d.ts"
         ],
         "plugin/diff": [
           "lib/plugin/diff.d.ts"
@@ -341,6 +345,10 @@
         "types": "./lib/plugin/upload.d.ts",
         "import": "./lib/plugin/upload.js"
       },
+      "./plugin/agent": {
+        "types": "./lib/plugin/agent.d.ts",
+        "import": "./lib/plugin/agent.js"
+      },
       "./plugin/diff": {
         "types": "./lib/plugin/diff.d.ts",
         "import": "./lib/plugin/diff.js"
@@ -399,6 +407,7 @@
     "@milkdown/core": "workspace:*",
     "@milkdown/ctx": "workspace:*",
     "@milkdown/exception": "workspace:*",
+    "@milkdown/plugin-agent": "workspace:*",
     "@milkdown/plugin-block": "workspace:*",
     "@milkdown/plugin-clipboard": "workspace:*",
     "@milkdown/plugin-cursor": "workspace:*",

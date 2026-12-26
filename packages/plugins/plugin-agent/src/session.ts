@@ -19,7 +19,7 @@ import type {
   AgentToolResult,
 } from './types'
 
-import { fail } from './__internal__/result'
+import { fail, internalError } from './__internal__/result'
 import { withMeta } from './__internal__/with-meta'
 import {
   agentConfig,
@@ -27,6 +27,7 @@ import {
   defaultMaxWriteChars,
 } from './agent-config'
 import { createBlockSerializer } from './format'
+import { buildToolSpecs } from './tool-builder'
 import { readTools, writeTools } from './tools'
 
 /// The smallest value of `AgentConfig.maxReadChars`.
@@ -68,8 +69,11 @@ withMeta(agentSessionCtx, {
 /// `agentSessionActive`. This is an error of the host, not of the model.
 /// Call `dispose` on the active session first.
 ///
-/// The session reads `maxReadChars`, `maxWriteChars` and `history` from
-/// `agentConfig` when you create it, and `canUse` at each call.
+/// The session reads `maxReadChars`, `maxWriteChars`, `history` and
+/// `buildTools` from `agentConfig` when you create it, and `canUse` at
+/// each call. An error of `buildTools`, such as a duplicate tool name,
+/// is an error of the host: this function throws it, and no session
+/// starts.
 export function createAgentSession(options: AgentSessionOptions) {
   const mode = (options as Partial<AgentSessionOptions> | undefined)?.mode
   if (mode !== 'direct')
@@ -103,6 +107,8 @@ export function openSession(
   const { history } = config
 
   const reads = new Map<string, ReadRecord>()
+  // The names of the tools of the session, when the list is complete.
+  let toolNames: ReadonlySet<string> = new Set()
   const context: ToolContext = {
     ctx,
     maxReadChars,
@@ -158,6 +164,7 @@ export function openSession(
       return applied
     },
     reads,
+    hasTool: (name) => toolNames.has(name),
   }
 
   // The session is active while the context holds it. The editor
@@ -166,10 +173,18 @@ export function openSession(
     ctx.isInjected(agentSessionCtx.key) &&
     ctx.get(agentSessionCtx.key) === session
 
+  let specs = factories.map((factory) => factory(context))
+  if (config.buildTools) {
+    specs = buildToolSpecs(specs, context, isActive, config.buildTools)
+    // The callback of the host can open a session on the same editor.
+    // Keep that session, and do not start this one.
+    if (ctx.get(agentSessionCtx.key)) throw agentSessionActive()
+  }
+  toolNames = new Set(specs.map((spec) => spec.name))
   const tools: AgentTool[] = []
   const byName = new Map<string, AgentTool>()
-  for (const factory of factories) {
-    const tool = wrap(factory(context))
+  for (const spec of specs) {
+    const tool = wrap(spec)
     tools.push(tool)
     byName.set(tool.name, tool)
   }
@@ -188,11 +203,10 @@ export function openSession(
         // An error of `canUse` is an error of the host. It rejects the
         // promise.
         const { canUse } = ctx.get(agentConfig.key)
-        // The state that the host sees when it allows a write. A write
+        // The state that the host sees when it allows a call. A write
         // tool checks that its target did not change while `canUse`
         // waited.
-        const approved =
-          canUse && !spec.readOnly ? context.getState() : undefined
+        const approved = canUse ? context.getState() : undefined
         if (canUse && !(await canUse(tool, input))) {
           return fail(
             'denied',
@@ -206,15 +220,12 @@ export function openSession(
         try {
           return await spec.run(input, options.signal, approved)
         } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error)
-          return fail(
-            'internal_error',
-            `${tool.name} failed with an internal error: ${reason}. The cause is not your input. The same call can fail again. Try a different call, or tell the user.`
-          )
+          return internalError(tool.name, error)
         }
       },
     }
-    return tool
+    // A frozen tool cannot change after the session lists it.
+    return Object.freeze(tool)
   }
 
   function check({
@@ -234,7 +245,7 @@ export function openSession(
   }
 
   const session: AgentSession = {
-    tools,
+    tools: Object.freeze(tools),
     call: async (name, input, options) => {
       const tool = byName.get(name)
       if (!tool) {
@@ -243,7 +254,7 @@ export function openSession(
         const names = tools.map((item) => item.name).join(', ')
         return fail(
           'unknown_tool',
-          `No tool has the name "${name}". The tools are: ${names}.`
+          `No tool has the name "${name}". ${names ? `The tools are: ${names}.` : 'The session has no tools.'}`
         )
       }
       return tool.execute(input, options)

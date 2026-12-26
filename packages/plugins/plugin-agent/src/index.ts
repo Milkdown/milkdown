@@ -8,6 +8,24 @@ import { agentSessionCtx } from './session'
 export * from './types'
 export { agentConfig } from './agent-config'
 export { proseHistoryAdapter } from './history'
+export { toAnthropicToolResult, toAnthropicTools } from './adapters/anthropic'
+export type { AnthropicTool, AnthropicToolResult } from './adapters/anthropic'
+export { toMCPToolResult, toMCPTools } from './adapters/mcp'
+export type { MCPTool, MCPToolResult } from './adapters/mcp'
+export {
+  toOpenAIChatToolResult,
+  toOpenAIChatTools,
+  toOpenAIResponsesToolResult,
+  toOpenAIResponsesTools,
+} from './adapters/openai'
+export type {
+  OpenAIChatTool,
+  OpenAIChatToolResult,
+  OpenAIResponsesTool,
+  OpenAIResponsesToolResult,
+} from './adapters/openai'
+export { toolResultText } from './adapters/text'
+export type { ObjectSchema } from './adapters/text'
 export {
   blockRefPlugin,
   getBlockRefAt,
