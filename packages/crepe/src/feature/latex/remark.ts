@@ -62,46 +62,47 @@ withMeta(remarkMathBlockPlugin.options, {
   group: 'Latex',
 })
 
-interface InlineMathNode extends Node {
-  value: string
-}
+const DOLLAR_SIGN = 36
 
-// Turn inline math that breaks the pandoc rule back into text:
-// the opening `$` must be followed by a non-space, the closing `$` must be
-// preceded by a non-space and must not be followed by a digit.
-// This keeps prices such as "$5 and $10" from becoming math.
-function visitInlineMath(ast: Node, file: { value?: unknown }) {
-  const source = typeof file.value === 'string' ? file.value : undefined
-  if (!source) return
+// The pandoc rule for inline math: the opening `$` must be followed by a
+// non-space, the closing `$` must be preceded by a non-space and must not be
+// followed by a digit. This keeps prices such as "$5 and $10" from becoming
+// math.
+function isInlineMath(source: string, next: number | null) {
+  // The rule is only for a single `$`.
+  if (source[1] === '$') return true
 
-  visit(
-    ast,
-    'inlineMath',
-    (
-      node: InlineMathNode,
-      index: number,
-      parent: Node & { children: Node[] }
-    ) => {
-      const start = node.position?.start.offset
-      const end = node.position?.end.offset
-      if (start == null || end == null || source[start + 1] === '$') return
-
-      const raw = source.slice(start, end)
-      const valid =
-        !/^\$\s/.test(raw) &&
-        !/\s\$$/.test(raw) &&
-        !/\d/.test(source[end] ?? '')
-      if (valid) return
-
-      parent.children.splice(index, 1, { type: 'text', value: raw } as Node)
-    }
-  )
+  const isDigit = next != null && next >= 48 && next <= 57
+  return !/^\$\s|\s\$$/.test(source) && !isDigit
 }
 
 /// Keep inline math that does not follow the pandoc rule as plain text.
+/// The parser rejects such math, so it still reads the markdown between the
+/// two `$`, as in `$5 and **$10**`.
 export const remarkInlineMathGuardPlugin = $remark(
   'remarkInlineMathGuard',
-  () => () => visitInlineMath
+  () =>
+    function () {
+      const { micromarkExtensions = [] } = this.data()
+      micromarkExtensions.forEach((extension, i) => {
+        const mathText = extension.text?.[DOLLAR_SIGN]
+        if (!mathText || Array.isArray(mathText)) return
+        if (mathText.name !== 'mathText') return
+
+        const tokenize: typeof mathText.tokenize = function (effects, ok, nok) {
+          const start = this.now()
+          const guard: typeof ok = (next) => {
+            const source = this.sliceSerialize({ start, end: this.now() })
+            return isInlineMath(source, next) ? ok(next) : nok(next)
+          }
+          return mathText.tokenize.call(this, effects, guard, nok)
+        }
+        micromarkExtensions[i] = {
+          ...extension,
+          text: { ...extension.text, [DOLLAR_SIGN]: { ...mathText, tokenize } },
+        }
+      })
+    }
 )
 
 withMeta(remarkInlineMathGuardPlugin.plugin, {

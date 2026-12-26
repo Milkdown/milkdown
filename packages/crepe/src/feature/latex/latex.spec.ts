@@ -65,6 +65,29 @@ describe('inline math parsing', () => {
       expect(hasMath(await parse(md))).toBe(true)
     }
   )
+
+  // The guard turned everything between two prices into plain text, and the
+  // next save escaped the markdown in it.
+  test.each([
+    ['**$5** and **$10**', '**\\$5** and **\\$10**'],
+    ['$5 [here](/a) or $10', '\\$5 [here](/a) or \\$10'],
+    ['$5 \\* or $10', '\\$5 \\* or \\$10'],
+    ['$5 &lt; $10', '\\$5 < \\$10'],
+    ['> $5 *a*\n> b $10', '> \\$5 *a*\n> b \\$10'],
+  ])('reads the markdown between the prices of "%s"', async (md, saved) => {
+    const editor = await createEditor(md)
+    const doc = editor.ctx.get(editorViewCtx).state.doc
+    expect(hasMath(doc)).toBe(false)
+    expect(editor.ctx.get(serializerCtx)(doc)).toBe(`${saved}\n`)
+  })
+
+  test('reads math after a price', async () => {
+    const doc = await parse('$5 and $x$')
+    const paragraph = doc.firstChild!
+    expect(paragraph.childCount).toBe(2)
+    expect(paragraph.child(0).text).toBe('$5 and ')
+    expect(paragraph.child(1).attrs.value).toBe('x')
+  })
 })
 
 describe('inline math serializing', () => {
