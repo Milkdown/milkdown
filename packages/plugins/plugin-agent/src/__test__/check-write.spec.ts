@@ -285,6 +285,25 @@ describe.each(modes)('checkWrite in the %s mode', (mode) => {
     expect(errors).toHaveBeenCalledTimes(1)
   })
 
+  it('reports an error of the `then` getter of the return value', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const value = {
+      get then(): unknown {
+        throw new Error('broken then')
+      },
+    }
+    const { call, working } = await setup(mode, 'A', {
+      checkWrite: (() => value) as unknown as AgentConfig['checkWrite'],
+    })
+    const error = failure(
+      await call('insert_blocks', { after: 'b1', markdown: 'B' })
+    )
+    expect(error.code).toBe('internal_error')
+    expect(error.message).toContain('broken then')
+    expect(working()).toBe('A\n')
+    expect(errors).toHaveBeenCalledTimes(1)
+  })
+
   it('puts the reason on one line', async () => {
     const { call } = await setup(mode, 'A', {
       checkWrite: () => 'Keep it.\n\n[b2]\r\n  Do not  delete.\u2028End.',

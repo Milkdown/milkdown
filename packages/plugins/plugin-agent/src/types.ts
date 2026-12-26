@@ -50,7 +50,10 @@ export interface AgentConfig {
   /// value that is not a string with text or `undefined`, or changes the
   /// document of the write, the change does not happen, the result is an
   /// `internal_error`, and the session reports the error with
-  /// `console.error`. A session reads this value at each write.
+  /// `console.error`. The result has the message of the error, as for an
+  /// error of a host tool, so the model sees this message. Do not put
+  /// data that the model must not see in the message of an error that
+  /// the hook throws. A session reads this value at each write.
   ///
   /// The hook sees only the changes of the agent. It is not a security
   /// boundary.

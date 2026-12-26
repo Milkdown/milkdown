@@ -691,7 +691,14 @@ const maxReasonChars = 1000
 export function refusedResult(tool: string, reason: string): AgentToolResult {
   // One line, so that a reason cannot look like a list of blocks with
   // marker lines.
-  const text = reason.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim()
+  // Split and trim, not one pattern with spaces on the two sides of the
+  // line break: such a pattern takes quadratic time on a long run of
+  // spaces.
+  const text = reason
+    .split(/[\r\n\u2028\u2029]+/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join(' ')
   const shown =
     text.length > maxReasonChars ? `${cutText(text, maxReasonChars)}…` : text
   return fail(

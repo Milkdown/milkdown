@@ -193,12 +193,20 @@ export function openSession(
       if (!context.writable()) return lockedResult(context, tool)
       const hook = ctx.get(agentConfig.key).checkWrite
       if (!hook) return undefined
-      const reason = runHook(() =>
-        hook({ tool, input, before: tr.before, after: tr.doc, ...range })
-      )
+      // The check for a promise reads `then` of the value, which can
+      // throw. Thus it runs with the hook, so that the error is reported.
+      const { reason, thenable } = runHook(() => {
+        const reason: unknown = hook({
+          tool,
+          input,
+          before: tr.before,
+          after: tr.doc,
+          ...range,
+        })
+        return { reason, thenable: isThenable(reason) }
+      })
       // The session does not wait for a promise. Its rejection is
       // reported below, not as an unhandled rejection.
-      const thenable = isThenable(reason)
       if (thenable) Promise.resolve(reason).catch(() => {})
       // The hook must not change the document of the write: the refs and
       // the stale check are valid only for this document.
@@ -408,7 +416,7 @@ function hostError(message: string): Error {
 }
 
 /// Call the hook. Report the error that it throws, and throw it again.
-function runHook(call: () => unknown): unknown {
+function runHook<T>(call: () => T): T {
   try {
     return call()
   } catch (error) {
