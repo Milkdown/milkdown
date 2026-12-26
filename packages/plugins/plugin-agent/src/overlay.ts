@@ -147,8 +147,14 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
         reason: { kind: 'invalid' as const },
       }))
       kept = []
-      // The blocks of the editor are valid content.
-      built = buildWorking(base.doc, base.blocks, [])!
+      // The blocks of the editor are valid content, so this build does
+      // not fail. Without a build, keep the document of the editor.
+      built = buildWorking(base.doc, base.blocks, []) ?? {
+        nodes: base.blocks.map((block) => block.node),
+        entries: base.blocks,
+        map: StepMap.empty,
+        bounds: new Map(),
+      }
     }
     const state = EditorState.create({
       doc: base.doc.copy(Fragment.fromArray([...built.nodes])),
@@ -245,7 +251,13 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     const track = review
     review = null
     const blocks = getBlocks(state)
-    const end = isReviewActive(state) ? 'interrupted' : reviewEnd(state)
+    // A review that is active now, or a later start, is not the review of
+    // the session: another review took its place. Its end is not the end
+    // of the review of the session.
+    const end =
+      isReviewActive(state) || reviewStarts(state) !== track.start
+        ? 'interrupted'
+        : reviewEnd(state)
     const result = reviewResult(
       track,
       state.doc,

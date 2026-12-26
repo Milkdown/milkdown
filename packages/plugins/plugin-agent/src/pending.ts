@@ -382,7 +382,8 @@ function checkReplaces(
 /// Make the working document: the blocks of the editor (`live`) with
 /// each hunk in its place. Each hunk must be valid for `live`, see
 /// `rebaseHunks`. Returns `null` when the blocks are not valid content
-/// for `doc`, for example when no block is left.
+/// for `doc`, for example when no block is left and the schema needs
+/// one.
 export function buildWorking(
   doc: Node,
   live: readonly RefBlock[],
@@ -448,7 +449,7 @@ export function buildWorking(
   for (const hunk of waiting) bounds.set(hunk, { prev, next: null })
 
   const content = Fragment.fromArray(nodes)
-  if (nodes.length === 0 || !doc.type.validContent(content)) return null
+  if (!doc.type.validContent(content)) return null
   return { nodes, entries, map: new StepMap(ranges), bounds }
 }
 

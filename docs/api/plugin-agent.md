@@ -209,7 +209,7 @@ async function runCall(
 }
 ```
 
-While the review is active, each tool call returns an `editor_locked` error. So let the user send the next message only after the review ends: wait for the `review` event, or check `diffPluginKey.getState(view.state)?.active` of `@milkdown/kit/plugin/diff`.
+While the review is active, each tool call returns an `editor_locked` error. So let the user send the next message only after the review ends: wait for the `review` event, or check `diffPluginKey.getState(view.state)?.active` of `@milkdown/kit/plugin/diff`. The `review` event is not always the end of the lock: after an end with `interrupted`, another diff review can hold the editor, and the tool calls still return `editor_locked`. Thus after an `interrupted` end, also check that `diffPluginKey.getState(view.state)?.active` is not `true`, or treat a tool result `editor_locked` as a locked editor.
 
 This example is small on purpose. A real app also does these things:
 
@@ -390,7 +390,7 @@ const offReview = session.on('review', (result) => {
 
 When the diff plugin ends the review, the session emits `review` with an `AgentReviewResult`, and it goes on with no pending changes:
 
-- `end` is `resolved` when a command of the diff plugin ended the review: accept all, the last accept or reject of a chunk, or `clearDiffReviewCmd`. It is `interrupted` when something else ended it: a remote change that conflicts with the review, a remote change after a reject (see [Collaborative Editing](#collaborative-editing)), a new diff review that other code starts in its place, such as with `startDiffReviewCmd`, or a new editor state, such as one from `replaceAll(markdown, true)`.
+- `end` is `resolved` when a command of the diff plugin ended the review: accept all, the last accept or reject of a chunk, or `clearDiffReviewCmd`. It is `interrupted` when something else ended it: a remote change that conflicts with the review, a remote change after a reject (see [Collaborative Editing](#collaborative-editing)), a new diff review that other code starts in its place, such as with `startDiffReviewCmd`, or a new editor state, such as one from `replaceAll(markdown, true)`. When another review took the place of the review of the session, that review still locks the editor after the `interrupted` event. Check `diffPluginKey.getState(view.state)?.active` before the next turn of the model.
 - `changes` has one item for each pending change, with `status` and `refs`. The session compares the blocks between the two blocks of the editor around the change, which the review does not change. `refs` are the refs of these blocks now. A block that the agent inserted has a new ref after the review.
 
 | Status     | Meaning                                                                                                                                |

@@ -8,6 +8,7 @@ import {
   defaultValueCtx,
   Editor,
   editorViewCtx,
+  parserCtx,
   serializerCtx,
 } from '@milkdown/core'
 import {
@@ -23,7 +24,7 @@ import {
   startDiffReviewCmd,
 } from '@milkdown/plugin-diff'
 import { trailing } from '@milkdown/plugin-trailing'
-import { commonmark } from '@milkdown/preset-commonmark'
+import { commonmark, docSchema } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
 import { createNodeSignature } from '@milkdown/prose'
 import { Fragment } from '@milkdown/prose/model'
@@ -2266,5 +2267,97 @@ describe('the review of the session and remote changes', () => {
     expect(session.reviewing).toBe(false)
     expect(results).toHaveLength(1)
     expect(results[0]!.end).toBe('interrupted')
+  })
+})
+
+describe('a review that a plugin view replaces and ends during the start', () => {
+  it('ends the review of the session as interrupted', async () => {
+    let armed = true
+    const replacer = $prose(
+      (ctx) =>
+        new Plugin({
+          view: () => ({
+            update: (view) => {
+              if (!armed || !diffPluginKey.getState(view.state)?.active) return
+              armed = false
+              const parser = ctx.get(parserCtx)
+              view.dispatch(
+                view.state.tr.setMeta(diffPluginKey, {
+                  type: 'start',
+                  newDoc: parser('A\n\nZ'),
+                })
+              )
+              ctx.get(commandsCtx).call(acceptAllDiffsCmd.key)
+            },
+          }),
+        })
+    )
+    const { session, call, reviewing, markdown } = await setup('A\n\nB', {}, [
+      replacer,
+    ])
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('edit_block', { block: 'b2', old_text: 'B', new_text: 'X' })
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    expect(reviewing()).toBe(false)
+    expect(markdown()).toBe('A\n\nZ\n')
+    await events()
+    await events()
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatchObject({
+      end: 'interrupted',
+      changes: [{ replaces: ['b2'], status: 'partial' }],
+    })
+  })
+})
+
+describe('a schema that allows an empty document', () => {
+  const emptyDoc = docSchema.extendSchema((prev) => (ctx) => ({
+    ...prev(ctx),
+    content: 'block*',
+  }))
+
+  it('works on an empty document in the review mode', async () => {
+    const { view, session, call, command, markdown } = await setup('', {}, [
+      ...emptyDoc,
+    ])
+    view.dispatch(view.state.tr.delete(0, view.state.doc.content.size))
+    expect(view.state.doc.childCount).toBe(0)
+    expect(content(await call('get_outline', {}))).toMatch(
+      /^The document is empty/
+    )
+    expect(
+      content(await call('insert_blocks', { after: 'start', markdown: 'N' }))
+    ).toContain('Inserted 1 block')
+    expect(session.pending).toHaveLength(1)
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    command(acceptAllDiffsCmd.key)
+    expect(markdown()).toBe('N\n')
+  })
+
+  it('deletes all blocks in the review mode', async () => {
+    const { view, session, call, command, working, readAll } = await setup(
+      'A\n\nB',
+      {},
+      [...emptyDoc]
+    )
+    await readAll()
+    expect(
+      content(await call('delete_blocks', { from: 'b1', to: 'b2' }))
+    ).toContain('Deleted')
+    expect(working()).toBe('')
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    command(acceptAllDiffsCmd.key)
+    expect(view.state.doc.childCount).toBe(0)
+  })
+
+  it('deletes all blocks in the direct mode', async () => {
+    const { editor, view } = await createEditor('A\n\nB', {}, [...emptyDoc])
+    const session = editor.action(createAgentSession({ mode: 'direct' }))
+    await session.call('read_document', {})
+    expect(
+      content(await session.call('delete_blocks', { from: 'b1', to: 'b2' }))
+    ).toContain('Deleted')
+    expect(view.state.doc.childCount).toBe(0)
   })
 })
