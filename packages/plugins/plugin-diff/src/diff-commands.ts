@@ -95,14 +95,31 @@ export function applyPendingChanges(
 /// skipped. It does not change `doc` or `newDoc`. It returns `doc` when
 /// the diff finds no change.
 ///
-/// The result differs from `doc` only where the review shows a change.
 /// Where `newDoc` differs from `doc` only in an attr of `ignoreAttrs`,
 /// or in a trailing empty paragraph that the review does not show, the
 /// result has the content of `doc`. A unit that cannot apply, which
-/// accept all would also skip, is not in the result either. Use the result as the target of a
-/// review, so that accept all, the accept of each chunk, and an accept
-/// after a reject give the same document, and an accept cannot apply a
-/// change that the review does not show.
+/// accept all would also skip, is not in the result either. Use the
+/// result as the target of a review: accept all then gives the result,
+/// and a review of the result shows the same changes as a review of
+/// `newDoc` when each unit applies. In most cases the accept of each
+/// chunk, and an accept after a reject, give the same document as
+/// accept all, and no accept applies a change that the review does not
+/// show.
+///
+/// Known limits, where this is not true:
+///
+/// - A change that splits a list, joins lists, or crosses the boundary
+///   between two lists that differ only in an attr of `ignoreAttrs`,
+///   such as the marker of a bullet list or the delimiter of an ordered
+///   list. The diff can pair the lists in another way after each
+///   accept. Then the accept of each chunk can give a list another
+///   marker than accept all.
+/// - An empty paragraph that becomes the last block during the review.
+///   The review does not show the delete of an empty paragraph at the
+///   end, so the accept of each chunk can leave an empty paragraph at
+///   the end that accept all deletes. For the same reason, a second
+///   call with the result as `newDoc` can give another number of empty
+///   paragraphs at the end.
 ///
 /// ```ts
 /// const config = ctx.get(diffConfig.key)

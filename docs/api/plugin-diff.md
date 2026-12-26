@@ -52,7 +52,9 @@ import { startDiffReviewFromDocCmd } from '@milkdown/kit/plugin/diff'
 editor.action(callCommand(startDiffReviewFromDocCmd.key, someDocNode))
 ```
 
-A review does not show a difference in an attr of `ignoreAttrs`, or the delete of a trailing empty paragraph. Accept all without a reject puts the whole target in the document, so it also applies such a difference, but the accept of a chunk does not. To make all accept paths give the same document, start the review with the result of `computeAcceptedDoc`: the document after the user accepts each change that the review shows.
+A review does not show a difference in an attr of `ignoreAttrs`, or the delete of a trailing empty paragraph. Accept all without a reject puts the whole target in the document, so it also applies such a difference, but the accept of a chunk does not. To prevent this, start the review with the result of `computeAcceptedDoc`: the document after the user accepts each change that the review shows. Accept all then gives this document, and in most cases the accept of each chunk gives it too.
+
+`computeAcceptedDoc` has known limits. When a change splits a list, joins lists, or crosses the boundary between two lists that differ only in the marker or the delimiter, the diff can pair the lists in another way after each accept. Then the accept of each chunk can give a list another marker than accept all. When an empty paragraph becomes the last block during the review, the review no longer shows its delete, so the accept of each chunk can leave it, and accept all deletes it.
 
 ```typescript
 import { editorViewCtx } from '@milkdown/kit/core'
