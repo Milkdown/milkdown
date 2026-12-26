@@ -7,7 +7,8 @@ import { Fragment, Slice } from '@milkdown/prose/model'
 import type { AgentToolResult, BlockRefEntry } from '../types'
 import type { Block, ToolContext } from './context'
 
-import { fail } from '../__internal__/result'
+import { codePoints } from '../__internal__/input'
+import { fail, ok } from '../__internal__/result'
 import { getBlockRefs } from '../block-refs'
 import {
   blockSeparator,
@@ -55,24 +56,35 @@ function blockPos(doc: Node, index: number): number {
   return pos
 }
 
-/// Check the size of a text that a tool writes.
+/// Check the size of a text that a tool writes. The size counts Unicode
+/// code points, as `maxLength` of the input schema does.
 export function checkWriteSize(
   context: ToolContext,
   tool: string,
   key: string,
   text: string
 ): AgentToolResult | undefined {
-  if (text.length <= context.maxWriteChars) return undefined
+  const size = codePoints(text)
+  if (size <= context.maxWriteChars) return undefined
   return invalidInput(
     tool,
-    `"${key}" has ${text.length} characters, more than the limit of ${context.maxWriteChars}. Split the change into several smaller calls.`
+    `"${key}" has ${size} characters, more than the limit of ${context.maxWriteChars}. Split the change into several smaller calls.`
   )
 }
 
 const markerLine = /^\[b\d+\]$/
 
-/// The result of `parseInContext`.
-type Parsed = { ok: true; content: Fragment } | { ok: false; reason: string }
+/// The start of the token of `parseInContext`.
+const tokenStart = 'milkdownagentend'
+
+/// The number of tokens that `parseInContext` tries.
+const maxTokenTries = 5
+
+/// The result of `parseInContext`. For a failure, `fix` tells the model
+/// what to change before it calls the tool again.
+type Parsed =
+  | { ok: true; content: Fragment }
+  | { ok: false; reason: string; fix?: string }
 
 /// Parse `markdown` into the top-level blocks that replace the blocks
 /// from index `from` to index `to` (not included) of `state`.
@@ -80,14 +92,19 @@ type Parsed = { ok: true; content: Fragment } | { ok: false; reason: string }
 /// Markdown can depend on other parts of the document, for example a
 /// footnote reference on its definition. Thus the function parses the
 /// markdown together with the markdown of the other blocks: the
-/// markdown, a blank line, a paragraph with a token that occurs nowhere
-/// else, a blank line, and the other blocks. The blocks before the
+/// markdown, a blank line, a paragraph with a token that does not occur
+/// in the text, a blank line, and the other blocks. The blocks before the
 /// paragraph with the token are the result. The blocks of the range are
 /// not in the context, because the result replaces them.
 ///
-/// When the result has no such paragraph, for example because the
-/// markdown has a code fence that is not closed, the function parses
-/// the markdown alone. Markdown with only white space gives no blocks.
+/// The parser decodes character references, so a text that does not
+/// have the token can give a paragraph with the token. Thus the result
+/// must have exactly one top-level paragraph with the token. When it has
+/// more, the function tries the next token. When it has none, a block of
+/// the markdown is not closed, for example a code fence, and this block
+/// takes in the other blocks. Then the function fails, because a parse of
+/// the markdown alone can lose a reference to a definition in another
+/// block. Markdown with only white space gives no blocks.
 function parseInContext(
   context: ToolContext,
   state: EditorState,
@@ -108,41 +125,51 @@ function parseInContext(
     if (part) parts.push(part)
   }
   const around = parts.join(blockSeparator)
-  let n = 0
-  while (
-    markdown.includes(`milkdownagentend${n}`) ||
-    around.includes(`milkdownagentend${n}`)
-  )
-    n++
-  const token = `milkdownagentend${n}`
 
-  try {
-    const parsed = parser(`${markdown}\n\n${token}\n\n${around}`)
-    if (parsed && parsed.type === topNodeType) {
-      const blocks: Node[] = []
-      for (const child of parsed.children) {
-        if (isToken(child, token))
-          return { ok: true, content: Fragment.fromArray(blocks) }
-        blocks.push(child)
+  let n = 0
+  for (let tries = 0; tries < maxTokenTries; tries++, n++) {
+    while (
+      markdown.includes(`${tokenStart}${n}`) ||
+      around.includes(`${tokenStart}${n}`)
+    )
+      n++
+    const token = `${tokenStart}${n}`
+
+    let parsed: Node | null | undefined
+    try {
+      parsed = parser(`${markdown}\n\n${token}\n\n${around}`)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      return {
+        ok: false,
+        reason: `the parser failed with the error "${reason}".`,
       }
     }
-  } catch {
-    // Parse the markdown alone below.
-  }
+    if (!parsed || parsed.type !== topNodeType)
+      return { ok: false, reason: 'the parser did not return a document.' }
 
-  let parsed: Node | null | undefined
-  try {
-    parsed = parser(markdown)
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    return {
-      ok: false,
-      reason: `the parser failed with the error "${reason}".`,
-    }
+    const { children } = parsed
+    const found = children.filter((child) => isToken(child, token))
+    if (found.length === 1)
+      return {
+        ok: true,
+        content: Fragment.fromArray(
+          children.slice(0, children.indexOf(found[0]!))
+        ),
+      }
+    if (found.length === 0)
+      return {
+        ok: false,
+        reason:
+          'a block of the Markdown is not closed, for example a code fence without its closing fence, or an HTML block such as <pre> or <!-- without its end.',
+        fix: 'Close the block',
+      }
   }
-  if (!parsed || parsed.type !== topNodeType)
-    return { ok: false, reason: 'the parser did not return a document.' }
-  return { ok: true, content: parsed.content }
+  return {
+    ok: false,
+    reason: `the Markdown has text that starts with "${tokenStart}". The tool uses such text for an internal step.`,
+    fix: 'Write this text in a different form, for example as inline code',
+  }
 }
 
 /// `true` when `markdown` reads back as the block at `index` of `state`,
@@ -196,16 +223,16 @@ export function parseBlocks(
   from: number,
   to: number
 ): { ok: true; content: Fragment } | { ok: false; result: AgentToolResult } {
-  const parseFailed = (reason: string) => ({
+  const parseFailed = (reason: string, fix = 'Check the Markdown') => ({
     ok: false as const,
     result: fail(
       'parse_failed',
-      `${tool} could not use the Markdown: ${reason} The document did not change. Check the Markdown, then call ${tool} again.`
+      `${tool} could not use the Markdown: ${reason} The document did not change. ${fix}, then call ${tool} again.`
     ),
   })
 
   const parsed = parseInContext(context, state, from, to, markdown)
-  if (!parsed.ok) return parseFailed(parsed.reason)
+  if (!parsed.ok) return parseFailed(parsed.reason, parsed.fix)
   const { content } = parsed
   try {
     content.forEach((node) => node.check())
@@ -358,7 +385,10 @@ export function findWritten(
 
 /// The status lines and the body about the stored form of the written
 /// blocks. When the stored markdown is the same as `expected` after
-/// normalization, there is no body.
+/// normalization, there is no body. The normalization changes CRLF line
+/// ends to LF, but the stored markdown has only LF. Thus, for `expected`
+/// with a CR, the function always shows the stored form, so that the
+/// model does not use its CRLF text for `old_text`.
 export function storedForm(
   context: ToolContext,
   state: EditorState,
@@ -381,8 +411,9 @@ export function storedForm(
     context.serializeBlock(state.doc, block.index)
   )
   if (
+    !expected.includes('\r') &&
     normalizeMarkdown(parts.join(blockSeparator)) ===
-    normalizeMarkdown(expected)
+      normalizeMarkdown(expected)
   )
     return { status: [], body: '' }
   return {
@@ -506,6 +537,95 @@ export function lockedResult(tool: string): AgentToolResult {
     'editor_locked',
     `The editor did not accept the change of ${tool}, so the document did not change. The editor is locked now, for example while the user reviews other changes or while text streams into it. Do not try again now. Stop changing the document, and tell the user that the editor is locked.`
   )
+}
+
+/// The place of a write: it replaces the blocks from index `from` to
+/// index `to` (not included) of `blocks` with `count` blocks. See
+/// `findWritten`.
+export interface WritePlace {
+  readonly blocks: readonly Block[]
+  readonly from: number
+  readonly to: number
+  readonly count: number
+}
+
+/// The blocks of a write in the state after the dispatch. See
+/// `findWritten`.
+export interface Written {
+  readonly state: EditorState
+  readonly written: Block[]
+  readonly removed: string[]
+}
+
+/// Dispatch the change of a write tool, then make the text of its result
+/// with `report`. Returns the editor_locked result when the editor does
+/// not accept the change. When `report` returns, record the written
+/// blocks as read, with `full`.
+///
+/// After the change is in the document, an error must not look like a
+/// failed write, because a model that calls the tool again makes the
+/// change a second time. Thus, for an error in the dispatch after the
+/// change, or in `report`, the function returns a success that says
+/// this, and records no read: the result does not show the stored form.
+export function commitWrite(
+  context: ToolContext,
+  tool: string,
+  tr: Transaction,
+  place: WritePlace,
+  full: boolean,
+  report: (written: Written) => string
+): AgentToolResult {
+  const before = context.getState().doc
+  let failure: { error: unknown } | undefined
+  try {
+    if (!context.dispatch(tr)) return lockedResult(tool)
+  } catch (error) {
+    if (context.getState().doc === before) throw error
+    failure = { error }
+  }
+
+  let written: Written | undefined
+  try {
+    const state = context.getState()
+    const { blocks, from, to, count } = place
+    written = { state, ...findWritten(blocks, from, to, count, state) }
+    if (!failure) {
+      const text = report(written)
+      context.markRead(written.written, { full })
+      return ok(text)
+    }
+  } catch (error) {
+    failure ??= { error }
+  }
+  return appliedResult(tool, failure!.error, written)
+}
+
+/// The result for a change that is in the document, after an error.
+function appliedResult(
+  tool: string,
+  error: unknown,
+  written: Written | undefined
+): AgentToolResult {
+  const reason = error instanceof Error ? error.message : String(error)
+  const status = [
+    `${tool} changed the document. An internal error occurred after the change, so the result has no other details: ${reason}. Do not call ${tool} again for this change.`,
+  ]
+  if (written && written.removed.length > 0)
+    status.push(invalidRefs(written.removed))
+  const blocks = written?.written ?? []
+  if (blocks.length === 0)
+    status.push(
+      'Read the document again with read_document before you change it.'
+    )
+  else if (blocks.length === 1)
+    status.push(
+      `Read block ${blocks[0]!.ref} with read_document before you change it.`
+    )
+  else
+    status.push(
+      `Read the blocks ${refList(blocks)} with read_document before you change them.`
+    )
+  return ok(formatResult(status))
 }
 
 /// A list of refs for a message, such as `b3, b4 and b5`.

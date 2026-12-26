@@ -8,14 +8,13 @@ import { getBlocks, invalidInput } from './context'
 import {
   checkStale,
   checkWriteSize,
+  commitWrite,
   countBlocks,
   findRange,
-  findWritten,
   fitBlocks,
   invalidRefs,
   listDescription,
   lockedDescription,
-  lockedResult,
   parseBlocks,
   readFirstDescription,
   refList,
@@ -121,24 +120,21 @@ export const replaceBlocks: ToolFactory = (context) => {
         return ok(
           `The document did not change: the new Markdown gives the same content as ${span}.`
         )
-      if (!context.dispatch(tr)) return lockedResult(name)
-
-      const next = context.getState()
-      const { written, removed } = findWritten(
+      const place = {
         blocks,
-        start,
-        end,
-        fit.content.childCount,
-        next
-      )
-      context.markRead(written, { full: true })
-
-      const status = [
-        `Replaced ${span} with ${countBlocks(written.length)}: ${refList(written)}.`,
-      ]
-      if (removed.length > 0) status.push(invalidRefs(removed))
-      const stored = storedForm(context, next, written, markdown)
-      return ok(formatResult([...status, ...stored.status], stored.body))
+        from: start,
+        to: end,
+        count: fit.content.childCount,
+      }
+      return commitWrite(context, name, tr, place, true, (result) => {
+        const { state: next, written, removed } = result
+        const status = [
+          `Replaced ${span} with ${countBlocks(written.length)}: ${refList(written)}.`,
+        ]
+        if (removed.length > 0) status.push(invalidRefs(removed))
+        const stored = storedForm(context, next, written, markdown)
+        return formatResult([...status, ...stored.status], stored.body)
+      })
     },
   }
 }

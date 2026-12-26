@@ -71,7 +71,7 @@ export function checkObject(
 
 /// The number of Unicode code points in `value`. A surrogate pair is one
 /// code point. A lone surrogate is also one code point.
-function codePoints(value: string): number {
+export function codePoints(value: string): number {
   const pairs = value.match(/[\ud800-\udbff][\udc00-\udfff]/g)
   return value.length - (pairs?.length ?? 0)
 }

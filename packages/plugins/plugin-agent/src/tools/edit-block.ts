@@ -7,12 +7,11 @@ import { dataDescription, formatResult } from '../format'
 import { findBlock, getBlocks, invalidInput } from './context'
 import {
   checkWriteSize,
+  commitWrite,
   countBlocks,
-  findWritten,
   fitBlocks,
   invalidRefs,
   lockedDescription,
-  lockedResult,
   parseBlocks,
   readsBack,
   refList,
@@ -155,38 +154,35 @@ export const editBlock: ToolFactory = (context) => {
       // the block before the edit.
       const read = context.reads.get(target.ref)
       const full = !!read?.full && read.rev === target.rev
-      if (!context.dispatch(tr)) return lockedResult(name)
-
-      const next = context.getState()
-      const { written, removed } = findWritten(
+      const place = {
         blocks,
-        at,
-        at + 1,
-        fit.content.childCount,
-        next
-      )
-      context.markRead(written, { full })
+        from: at,
+        to: at + 1,
+        count: fit.content.childCount,
+      }
+      return commitWrite(context, name, tr, place, full, (result) => {
+        const { state: next, written, removed } = result
+        const status = [`Edited block ${target.ref}.`]
+        if (fit.filled)
+          status.push(
+            `The Markdown of the block is now empty. A document needs at least one block, so the document now has one empty block: ${refList(written)}.`
+          )
+        else if (written.length === 0)
+          status.push(
+            `The Markdown of the block is now empty, so the block is deleted. ${invalidRefs(removed)}`
+          )
+        else if (written.length > 1 || written[0]!.ref !== target.ref)
+          status.push(
+            `The new Markdown makes ${countBlocks(written.length)}: ${refList(written)}.`
+          )
+        if (removed.length > 0 && written.length > 0)
+          status.push(invalidRefs(removed))
 
-      const status = [`Edited block ${target.ref}.`]
-      if (fit.filled)
-        status.push(
-          `The Markdown of the block is now empty. A document needs at least one block, so the document now has one empty block: ${refList(written)}.`
-        )
-      else if (written.length === 0)
-        status.push(
-          `The Markdown of the block is now empty, so the block is deleted. ${invalidRefs(removed)}`
-        )
-      else if (written.length > 1 || written[0]!.ref !== target.ref)
-        status.push(
-          `The new Markdown makes ${countBlocks(written.length)}: ${refList(written)}.`
-        )
-      if (removed.length > 0 && written.length > 0)
-        status.push(invalidRefs(removed))
-
-      const stored = fit.filled
-        ? { status: [], body: '' }
-        : storedForm(context, next, written, edited)
-      return ok(formatResult([...status, ...stored.status], stored.body))
+        const stored = fit.filled
+          ? { status: [], body: '' }
+          : storedForm(context, next, written, edited)
+        return formatResult([...status, ...stored.status], stored.body)
+      })
     },
   }
 }

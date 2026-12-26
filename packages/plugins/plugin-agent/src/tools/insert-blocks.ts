@@ -2,17 +2,15 @@ import type { JSONSchema } from '../types'
 import type { ToolFactory } from './context'
 
 import { checkObject, checkString } from '../__internal__/input'
-import { ok } from '../__internal__/result'
 import { dataDescription, formatResult } from '../format'
 import { findBlock, getBlocks, invalidInput } from './context'
 import {
   checkWriteSize,
+  commitWrite,
   countBlocks,
-  findWritten,
   fitBlocks,
   listDescription,
   lockedDescription,
-  lockedResult,
   parseBlocks,
   refList,
   replaceBlocks,
@@ -99,28 +97,23 @@ export const insertBlocks: ToolFactory = (context) => {
 
       // The content is not empty, so the transaction is not null.
       const tr = replaceBlocks(state, index, index, fit.content)!
-      if (!context.dispatch(tr)) return lockedResult(name)
-
-      const next = context.getState()
-      const { written } = findWritten(
+      const at = {
         blocks,
-        index,
-        index,
-        fit.content.childCount,
-        next
-      )
-      context.markRead(written, { full: true })
-
-      const stored = storedForm(context, next, written, markdown)
-      return ok(
-        formatResult(
+        from: index,
+        to: index,
+        count: fit.content.childCount,
+      }
+      return commitWrite(context, name, tr, at, true, (result) => {
+        const { state: next, written } = result
+        const stored = storedForm(context, next, written, markdown)
+        return formatResult(
           [
             `Inserted ${countBlocks(written.length)} ${place}: ${refList(written)}.`,
             ...stored.status,
           ],
           stored.body
         )
-      )
+      })
     },
   }
 }
