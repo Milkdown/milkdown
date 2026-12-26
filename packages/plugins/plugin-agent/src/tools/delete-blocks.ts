@@ -8,6 +8,7 @@ import { ok } from '../__internal__/result'
 import { dataDescription } from '../format'
 import { getBlocks, invalidInput } from './context'
 import {
+  checkApproved,
   checkStale,
   commitWrite,
   countBlocks,
@@ -55,7 +56,7 @@ export const deleteBlocks: ToolFactory = (context) => {
       lockedDescription,
       dataDescription,
     ].join(' '),
-    run: (raw) => {
+    run: (raw, _, approved) => {
       const input = checkObject(raw, inputSchema)
       if (!input.ok) return invalidInput(name, input.error)
       const from = checkString(input.value, 'from', properties.from)
@@ -74,6 +75,8 @@ export const deleteBlocks: ToolFactory = (context) => {
       const start = first.index
       const end = last.index + 1
 
+      const moved = checkApproved(context, state, approved, range, name)
+      if (moved) return moved
       const stale = checkStale(context, state, range, name)
       if (stale) return stale
 
@@ -93,7 +96,7 @@ export const deleteBlocks: ToolFactory = (context) => {
         blocks,
         from: start,
         to: end,
-        count: fit.content.childCount,
+        content: fit.content,
       }
       return commitWrite(context, name, tr, place, true, (result) => {
         const { written, removed } = result

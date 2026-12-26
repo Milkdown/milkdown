@@ -6,6 +6,7 @@ import { fail, ok } from '../__internal__/result'
 import { dataDescription, formatResult } from '../format'
 import { findBlock, getBlocks, invalidInput } from './context'
 import {
+  checkApproved,
   checkWriteSize,
   commitWrite,
   countBlocks,
@@ -65,7 +66,7 @@ export const editBlock: ToolFactory = (context) => {
       lockedDescription,
       dataDescription,
     ].join(' '),
-    run: (raw) => {
+    run: (raw, _, approved) => {
       const input = checkObject(raw, inputSchema)
       if (!input.ok) return invalidInput(name, input.error)
       const block = checkString(input.value, 'block', properties.block)
@@ -85,6 +86,10 @@ export const editBlock: ToolFactory = (context) => {
       const found = findBlock(blocks, name, 'block', block.value!)
       if (!found.ok) return found.result
       const target = found.block
+      // The host allowed an edit of the content that it saw. When the
+      // block changed while `canUse` waited, this content is gone.
+      const moved = checkApproved(context, state, approved, [target], name)
+      if (moved) return moved
 
       const markdown = context.serializeBlock(state.doc, target.index)
       const index = markdown.indexOf(search)
@@ -158,7 +163,7 @@ export const editBlock: ToolFactory = (context) => {
         blocks,
         from: at,
         to: at + 1,
-        count: fit.content.childCount,
+        content: fit.content,
       }
       return commitWrite(context, name, tr, place, full, (result) => {
         const { state: next, written, removed } = result

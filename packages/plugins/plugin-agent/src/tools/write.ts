@@ -9,7 +9,6 @@ import type { Block, ToolContext } from './context'
 
 import { codePoints } from '../__internal__/input'
 import { fail, ok } from '../__internal__/result'
-import { getBlockRefs } from '../block-refs'
 import {
   blockSeparator,
   cutText,
@@ -367,42 +366,70 @@ export function replaceBlocks(
 
 /// The blocks of the new state that hold the content of a write. The
 /// write replaced the blocks from index `from` to index `to` (not
-/// included) of `blocks`. The blocks around this range keep their refs,
-/// so the written blocks are the blocks between them. `count` is the
-/// number of blocks that the write put there. A plugin can add a block in
-/// the same dispatch, such as a trailing paragraph at the end of the
-/// document. Thus the written blocks are at most the first `count`
-/// blocks. `removed` has the refs of the range that are not in the new
-/// state.
+/// included) of `blocks` with the nodes of `content`.
+///
+/// A plugin can change the document in the same dispatch: add a block,
+/// such as a trailing paragraph, remove a block around the range, or
+/// change a written block. Thus the function finds the written blocks by
+/// node, not by position. It looks between the nearest blocks around the
+/// range that are still in the new state, and takes the nodes of
+/// `content` in order: first the same node object, then an equal node,
+/// then a node with the same `signature`, which ignores the attrs of
+/// `agentConfig.ignoreAttrs`. `missing` is the number of nodes of
+/// `content` that it did not find. `removed` has the refs of the range
+/// that are not in the new state.
 export function findWritten(
   blocks: readonly Block[],
   from: number,
   to: number,
-  count: number,
-  state: EditorState
-): { written: Block[]; removed: string[] } {
+  content: Fragment,
+  state: EditorState,
+  signature: (node: Node) => string
+): { written: Block[]; removed: string[]; missing: number } {
   const next = getBlocks(state)
-  const before = blocks[from - 1]?.ref
-  const after = blocks[to]?.ref
-  let start =
-    before === undefined ? 0 : next.findIndex((b) => b.ref === before) + 1
-  let end =
-    after === undefined ? next.length : next.findIndex((b) => b.ref === after)
-  // A plugin can remove a block around the range in the same dispatch.
-  // Then count the blocks from the ends.
-  if (start === 0 && before !== undefined) start = from
-  if (end < 0) end = next.length - (blocks.length - to)
-  const written = next.slice(
-    start,
-    Math.min(Math.max(start, end), start + count)
-  )
+  const indexOf = new Map(next.map((block, i) => [block.ref, i]))
+  let start = 0
+  for (let i = from - 1; i >= 0; i--) {
+    const at = indexOf.get(blocks[i]!.ref)
+    if (at === undefined) continue
+    start = at + 1
+    break
+  }
+  let end = next.length
+  for (let i = to; i < blocks.length; i++) {
+    const at = indexOf.get(blocks[i]!.ref)
+    if (at === undefined) continue
+    end = Math.max(start, at)
+    break
+  }
 
-  const refs = new Set(getBlockRefs(state).map((entry) => entry.ref))
+  const written: Block[] = []
+  let missing = 0
+  let cursor = start
+  content.forEach((node) => {
+    const find = (same: (block: Block) => boolean) => {
+      for (let i = cursor; i < end; i++) if (same(next[i]!)) return i
+      return -1
+    }
+    let found = find((block) => block.node === node)
+    if (found < 0) found = find((block) => block.node.eq(node))
+    if (found < 0) {
+      const expected = signature(node)
+      found = find((block) => signature(block.node) === expected)
+    }
+    if (found < 0) {
+      missing++
+      return
+    }
+    written.push(next[found]!)
+    cursor = found + 1
+  })
+
   const removed = blocks
     .slice(from, to)
     .map((block) => block.ref)
-    .filter((ref) => !refs.has(ref))
-  return { written, removed }
+    .filter((ref) => !indexOf.has(ref))
+  return { written, removed, missing }
 }
 
 /// The status lines and the body about the stored form of the written
@@ -553,6 +580,44 @@ export function checkStale(
   )
 }
 
+/// The result for a write whose range changed while `canUse` waited.
+/// The host allowed the call for the state `approved`, and `range` is the
+/// range of the write in `state`. Returns `undefined` when `approved`
+/// has the same blocks in the range, in the same order and at the same
+/// revs. Else the result is a stale error with the current markdown of
+/// the range, which it records as read.
+export function checkApproved(
+  context: ToolContext,
+  state: EditorState,
+  approved: EditorState | undefined,
+  range: readonly Block[],
+  tool: string
+): AgentToolResult | undefined {
+  if (!approved || approved.doc === state.doc) return undefined
+  const before = getBlocks(approved)
+  const first = before.findIndex((block) => block.ref === range[0]!.ref)
+  const same =
+    first >= 0 &&
+    range.every((block, i) => {
+      const old = before[first + i]
+      return old?.ref === block.ref && old.rev === block.rev
+    })
+  if (same) return undefined
+
+  const { status, body } = showBlocks(context, state, range, tool)
+  return fail(
+    'stale',
+    formatResult(
+      [
+        `The blocks of the range changed while ${tool} waited for permission, so ${tool} did not run, and the document did not change. The range is not the range that the host allowed.`,
+        `The current Markdown of the range follows. Make sure that your change is still correct for this content, then call ${tool} again.`,
+        ...status,
+      ],
+      body
+    )
+  )
+}
+
 /// The result for a transaction that the editor did not accept.
 export function lockedResult(tool: string): AgentToolResult {
   return fail(
@@ -568,7 +633,7 @@ export interface WritePlace {
   readonly blocks: readonly Block[]
   readonly from: number
   readonly to: number
-  readonly count: number
+  readonly content: Fragment
 }
 
 /// The blocks of a write in the state after the dispatch. See
@@ -582,7 +647,9 @@ export interface Written {
 /// Dispatch the change of a write tool, then make the text of its result
 /// with `report`. Returns the editor_locked result when the editor does
 /// not accept the change. When `report` returns, record the written
-/// blocks as read, with `full`.
+/// blocks as read, with `full`. When the function does not find all
+/// written blocks, it does not call `report` and records no read, so
+/// that no other block gets the read record of a written block.
 ///
 /// After the change is in the document, an error must not look like a
 /// failed write, because a model that calls the tool again makes the
@@ -609,8 +676,17 @@ export function commitWrite(
   let written: Written | undefined
   try {
     const state = context.getState()
-    const { blocks, from, to, count } = place
-    written = { state, ...findWritten(blocks, from, to, count, state) }
+    const { blocks, from, to, content } = place
+    const found = findWritten(
+      blocks,
+      from,
+      to,
+      content,
+      state,
+      context.signature
+    )
+    written = { state, ...found }
+    if (!failure && found.missing > 0) return partialResult(tool, written)
     if (!failure) {
       const text = report(written)
       context.markRead(written.written, { full })
@@ -620,6 +696,24 @@ export function commitWrite(
     failure ??= { error }
   }
   return appliedResult(tool, failure!.error, written)
+}
+
+/// The result for a change that is in the document, when a plugin
+/// changed written blocks in the same dispatch.
+function partialResult(tool: string, written: Written): AgentToolResult {
+  const status = [
+    `${tool} changed the document, but another part of the editor also changed the new content in the same step. Thus the result cannot give the refs of all new blocks. Do not call ${tool} again for this change.`,
+  ]
+  if (written.removed.length > 0) status.push(invalidRefs(written.removed))
+  const known = written.written
+  if (known.length === 1)
+    status.push(`The known ref of the new blocks is ${known[0]!.ref}.`)
+  else if (known.length > 1)
+    status.push(`The known refs of the new blocks are ${refList(known)}.`)
+  status.push(
+    'Read this part of the document again with read_document before you change it.'
+  )
+  return ok(formatResult(status))
 }
 
 /// The result for a change that is in the document, after an error.

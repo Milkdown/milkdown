@@ -6,6 +6,7 @@ import { ok } from '../__internal__/result'
 import { dataDescription, formatResult } from '../format'
 import { getBlocks, invalidInput } from './context'
 import {
+  checkApproved,
   checkStale,
   checkWriteSize,
   commitWrite,
@@ -66,7 +67,7 @@ export const replaceBlocks: ToolFactory = (context) => {
       lockedDescription,
       dataDescription,
     ].join(' '),
-    run: (raw) => {
+    run: (raw, _, approved) => {
       const input = checkObject(raw, inputSchema)
       if (!input.ok) return invalidInput(name, input.error)
       const from = checkString(input.value, 'from', properties.from)
@@ -106,6 +107,8 @@ export const replaceBlocks: ToolFactory = (context) => {
           '"markdown" has no content. To delete blocks, call delete_blocks.'
         )
 
+      const moved = checkApproved(context, state, approved, range, name)
+      if (moved) return moved
       const stale = checkStale(context, state, range, name)
       if (stale) return stale
 
@@ -124,7 +127,7 @@ export const replaceBlocks: ToolFactory = (context) => {
         blocks,
         from: start,
         to: end,
-        count: fit.content.childCount,
+        content: fit.content,
       }
       return commitWrite(context, name, tr, place, true, (result) => {
         const { state: next, written, removed } = result

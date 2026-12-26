@@ -101,7 +101,7 @@ export const insertBlocks: ToolFactory = (context) => {
         blocks,
         from: index,
         to: index,
-        count: fit.content.childCount,
+        content: fit.content,
       }
       return commitWrite(context, name, tr, at, true, (result) => {
         const { state: next, written } = result

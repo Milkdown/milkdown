@@ -88,6 +88,11 @@ export interface ReadRecord {
 /// A tool before the session adds its checks. `run` gets the raw input
 /// and does its own input checks. The session checks the signal, the
 /// state of the session and `canUse` before it calls `run`.
+///
+/// For a write tool, `approved` is the state of `getState` before the
+/// session waited for `canUse`, when `canUse` is set. The host allowed
+/// the call for this state, so a write tool checks that its target did
+/// not change after it. See `checkApproved`.
 export interface ToolSpec {
   readonly name: string
   readonly description: string
@@ -95,7 +100,8 @@ export interface ToolSpec {
   readonly readOnly: boolean
   readonly run: (
     input: unknown,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    approved?: EditorState
   ) => AgentToolResult | Promise<AgentToolResult>
 }
 

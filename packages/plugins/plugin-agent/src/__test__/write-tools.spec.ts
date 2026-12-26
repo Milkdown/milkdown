@@ -1,5 +1,6 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
 import { parserCtx, serializerCtx } from '@milkdown/core'
@@ -1548,5 +1549,258 @@ describe('plugins that add a block in the same dispatch', () => {
     ).toBe('Inserted 1 block after block b1: b2.')
     expect(view.state.doc.childCount).toBe(3)
     expect(reads()).toEqual({ b2: '0 full' })
+  })
+})
+
+describe('plugins that change the document in the same dispatch', () => {
+  /// A plugin that runs `change` once, after the next transaction that
+  /// changes the document while `armed` is `true`.
+  function oncePlugin(change: (state: EditorState) => Transaction | null) {
+    const flag = { armed: false }
+    const plugin = $prose(
+      () =>
+        new Plugin({
+          appendTransaction: (trs, _, state) => {
+            if (!flag.armed || !trs.some((tr) => tr.docChanged)) return null
+            flag.armed = false
+            return change(state)
+          },
+        })
+    )
+    return { flag, plugin }
+  }
+
+  /// The position before the first top-level block with the text `text`.
+  function blockWith(state: EditorState, text: string) {
+    let found = -1
+    state.doc.forEach((node, pos) => {
+      if (found < 0 && node.textContent === text) found = pos
+    })
+    return found
+  }
+
+  const refOf = (view: EditorView, text: string) => {
+    const index = view.state.doc.children.findIndex(
+      (node) => node.textContent === text
+    )
+    return getBlockRefs(view.state)[index]!.ref
+  }
+
+  it('finds the written blocks when a plugin removes the block before the range', async () => {
+    const { flag, plugin } = oncePlugin((state) => {
+      const pos = blockWith(state, 'B')
+      return state.tr.delete(pos, pos + state.doc.nodeAt(pos)!.nodeSize)
+    })
+    const { view, call, reads } = await setup('A\n\nB\n\nC', {}, [plugin])
+    flag.armed = true
+    expect(
+      content(await call('insert_blocks', { after: 'b2', markdown: 'X\n\nY' }))
+    ).toBe('Inserted 2 blocks after block b2: b4 and b5.')
+    expect(view.state.doc.children.map((node) => node.textContent)).toEqual([
+      'A',
+      'X',
+      'Y',
+      'C',
+    ])
+    expect(reads()).toEqual({ b4: '0 full', b5: '0 full' })
+  })
+
+  it('does not report a block that a plugin inserts before the written block', async () => {
+    const { flag, plugin } = oncePlugin((state) => {
+      const pos = blockWith(state, 'X')
+      return state.tr.insert(
+        pos,
+        state.schema.nodes.paragraph!.create(null, state.schema.text('P'))
+      )
+    })
+    const { view, call, reads } = await setup('A\n\nB', {}, [plugin])
+    flag.armed = true
+    const result = content(
+      await call('insert_blocks', { after: 'b1', markdown: 'X' })
+    )
+    const x = refOf(view, 'X')
+    const p = refOf(view, 'P')
+    expect(result).toBe(`Inserted 1 block after block b1: ${x}.`)
+    expect(reads()).toEqual({ [x]: '0 full' })
+    expect(reads()[p]).toBeUndefined()
+  })
+
+  it('finds a written block when a plugin changes an attr in ignoreAttrs', async () => {
+    const { flag, plugin } = oncePlugin((state) => {
+      const pos = blockWith(state, 'item')
+      return state.tr.setNodeAttribute(pos, 'marker', '+')
+    })
+    const { view, call, reads } = await setup('A', {}, [plugin])
+    flag.armed = true
+    expect(
+      content(
+        await call('insert_blocks', { after: 'b1', markdown: '- item' })
+      ).split('\n')[0]
+    ).toBe('Inserted 1 block after block b1: b2.')
+    expect(view.state.doc.child(1).attrs.marker).toBe('+')
+    expect(reads()).toEqual({ b2: '0 full' })
+  })
+
+  it('records no read when a plugin changes a written block in another way', async () => {
+    const { flag, plugin } = oncePlugin((state) => {
+      const pos = blockWith(state, 'code')
+      return state.tr.setNodeAttribute(pos, 'language', 'ts')
+    })
+    const { view, call, reads } = await setup('A\n\nB', {}, [plugin])
+    flag.armed = true
+    expect(
+      content(
+        await call('insert_blocks', {
+          after: 'b1',
+          markdown: 'X\n\n```js\ncode\n```',
+        })
+      )
+    ).toBe(
+      [
+        'insert_blocks changed the document, but another part of the editor also changed the new content in the same step. Thus the result cannot give the refs of all new blocks. Do not call insert_blocks again for this change.',
+        'The known ref of the new blocks is b3.',
+        'Read this part of the document again with read_document before you change it.',
+      ].join('\n')
+    )
+    expect(view.state.doc.child(2).attrs.language).toBe('ts')
+    expect(reads()).toEqual({})
+  })
+})
+
+describe('a range that changes while canUse waits', () => {
+  /// A session with an async `canUse` for the write tools. `during`
+  /// runs while the write waits.
+  async function setupWait(value: string) {
+    let during: () => void | Promise<void> = () => {}
+    const test = await setup(value, {
+      canUse: async (tool) => {
+        if (tool.readOnly) return true
+        await Promise.resolve()
+        await during()
+        return true
+      },
+    })
+    return {
+      ...test,
+      during: (fn: () => void | Promise<void>) => {
+        during = fn
+      },
+    }
+  }
+
+  /// Insert a paragraph with `text` after the block `ref`.
+  function insertAfter(view: EditorView, ref: string, text: string) {
+    const block = resolveBlockRef(view.state, ref)!
+    const { schema } = view.state
+    view.dispatch(
+      view.state.tr.insert(
+        block.pos + block.node.nodeSize,
+        schema.nodes.paragraph!.create(null, schema.text(text))
+      )
+    )
+  }
+
+  it.each([
+    ['replace_blocks', { from: 'b1', to: 'b3', markdown: 'X' }],
+    ['delete_blocks', { from: 'b1', to: 'b3' }],
+  ] as const)(
+    '%s returns stale when a block is inserted in the range and read',
+    async (tool, input) => {
+      const { view, call, readAll, markdown, during } =
+        await setupWait('A\n\nB\n\nC\n\nD')
+      await readAll()
+      during(async () => {
+        insertAfter(view, 'b1', 'New')
+        await call('read_document', {})
+      })
+      const error = failure(await call(tool, input))
+      expect(error.code).toBe('stale')
+      expect(error.message).toBe(
+        [
+          `The blocks of the range changed while ${tool} waited for permission, so ${tool} did not run, and the document did not change. The range is not the range that the host allowed.`,
+          `The current Markdown of the range follows. Make sure that your change is still correct for this content, then call ${tool} again.`,
+          '',
+          '[b1]',
+          'A',
+          '',
+          '[b5]',
+          'New',
+          '',
+          '[b2]',
+          'B',
+          '',
+          '[b3]',
+          'C',
+        ].join('\n')
+      )
+      expect(markdown()).toBe('A\n\nNew\n\nB\n\nC\n\nD\n')
+
+      // The next call asks the host again, and runs.
+      during(() => {})
+      expect((await call(tool, input)).ok).toBe(true)
+    }
+  )
+
+  it('does not stop a write when a block outside the range changes', async () => {
+    const { view, call, readAll, markdown, during } =
+      await setupWait('A\n\nB\n\nC\n\nD')
+    await readAll()
+    during(() => {
+      typeIn(view, 'b1', 'user ')
+      insertAfter(view, 'b4', 'Last')
+    })
+    expect(
+      content(
+        await call('replace_blocks', { from: 'b2', to: 'b3', markdown: 'X' })
+      )
+    ).toBe(
+      'Replaced blocks b2 to b3 with 1 block: b2.\nThe ref b3 is no longer valid.'
+    )
+    expect(markdown()).toBe('user A\n\nX\n\nD\n\nLast\n')
+  })
+
+  it('edit_block returns stale when its block changes while it waits', async () => {
+    const { view, call, markdown, during } = await setupWait('Hello world')
+    during(() => typeIn(view, 'b1', 'user '))
+    expect(
+      failure(
+        await call('edit_block', {
+          block: 'b1',
+          old_text: 'world',
+          new_text: 'there',
+        })
+      )
+    ).toEqual({
+      code: 'stale',
+      message: [
+        'The blocks of the range changed while edit_block waited for permission, so edit_block did not run, and the document did not change. The range is not the range that the host allowed.',
+        'The current Markdown of the range follows. Make sure that your change is still correct for this content, then call edit_block again.',
+        '',
+        '[b1]',
+        'user Hello world',
+      ].join('\n'),
+    })
+    expect(markdown()).toBe('user Hello world\n')
+  })
+
+  it('insert_blocks needs only its anchor', async () => {
+    const { view, call, markdown, during } = await setupWait('A\n\nB')
+    during(() => typeIn(view, 'b1', 'user '))
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: 'X' }))
+    ).toBe('Inserted 1 block after block b1: b3.')
+    expect(markdown()).toBe('user A\n\nX\n\nB\n')
+  })
+
+  it('does not change a write with a sync canUse', async () => {
+    const { call, readAll } = await setup('A\n\nB', { canUse: () => true })
+    await readAll()
+    expect(
+      content(
+        await call('replace_blocks', { from: 'b1', to: 'b2', markdown: 'X' })
+      )
+    ).toBe(
+      'Replaced blocks b1 to b2 with 1 block: b1.\nThe ref b2 is no longer valid.'
+    )
   })
 })

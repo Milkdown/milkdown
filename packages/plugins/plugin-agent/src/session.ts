@@ -186,6 +186,11 @@ export function openSession(
         // An error of `canUse` is an error of the host. It rejects the
         // promise.
         const { canUse } = ctx.get(agentConfig.key)
+        // The state that the host sees when it allows a write. A write
+        // tool checks that its target did not change while `canUse`
+        // waited.
+        const approved =
+          canUse && !spec.readOnly ? context.getState() : undefined
         if (canUse && !(await canUse(tool, input))) {
           return fail(
             'denied',
@@ -197,7 +202,7 @@ export function openSession(
         const late = check(options)
         if (late) return late
         try {
-          return await spec.run(input, options.signal)
+          return await spec.run(input, options.signal, approved)
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error)
           return fail(
