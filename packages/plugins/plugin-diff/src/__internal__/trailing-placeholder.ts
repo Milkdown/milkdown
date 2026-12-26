@@ -2,24 +2,32 @@ import type { Node } from '@milkdown/prose/model'
 
 import { Change } from '@milkdown/prose/changeset'
 
+/// Whether `node`, a top-level block of `doc`, is a placeholder: an
+/// empty textblock of the default block type of `doc` with default
+/// attributes, the same as `defaultType.create()`, usually an empty
+/// paragraph. A review does not show the delete of such blocks at the
+/// end of the doc. A leaf node or a block with other attributes, such as
+/// an empty heading or an empty code block, can hold content in its type
+/// or attributes, so it is not a placeholder.
+export function isPlaceholderBlock(doc: Node, node: Node): boolean {
+  const defaultType = doc.type.contentMatch.defaultType
+  return (
+    !!defaultType &&
+    node.type === defaultType &&
+    node.isTextblock &&
+    node.content.size === 0 &&
+    node.hasMarkup(defaultType)
+  )
+}
+
 /// Return the top-level position where the run of trailing empty
 /// default blocks (usually paragraphs) begins. Return
 /// `doc.content.size` when the doc does not end with such a block.
 export function trailingEmptyBlockStart(doc: Node): number {
-  const defaultType = doc.type.contentMatch.defaultType
   let start = doc.content.size
   for (let i = doc.childCount - 1; i >= 0; i--) {
     const child = doc.child(i)
-    // A placeholder is an empty textblock of the default type with
-    // default attributes, the same as `defaultType.create()`. A leaf node
-    // or a block with other attributes can hold content in its
-    // attributes, so it is not a placeholder.
-    const isPlaceholder =
-      child.type === defaultType &&
-      child.isTextblock &&
-      child.content.size === 0 &&
-      child.hasMarkup(defaultType)
-    if (!isPlaceholder) break
+    if (!isPlaceholderBlock(doc, child)) break
     start -= child.nodeSize
   }
   return start

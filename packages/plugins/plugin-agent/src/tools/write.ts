@@ -45,7 +45,7 @@ export const listDescription =
 
 /// The part of a tool description about a locked editor.
 export const lockedDescription =
-  'When the editor is locked, for example while the user reviews other changes, the result is an editor_locked error and the document does not change. Then stop and tell the user.'
+  'When the editor is locked, for example while the user reviews changes, the result is an editor_locked error and the document does not change. Then stop and tell the user.'
 
 /// The position before the top-level block at `index`, or after the
 /// last block when `index` is the number of blocks.

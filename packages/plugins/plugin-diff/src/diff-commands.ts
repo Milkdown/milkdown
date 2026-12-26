@@ -1,14 +1,22 @@
 import type { Node } from '@milkdown/prose/model'
-import type { Transaction } from '@milkdown/prose/state'
+import type { Transform } from '@milkdown/prose/transform'
 
 import { parserCtx } from '@milkdown/core'
 import { joinTouching } from '@milkdown/prose'
+import { Transform as DocTransform } from '@milkdown/prose/transform'
 import { $command } from '@milkdown/utils'
 
-import type { DiffAction, DiffRange, DiffState, DiffUnit } from './types'
+import type {
+  DiffAction,
+  DiffConfig,
+  DiffRange,
+  DiffState,
+  DiffUnit,
+} from './types'
 
 import { withMeta } from './__internal__/with-meta'
 import {
+  computeReview,
   diffPluginKey,
   getPendingChanges,
   getPendingUnits,
@@ -42,7 +50,7 @@ const fits = (doc: Node, diffState: DiffState, range: DiffRange) =>
 ///
 /// Return the number of ranges that are left.
 export function applyPendingChanges(
-  tr: Transaction,
+  tr: Transform,
   diffState: DiffState
 ): number {
   let ranges = joinTouching(getPendingUnits(diffState))
@@ -76,6 +84,63 @@ export function applyPendingChanges(
     })
   }
   return ranges.length
+}
+
+/// Return the document that the editor has after a review from `doc` to
+/// `newDoc`, when the user accepts each change that the review shows.
+/// The function computes the changes and the units as the plugin does
+/// when a review starts, with the `ignoreAttrs` of `config`, and applies
+/// them as `acceptAllDiffsCmd` does after a reject: each unit as one
+/// replace, from the last to the first, and a unit that cannot apply is
+/// skipped. It does not change `doc` or `newDoc`. It returns `doc` when
+/// the diff finds no change.
+///
+/// Where `newDoc` differs from `doc` only in an attr of `ignoreAttrs`,
+/// or in a trailing empty paragraph that the review does not show, the
+/// result has the content of `doc`. A unit that cannot apply, which
+/// accept all would also skip, is not in the result either. Use the
+/// result as the target of a review: accept all then gives the result,
+/// and a review of the result shows the same changes as a review of
+/// `newDoc` when each unit applies. In most cases the accept of each
+/// chunk, and an accept after a reject, give the same document as
+/// accept all, and no accept applies a change that the review does not
+/// show.
+///
+/// Known limits, where this is not true:
+///
+/// - A change that splits a list, joins lists, or crosses the boundary
+///   between two lists that differ only in an attr of `ignoreAttrs`,
+///   such as the marker of a bullet list or the delimiter of an ordered
+///   list. The diff can pair the lists in another way after each
+///   accept. Then the accept of each chunk can give a list another
+///   marker than accept all.
+/// - An empty paragraph that becomes the last block during the review.
+///   The review does not show the delete of an empty paragraph at the
+///   end, so the accept of each chunk can leave an empty paragraph at
+///   the end that accept all deletes. For the same reason, a second
+///   call with the result as `newDoc` can give another number of empty
+///   paragraphs at the end.
+///
+/// ```ts
+/// const config = ctx.get(diffConfig.key)
+/// const target = computeAcceptedDoc(view.state.doc, proposed, config)
+/// commands.call(startDiffReviewFromDocCmd.key, target)
+/// ```
+export function computeAcceptedDoc(
+  doc: Node,
+  newDoc: Node,
+  config: Pick<DiffConfig, 'ignoreAttrs'>
+): Node {
+  const review = computeReview(doc, newDoc, config.ignoreAttrs)
+  if (!review) return doc
+  const tr = new DocTransform(doc)
+  applyPendingChanges(tr, {
+    newDoc,
+    ...review,
+    rejectedRanges: [],
+    active: true,
+  })
+  return tr.doc
 }
 
 /// Return the range that `acceptDiffRangeCmd` applies for `range`, or

@@ -42,11 +42,11 @@
     "@milkdown/core": "workspace:*",
     "@milkdown/ctx": "workspace:*",
     "@milkdown/exception": "workspace:*",
+    "@milkdown/plugin-diff": "workspace:*",
     "@milkdown/prose": "workspace:*",
     "@milkdown/utils": "workspace:*"
   },
   "devDependencies": {
-    "@milkdown/plugin-diff": "workspace:*",
     "@milkdown/plugin-history": "workspace:*",
     "@milkdown/plugin-trailing": "workspace:*",
     "@milkdown/preset-commonmark": "workspace:*",

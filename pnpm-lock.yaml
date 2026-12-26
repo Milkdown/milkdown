@@ -727,6 +727,9 @@ importers:
       '@milkdown/exception':
         specifier: workspace:*
         version: link:../../exception
+      '@milkdown/plugin-diff':
+        specifier: workspace:*
+        version: link:../plugin-diff
       '@milkdown/prose':
         specifier: workspace:*
         version: link:../../prose
@@ -734,9 +737,6 @@ importers:
         specifier: workspace:*
         version: link:../../utils
     devDependencies:
-      '@milkdown/plugin-diff':
-        specifier: workspace:*
-        version: link:../plugin-diff
       '@milkdown/plugin-history':
         specifier: workspace:*
         version: link:../plugin-history

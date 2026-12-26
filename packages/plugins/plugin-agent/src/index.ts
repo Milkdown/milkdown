@@ -2,6 +2,7 @@ import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import { agentConfig } from './agent-config'
 import { blockRefPlugin } from './block-refs'
+import { agentWatchCtx, agentWatchPlugin } from './review'
 export { agentSessionCtx, createAgentSession } from './session'
 import { agentSessionCtx } from './session'
 
@@ -24,6 +25,7 @@ export type {
   OpenAIResponsesTool,
   OpenAIResponsesToolResult,
 } from './adapters/openai'
+export { formatReviewResult } from './review'
 export { toolResultText } from './adapters/text'
 export type { ObjectSchema } from './adapters/text'
 export {
@@ -37,5 +39,7 @@ export {
 export const agent: MilkdownPlugin[] = [
   agentConfig,
   agentSessionCtx,
+  agentWatchCtx,
   blockRefPlugin,
+  agentWatchPlugin,
 ]
