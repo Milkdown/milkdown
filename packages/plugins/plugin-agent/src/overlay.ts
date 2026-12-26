@@ -14,7 +14,7 @@ import { Fragment } from '@milkdown/prose/model'
 import { EditorState, Selection, TextSelection } from '@milkdown/prose/state'
 import { StepMap } from '@milkdown/prose/transform'
 
-import type { DroppedHunk, Hunk, HunkBounds, RefBlock } from './pending'
+import type { DroppedHunk, Hunk, RefBlock } from './pending'
 import type { AgentWatch, ReviewTrack } from './review'
 import type { ReadRecord } from './tools/context'
 import type {
@@ -28,9 +28,10 @@ import type {
 import { fail } from './__internal__/result'
 import { createWorkingRefPlugin, getRefAllocator } from './block-refs'
 import {
+  alignTo,
   buildWorking,
+  classifyHunks,
   deriveHunks,
-  placesIn,
   rebaseHunks,
   summarize,
 } from './pending'
@@ -117,7 +118,6 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
   let hunks: readonly Hunk[] = []
   let working = first
   let map = StepMap.empty
-  let bounds: ReadonlyMap<Hunk, HunkBounds> = new Map()
   // The selection of the editor that the working state has.
   let mapped: Selection | null = null
   let dropped: DroppedHunk[] = []
@@ -162,7 +162,6 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     dropped.push(...invalid)
     working = state
     map = built.map
-    bounds = built.bounds
     mapped = null
   }
   rebuild([])
@@ -235,7 +234,15 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     review = null
     const state = live()
     const blocks = getBlocks(state)
-    const result = reviewResult(track, blocks, signature, shown, end, reads)
+    const result = reviewResult(
+      track,
+      state.doc,
+      blocks,
+      signature,
+      shown,
+      end,
+      reads
+    )
     base = { doc: state.doc, blocks }
     rebuild([])
     reviewQueue.push(result)
@@ -309,36 +316,34 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       rebuild(deriveHunks(base.blocks, getBlocks(working), signature))
       // The target is the document after an accept of each change that
       // the review shows. Thus no accept can apply a change that the
-      // review does not show.
-      const target = computeAcceptedDoc(
+      // review does not show. The diff tells which hunks it shows.
+      const config = ctx.get(diffConfig.key)
+      const classified = classifyHunks(
         base.doc,
-        working.doc,
-        ctx.get(diffConfig.key)
+        base.blocks,
+        hunks,
+        (proposed) => computeAcceptedDoc(base.doc, proposed, config),
+        shown
       )
-      // A hunk is in the review when the target differs from the editor
-      // at its place.
-      const places = placesIn(target, base.blocks, hunks, bounds)
-      const isShown = (hunk: Hunk) => {
-        const place = places?.get(hunk)
-        if (!place) return true
-        const { replaces } = hunk
-        return (
-          place.length !== replaces.length ||
-          place.some(
-            (node, k) =>
-              node !== replaces[k]!.node &&
-              shown(node) !== shown(replaces[k]!.node)
-          )
-        )
-      }
-      const shownList = hunks.filter(isShown)
-      const hidden = hunks
-        .filter((hunk) => !isShown(hunk))
-        .map((hunk) => ({ hunk, reason: { kind: 'hidden' as const } }))
+      // The working document is valid content, so this does not happen.
+      if (!classified) return { status: 'locked' }
+      const { shown: shownList, target, working: proposed } = classified
+      const hidden = classified.hidden.map((hunk) => ({
+        hunk,
+        reason: { kind: 'hidden' as const },
+      }))
       const track: ReviewTrack = {
         hunks: shownList,
-        bounds,
-        places: places ?? new Map(),
+        bounds: proposed.bounds,
+        before: base.doc,
+        refs: new Set(base.blocks.map((block) => block.ref)),
+        target,
+        entries: alignTo(
+          proposed.nodes,
+          proposed.entries,
+          target.children,
+          shown
+        ),
       }
       const before = live()
       if (shownList.length > 0) {
@@ -379,16 +384,17 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
             )
           return { status: 'review', changes: summarize(shownList) }
         }
-        // The editor did not apply the transaction.
-        if (after === before) return { status: 'locked' }
         // Another review is active, but not the review of the session.
         if (isReviewActive(after)) return { status: 'busy' }
+        // The editor did not apply the transaction. The diff plugin
+        // always starts a review of a target that shows a change, unless
+        // `diffConfig` changed after the editor started. In both cases
+        // the pending changes stay.
+        return { status: 'locked' }
       }
-      // The review shows no change, so it did not start. Such pending
+      // The review shows none of the pending changes. Such pending
       // changes would never start one.
-      dropped.push(
-        ...hunks.map((hunk) => ({ hunk, reason: { kind: 'hidden' as const } }))
-      )
+      dropped.push(...hidden)
       rebuild([])
       emitChange()
       return { status: 'empty' }

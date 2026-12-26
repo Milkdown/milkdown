@@ -5,6 +5,8 @@ import { StepMap } from '@milkdown/prose/transform'
 
 import type { AgentPendingChange, BlockRefEntry } from './types'
 
+import { alignBlockRefs } from './align'
+
 /// The pending changes of a session in the review mode.
 ///
 /// A pending change is a hunk: a contiguous range of blocks of the
@@ -241,41 +243,96 @@ export function rebaseHunks(
   return { hunks: kept, dropped }
 }
 
-/// Find the place of each hunk in `target`: the top-level blocks of
-/// `target` between the blocks of the editor (`live`) around the hunk.
-/// `target` must be the document of the editor with replaces in it,
-/// such as the result of `computeAcceptedDoc` for the working document.
-/// A replace keeps the node of each block outside its range, and the
-/// working document has the node of the editor for each block that no
-/// hunk replaces, so the function finds these blocks by node. Returns
-/// `null` when it does not find each of them in order.
-export function placesIn(
-  target: Node,
+/// The hunks of a review, and its target. See `classifyHunks`.
+export interface Classified {
+  /// The hunks that the review shows, in document order.
+  readonly shown: readonly Hunk[]
+  /// The hunks that the review does not show.
+  readonly hidden: readonly Hunk[]
+  /// The working document with the hunks of `shown`.
+  readonly working: Working
+  /// The target of the review: `accept` of `working`.
+  readonly target: Node
+}
+
+/// Find which hunks a review shows. `accept` gives the document that
+/// the editor has after the user accepts each change of a review from
+/// the document of the editor to its argument, and `shown` is the
+/// signature of the diff plugin.
+///
+/// The function asks the diff, and does not guess. A hunk is hidden
+/// when `accept` of the working document without that hunk has the
+/// same `shown` signature as `accept` of the working document with all
+/// hunks: the hunk adds nothing that the review shows. The function
+/// then checks the result: `accept` of the working document with only
+/// the shown hunks must give the same signature. When it does not, the
+/// hidden hunks change the review together, so all hunks count as
+/// shown. Returns `null` when the working document is not valid
+/// content.
+export function classifyHunks(
+  doc: Node,
   live: readonly RefBlock[],
   hunks: readonly Hunk[],
+  accept: (proposed: Node) => Node,
+  shown: (node: Node) => string
+): Classified | null {
+  const target = (working: Working) =>
+    accept(doc.copy(Fragment.fromArray([...working.nodes])))
+  const all = buildWorking(doc, live, hunks)
+  if (!all) return null
+  const full = target(all)
+  const key = shown(full)
+  const hidden = hunks.filter((hunk) => {
+    const without = buildWorking(
+      doc,
+      live,
+      hunks.filter((other) => other !== hunk)
+    )
+    return !!without && shown(target(without)) === key
+  })
+  const everything = { shown: hunks, hidden: [], working: all, target: full }
+  if (hidden.length === 0) return everything
+  const kept = hunks.filter((hunk) => !hidden.includes(hunk))
+  const working = buildWorking(doc, live, kept)
+  if (!working) return everything
+  const next = target(working)
+  if (shown(next) !== key) return everything
+  return { shown: kept, hidden, working, target: next }
+}
+
+/// Give the blocks of `to` the entries of the blocks of `from` that
+/// `alignBlockRefs` pairs with them, with `signature`. A block of `to`
+/// without a pair gets a new ref that no block has.
+export function alignTo(
+  from: readonly Node[],
+  entries: readonly BlockRefEntry[],
+  to: readonly Node[],
+  signature: (node: Node) => string
+): BlockRefEntry[] {
+  let count = 0
+  return alignBlockRefs(from, entries, to, {
+    allocate: () => `\u0000${count++}`,
+    signature,
+  })
+}
+
+/// The range of indexes of each hunk in `entries`: between the entries
+/// of the blocks of the editor around the hunk. A hunk whose blocks
+/// around it are not in `entries` has no range.
+export function rangesOf(
+  entries: readonly BlockRefEntry[],
+  hunks: readonly Hunk[],
   bounds: ReadonlyMap<Hunk, HunkBounds>
-): Map<Hunk, readonly Node[]> | null {
-  const replaced = new Set(
-    hunks.flatMap((hunk) => hunk.replaces.map((block) => block.ref))
-  )
-  const index = new Map<string, number>()
-  let i = 0
-  for (const block of live) {
-    if (replaced.has(block.ref)) continue
-    while (i < target.childCount && target.child(i) !== block.node) i++
-    if (i === target.childCount) return null
-    index.set(block.ref, i++)
-  }
-  const places = new Map<Hunk, readonly Node[]>()
+): Map<Hunk, readonly [number, number]> {
+  const index = new Map(entries.map((entry, i) => [entry.ref, i]))
+  const ranges = new Map<Hunk, readonly [number, number]>()
   for (const hunk of hunks) {
     const { prev, next } = bounds.get(hunk) ?? { prev: null, next: null }
-    const start = prev === null ? 0 : index.get(prev)! + 1
-    const stop = next === null ? target.childCount : index.get(next)!
-    const nodes: Node[] = []
-    for (let k = start; k < stop; k++) nodes.push(target.child(k))
-    places.set(hunk, nodes)
+    const start = prev === null ? 0 : (index.get(prev) ?? -2) + 1
+    const stop = next === null ? entries.length : (index.get(next) ?? -1)
+    if (start >= 0 && stop >= start) ranges.set(hunk, [start, stop])
   }
-  return places
+  return ranges
 }
 
 function checkReplaces(

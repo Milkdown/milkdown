@@ -9,12 +9,13 @@ import type { DroppedHunk, Hunk, HunkBounds, RefBlock } from './pending'
 import type { ReadRecord } from './tools/context'
 import type {
   AgentPendingChange,
+  BlockRefEntry,
   AgentReviewedChange,
   AgentReviewResult,
 } from './types'
 
 import { withMeta } from './__internal__/with-meta'
-import { summarize } from './pending'
+import { alignTo, rangesOf, summarize } from './pending'
 
 /// The function that the active session sets to see each update of the
 /// editor view. It is not part of the public API.
@@ -98,22 +99,50 @@ export function reviewRecord(state: EditorState): unknown {
 export interface ReviewTrack {
   /// The hunks of the review, in document order.
   readonly hunks: readonly Hunk[]
-  /// The place of each hunk.
+  /// The place of each hunk: the blocks of the editor around it.
   readonly bounds: ReadonlyMap<Hunk, HunkBounds>
-  /// The blocks that the review proposes at the place of each hunk: the
-  /// blocks of the target of the review. Without an entry, the blocks of
-  /// the hunk.
-  readonly places: ReadonlyMap<Hunk, readonly Node[]>
+  /// The document of the editor when the review started.
+  readonly before: Node
+  /// The refs of the blocks of `before`.
+  readonly refs: ReadonlySet<string>
+  /// The target of the review.
+  readonly target: Node
+  /// One entry for each block of `target`: the entry of the block of the
+  /// working document that it comes from, or a new ref. A block of the
+  /// editor around a hunk has its ref. See `alignTo`.
+  readonly entries: readonly BlockRefEntry[]
 }
 
-/// Find what a review did with each hunk. `blocks` are the blocks of
-/// the editor after the review. The place of a hunk is between the
-/// blocks of the editor around it, which the review does not change.
-/// The function compares the blocks at this place with the blocks that
-/// the review proposed there and with the blocks that the hunk replaces,
-/// with `shown`: the signature of the diff plugin. Thus it sees what the
-/// review showed. Empty text blocks at the end of the document do not
-/// count, because a plugin can add one.
+/// The signatures of the blocks of `doc`, without the empty text blocks
+/// at the end, which a plugin can add.
+function bodyOf(doc: Node, shown: (node: Node) => string): string {
+  const keys = doc.children.map(shown)
+  let end = doc.childCount
+  while (end > 0 && isEmptyText(doc.child(end - 1))) end--
+  return keys.slice(0, end).join('\n')
+}
+
+const isEmptyText = (node: Node) => node.isTextblock && node.content.size === 0
+
+/// Find what a review did with each hunk. `doc` is the document of the
+/// editor after the review, and `blocks` its blocks.
+///
+/// The function compares with `shown`, the signature of the diff plugin,
+/// so it sees what the review showed. When `doc` is the target of the
+/// review, each change is `accepted`. When `doc` is the document from
+/// before the review, each change is `rejected`. Empty text blocks at
+/// the end do not count, because a plugin can add one. Else the function
+/// finds the place of each hunk in `doc`: it aligns the blocks of `doc`
+/// to the blocks of the target with `alignTo`, and takes the blocks
+/// between the blocks of the editor around the hunk. Thus it does not
+/// depend on the node objects or on the refs that the editor gives. The
+/// result is `unknown` when a block of the editor around the hunk is not
+/// in the editor now, unless `doc` is the target. At the edges of a
+/// place, a block that was not in the editor before the
+/// review and is not in the target, such as a block that a remote peer
+/// inserted, does not count. The blocks at the place are then compared
+/// with the blocks of the target and with the blocks that the hunk
+/// replaces.
 ///
 /// It also updates `reads`: a read record of a block of a hunk that the
 /// review accepted moves to the block at the same place in the editor,
@@ -122,40 +151,59 @@ export interface ReviewTrack {
 /// because no pending block is left.
 export function reviewResult(
   track: ReviewTrack,
+  doc: Node,
   blocks: readonly RefBlock[],
   signature: (node: Node) => string,
   shown: (node: Node) => string,
   end: AgentReviewResult['end'],
   reads: Map<string, ReadRecord>
 ): AgentReviewResult {
-  const index = new Map(blocks.map((block, i) => [block.ref, i]))
   const moves: [string, ReadRecord][] = []
   const pending = summarize(track.hunks)
+  const body = bodyOf(doc, shown)
+  const all = body === bodyOf(track.target, shown)
+  const none = !all && body === bodyOf(track.before, shown)
+  const aligned = alignTo(
+    track.target.children,
+    track.entries,
+    doc.children,
+    shown
+  )
+  const ranges = rangesOf(aligned, track.hunks, track.bounds)
+  const proposedRanges = rangesOf(track.entries, track.hunks, track.bounds)
+  const fromTarget = new Set(track.entries.map((entry) => entry.ref))
+  const foreign = (k: number) =>
+    !fromTarget.has(aligned[k]!.ref) && !track.refs.has(blocks[k]!.ref)
+  const present = new Set(blocks.map((block) => block.ref))
 
   const changes = track.hunks.map((hunk, i): AgentReviewedChange => {
     const change = pending[i]!
-    const bounds = track.bounds.get(hunk) ?? { prev: null, next: null }
-    const start = bounds.prev === null ? 0 : (index.get(bounds.prev) ?? -2) + 1
-    const stop =
-      bounds.next === null ? blocks.length : (index.get(bounds.next) ?? -1)
-    if (start < 0 || stop < start) return reviewed(change, 'unknown', [])
-
+    if (none) {
+      const refs = hunk.replaces
+        .map((block) => block.ref)
+        .filter((ref) => present.has(ref))
+      return reviewed(change, 'rejected', refs)
+    }
+    const range = ranges.get(hunk)
+    const at = proposedRanges.get(hunk)
+    // A block of the editor around the hunk must still be in the editor,
+    // with its ref.
+    const { prev, next } = track.bounds.get(hunk) ?? { prev: null, next: null }
+    const gone = [prev, next].some((ref) => ref !== null && !present.has(ref))
+    if (!range || !at || gone)
+      return reviewed(change, all ? 'accepted' : 'unknown', [])
+    let [start, stop] = range
+    while (start < stop && foreign(start)) start++
+    while (stop > start && foreign(stop - 1)) stop--
     const place = blocks.slice(start, stop)
+    const last = stop === blocks.length
     const matches = (list: readonly Node[]) =>
       list.length <= place.length &&
       list.every((node, k) => shown(node) === shown(place[k]!.node)) &&
-      place
-        .slice(list.length)
-        .every(
-          (block) =>
-            bounds.next === null &&
-            block.node.isTextblock &&
-            block.node.content.size === 0
-        )
+      place.slice(list.length).every((block) => last && isEmptyText(block.node))
 
-    const proposed =
-      track.places.get(hunk) ?? hunk.blocks.map((block) => block.node)
-    if (matches(proposed)) {
+    const proposed = track.target.children.slice(at[0], at[1])
+    if (all || matches(proposed)) {
       hunk.blocks.forEach((block, k) => {
         const read = reads.get(block.ref)
         const target = place[k]

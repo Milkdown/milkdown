@@ -395,8 +395,10 @@ export interface AgentPendingChange {
 ///   started when it saw the transaction of `commit`. The pending
 ///   changes stay.
 /// - `locked`: the editor did not accept the transaction that starts
-///   the review, for example because another plugin locks the editor.
-///   The pending changes stay.
+///   the review, for example because another plugin locks the editor,
+///   or the diff plugin did not start the review, which happens only
+///   when `diffConfig` changed after the editor started. The pending
+///   changes stay.
 export type AgentCommitResult =
   | {
       readonly status: 'review'
@@ -419,10 +421,12 @@ export interface AgentReviewedChange extends AgentPendingChange {
   ///   because a block of the editor around it was deleted or the
   ///   document was replaced. Nothing is known about the change.
   ///
-  /// The session compares the blocks between the two blocks of the
-  /// editor around the change, with the signature of the diff plugin:
-  /// the attrs of `diffConfig.ignoreAttrs` do not count. Thus the status
-  /// is the same for each way to accept or reject. See
+  /// The session compares with the signature of the diff plugin: the
+  /// attrs of `diffConfig.ignoreAttrs` do not count. When the document
+  /// after the review is the target of the review, each change is
+  /// `accepted`, and when it is the document from before the review,
+  /// each change is `rejected`. Else the session compares the blocks
+  /// between the two blocks of the editor around the change. See
   /// `AgentReviewResult`.
   readonly status: 'accepted' | 'rejected' | 'partial' | 'unknown'
   /// The refs of the blocks at the place of the change after the review,
@@ -488,11 +492,13 @@ export interface AgentSession {
   /// `startDiffReviewFromDocCmd`. The target is the document that the
   /// editor has after the user accepts each change that the review
   /// shows: `computeAcceptedDoc` of `@milkdown/plugin-diff` for the
-  /// document of the editor and the working document. Thus accept all,
-  /// the accept of each chunk and an accept after a reject give the same
-  /// document, and an accept cannot apply a change that the review does
-  /// not show. Call it when the agent loop ends. The function is
-  /// synchronous.
+  /// document of the editor and the working document without the
+  /// pending changes that the review does not show. Accept all gives
+  /// this document. In most cases the accept of each chunk and an accept
+  /// after a reject give it too. See the known limits of
+  /// `computeAcceptedDoc`. A pending change is in the review when the
+  /// target without it shows other changes. Call it when the agent loop
+  /// ends. The function is synchronous.
   ///
   /// When an error occurs after the review started, for example in a
   /// plugin view, `commit` writes the error to `console.error` and

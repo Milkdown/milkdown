@@ -14,6 +14,7 @@ import {
   acceptAllDiffsCmd,
   acceptDiffChunkCmd,
   clearDiffReviewCmd,
+  computeAcceptedDoc,
   diff,
   diffConfig,
   diffPluginKey,
@@ -23,6 +24,7 @@ import {
 import { trailing } from '@milkdown/plugin-trailing'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
+import { createNodeSignature } from '@milkdown/prose'
 import { Fragment } from '@milkdown/prose/model'
 import { Plugin, TextSelection } from '@milkdown/prose/state'
 import { $prose, callCommand, replaceAll } from '@milkdown/utils'
@@ -42,8 +44,10 @@ import {
   getBlockRefs,
   resolveBlockRef,
 } from '..'
+import { buildWorking, classifyHunks, deriveHunks, summarize } from '../pending'
 import { openSession } from '../session'
 import { readTools, writeTools } from '../tools'
+import { getBlocks } from '../tools/context'
 import { content, createEditor, failure } from './helpers'
 
 afterEach(() => {
@@ -634,6 +638,56 @@ describe('commit', () => {
       await editor.destroy()
     }
   })
+
+  for (const side of ['before', 'after'] as const) {
+    it(`gives accepted when a remote peer inserts a block ${side} a change`, async () => {
+      const editor = Editor.make()
+        .config((ctx) => {
+          ctx.set(defaultValueCtx, 'A\n\nB\n\nC')
+          ctx.update(diffConfig.key, (prev) => ({
+            ...prev,
+            isRemoteTransaction: (tr) => tr.getMeta('remote') === true,
+          }))
+        })
+        .use(commonmark)
+        .use(gfm)
+        .use(agent)
+        .use(diff)
+      await editor.create()
+      const view = editor.ctx.get(editorViewCtx)
+      try {
+        const { session, call, reviewing, markdown, command } = open(
+          editor,
+          view
+        )
+        const results: AgentReviewResult[] = []
+        session.on('review', (result) => results.push(result))
+        await call('edit_block', { block: 'b2', old_text: 'B', new_text: 'X' })
+        session.commit()
+        const block = resolveBlockRef(view.state, 'b2')!
+        const at =
+          side === 'before' ? block.pos : block.pos + block.node.nodeSize
+        const { schema } = view.state
+        view.dispatch(
+          view.state.tr
+            .insert(at, schema.nodes.paragraph!.create(null, schema.text('R')))
+            .setMeta('remote', true)
+        )
+        expect(reviewing()).toBe(true)
+        command(acceptAllDiffsCmd.key)
+        await events()
+        expect(markdown()).toBe(
+          side === 'before' ? 'A\n\nR\n\nX\n\nC\n' : 'A\n\nX\n\nR\n\nC\n'
+        )
+        expect(results[0]).toMatchObject({
+          end: 'resolved',
+          changes: [{ status: 'accepted', refs: ['b2'] }],
+        })
+      } finally {
+        await editor.destroy()
+      }
+    })
+  }
 
   it('does nothing without pending changes', async () => {
     const { session, reviewing } = await setup('A')
@@ -1399,6 +1453,75 @@ describe('the target of commit', () => {
     })
   })
 
+  it('reviews an insert of a block that equals the block after it', async () => {
+    const out = await review(
+      'A\n\nB\n\nC',
+      {},
+      async ({ call }) => {
+        await call('insert_blocks', { after: 'b1', markdown: 'B' })
+        await call('edit_block', { block: 'b3', old_text: 'C', new_text: 'Z' })
+      },
+      async ({ call }) => firstLine(await call('get_outline', {}))
+    )
+    expect(out.all).toMatchObject({
+      markdown: 'A\n\nB\n\nB\n\nZ\n',
+      statuses: ['accepted', 'accepted'],
+    })
+    expect((out.all as { check: string }).check).not.toContain('not applied')
+    expect(out.chunks).toMatchObject({
+      markdown: 'A\n\nB\n\nB\n\nZ\n',
+      statuses: ['accepted', 'accepted'],
+    })
+    // The review shows the edit as a delete of C and an insert of Z. The
+    // run rejects the insert of Z and accepts the delete of C.
+    expect(out['reject last']).toMatchObject({
+      markdown: 'A\n\nB\n\nB\n',
+      statuses: ['accepted', 'partial'],
+    })
+    expect(out['reject all']).toMatchObject({
+      markdown: 'A\n\nB\n\nC\n',
+      statuses: ['rejected', 'rejected'],
+    })
+  })
+
+  it('reviews an insert of a block that equals the block after it, alone', async () => {
+    const { session, call } = await setup('A\n\nB')
+    await call('insert_blocks', { after: 'b1', markdown: 'B' })
+    expect(session.commit()).toEqual({
+      status: 'review',
+      changes: [{ after: 'b1', replaces: [], blocks: ['b3'] }],
+    })
+  })
+
+  it('gives only the shown changes in the result of commit', async () => {
+    const { session, call, command, markdown, readAll } = await setup(
+      'K\n\nY\n\nZ\n\nM\n\n* a',
+      { ignoreAttrs: {} }
+    )
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await readAll()
+    await call('insert_blocks', { after: 'start', markdown: 'Y' })
+    await call('replace_blocks', { from: 'b2', to: 'b3', markdown: 'z2' })
+    await call('replace_blocks', { from: 'b5', markdown: '- a' })
+    expect(session.pending).toHaveLength(3)
+    const pending = session.pending
+    expect(session.commit()).toEqual({
+      status: 'review',
+      changes: [pending[0], pending[1]],
+    })
+    expect(failure(await call('get_outline', {})).message).toMatch(
+      /^Your change of block b5 was not applied, because the review does not show it/
+    )
+    command(acceptAllDiffsCmd.key)
+    await events()
+    expect(markdown()).toBe('Y\n\nK\n\nz2\n\nM\n\n* a\n')
+    expect(results[0]!.changes.map((change) => change.status)).toEqual([
+      'accepted',
+      'accepted',
+    ])
+  })
+
   it('tells the agent about a change that the review does not show', async () => {
     const { session, call, reviewing } = await setup('* a\n\nB', {
       ignoreAttrs: {},
@@ -1744,4 +1867,134 @@ describe('the notices of the agent and early error results', () => {
     expect(error.code).toBe('editor_locked')
     expect(error.message).toMatch(/^Your change of block b1 was dropped/)
   })
+})
+
+describe('the hunks that a review shows', () => {
+  /// Class the pending changes as `commit` does, and check the result
+  /// with the diff: each shown change is needed for the review, and the
+  /// hidden changes add nothing to it.
+  function classify(ctx: ReturnType<typeof open>) {
+    const live = ctx.view.state
+    const blocks = getBlocks(live)
+    const hunks = deriveHunks(
+      blocks,
+      getBlocks(ctx.context.getState()),
+      ctx.context.signature
+    )
+    const config = ctx.editor.ctx.get(diffConfig.key)
+    const shown = createNodeSignature(config.ignoreAttrs)
+    const accept = (doc: Node) => computeAcceptedDoc(live.doc, doc, config)
+    const review = (list: readonly (typeof hunks)[number][]) => {
+      const built = buildWorking(live.doc, blocks, list)!
+      return shown(accept(live.doc.copy(Fragment.fromArray([...built.nodes]))))
+    }
+    const result = classifyHunks(live.doc, blocks, hunks, accept, shown)!
+    const key = shown(result.target)
+    expect(review(hunks)).toBe(key)
+    expect(review(result.shown)).toBe(key)
+    for (const hunk of result.shown)
+      expect(review(result.shown.filter((other) => other !== hunk))).not.toBe(
+        key
+      )
+    return {
+      shown: summarize(result.shown).map((change) => change.replaces),
+      hidden: summarize(result.hidden).map((change) => change.replaces),
+    }
+  }
+
+  const cases: [
+    string,
+    string,
+    Partial<AgentConfig>,
+    MilkdownPlugin[],
+    (ctx: ReturnType<typeof open>) => Promise<unknown>,
+    { shown: string[][]; hidden: string[][] },
+  ][] = [
+    [
+      'an insert of a block that equals the block after it',
+      'A\n\nB\n\nC',
+      {},
+      [],
+      async ({ call }) => {
+        await call('insert_blocks', { after: 'b1', markdown: 'B' })
+        await call('edit_block', { block: 'b3', old_text: 'C', new_text: 'Z' })
+      },
+      { shown: [[], ['b3']], hidden: [] },
+    ],
+    [
+      'a change of a marker next to changes that the diff aligns in another way',
+      'K\n\nY\n\nZ\n\nM\n\n* a',
+      { ignoreAttrs: {} },
+      [],
+      async ({ call }) => {
+        await call('insert_blocks', { after: 'start', markdown: 'Y' })
+        await call('replace_blocks', { from: 'b2', to: 'b3', markdown: 'z2' })
+        await call('replace_blocks', { from: 'b5', markdown: '- a' })
+      },
+      { shown: [[], ['b2', 'b3']], hidden: [['b5']] },
+    ],
+    [
+      'a list with a new marker and a new item',
+      '* a\n* b\n\nM\n\nZ',
+      {},
+      [],
+      async ({ call }) => {
+        await call('replace_blocks', { from: 'b1', markdown: '- a\n- c' })
+        await call('edit_block', { block: 'b3', old_text: 'Z', new_text: 'Q' })
+      },
+      { shown: [['b1'], ['b3']], hidden: [] },
+    ],
+    [
+      'a list with only a new marker',
+      '* a\n\nM\n\nZ',
+      { ignoreAttrs: {} },
+      [],
+      async ({ call }) => {
+        await call('replace_blocks', { from: 'b1', markdown: '- a' })
+        await call('edit_block', { block: 'b3', old_text: 'Z', new_text: 'Q' })
+      },
+      { shown: [['b3']], hidden: [['b1']] },
+    ],
+    [
+      'a new paragraph before a list with a new marker',
+      '* a\n* b',
+      { ignoreAttrs: {} },
+      [],
+      async ({ call }) => {
+        await call('replace_blocks', {
+          from: 'b1',
+          markdown: 'Intro\n\n- a\n- b',
+        })
+      },
+      { shown: [['b1']], hidden: [] },
+    ],
+    [
+      'the delete of a trailing empty paragraph',
+      'A',
+      {},
+      trailing,
+      async ({ call, view }) => {
+        const { state } = view
+        view.dispatch(
+          state.tr.insert(
+            state.doc.content.size,
+            state.schema.nodes.hr!.create()
+          )
+        )
+        await call('read_document', {})
+        await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+        await call('delete_blocks', { from: 'b3' })
+      },
+      { shown: [['b1']], hidden: [['b3']] },
+    ],
+  ]
+
+  for (const [name, value, config, plugins, write, expected] of cases) {
+    it(`classes ${name}`, async () => {
+      const ctx = await setup(value, config, plugins)
+      await ctx.readAll()
+      await write(ctx)
+      expect(classify(ctx)).toEqual(expected)
+    })
+  }
 })
