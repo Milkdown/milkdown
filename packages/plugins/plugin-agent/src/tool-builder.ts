@@ -5,6 +5,8 @@ import type {
   AgentToolsBuilder,
 } from './types'
 
+import { fail } from './__internal__/result'
+
 /// The names that all supported providers accept. The Chat Completions
 /// API of OpenAI accepts at most 64 characters.
 const namePattern = /^[a-zA-Z0-9_-]{1,64}$/
@@ -112,7 +114,9 @@ function checkDefinition(tool: AgentToolDefinition): void {
 /// still runs after `dispose`, or a callback that the tool left behind,
 /// cannot change the document without the checks of the session. For a
 /// synchronous `run`, the call settles when `run` returns, before a
-/// microtask of the tool can run.
+/// microtask of the tool can run. Each exit ends the call, also an error
+/// in the check of the result. A reaction that an async `run` adds to
+/// its own promise can run before the end. This is a documented limit.
 function toSpec(
   tool: AgentToolDefinition,
   context: ToolContext,
@@ -126,6 +130,10 @@ function toSpec(
     readOnly,
     run: (input, signal, approved) => {
       let settled = false
+      // `true` when `dispatch` applied a change in this call. In the
+      // `'review'` mode, a staged change counts, because the model reads
+      // the working document.
+      let changed = false
       const dispatch: ToolContext['dispatch'] = (tr) => {
         if (readOnly)
           throw new Error(
@@ -141,12 +149,15 @@ function toSpec(
           )
         const before = context.getState().doc
         try {
-          return context.dispatch(tr)
+          const applied = context.dispatch(tr)
+          if (applied) changed = true
+          return applied
         } catch (error) {
           if (context.getState().doc === before) throw error
           // The change is in the document. A throw would make the result
           // an `internal_error`, and the model could make the change a
           // second time.
+          changed = true
           console.error(
             `[Milkdown]: The agent tool ${name} changed the document, but an error occurred after the change.`,
             error
@@ -154,15 +165,27 @@ function toSpec(
           return true
         }
       }
+      // End the call for an error. The session makes an `internal_error`
+      // from a thrown error. After a change, the result must tell the
+      // model that the change is in the document, so that it does not
+      // make the change a second time.
+      const failed = (error: unknown): AgentToolResult => {
+        settled = true
+        if (!changed) throw error
+        return changedResult(name, error)
+      }
       const finish = (result: AgentToolResult) => {
         settled = true
         if (!isResult(result))
-          throw new Error(
-            'the tool did not return a result of the form { ok: true, content } or { ok: false, error: { code, message } }'
+          return failed(
+            new Error(
+              'the tool did not return a result of the form { ok: true, content } or { ok: false, error: { code, message } }'
+            )
           )
         return result
       }
       let returned: AgentToolResult | Promise<AgentToolResult>
+      let promise: Promise<AgentToolResult> | undefined
       try {
         returned = run(input, {
           ctx: context.ctx,
@@ -170,17 +193,25 @@ function toSpec(
           approvedState: approved ?? context.getState(),
           dispatch,
         })
+        // A `then` getter of the result can throw.
+        if (isThenable(returned)) promise = Promise.resolve(returned)
       } catch (error) {
-        settled = true
-        throw error
+        return failed(error)
       }
-      if (!isThenable(returned)) return finish(returned)
-      return Promise.resolve(returned).then(finish, (error: unknown) => {
-        settled = true
-        throw error
-      })
+      if (!promise) return finish(returned as AgentToolResult)
+      return promise.then(finish, failed)
     },
   }
+}
+
+/// The result for a host tool that failed after it changed the
+/// document.
+function changedResult(name: string, error: unknown): AgentToolResult {
+  const reason = error instanceof Error ? error.message : String(error)
+  return fail(
+    'internal_error',
+    `${name} changed the document, but an internal error occurred after the change: ${reason}. Do not call ${name} again for this change. Read the document again with read_document before you change it.`
+  )
 }
 
 function isResult(value: unknown): value is AgentToolResult {

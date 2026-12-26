@@ -209,6 +209,12 @@ export interface AgentToolRunContext {
   /// result of the call an `internal_error`. Thus a tool that waits, for
   /// example for an upload, cannot change the document after the session
   /// closes. Do not keep `dispatch` for later.
+  ///
+  /// Use `dispatch` only inside `run`, before `run` returns or its
+  /// promise settles. A call from a callback that runs later is not
+  /// supported: it can throw, or it can still apply in the same tick as
+  /// the end of the call, for example in a reaction that `run` adds to
+  /// its own promise.
   readonly dispatch: (tr: Transaction) => boolean
 }
 
@@ -239,7 +245,10 @@ export interface AgentToolDefinition {
   /// return an `invalid_input` error for a bad input. Return a failure
   /// as an error result, so that the model can correct the call. When
   /// `run` throws or rejects, the result of the call is an
-  /// `internal_error` with the message of the error.
+  /// `internal_error` with the message of the error. When `dispatch`
+  /// applied a change in this call before the error, the message also
+  /// tells the model that the document changed, so that it does not
+  /// make the change again.
   readonly run: (
     input: unknown,
     context: AgentToolRunContext

@@ -10,6 +10,7 @@ import type {
   AgentConfig,
   AgentSession,
   AgentToolDefinition,
+  AgentToolResult,
   AgentToolRunContext,
   AgentToolsBuilder,
   JSONSchema,
@@ -450,6 +451,76 @@ describe('the dispatch of a host tool', () => {
     expect(markdownOf(editor)).toBe('Text\n')
   })
 
+  it('applies a dispatch in a reaction to the promise of run', async () => {
+    // The documented limit: a reaction that `run` adds to its own promise
+    // before it returns runs before the session ends the call. Thus
+    // `dispatch` still applies there.
+    const applied: boolean[] = []
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          name: 'write_in_reaction',
+          run: (_input, { ctx, dispatch }) => {
+            const { state } = ctx.get(editorViewCtx)
+            const note = state.schema.nodes.paragraph!.create(
+              null,
+              state.schema.text('Late')
+            )
+            const tr = state.tr.insert(state.doc.content.size, note)
+            const result = Promise.resolve({
+              ok: true as const,
+              content: 'Done.',
+            })
+            void result.then(() => applied.push(dispatch(tr)))
+            return result
+          },
+        })
+      },
+    })
+    expect(content(await session.call('write_in_reaction', {}))).toBe('Done.')
+    expect(applied).toEqual([true])
+    expect(markdownOf(editor)).toBe('Text\n\nLate\n')
+  })
+
+  it('ends the call when the check of the result throws', async () => {
+    const kept: { dispatch?: () => boolean } = {}
+    const { editor, session } = await createSession('Text', {
+      buildTools: (builder) => {
+        builder.add({
+          ...appendNote,
+          name: 'bad_then',
+          run: (_input, { ctx, dispatch }) => {
+            kept.dispatch = () => {
+              const { state } = ctx.get(editorViewCtx)
+              const note = state.schema.nodes.paragraph!.create(
+                null,
+                state.schema.text('Late')
+              )
+              return dispatch(state.tr.insert(state.doc.content.size, note))
+            }
+            return {
+              ok: true,
+              content: '',
+              // The test needs a `then` getter that throws.
+              // oxlint-disable-next-line unicorn/no-thenable
+              get then() {
+                throw new Error('The then getter failed')
+              },
+            } as AgentToolResult
+          },
+        })
+      },
+    })
+    const error = failure(await session.call('bad_then', {}))
+    expect(error.code).toBe('internal_error')
+    expect(error.message).toContain('The then getter failed')
+    expect(() => kept.dispatch!()).toThrow(
+      'The call of bad_then has ended, so it cannot change the document.'
+    )
+    expect(markdownOf(editor)).toBe('Text\n')
+  })
+
   it('returns true when an error occurs after the change', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     let fail = false
@@ -531,6 +602,79 @@ describe('the dispatch of a host tool', () => {
     expect(error.message).toContain('A filter failed')
     expect(markdownOf(editor)).toBe('First\n')
     expect(consoleError).not.toHaveBeenCalled()
+  })
+})
+
+describe('an error of a host tool after a change', () => {
+  /// A tool that appends a note, then fails in the way of `fail`.
+  function failingTool(fail: 'throw' | 'reject' | 'bad_result' | 'none') {
+    return {
+      ...appendNote,
+      name: 'write_then_fail',
+      run: (input: unknown, context: AgentToolRunContext) => {
+        if (fail !== 'none') void appendNote.run(input, context)
+        const error = new Error('The upload failed')
+        if (fail === 'reject') return Promise.reject(error)
+        if (fail === 'bad_result') return 'text' as never
+        throw error
+      },
+    } satisfies AgentToolDefinition
+  }
+
+  const changedMessage = (reason: string) =>
+    `write_then_fail changed the document, but an internal error occurred after the change: ${reason}. Do not call write_then_fail again for this change. Read the document again with read_document before you change it.`
+
+  for (const fail of ['throw', 'reject'] as const) {
+    it(`tells the model about the change for a ${fail} after it`, async () => {
+      const { editor, session } = await createSession('First', {
+        buildTools: (builder) => {
+          builder.add(failingTool(fail))
+        },
+      })
+      const error = failure(
+        await session.call('write_then_fail', { after: 'b1' })
+      )
+      expect(error).toEqual({
+        code: 'internal_error',
+        message: changedMessage('The upload failed'),
+      })
+      expect(
+        editor.action((ctx) =>
+          ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)
+        )
+      ).toBe('First\n\nNote\n')
+    })
+  }
+
+  it('tells the model about the change for a bad result after it', async () => {
+    const { session } = await createSession('First', {
+      buildTools: (builder) => {
+        builder.add(failingTool('bad_result'))
+      },
+    })
+    const error = failure(
+      await session.call('write_then_fail', { after: 'b1' })
+    )
+    expect(error.code).toBe('internal_error')
+    expect(error.message).toMatch(
+      /^write_then_fail changed the document, but an internal error occurred after the change: the tool did not return a result/
+    )
+  })
+
+  it('keeps the message when no change was applied', async () => {
+    const { session } = await createSession('First', {
+      buildTools: (builder) => {
+        builder.add(failingTool('none'))
+      },
+    })
+    const error = failure(
+      await session.call('write_then_fail', { after: 'b1' })
+    )
+    expect(error).toEqual({
+      code: 'internal_error',
+      message:
+        'write_then_fail failed with an internal error: The upload failed. The cause is not your input. The same call can fail again. Try a different call, or tell the user.',
+    })
   })
 })
 
