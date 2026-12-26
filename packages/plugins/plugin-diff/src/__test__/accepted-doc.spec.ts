@@ -33,14 +33,14 @@ afterAll(async () => {
   await pool.destroy()
 })
 
-const SETUP: Setup = { gfm: true, frontmatter: false }
+const SETUP: Readonly<Setup> = Object.freeze({ gfm: true, frontmatter: false })
 
 /// Whether two docs are the same, with no regard to the ids of the
 /// headings. The editor sets them after each change.
 const same = (a: Node, b: Node) =>
   computeDocDiff(a, b, { ignoreAttrs: { heading: ['id'] } }).length === 0
 
-const BLOCKS = [
+const BLOCKS: readonly string[] = Object.freeze([
   '# Title',
   'Alpha text',
   'Beta *em* text',
@@ -55,7 +55,7 @@ const BLOCKS = [
   '> a quote',
   '***',
   '| a | b |\n| - | - |\n| 1 | 2 |',
-]
+])
 
 const pick = <T>(next: () => number, list: readonly T[]): T =>
   list[Math.floor(next() * list.length)]!
