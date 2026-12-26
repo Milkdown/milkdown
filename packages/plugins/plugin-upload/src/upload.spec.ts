@@ -51,4 +51,18 @@ describe('upload', () => {
 
     await editor.destroy()
   })
+
+  it('skips the cleanup when the editor is destroyed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail!: (e: Error) => void
+    const { editor, view } = await dropFile(
+      () => new Promise((_, reject) => (fail = reject))
+    )
+    await editor.destroy()
+    const dispatch = vi.spyOn(view, 'dispatch')
+
+    fail(new Error('network'))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(dispatch).not.toHaveBeenCalled()
+  })
 })

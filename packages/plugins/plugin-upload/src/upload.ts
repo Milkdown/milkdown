@@ -124,6 +124,7 @@ export const uploadPlugin = $prose((ctx) => {
       })
       .catch((e) => {
         console.error(e)
+        if (view.isDestroyed) return
         if (findPlaceholder(view.state, id) < 0) return
 
         view.dispatch(view.state.tr.setMeta(pluginKey, { remove: { id } }))
