@@ -151,8 +151,10 @@ export function openSession(
       }
       // The editor applies a transaction at once in `dispatch`. When a
       // plugin filters the transaction out, the document is the same.
+      // Then nothing was written, so do not end an undo step: the
+      // transaction of `endWrite` would split the step of the user.
       const applied = view.state.doc !== before
-      endWrite()
+      if (applied) endWrite()
       return applied
     },
     reads,

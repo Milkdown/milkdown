@@ -142,6 +142,11 @@ export interface AgentTool<Input = unknown> {
 /// editor. For each change of the agent, the session calls `beginWrite`
 /// with the transaction of the change, dispatches the transaction that
 /// it returns, then calls `endWrite` with the state after the change.
+/// When the editor does not apply the change, for example because a
+/// plugin filters it out, the session does not call `endWrite`. The
+/// session calls `beginWrite` before the editor checks the change, so
+/// a side effect of `beginWrite`, such as `stopCapturing` of Yjs, also
+/// happens for a change that the editor does not apply.
 ///
 /// For `prosemirror-history`, `beginWrite` closes the history on the
 /// transaction of the change, and `endWrite` returns a transaction that

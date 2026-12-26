@@ -4,7 +4,11 @@ import type { EditorState, Transaction } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
 import { parserCtx, serializerCtx } from '@milkdown/core'
-import { diff, startDiffReviewCmd } from '@milkdown/plugin-diff'
+import {
+  clearDiffReviewCmd,
+  diff,
+  startDiffReviewCmd,
+} from '@milkdown/plugin-diff'
 import { history } from '@milkdown/plugin-history'
 import { trailing } from '@milkdown/plugin-trailing'
 import { undo, undoDepth } from '@milkdown/prose/history'
@@ -848,6 +852,39 @@ describe('undo history', () => {
     expect(markdown()).toBe('A\n')
   })
 
+  it('leaves the undo steps of the user as they are after a refused write', async () => {
+    // The user types "ab". The agent writes during a diff review, which
+    // refuses the write. The user ends the review and types "c" at once.
+    const run = async (write: boolean) => {
+      const { editor, view, call, markdown } = await setup(
+        'A\n\nB',
+        { history: proseHistoryAdapter },
+        [...history, ...diff]
+      )
+      view.dispatch(view.state.tr.insertText('a', 2))
+      view.dispatch(view.state.tr.insertText('b', 3))
+      editor.action(callCommand(startDiffReviewCmd.key, 'Aab\n\nB\n\nC'))
+      if (write)
+        expect(
+          failure(
+            await call('edit_block', {
+              block: 'b1',
+              old_text: 'A',
+              new_text: 'Z',
+            })
+          ).code
+        ).toBe('editor_locked')
+      editor.action(callCommand(clearDiffReviewCmd.key))
+      view.dispatch(view.state.tr.insertText('c', 4))
+      const steps = [markdown()]
+      while (undo(view.state, view.dispatch)) steps.push(markdown())
+      return { steps, depth: undoDepth(view.state) }
+    }
+    const without = await run(false)
+    expect(without.steps[0]).toBe('Aabc\n\nB\n')
+    expect(await run(true)).toEqual(without)
+  })
+
   it('keeps a change of the user right after a write in its own step', async () => {
     const { view, call, markdown } = await setup(
       'A',
@@ -1665,26 +1702,55 @@ describe('plugins that change the document in the same dispatch', () => {
     expect(view.state.doc.child(2).attrs.language).toBe('ts')
     expect(reads()).toEqual({})
   })
-  it('records no read when a plugin makes the written block ambiguous', async () => {
-    // The plugin puts a copy of the written block before it, and replaces
-    // the written block with an equal node.
+  /// A new node object with the content of `node`, and `attrs`.
+  const remake = (node: Node, attrs: Node['attrs'] = node.attrs) =>
+    node.type.create(attrs, node.content, node.marks)
+
+  const partial = [
+    'insert_blocks changed the document, but another part of the editor also changed the new content in the same step. Thus the result cannot give the refs of all new blocks. Do not call insert_blocks again for this change.',
+    'Read this part of the document again with read_document before you change it.',
+  ].join('\n')
+
+  /// A plugin that replaces the block with the text `text` with
+  /// `replace(node)`, and puts `before(node)` before it when it is set.
+  function remakePlugin(
+    text: string,
+    replace: (node: Node) => Node,
+    before?: (node: Node) => Node
+  ) {
+    const made: { original?: Node; nodes: Node[] } = { nodes: [] }
     const { flag, plugin } = oncePlugin((state) => {
-      const pos = blockWith(state, 'P')
+      const pos = blockWith(state, text)
       const node = state.doc.nodeAt(pos)!
-      return state.tr
-        .replaceWith(pos, pos + node.nodeSize, node.copy(node.content))
-        .insert(pos, node.copy(node.content))
+      made.original = node
+      const replaced = replace(node)
+      made.nodes.push(replaced)
+      const tr = state.tr.replaceWith(pos, pos + node.nodeSize, replaced)
+      if (!before) return tr
+      const copy = before(node)
+      made.nodes.push(copy)
+      return tr.insert(pos, copy)
     })
+    return { flag, plugin, made }
+  }
+
+  it('records no read when two equal nodes match a written block', async () => {
+    const { flag, plugin, made } = remakePlugin(
+      'P',
+      (node) => remake(node),
+      (node) => remake(node)
+    )
     const { view, call, reads } = await setup('A\n\nB', {}, [plugin])
     flag.armed = true
     expect(
       content(await call('insert_blocks', { after: 'b1', markdown: 'P' }))
-    ).toBe(
-      [
-        'insert_blocks changed the document, but another part of the editor also changed the new content in the same step. Thus the result cannot give the refs of all new blocks. Do not call insert_blocks again for this change.',
-        'Read this part of the document again with read_document before you change it.',
-      ].join('\n')
-    )
+    ).toBe(partial)
+    // The equal step runs: each copy is another object, equal to the
+    // written node.
+    for (const node of made.nodes) {
+      expect(node).not.toBe(made.original)
+      expect(node.eq(made.original!)).toBe(true)
+    }
     expect(view.state.doc.children.map((node) => node.textContent)).toEqual([
       'A',
       'P',
@@ -1693,9 +1759,68 @@ describe('plugins that change the document in the same dispatch', () => {
     ])
     expect(reads()).toEqual({})
   })
+
+  it('finds a written block through one equal node', async () => {
+    const { flag, plugin, made } = remakePlugin('P', (node) => remake(node))
+    const { view, call, reads } = await setup('A\n\nB', {}, [plugin])
+    flag.armed = true
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: 'P' }))
+    ).toBe('Inserted 1 block after block b1: b3.')
+    expect(view.state.doc.child(1)).not.toBe(made.original)
+    expect(view.state.doc.child(1).eq(made.original!)).toBe(true)
+    expect(reads()).toEqual({ b3: '0 full' })
+  })
+
+  it('takes the one equal node before the nodes with the same signature', async () => {
+    // Both nodes have the signature of the written list. Only the
+    // replaced one is equal to it.
+    const { flag, plugin, made } = remakePlugin(
+      'item',
+      (node) => remake(node),
+      (node) => remake(node, { ...node.attrs, marker: '+' })
+    )
+    const { view, call, reads } = await setup('A\n\nB', {}, [plugin])
+    flag.armed = true
+    const result = content(
+      await call('insert_blocks', { after: 'b1', markdown: '- item' })
+    )
+    const ref = getBlockRefs(view.state)[2]!.ref
+    expect(result).toBe(`Inserted 1 block after block b1: ${ref}.`)
+    expect(view.state.doc.child(2)).toBe(made.nodes[0])
+    expect(reads()).toEqual({ [ref]: '0 full' })
+  })
+
+  it('records no read when two nodes with the same signature match a written block', async () => {
+    const plus = (node: Node) => remake(node, { ...node.attrs, marker: '+' })
+    const { flag, plugin, made } = remakePlugin('item', plus, plus)
+    const { view, call, reads } = await setup('A\n\nB', {}, [plugin])
+    flag.armed = true
+    expect(
+      content(await call('insert_blocks', { after: 'b1', markdown: '- item' }))
+    ).toBe(partial)
+    // The signature step runs: no copy is equal to the written node.
+    for (const node of made.nodes) expect(node.eq(made.original!)).toBe(false)
+    expect(view.state.doc.childCount).toBe(4)
+    expect(reads()).toEqual({})
+  })
 })
 
 describe('a write of equal blocks', () => {
+  it('finds a few thousand written blocks', async () => {
+    const count = 3000
+    const { call, reads } = await setup('A', { maxWriteChars: 50000 })
+    const markdown = Array.from({ length: count }, (_, i) => `p${i}`).join(
+      '\n\n'
+    )
+    const result = content(
+      await call('insert_blocks', { after: 'b1', markdown })
+    )
+    expect(result.split(':')[0]).toBe(`Inserted ${count} blocks after block b1`)
+    expect(result.endsWith(`and b${count + 1}.`)).toBe(true)
+    expect(Object.keys(reads())).toHaveLength(count)
+  })
+
   it('finds the blocks of insert_blocks', async () => {
     const { call, reads } = await setup('X\n\nB')
     expect(

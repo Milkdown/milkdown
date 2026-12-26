@@ -408,24 +408,50 @@ export function findWritten(
     break
   }
 
+  // The positions in the range, in order, for each key. `from` skips
+  // the positions before the cursor, which only grows.
+  type Positions = { readonly at: number[]; from: number }
+  const index = <K>(key: (block: Block) => K) => {
+    const map = new Map<K, Positions>()
+    for (let i = start; i < end; i++) {
+      const k = key(next[i]!)
+      const entry = map.get(k)
+      if (entry) entry.at.push(i)
+      else map.set(k, { at: [i], from: 0 })
+    }
+    return map
+  }
+  let cursor = start
+  const rest = (entry: Positions | undefined) => {
+    if (!entry) return []
+    while (entry.from < entry.at.length && entry.at[entry.from]! < cursor)
+      entry.from++
+    return entry.at.slice(entry.from)
+  }
+
+  // One node object can be at several positions.
+  const byNode = index((block) => block.node)
+  // Only for the nodes that are not found by identity. An equal node has
+  // the same signature, so this index also gives the equal nodes.
+  let bySignature: Map<string, Positions> | undefined
+
   const written: Block[] = []
   let missing = 0
-  let cursor = start
   for (const node of nodes) {
-    // The indexes of the blocks in the rest of the range that match.
-    const matches = (same: (block: Block) => boolean) => {
-      const found: number[] = []
-      for (let i = cursor; i < end; i++) if (same(next[i]!)) found.push(i)
-      return found
-    }
-    let found = matches((block) => block.node === node)
-    if (found.length === 0) found = matches((block) => block.node.eq(node))
+    let found = rest(byNode.get(node))
     if (found.length === 0) {
-      const expected = signature(node)
-      found = matches((block) => signature(block.node) === expected)
+      bySignature ??= index((block) => signature(block.node))
+      const same = rest(bySignature.get(signature(node)))
+      // Two equal nodes are enough to know that the match is ambiguous.
+      const equal: number[] = []
+      for (const i of same) {
+        if (!next[i]!.node.eq(node)) continue
+        equal.push(i)
+        if (equal.length > 1) break
+      }
+      found = equal.length > 0 ? equal : same
     }
-    // The same node object occurs only once. For an equal node, more
-    // than one match does not tell which block holds the content.
+    // More than one match does not tell which block holds the content.
     if (found.length !== 1) {
       missing++
       continue
