@@ -327,7 +327,7 @@ The session keeps each pending change for a range of top-level blocks: the refs 
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `session.pending`             | The pending changes, in document order. Each item has `after`, `replaces` and `blocks`: refs that the agent knows.                                                             |
 | `session.commit()`            | Starts a diff review with the working document as the target (`startDiffReviewFromDocCmd`). Synchronous. Returns a status: `review`, `empty`, `busy` or `locked`. See below.   |
-| `session.discard()`           | Drops all pending changes. The next tool result tells the agent.                                                                                                               |
+| `session.discard()`           | Drops all pending changes. The next tool result that the model reads tells the agent. See [Conflicts](#conflicts).                                                             |
 | `session.on(event, listener)` | Adds a listener and returns a function that removes it. `'change'` gives the new value of `pending`. `'review'` gives an `AgentReviewResult` when the review of `commit` ends. |
 | `session.dispose()`           | Drops the pending changes and closes the session.                                                                                                                              |
 
@@ -335,10 +335,12 @@ The statuses of `commit`:
 
 | Status   | Meaning                                                                                                                                                                                                                                 |
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `review` | The diff review started. `changes` are the changes in it.                                                                                                                                                                               |
+| `review` | The diff review started. `changes` are the changes in it. A pending change that the review does not show is not in `changes`. See below.                                                                                                |
 | `empty`  | Nothing to review. There is no pending change, or the diff plugin found no change in them, for example only an attr in `diffConfig.ignoreAttrs` or the delete of an empty block at the end. In the second case, the session drops them. |
 | `busy`   | A diff review is already active. The pending changes stay.                                                                                                                                                                              |
 | `locked` | The editor did not accept the transaction that starts the review, for example because another plugin locks the editor. The pending changes stay.                                                                                        |
+
+The target of the review has the blocks of the editor where the diff plugin shows no change. A pending change that changes only attrs in `diffConfig.ignoreAttrs`, such as the marker of a list, is not in the target. Thus accept all cannot apply a change that the user did not see. The session drops such a change when the review starts, and the review result does not have it. When an error occurs after the review started, for example in a plugin view, `commit` reports it with `console.error` and returns `review`.
 
 Events come in a microtask, never inside a tool call, a dispatch or a command. Thus a listener can call each method of the session. Several changes in one task give one `change` event, with the value of `pending` at the time of the event. The session does not send two `change` events with the same value. When a listener throws, the session reports the error with `console.error` and calls the other listeners. Reading `session.pending` has no side effect.
 
@@ -387,12 +389,14 @@ After the review, a read record of the agent stays valid for an accepted block. 
 
 A change of the user or of a remote peer to a block that has no pending change does not touch the pending changes. The working document shows the new content of that block.
 
-A pending change is dropped when another person changed or deleted a block that it replaces, or added a block inside its range. The working document then shows the content of the editor for these blocks. The next tool result, of any tool, starts with status lines that tell the agent once, for example:
+A pending change is dropped when another person changed or deleted a block that it replaces, or added a block inside its range. The working document then shows the content of the editor for these blocks. The next tool result that the model reads starts with status lines that tell the agent once, for example:
 
 ```text
 Your change of block b4 was dropped, because someone else changed block b4.
 The document now has the current content of these blocks. Read them again before you change them.
 ```
+
+Each result of a tool gives these status lines, also an error result such as `editor_locked` or `unknown_tool`, but not `aborted` or `session_closed`. A model often does not read an `aborted` result, so the status lines wait for the next result. The same is true after `session.discard()`.
 
 The granularity is the block: a change of the user in the same paragraph as a change of the agent is a conflict, also in another sentence. When the block before an insert of the agent is deleted, the insert moves after the nearest block before it that is still there, or to the start of the document.
 

@@ -1180,3 +1180,277 @@ describe('a range that changes while canUse waits', () => {
     expect(working()).toBe('A2\n\nB\n\nNew\n\nC\n')
   })
 })
+
+describe('the target of commit', () => {
+  it('does not put a change of only the id of a heading in the review', async () => {
+    // The refs count the id of a heading, and the diff does not. A
+    // heading that the agent writes has no id, and the heading of the
+    // editor has the id `title`.
+    const { view, session, call, command, markdown, reviewing } = await setup(
+      '# Title\n\nM\n\nA',
+      { ignoreAttrs: {} }
+    )
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('read_document', {})
+    await call('replace_blocks', { from: 'b1', markdown: '# Title' })
+    expect(getBlockRefs(view.state)[0]!.ref).toBe('b1')
+    await call('edit_block', { block: 'b3', old_text: 'A', new_text: 'X' })
+    expect(session.pending).toHaveLength(2)
+    const live = view.state.doc.firstChild
+    expect(session.commit()).toEqual({
+      status: 'review',
+      changes: [{ after: 'b2', replaces: ['b3'], blocks: ['b3'] }],
+    })
+    expect(diffPluginKey.getState(view.state)!.newDoc.firstChild).toBe(live)
+    command(acceptAllDiffsCmd.key)
+    await events()
+    expect(reviewing()).toBe(false)
+    expect(view.state.doc.firstChild).toBe(live)
+    expect(live!.attrs.id).toBe('title')
+    expect(markdown()).toBe('# Title\n\nM\n\nX\n')
+    expect(session.pending).toEqual([])
+    expect(results).toEqual([
+      {
+        end: 'resolved',
+        changes: [
+          {
+            after: 'b2',
+            replaces: ['b3'],
+            blocks: ['b3'],
+            status: 'accepted',
+            refs: ['b3'],
+          },
+        ],
+      },
+    ])
+  })
+
+  it('does not put a change of only the marker of a list in the review', async () => {
+    const { view, session, call, command, markdown } = await setup(
+      '* a\n* b\n\nM\n\nA',
+      { ignoreAttrs: {} }
+    )
+    await call('read_document', {})
+    await call('replace_blocks', { from: 'b1', markdown: '- a\n- b' })
+    await call('edit_block', { block: 'b3', old_text: 'A', new_text: 'X' })
+    expect(session.pending).toHaveLength(2)
+    expect(session.commit()).toMatchObject({
+      status: 'review',
+      changes: [{ replaces: ['b3'] }],
+    })
+    command(acceptAllDiffsCmd.key)
+    await events()
+    expect(view.state.doc.firstChild!.attrs.marker).toBe('*')
+    expect(markdown()).toBe('* a\n* b\n\nM\n\nX\n')
+    expect(session.pending).toEqual([])
+  })
+
+  it('uses the block of the editor for a block in a change that has the same content', async () => {
+    const { view, session, call } = await setup('* a\n\nA\n\nB', {
+      ignoreAttrs: {},
+    })
+    await call('read_document', {})
+    await call('replace_blocks', {
+      from: 'b1',
+      to: 'b2',
+      markdown: '- a\n\nX\n\nY',
+    })
+    const live = view.state.doc.firstChild
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    const target = diffPluginKey.getState(view.state)!.newDoc
+    expect(target.firstChild).toBe(live)
+    expect(target.textContent).toBe('aXYB')
+  })
+})
+
+describe('an error after the start of a review', () => {
+  it('records the review when a plugin view throws after the start', async () => {
+    let broken = true
+    const thrower = $prose(
+      () =>
+        new Plugin({
+          view: () => ({
+            update: (view) => {
+              if (!broken || !diffPluginKey.getState(view.state)?.active) return
+              broken = false
+              throw new Error('broken view')
+            },
+          }),
+        })
+    )
+    const { session, call, command, reviewing } = await setup('A', {}, [
+      thrower,
+    ])
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('insert_blocks', { after: 'b1', markdown: 'N' })
+    expect(session.commit()).toEqual({
+      status: 'review',
+      changes: [{ after: 'b1', replaces: [], blocks: ['b2'] }],
+    })
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(reviewing()).toBe(true)
+    expect(session.pending).toEqual([])
+    command(clearDiffReviewCmd.key)
+    await events()
+    expect(results).toHaveLength(1)
+    expect(results[0]!.changes[0]!.status).toBe('rejected')
+    expect(session.commit()).toEqual({ status: 'empty' })
+  })
+
+  it('keeps the pending changes when the start throws before the review', async () => {
+    const thrower = $prose(
+      () =>
+        new Plugin({
+          filterTransaction: (tr) => {
+            if (tr.getMeta(diffPluginKey)) throw new Error('broken filter')
+            return true
+          },
+        })
+    )
+    const { session, call, reviewing } = await setup('A', {}, [thrower])
+    await call('insert_blocks', { after: 'b1', markdown: 'N' })
+    expect(() => session.commit()).toThrow('broken filter')
+    expect(reviewing()).toBe(false)
+    expect(session.pending).toHaveLength(1)
+  })
+})
+
+describe('change events and listeners that change the editor', () => {
+  it('gives each listener the event when a listener edits another block', async () => {
+    const { session, call, view } = await setup('A\n\nB')
+    const first = vi.fn(() => typeIn(view, 'b2', 'U'))
+    const second = vi.fn()
+    session.on('change', first)
+    session.on('change', second)
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    await events()
+    await events()
+    const value = [{ after: null, replaces: ['b1'], blocks: ['b1'] }]
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledWith(value)
+    expect(session.pending).toEqual(value)
+  })
+})
+
+describe('the place of a kept change', () => {
+  /// Insert a paragraph with `text` right before the block `ref`, as the
+  /// user.
+  function insertBefore(view: EditorView, ref: string, text: string) {
+    const block = resolveBlockRef(view.state, ref)!
+    const { schema } = view.state
+    view.dispatch(
+      view.state.tr.insert(
+        block.pos,
+        schema.nodes.paragraph!.create(null, schema.text(text))
+      )
+    )
+  }
+
+  it('updates after for a change when the user inserts a block before it', async () => {
+    const { view, session, call, working, refs } =
+      await setup('A\n\nB\n\nC\n\nD')
+    await call('read_document', {})
+    await call('edit_block', { block: 'b2', old_text: 'B', new_text: 'X' })
+    await call('delete_blocks', { from: 'b4' })
+    insertBefore(view, 'b2', 'N')
+    insertBefore(view, 'b4', 'M')
+    const live = refs().map((entry) => entry.split('@')[0]!)
+    expect(live).toHaveLength(6)
+    expect(working()).toBe('A\n\nN\n\nX\n\nC\n\nM\n')
+    expect(session.pending).toEqual([
+      { after: live[1], replaces: ['b2'], blocks: ['b2'] },
+      { after: live[4], replaces: ['b4'], blocks: [] },
+    ])
+  })
+
+  it('keeps an insert after its block when the user moves that block', async () => {
+    const { view, session, call, working } = await setup('A\n\nB\n\nC')
+    await call('insert_blocks', { after: 'b2', markdown: 'N' })
+    // Move b2 to the end, with the same node.
+    const block = resolveBlockRef(view.state, 'b2')!
+    const tr = view.state.tr.delete(block.pos, block.pos + block.node.nodeSize)
+    view.dispatch(tr.insert(tr.doc.content.size, block.node))
+    expect(working()).toBe('A\n\nC\n\nB\n\nN\n')
+    expect(session.pending).toEqual([
+      { after: 'b2', replaces: [], blocks: ['b4'] },
+    ])
+  })
+
+  it('keeps the changes in document order when the user moves blocks', async () => {
+    const { view, session, call, working, command, markdown } = await setup(
+      'A\n\nB\n\nC\n\nD\n\nE'
+    )
+    const results: AgentReviewResult[] = []
+    session.on('review', (result) => results.push(result))
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    await call('insert_blocks', { after: 'b3', markdown: 'N' })
+    await call('edit_block', { block: 'b5', old_text: 'E', new_text: 'Y' })
+    // Move b5 after b2, with the same node.
+    const block = resolveBlockRef(view.state, 'b5')!
+    const tr = view.state.tr.delete(block.pos, block.pos + block.node.nodeSize)
+    const at = resolveBlockRef(view.state, 'b3')!.pos
+    view.dispatch(tr.insert(at, block.node))
+    expect(working()).toBe('X\n\nB\n\nY\n\nC\n\nN\n\nD\n')
+    const expected = [
+      { after: null, replaces: ['b1'], blocks: ['b1'] },
+      { after: 'b2', replaces: ['b5'], blocks: ['b5'] },
+      { after: 'b3', replaces: [], blocks: ['b6'] },
+    ]
+    expect(session.pending).toEqual(expected)
+    session.commit()
+    command(acceptAllDiffsCmd.key)
+    await events()
+    expect(markdown()).toBe('X\n\nB\n\nY\n\nC\n\nN\n\nD\n')
+    expect(
+      results[0]!.changes.map(({ after, replaces, blocks, status }) => ({
+        after,
+        replaces,
+        blocks,
+        status,
+      }))
+    ).toEqual(expected.map((change) => ({ ...change, status: 'accepted' })))
+  })
+})
+
+describe('the notices of the agent and early error results', () => {
+  it('tells the agent in an unknown_tool result', async () => {
+    const { session, call } = await setup('A\n\nB')
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    session.discard()
+    const error = failure(await call('no_such_tool', {}))
+    expect(error.code).toBe('unknown_tool')
+    expect(error.message).toMatch(/^All of your earlier changes were discarded/)
+    expect(firstLine(await call('get_outline', {}))).not.toContain('discarded')
+  })
+
+  it('keeps the notice for the next result after an aborted call', async () => {
+    const { session, call } = await setup('A\n\nB')
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    session.discard()
+    const controller = new AbortController()
+    controller.abort()
+    const aborted = failure(
+      await session.call('get_outline', {}, { signal: controller.signal })
+    )
+    expect(aborted.code).toBe('aborted')
+    expect(aborted.message).not.toContain('discarded')
+    expect(firstLine(await call('get_outline', {}))).toMatch(
+      /^All of your earlier changes were discarded/
+    )
+  })
+
+  it('tells the agent in an editor_locked result', async () => {
+    const { view, session, call } = await setup('A\n\nB\n\nC')
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'X' })
+    await call('edit_block', { block: 'b3', old_text: 'C', new_text: 'Y' })
+    typeIn(view, 'b1', 'U')
+    expect(session.commit()).toMatchObject({ status: 'review' })
+    const error = failure(await call('get_outline', {}))
+    expect(error.code).toBe('editor_locked')
+    expect(error.message).toMatch(/^Your change of block b1 was dropped/)
+  })
+})

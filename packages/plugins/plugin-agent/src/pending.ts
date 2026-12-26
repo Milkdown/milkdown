@@ -180,12 +180,16 @@ export function deriveHunks(
 ///
 /// A hunk is dropped when a block that it replaces is deleted, has
 /// another rev, or is no longer next to the other blocks of the hunk.
-/// When the block before an insert is deleted, the insert moves after
-/// the nearest block before it in `previous` that is still there, or to
-/// the start. When new blocks of the editor follow the block before an
-/// insert, for example after the user split that block, the insert
-/// moves after these new blocks. Thus it does not go between the parts
-/// of a split block.
+/// The `after` of a kept replace or delete is the block of the editor
+/// that comes right before its first block now. When the block before an
+/// insert is deleted, the insert moves after the nearest block before it
+/// in `previous` that is still there, or to the start. When new blocks
+/// of the editor follow the block before an insert, for example after
+/// the user split that block, the insert moves after these new blocks.
+/// Thus it does not go between the parts of a split block.
+///
+/// The kept hunks are in document order, also when the user moved
+/// blocks of the editor.
 export function rebaseHunks(
   hunks: readonly Hunk[],
   previous: readonly BlockRefEntry[],
@@ -201,6 +205,13 @@ export function rebaseHunks(
       dropped.push({ hunk, reason })
       continue
     }
+    const first = hunk.replaces[0]
+    if (first) {
+      const i = liveIndex.get(first.ref)!
+      const after = i > 0 ? live[i - 1]!.ref : null
+      kept.push(after === hunk.after ? hunk : { ...hunk, after })
+      continue
+    }
     let { after } = hunk
     if (after !== null && !liveIndex.has(after)) {
       let i = previous.findIndex((block) => block.ref === after)
@@ -211,14 +222,62 @@ export function rebaseHunks(
         break
       }
     }
-    if (after !== null && hunk.replaces.length === 0) {
+    if (after !== null) {
       let i = liveIndex.get(after)!
       while (i + 1 < live.length && !old.has(live[i + 1]!.ref)) i++
       after = live[i]!.ref
     }
     kept.push(after === hunk.after ? hunk : { ...hunk, after })
   }
+  // A replace starts at its first block. An insert comes right after
+  // its block, and before a replace that starts at the next block, as
+  // in `buildWorking`. The sort is stable, so inserts after the same
+  // block keep their order.
+  const place = ({ after, replaces }: Hunk) =>
+    replaces[0]
+      ? liveIndex.get(replaces[0].ref)!
+      : (after === null ? -1 : liveIndex.get(after)!) + 0.5
+  kept.sort((a, b) => place(a) - place(b))
   return { hunks: kept, dropped }
+}
+
+/// Keep only the part of the hunks that a diff review shows. `shown` is
+/// the signature of the diff plugin, which leaves out the attrs of
+/// `diffConfig.ignoreAttrs`.
+///
+/// A hunk with the same number of blocks as it replaces, and the same
+/// `shown` signature for each pair in order, has no change that the
+/// review shows. The function drops it. In a hunk that it keeps, a block
+/// with the ref of a block that the hunk replaces, and the same `shown`
+/// signature, becomes that block of the editor. Thus the working
+/// document of the kept hunks differs from the document of the editor
+/// only where the review shows a change, and an accept of the review
+/// cannot apply a change that the review does not show.
+export function shownHunks(
+  hunks: readonly Hunk[],
+  shown: (node: Node) => string
+): Hunk[] {
+  const same = (a: RefBlock, b: RefBlock) =>
+    a.node === b.node || shown(a.node) === shown(b.node)
+  const result: Hunk[] = []
+  for (const hunk of hunks) {
+    const { replaces, blocks } = hunk
+    if (
+      replaces.length === blocks.length &&
+      replaces.every((block, i) => same(block, blocks[i]!))
+    )
+      continue
+    const byRef = new Map(replaces.map((block) => [block.ref, block]))
+    let changed = false
+    const next = blocks.map((block) => {
+      const old = byRef.get(block.ref)
+      if (!old || old.node === block.node || !same(old, block)) return block
+      changed = true
+      return old
+    })
+    result.push(changed ? { ...hunk, blocks: next } : hunk)
+  }
+  return result
 }
 
 function checkReplaces(

@@ -8,11 +8,12 @@ import {
   diffPluginKey,
   startDiffReviewFromDocCmd,
 } from '@milkdown/plugin-diff'
+import { createNodeSignature } from '@milkdown/prose'
 import { Fragment } from '@milkdown/prose/model'
 import { EditorState, Selection, TextSelection } from '@milkdown/prose/state'
 import { StepMap } from '@milkdown/prose/transform'
 
-import type { DroppedHunk, Hunk, HunkBounds, RefBlock } from './pending'
+import type { DroppedHunk, Hunk, RefBlock } from './pending'
 import type { AgentWatch, ReviewTrack } from './review'
 import type { ReadRecord } from './tools/context'
 import type {
@@ -25,7 +26,13 @@ import type {
 
 import { fail } from './__internal__/result'
 import { createWorkingRefPlugin, getRefAllocator } from './block-refs'
-import { buildWorking, deriveHunks, rebaseHunks, summarize } from './pending'
+import {
+  buildWorking,
+  deriveHunks,
+  rebaseHunks,
+  shownHunks,
+  summarize,
+} from './pending'
 import { droppedText, isReviewActive, reviewEnd, reviewResult } from './review'
 import { getBlocks } from './tools/context'
 
@@ -79,6 +86,9 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     throw new Error(
       "The 'review' mode of createAgentSession needs the diff plugin in the editor. Use `diff` of @milkdown/kit/plugin/diff or @milkdown/plugin-diff."
     )
+  // The signature of the diff plugin. A difference that it does not see
+  // is not shown in a review.
+  const shown = createNodeSignature(ctx.get(diffConfig.key).ignoreAttrs)
   const allocate = getRefAllocator(first)
   if (!allocate)
     throw new Error(
@@ -100,7 +110,6 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
   let hunks: readonly Hunk[] = []
   let working = first
   let map = StepMap.empty
-  let bounds: ReadonlyMap<Hunk, HunkBounds> = new Map()
   // The selection of the editor that the working state has.
   let mapped: Selection | null = null
   let dropped: DroppedHunk[] = []
@@ -143,7 +152,6 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     dropped.push(...invalid)
     working = state
     map = built.map
-    bounds = built.bounds
     mapped = null
   }
   rebuild([])
@@ -152,8 +160,9 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
 
   // Call each listener. An error of one listener does not stop the
   // others, and does not go to the code that changed the session.
-  // `newer` tells that a listener changed the session, so that a newer
-  // event waits. Then the other listeners get only the newer event.
+  // `newer` tells that a listener changed the value, so that an event
+  // with the newer value waits. Then the other listeners get only the
+  // newer event.
   const send = <T>(
     set: Set<(value: T) => void>,
     value: T,
@@ -185,7 +194,14 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
     const key = JSON.stringify(list)
     if (key === emitted) return
     emitted = key
-    send(listeners.change, list, () => changeQueued)
+    // A listener can change the editor without a change of the value,
+    // for example with an edit of another block. Then the other
+    // listeners get this event, and the next flush sends nothing.
+    send(
+      listeners.change,
+      list,
+      () => changeQueued && JSON.stringify(pending()) !== key
+    )
   }
 
   // The session never calls a listener in the call stack of a tool, a
@@ -280,15 +296,40 @@ export function createOverlay(ctx: Ctx, options: OverlayOptions): Overlay {
       // One hunk for each gap between kept blocks, so that each hunk has
       // its own place after the review.
       rebuild(deriveHunks(base.blocks, getBlocks(working), signature))
-      const changes = pending()
+      // The target has only the changes that the review shows. A hunk
+      // with no such change is not in the review, and the session drops
+      // it with the others when the review starts.
+      const target = shownHunks(hunks, shown)
+      const built =
+        target.length > 0 && buildWorking(base.doc, base.blocks, target)
       const before = live()
-      if (hunks.length > 0) {
-        ctx.get(commandsCtx).call(startDiffReviewFromDocCmd.key, working.doc)
+      if (built) {
+        let failure: { error: unknown } | undefined
+        try {
+          ctx
+            .get(commandsCtx)
+            .call(
+              startDiffReviewFromDocCmd.key,
+              base.doc.copy(Fragment.fromArray([...built.nodes]))
+            )
+        } catch (error) {
+          // An error before the start: the pending changes stay.
+          if (!isReviewActive(live())) throw error
+          failure = { error }
+        }
         if (isReviewActive(live())) {
-          review = { hunks, bounds }
+          review = { hunks: target, bounds: built.bounds }
           rebuild([])
           emitChange()
-          return { status: 'review', changes }
+          // A plugin view can throw after the review started. The review
+          // is in the editor, so the session keeps it, as `dispatch` of
+          // a host tool keeps a change.
+          if (failure)
+            console.error(
+              '[Milkdown]: The diff review of the agent session started, but an error occurred after the start.',
+              failure.error
+            )
+          return { status: 'review', changes: summarize(target) }
         }
         // The editor did not apply the transaction.
         if (live() === before) return { status: 'locked' }

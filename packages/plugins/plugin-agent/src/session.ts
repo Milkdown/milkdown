@@ -213,7 +213,7 @@ export function openSession(
       readOnly: spec.readOnly,
       execute: async (input, maybeOptions) => {
         const options = maybeOptions ?? {}
-        const blocked = check(options) ?? overlay?.locked(tool.name)
+        const blocked = check(options) ?? locked(tool.name)
         if (blocked) return blocked
 
         // An error of `canUse` is an error of the host. It rejects the
@@ -233,7 +233,7 @@ export function openSession(
         }
 
         // `canUse` can wait for the user. Check again after it.
-        const late = check(options) ?? overlay?.locked(tool.name)
+        const late = check(options) ?? locked(tool.name)
         if (late) return late
         try {
           return notify(await spec.run(input, options.signal, approved))
@@ -246,8 +246,18 @@ export function openSession(
     return Object.freeze(tool)
   }
 
+  /// The `editor_locked` result during a review, with the notice. The
+  /// model reads this result, so it gets the notice.
+  function locked(name: string): AgentToolResult | undefined {
+    const result = overlay?.locked(name)
+    return result && notify(result)
+  }
+
   /// Add the notice about dropped changes to a result. A session tells
-  /// the agent about a dropped change once.
+  /// the agent about a dropped change once. The `aborted` and
+  /// `session_closed` results of `check` do not get it: a model often
+  /// does not read an `aborted` result, so the notice waits for the next
+  /// result.
   function notify(result: AgentToolResult): AgentToolResult {
     const notice = isActive() ? overlay?.takeNotice() : undefined
     if (!notice) return result
@@ -286,9 +296,11 @@ export function openSession(
         const blocked = check(options ?? {})
         if (blocked) return blocked
         const names = tools.map((item) => item.name).join(', ')
-        return fail(
-          'unknown_tool',
-          `No tool has the name "${name}". ${names ? `The tools are: ${names}.` : 'The session has no tools.'}`
+        return notify(
+          fail(
+            'unknown_tool',
+            `No tool has the name "${name}". ${names ? `The tools are: ${names}.` : 'The session has no tools.'}`
+          )
         )
       }
       return tool.execute(input, options)

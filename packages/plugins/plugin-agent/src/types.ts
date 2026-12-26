@@ -357,7 +357,7 @@ export interface AgentSessionOptions {
 /// A pending change of the agent in the `'review'` mode. The refs are
 /// the refs that the agent knows.
 export interface AgentPendingChange {
-  /// The ref of the block of the editor right before the change, or
+  /// The ref of the block of the editor right before the change now, or
   /// `null` at the start of the document. An insert goes after this
   /// block.
   readonly after: string | null
@@ -373,6 +373,11 @@ export interface AgentPendingChange {
 /// The result of `AgentSession.commit`.
 ///
 /// - `review`: the diff review started. `changes` are the changes in it.
+///   A pending change that the diff plugin does not show, because it
+///   changes only attrs in `diffConfig.ignoreAttrs`, is not in the
+///   review: the target has the blocks of the editor there. The session
+///   drops it when the review starts. It is not in `changes` and not in
+///   the `AgentReviewResult`.
 /// - `empty`: there was nothing to commit. In the `'direct'` mode, the
 ///   result is always `empty`. When the diff plugin finds no change in
 ///   the pending changes, for example only a change of an attr in
@@ -466,9 +471,17 @@ export interface AgentSession {
   /// `'direct'` mode, and while a review that `commit` started is
   /// active, the list is empty. Reading it has no side effect.
   readonly pending: readonly AgentPendingChange[]
-  /// Start a diff review of the pending changes, with the working
-  /// document as the target of `startDiffReviewFromDocCmd`. Call it when
-  /// the agent loop ends. The function is synchronous.
+  /// Start a diff review of the pending changes with
+  /// `startDiffReviewFromDocCmd`. The target is the working document,
+  /// with the blocks of the editor where the diff plugin shows no change.
+  /// Thus an accept cannot apply a change that the review does not show.
+  /// Call it when the agent loop ends. The function is synchronous.
+  ///
+  /// When an error occurs after the review started, for example in a
+  /// plugin view, `commit` writes the error to `console.error` and
+  /// returns `review`, because the review is in the editor. When an error
+  /// occurs before the start, `commit` throws it, and the pending changes
+  /// stay.
   ///
   /// While the review is active, each tool call returns an
   /// `editor_locked` error. When the review ends, the session sends a
@@ -478,9 +491,11 @@ export interface AgentSession {
   ///
   /// In the `'direct'` mode, it does nothing and returns `empty`.
   commit: () => AgentCommitResult
-  /// Drop all pending changes. The next tool result tells the agent. It
-  /// does not end an active diff review. In the `'direct'` mode, it does
-  /// nothing.
+  /// Drop all pending changes. The next tool result that the model reads
+  /// tells the agent: each result but `aborted` and `session_closed`. A
+  /// model often does not read an `aborted` result, so the notice waits
+  /// for the next result. It does not end an active diff review. In the
+  /// `'direct'` mode, it does nothing.
   discard: () => void
   /// Listen to an event of the session. Returns a function that removes
   /// the listener. Events come in a microtask. See
