@@ -653,6 +653,18 @@ export function checkApproved(
   )
 }
 
+/// The result of a write that gives the content that the document
+/// already has, so there is no transaction to dispatch. A read-only
+/// editor gives the same `editor_locked` error as for a write that
+/// changes the document, so that the model stops in the two cases.
+export function unchangedResult(
+  context: ToolContext,
+  tool: string,
+  text: string
+): AgentToolResult {
+  return context.writable() ? ok(text) : lockedResult(context, tool)
+}
+
 /// The result for a transaction that the editor did not accept. Call it
 /// right after the dispatch, so that it tells the reason of that time.
 export function lockedResult(

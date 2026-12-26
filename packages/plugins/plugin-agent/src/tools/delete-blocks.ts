@@ -4,7 +4,6 @@ import type { JSONSchema } from '../types'
 import type { ToolFactory } from './context'
 
 import { checkObject, checkString } from '../__internal__/input'
-import { ok } from '../__internal__/result'
 import { dataDescription } from '../format'
 import { getBlocks, invalidInput } from './context'
 import {
@@ -19,6 +18,7 @@ import {
   readFirstDescription,
   refList,
   replaceBlocks,
+  unchangedResult,
 } from './write'
 
 const name = 'delete_blocks'
@@ -88,7 +88,9 @@ export const deleteBlocks: ToolFactory = (context) => {
           : `blocks ${first.ref} to ${last.ref} (${countBlocks(range.length)})`
       const tr = replaceBlocks(state, start, end, fit.content)
       if (!tr)
-        return ok(
+        return unchangedResult(
+          context,
+          name,
           `The document did not change: ${span} is the only block of the document, and it is already empty.`
         )
 

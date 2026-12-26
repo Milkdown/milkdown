@@ -57,6 +57,10 @@ export interface ToolContext {
   /// when the editor is read-only in the `'direct'` mode. Then the
   /// document did not change.
   readonly dispatch: (tr: Transaction) => boolean
+  /// `false` when the session cannot write now because the editor is
+  /// read-only. In the `'review'` mode it is always `true`, because a
+  /// write goes to the working document.
+  readonly writable: () => boolean
   /// What the agent last saw of each block. A write tool compares it with
   /// the current rev to find a stale block.
   readonly reads: ReadonlyMap<string, ReadRecord>

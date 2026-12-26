@@ -1264,6 +1264,18 @@ describe('a read-only editor in the review mode', () => {
     expect(reviewing()).toBe(true)
   })
 
+  it('returns ok for a write with no change', async () => {
+    const { view, call } = await setup('A')
+    view.setProps({ editable: () => false })
+    expect(
+      content(
+        await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'A' })
+      )
+    ).toBe(
+      'Block b1 did not change: the new Markdown gives the same content as before.'
+    )
+  })
+
   it('keeps a review that is active when the editor becomes read-only', async () => {
     const { view, call, session, command, markdown, reviewing } =
       await setup('A')

@@ -628,6 +628,28 @@ describe('a read-only editor', () => {
     }
   )
 
+  // These writes give the content that the document has, so they make
+  // no transaction. The model must get the instruction to stop all the same.
+  const same = [
+    ['edit_block', 'A', { block: 'b1', old_text: 'A', new_text: 'A' }],
+    ['replace_blocks', 'A', { from: 'b1', markdown: 'A' }],
+    ['delete_blocks', '', { from: 'b1' }],
+  ] as const
+
+  it.each(same)(
+    '%s returns editor_locked for a write with no change',
+    async (tool, source, input) => {
+      const { view, call, readAll } = await setup(source)
+      await readAll()
+      expect((await call(tool, input)).ok).toBe(true)
+      view.setProps({ editable: () => false })
+      expect(failure(await call(tool, input))).toEqual({
+        code: 'editor_locked',
+        message: `The editor is read-only now, so ${tool} did not change the document. Do not try again now. Stop changing the document, and tell the user that the editor is read-only.`,
+      })
+    }
+  )
+
   it('keeps the read tools', async () => {
     const { view, call } = await setup('A\n\nB')
     view.setProps({ editable: () => false })

@@ -155,7 +155,7 @@ export function openSession(
       // and does not call the history adapter for it. The check
       // runs at the time of the write, so a change of `editable` while
       // a call waits has an effect at once.
-      if (!view.editable) return false
+      if (!context.writable()) return false
       const before = view.state.doc
       const endWrite = () => {
         const end = history?.endWrite?.(view.state)
@@ -184,6 +184,7 @@ export function openSession(
       if (applied) endWrite()
       return applied
     },
+    writable: () => !!overlay || ctx.get(editorViewCtx).editable,
     reads,
     hasTool: (name) => toolNames.has(name),
   }

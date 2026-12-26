@@ -2,7 +2,7 @@ import type { JSONSchema } from '../types'
 import type { ToolFactory } from './context'
 
 import { checkObject, checkString } from '../__internal__/input'
-import { fail, ok } from '../__internal__/result'
+import { fail } from '../__internal__/result'
 import { dataDescription, formatResult } from '../format'
 import { findBlock, getBlocks, invalidInput } from './context'
 import {
@@ -20,6 +20,7 @@ import {
   showBlocks,
   storedForm,
   writeResultDescription,
+  unchangedResult,
 } from './write'
 
 const name = 'edit_block'
@@ -152,7 +153,9 @@ export const editBlock: ToolFactory = (context) => {
 
       const tr = replaceBlocks(state, at, at + 1, fit.content)
       if (!tr)
-        return ok(
+        return unchangedResult(
+          context,
+          name,
           `Block ${target.ref} did not change: the new Markdown gives the same content as before.`
         )
       // The agent knows all of the new blocks only when it knew all of
