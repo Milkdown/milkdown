@@ -2,6 +2,7 @@ import type { Node, ResolvedPos } from '@milkdown/prose/model'
 import type { EditorState, Selection } from '@milkdown/prose/state'
 
 import { serializerCtx } from '@milkdown/core'
+import { Fragment } from '@milkdown/prose/model'
 
 import type { JSONSchema } from '../types'
 import type { Block, ToolFactory } from './context'
@@ -51,7 +52,7 @@ export const getSelection: ToolFactory = (context) => ({
 
     if (selection.empty) {
       const block = blocks[blockIndex(selection.$from, 'start', doc)]!
-      const markdown = context.serializeBlock(block.node)
+      const markdown = context.serializeBlock(doc, block.index)
       const formatted = formatBlock(block.ref, markdown)
       const body = cutText(formatted, context.maxReadChars)
       context.markRead([block], { full: body === formatted })
@@ -64,7 +65,7 @@ export const getSelection: ToolFactory = (context) => ({
 
     const segments = isCellSelection(selection)
       ? cellSegments(selection, blocks, serializer)
-      : textSegments(state, blocks, serializer)
+      : textSegments(state, blocks, serializer, context.serializeBlock)
     const first = segments[0]!.block
     const last = segments[segments.length - 1]!.block
     const status = [
@@ -96,7 +97,7 @@ export const getSelection: ToolFactory = (context) => ({
       used += separator + part.length
       if (
         part === segment.markdown &&
-        part === context.serializeBlock(segment.block.node)
+        part === context.serializeBlock(doc, segment.block.index)
       )
         full.push(segment.block)
       else partial.push(segment.block)
@@ -132,10 +133,17 @@ interface Segment {
 /// block that the selection touches. A block at the start or the end
 /// that has no selected content is not in the list, for example the
 /// block after a selection that ends at the start of that block.
+///
+/// A block with all of its content in the selection gets its markdown in
+/// the document, from `serializeBlock`. This markdown can differ from the
+/// markdown of the block alone, for example for a list right after a list
+/// with the same marker. A read record compares with the markdown in the
+/// document.
 function textSegments(
   state: EditorState,
   blocks: readonly Block[],
-  serializer: (doc: Node) => string
+  serializer: (doc: Node) => string,
+  serializeBlock: (doc: Node, index: number) => string
 ): Segment[] {
   const { doc, selection } = state
   const { from, to } = selection
@@ -148,7 +156,12 @@ function textSegments(
     const end = pos + block.node.nodeSize
     const start = Math.max(from, pos)
     const stop = Math.min(to, end)
-    const markdown = serializeSlice(doc, start, stop, serializer)
+    const whole =
+      start < stop &&
+      doc.slice(start, stop).content.eq(Fragment.from(block.node))
+    const markdown = whole
+      ? serializeBlock(doc, i)
+      : serializeSlice(doc, start, stop, serializer)
     segments.push({ block, markdown })
     pos = end
   }

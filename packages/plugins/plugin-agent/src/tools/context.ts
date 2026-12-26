@@ -1,6 +1,6 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
-import type { EditorState } from '@milkdown/prose/state'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 
 import type { AgentToolResult, BlockRefEntry, JSONSchema } from '../types'
 
@@ -22,10 +22,18 @@ export interface ToolContext {
   readonly ctx: Ctx
   /// The maximum number of characters that one read returns.
   readonly maxReadChars: number
+  /// The maximum number of characters that one write can write.
+  readonly maxWriteChars: number
   /// The current editor state.
   readonly getState: () => EditorState
-  /// The markdown of a top-level block, without the trailing newline.
-  readonly serializeBlock: (node: Node) => string
+  /// The markdown of the top-level block at `index` of `doc`, without
+  /// the trailing newline. It is the same as the part of the block in
+  /// the markdown of the full document.
+  readonly serializeBlock: (doc: Node, index: number) => string
+  /// The signature of a block without the attrs of
+  /// `agentConfig.ignoreAttrs`. Two blocks with the same signature have
+  /// the same content.
+  readonly signature: (node: Node) => string
   /// Record that the agent saw the content of these blocks. Call it for
   /// each block whose content is in a result. Set `full` only when the
   /// complete markdown of each block is in the result. See `ReadRecord`.
@@ -33,6 +41,21 @@ export interface ToolContext {
     blocks: Iterable<BlockRefEntry>,
     options: { readonly full: boolean }
   ) => void
+  /// Record that the agent saw the characters from `from` to `to` of the
+  /// markdown of a block, which has `length` characters. When the parts
+  /// that the agent saw at one rev cover the markdown from 0 to its end,
+  /// the record becomes full. See `ReadRecord.seen`.
+  readonly markReadRange: (
+    block: BlockRefEntry,
+    from: number,
+    to: number,
+    length: number
+  ) => void
+  /// Dispatch a change of the agent, with the calls of the history
+  /// adapter around it. Returns `false` when the editor did not accept
+  /// the transaction, for example because a plugin filtered it out. Then
+  /// the document did not change.
+  readonly dispatch: (tr: Transaction) => boolean
   /// What the agent last saw of each block. A write tool compares it with
   /// the current rev to find a stale block.
   readonly reads: ReadonlyMap<string, ReadRecord>
@@ -41,20 +64,35 @@ export interface ToolContext {
 /// What the agent last saw of one block.
 ///
 /// When the agent sees a block at a new rev, the record takes this rev,
-/// and `full` tells if the result had the complete markdown. When the
-/// agent sees a part of a block at the same rev as a full read, the
-/// record stays full, because the agent still knows the full block.
+/// and `full` tells if the agent saw the complete markdown. A partial
+/// read at the same rev as an earlier read does not make the record
+/// less complete, because the agent still knows what it saw.
+///
+/// The markdown of a block can change with no change of its rev: a list
+/// right after a list gets the other marker when the list before it
+/// changes. Then a read record at the current rev has the old marker,
+/// and `edit_block` with the old marker in `old_text` returns
+/// `no_match` with the current markdown.
 export interface ReadRecord {
   /// The rev of the block when the agent last saw it.
   readonly rev: number
   /// `true` when the agent saw the complete markdown of the block at
-  /// `rev` in one result.
+  /// `rev`: in one result, or in parts that cover all of it.
   readonly full: boolean
+  /// For a block that the agent saw in parts, such as a block that is
+  /// too large for one read: the agent saw the markdown from character
+  /// 0 to this character at `rev`, without a gap.
+  readonly seen?: number
 }
 
 /// A tool before the session adds its checks. `run` gets the raw input
 /// and does its own input checks. The session checks the signal, the
 /// state of the session and `canUse` before it calls `run`.
+///
+/// For a write tool, `approved` is the state of `getState` before the
+/// session waited for `canUse`, when `canUse` is set. The host allowed
+/// the call for this state, so a write tool checks that its target did
+/// not change after it. See `checkApproved`.
 export interface ToolSpec {
   readonly name: string
   readonly description: string
@@ -62,7 +100,8 @@ export interface ToolSpec {
   readonly readOnly: boolean
   readonly run: (
     input: unknown,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    approved?: EditorState
   ) => AgentToolResult | Promise<AgentToolResult>
 }
 

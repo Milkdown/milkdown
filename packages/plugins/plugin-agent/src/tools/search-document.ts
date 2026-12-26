@@ -80,12 +80,13 @@ export const searchDocument: ToolFactory = (context) => ({
     // "İ".
     const pattern = new RegExp(escapeRegExp(text), 'giu')
 
-    const blocks = getBlocks(context.getState())
+    const state = context.getState()
+    const blocks = getBlocks(state)
     const hits: Hit[] = []
     let more = false
 
     search: for (const block of blocks) {
-      const markdown = context.serializeBlock(block.node)
+      const markdown = context.serializeBlock(state.doc, block.index)
       for (const match of markdown.matchAll(pattern)) {
         if (hits.length >= max) {
           more = true

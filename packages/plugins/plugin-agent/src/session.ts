@@ -2,6 +2,7 @@ import type { Ctx } from '@milkdown/ctx'
 
 import { editorViewCtx, serializerCtx } from '@milkdown/core'
 import { agentSessionActive } from '@milkdown/exception'
+import { createNodeSignature } from '@milkdown/prose'
 import { $ctx } from '@milkdown/utils'
 
 import type {
@@ -12,6 +13,7 @@ import type {
 } from './tools/context'
 import type {
   AgentSession,
+  AgentSessionOptions,
   AgentTool,
   AgentToolCallOptions,
   AgentToolResult,
@@ -19,9 +21,13 @@ import type {
 
 import { fail } from './__internal__/result'
 import { withMeta } from './__internal__/with-meta'
-import { agentConfig, defaultMaxReadChars } from './agent-config'
+import {
+  agentConfig,
+  defaultMaxReadChars,
+  defaultMaxWriteChars,
+} from './agent-config'
 import { createBlockSerializer } from './format'
-import { readTools } from './tools'
+import { readTools, writeTools } from './tools'
 
 /// The smallest value of `AgentConfig.maxReadChars`.
 const minReadChars = 100
@@ -43,19 +49,35 @@ withMeta(agentSessionCtx, {
 /// Create an agent session for the editor. Use it with `editor.action`:
 ///
 /// ```ts
-/// const session = editor.action(createAgentSession())
+/// const session = editor.action(createAgentSession({ mode: 'direct' }))
 /// const result = await session.call('read_document', { from: 'b3' })
 /// ```
+///
+/// `options.mode` is required. In the `'direct'` mode, each call of a
+/// write tool changes the document at once. For a bad mode, this
+/// function throws a `TypeError`.
+///
+/// The editor must apply a dispatched transaction at once, in
+/// `view.dispatch`, as Milkdown does by default. A write tool finds a
+/// locked editor when the document did not change after the dispatch.
+/// With a `dispatchTransaction` that applies later, each write returns
+/// `editor_locked`.
 ///
 /// An editor has at most one active session. When a session is active,
 /// this function throws a `MilkdownError` with the code
 /// `agentSessionActive`. This is an error of the host, not of the model.
 /// Call `dispose` on the active session first.
 ///
-/// The session reads `maxReadChars` from `agentConfig` when you create
-/// it, and `canUse` at each call.
-export function createAgentSession() {
-  return (ctx: Ctx): AgentSession => openSession(ctx, readTools).session
+/// The session reads `maxReadChars`, `maxWriteChars` and `history` from
+/// `agentConfig` when you create it, and `canUse` at each call.
+export function createAgentSession(options: AgentSessionOptions) {
+  const mode = (options as Partial<AgentSessionOptions> | undefined)?.mode
+  if (mode !== 'direct')
+    throw new TypeError(
+      `createAgentSession needs the option mode: 'direct'. Got ${mode === undefined ? 'no mode' : JSON.stringify(mode)}.`
+    )
+  return (ctx: Ctx): AgentSession =>
+    openSession(ctx, [...readTools, ...writeTools]).session
 }
 
 /// Open a session with the tools of `factories`. Returns the session and
@@ -73,19 +95,67 @@ export function openSession(
     throw new RangeError(
       `agentConfig.maxReadChars must be an integer of at least ${minReadChars}. Got ${maxReadChars}.`
     )
+  const maxWriteChars = config.maxWriteChars ?? defaultMaxWriteChars
+  if (!Number.isInteger(maxWriteChars) || maxWriteChars < 1)
+    throw new RangeError(
+      `agentConfig.maxWriteChars must be an integer of at least 1. Got ${maxWriteChars}.`
+    )
+  const { history } = config
 
   const reads = new Map<string, ReadRecord>()
   const context: ToolContext = {
     ctx,
     maxReadChars,
+    maxWriteChars,
     getState: () => ctx.get(editorViewCtx).state,
     serializeBlock: createBlockSerializer(ctx.get(serializerCtx)),
+    signature: createNodeSignature(config.ignoreAttrs),
     markRead: (blocks, { full }) => {
       for (const { ref, rev } of blocks) {
         const last = reads.get(ref)
-        if (!full && last?.full && last.rev === rev) continue
+        if (!full && last?.rev === rev) continue
         reads.set(ref, { rev, full })
       }
+    },
+    markReadRange: ({ ref, rev }, from, to, length) => {
+      const last = reads.get(ref)
+      if (last?.rev === rev && last.full) return
+      let seen = last?.rev === rev ? (last.seen ?? 0) : 0
+      if (from <= seen) seen = Math.max(seen, to)
+      reads.set(
+        ref,
+        seen >= length ? { rev, full: true } : { rev, full: false, seen }
+      )
+    },
+    dispatch: (tr) => {
+      const view = ctx.get(editorViewCtx)
+      const before = view.state.doc
+      const endWrite = () => {
+        const end = history?.endWrite?.(view.state)
+        if (end) view.dispatch(end)
+      }
+      try {
+        view.dispatch(history?.beginWrite?.(tr) ?? tr)
+      } catch (error) {
+        // A plugin view can throw after the editor set the new state.
+        // Then end the write all the same, so that the next change of
+        // the user does not join the undo step of the agent.
+        if (view.state.doc !== before) {
+          try {
+            endWrite()
+          } catch {
+            // Throw the first error, which tells the cause.
+          }
+        }
+        throw error
+      }
+      // The editor applies a transaction at once in `dispatch`. When a
+      // plugin filters the transaction out, the document is the same.
+      // Then nothing was written, so do not end an undo step: the
+      // transaction of `endWrite` would split the step of the user.
+      const applied = view.state.doc !== before
+      if (applied) endWrite()
+      return applied
     },
     reads,
   }
@@ -118,6 +188,11 @@ export function openSession(
         // An error of `canUse` is an error of the host. It rejects the
         // promise.
         const { canUse } = ctx.get(agentConfig.key)
+        // The state that the host sees when it allows a write. A write
+        // tool checks that its target did not change while `canUse`
+        // waited.
+        const approved =
+          canUse && !spec.readOnly ? context.getState() : undefined
         if (canUse && !(await canUse(tool, input))) {
           return fail(
             'denied',
@@ -129,7 +204,7 @@ export function openSession(
         const late = check(options)
         if (late) return late
         try {
-          return await spec.run(input, options.signal)
+          return await spec.run(input, options.signal, approved)
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error)
           return fail(

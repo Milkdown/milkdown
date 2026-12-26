@@ -13,6 +13,9 @@
     { "path": "../../exception" },
     { "path": "../../prose" },
     { "path": "../../utils" },
+    { "path": "../plugin-diff" },
+    { "path": "../plugin-history" },
+    { "path": "../plugin-trailing" },
     { "path": "../preset-commonmark" },
     { "path": "../preset-gfm" }
   ]

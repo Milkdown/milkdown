@@ -83,7 +83,7 @@ describe('read_document', () => {
     ).toBe('Block b2: 1 of the 9 blocks in the document.\n\n[b2]\n# Guide')
   })
 
-  it('shows an empty block as a marker line', async () => {
+  it('shows an empty paragraph with the markdown that reads back as it', async () => {
     const { editor, session } = await createSession('A')
     const view = editor.ctx.get(editorViewCtx)
     const { schema } = view.state
@@ -94,7 +94,7 @@ describe('read_document', () => {
       )
     )
     expect(content(await session.call('read_document', {}))).toBe(
-      'Blocks b1 to b2: 2 of the 2 blocks in the document.\nThis is the end of the document.\n\n[b1]\nA\n\n[b2]'
+      'Blocks b1 to b2: 2 of the 2 blocks in the document.\nThis is the end of the document.\n\n[b1]\nA\n\n[b2]\n<br />'
     )
   })
 
