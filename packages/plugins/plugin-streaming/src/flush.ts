@@ -58,7 +58,8 @@ export function flushBuffer(
 /// - Table cell → plain text, collapsing newlines
 /// - Other textblock, such as a paragraph, a heading, a list item or a
 ///   blockquote → split-block
-/// - Between blocks, at depth 0 → full block parse
+/// - Between blocks, at the top level or in a container such as a blockquote
+///   → full block parse
 export function defaultInsertStrategy(resolved: ResolvedPos): InsertStrategy {
   if (resolved.parent.type.spec.code) {
     return { type: 'plain-text', preserveNewlines: true }
@@ -70,7 +71,7 @@ export function defaultInsertStrategy(resolved: ResolvedPos): InsertStrategy {
     }
   }
 
-  if (resolved.depth >= 1) {
+  if (resolved.parent.isTextblock) {
     return { type: 'split-block' }
   }
 
@@ -163,8 +164,14 @@ function applyPlainText(
 ): InsertResult {
   const textContent = preserveNewlines ? buffer : buffer.replace(/\n/g, ' ')
   const textNode = tr.doc.type.schema.text(textContent)
+
+  // The replace can add a paragraph around the text, such as in a table
+  // cell. The end of the range comes from the size change, so the next
+  // flush replaces that paragraph too.
+  const sizeBefore = tr.doc.content.size
   tr = tr.replaceWith(from, to, textNode)
-  return { tr, applied: true, insertEndPos: from + textContent.length }
+  const insertEndPos = to + tr.doc.content.size - sizeBefore
+  return { tr, applied: true, insertEndPos }
 }
 
 /// Patterns that could trigger inline markdown parsing into marks, non-text
@@ -407,7 +414,7 @@ function applySplitBlock({
   // replacements covering the whole inline content, silently drops the
   // next sibling block.
   // `depth > 0` guard: the default strategy resolver only returns
-  // `split-block` for depth >= 1, but a custom `streamingConfig.insertStrategy`
+  // `split-block` in a textblock, but a custom `streamingConfig.insertStrategy`
   // could request `split-block` at depth 0, where `resolvedTo.after(0)`
   // would throw.
   const docSize = tr.doc.content.size
@@ -428,7 +435,7 @@ function applySplitBlock({
   return { tr, applied: true, insertEndPos: from + insertedSize }
 }
 
-/// Parse entire buffer as markdown and insert as top-level blocks.
+/// Parse entire buffer as markdown and insert as blocks.
 function applyBlock({
   ctx,
   tr,
@@ -437,8 +444,8 @@ function applyBlock({
   to,
   resolved,
 }: ApplyArgs): InsertResult {
-  // The default resolver gives this strategy only between the children
-  // of the doc, so `from` and `to` have the same parent.
+  // The default resolver gives this strategy only between blocks, so
+  // `from` and `to` have the same parent.
   const $to = tr.doc.resolve(to)
   const content = parseBlocks(
     ctx,

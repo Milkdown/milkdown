@@ -29,8 +29,8 @@ export type InsertStrategy =
   /// top-level ancestor. Works for paragraphs, headings, list items,
   /// blockquotes, etc.
   | { type: 'split-block' }
-  /// Parse the entire buffer as markdown and insert as top-level blocks.
-  /// Used when the cursor is between blocks (depth 0).
+  /// Parse the entire buffer as markdown and insert as blocks at the cursor.
+  /// Used when the cursor is between blocks.
   | { type: 'block' }
 
 /// A resolver that determines the insert strategy based on the cursor position.

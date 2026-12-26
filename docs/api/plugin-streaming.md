@@ -90,7 +90,7 @@ The insert strategy depends on where the cursor is when streaming starts:
 | List item                        | Same as above — first line merges, rest inserted after the list                    |
 | Code block                       | All content inserted as plain text, newlines preserved                             |
 | Table cell                       | All content inserted as plain text, newlines collapsed to spaces                   |
-| Between blocks (depth 0)         | Full markdown parse, inserted as block nodes                                       |
+| Between blocks                   | Full markdown parse, inserted as block nodes                                       |
 
 The parser reads the buffer as a whole document. Some blocks are valid only at the start of a document, such as a frontmatter of `@milkdown/plugin-frontmatter`. When the parsed blocks cannot go at the insert point, the plugin parses the buffer again after a blank line. The buffer then gets the meaning that it has at that place, as when you load the whole document. For example, the fences of a frontmatter in the middle of a document become a thematic break and the underline of a heading.
 
@@ -223,7 +223,7 @@ editor.config((ctx) => {
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `{ type: 'plain-text', preserveNewlines?: boolean }` | Insert as plain text. Use `preserveNewlines: true` for code blocks.                      |
 | `{ type: 'split-block' }`                            | First line merges as text into current block, remaining lines parsed as markdown blocks. |
-| `{ type: 'block' }`                                  | Parse entire buffer as markdown and insert as top-level blocks.                          |
+| `{ type: 'block' }`                                  | Parse entire buffer as markdown and insert as blocks at the cursor.                      |
 
 ## Plugin
 

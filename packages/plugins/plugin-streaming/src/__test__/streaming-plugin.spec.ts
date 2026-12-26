@@ -1,8 +1,24 @@
+import {
+  commandsCtx,
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+} from '@milkdown/core'
+import { commonmark } from '@milkdown/preset-commonmark'
 import { Schema } from '@milkdown/prose/model'
-import { describe, expect, it } from 'vitest'
+import { NodeSelection } from '@milkdown/prose/state'
+import { getMarkdown } from '@milkdown/utils'
+import { describe, expect, it, onTestFinished } from 'vitest'
 
-import type { StreamingState } from '../types'
+import type { InsertStrategyResolver, StreamingState } from '../types'
 
+import {
+  endStreamingCmd,
+  pushChunkCmd,
+  startStreamingCmd,
+  streaming,
+  streamingConfig,
+} from '..'
 import { defaultInsertStrategy } from '../flush'
 import { applyStreamingAction } from '../streaming-plugin'
 
@@ -448,5 +464,81 @@ describe('defaultInsertStrategy', () => {
     const resolved = docNode.resolve(0)
     expect(resolved.depth).toBe(0)
     expect(defaultInsertStrategy(resolved)).toEqual({ type: 'block' })
+  })
+
+  it('returns block between the blocks of a blockquote', () => {
+    const docNode = extendedSchema.node('doc', null, [
+      extendedSchema.node('blockquote', null, [
+        extendedSchema.node('paragraph', null, [extendedSchema.text('quoted')]),
+      ]),
+    ])
+    const resolved = docNode.resolve(1)
+    expect(resolved.parent.type.name).toBe('blockquote')
+    expect(defaultInsertStrategy(resolved)).toEqual({ type: 'block' })
+  })
+})
+
+describe('a stream that replaces a block in a container', () => {
+  /// Select the first thematic break, and stream `chunks` in its place. A
+  /// flush runs at each push, because the throttle is 0.
+  async function replaceHr(
+    value: string,
+    chunks: string[],
+    insertStrategy?: InsertStrategyResolver
+  ) {
+    const editor = Editor.make()
+      .config((ctx) => {
+        ctx.set(defaultValueCtx, value)
+        ctx.update(streamingConfig.key, (config) => ({
+          ...config,
+          throttleMs: 0,
+          scrollFollow: false,
+          insertStrategy,
+        }))
+      })
+      .use(commonmark)
+      .use(streaming)
+    onTestFinished(async () => {
+      await editor.destroy()
+    })
+    await editor.create()
+
+    const view = editor.ctx.get(editorViewCtx)
+    let hr = -1
+    view.state.doc.descendants((node, pos) => {
+      if (hr < 0 && node.type.name === 'hr') hr = pos
+    })
+    view.dispatch(
+      view.state.tr.setSelection(NodeSelection.create(view.state.doc, hr))
+    )
+
+    const commands = editor.ctx.get(commandsCtx)
+    commands.call(startStreamingCmd.key, { insertAt: 'selection' })
+    for (const chunk of chunks) commands.call(pushChunkCmd.key, { chunk })
+    commands.call(endStreamingCmd.key)
+    return editor.action(getMarkdown())
+  }
+
+  it.each([
+    ['a blockquote', '> a\n>\n> ---\n>\n> b\n', '> a\n>\n> one two\n>\n> b\n'],
+    ['a list item', '- a\n\n  ---\n- b\n', '- a\n\n  one two\n- b\n'],
+  ])('keeps one copy of a line in %s', async (_, from, to) => {
+    expect(await replaceHr(from, ['one', ' t', 'wo'])).toBe(to)
+  })
+
+  it('keeps many blocks in the container', async () => {
+    const chunks = ['one', '\n\ntwo', '\n\n# three']
+    expect(await replaceHr('> a\n>\n> ---\n>\n> b\n', chunks)).toBe(
+      '> a\n>\n> one\n>\n> two\n>\n> # three\n>\n> b\n'
+    )
+  })
+
+  // The schema adds a paragraph around the text, as in a table cell.
+  it('keeps one copy of plain text that gets a paragraph', async () => {
+    expect(
+      await replaceHr('> a\n>\n> ---\n', ['one', ' t', 'wo'], () => ({
+        type: 'plain-text',
+      }))
+    ).toBe('> a\n>\n> one two\n')
   })
 })
