@@ -2,7 +2,6 @@ import type { JSONSchema } from '../types'
 import type { ToolFactory } from './context'
 
 import { checkObject, checkString } from '../__internal__/input'
-import { ok } from '../__internal__/result'
 import { dataDescription, formatResult } from '../format'
 import { getBlocks, invalidInput } from './context'
 import {
@@ -22,6 +21,7 @@ import {
   replaceBlocks as replaceRange,
   storedForm,
   writeResultDescription,
+  unchangedResult,
 } from './write'
 
 const name = 'replace_blocks'
@@ -120,7 +120,9 @@ export const replaceBlocks: ToolFactory = (context) => {
           : `blocks ${first.ref} to ${last.ref}`
       const tr = replaceRange(state, start, end, fit.content)
       if (!tr)
-        return ok(
+        return unchangedResult(
+          context,
+          name,
           `The document did not change: the new Markdown gives the same content as ${span}.`
         )
       const place = {

@@ -99,6 +99,30 @@ test.describe('diff commands', () => {
   })
 })
 
+test.describe('a read-only editor', () => {
+  test('the Accept button of a change does nothing until the editor is editable', async ({
+    page,
+  }) => {
+    await applyDiff(page, 'Hello world.', 'Hello milkdown.')
+    await page.evaluate(() => window.__crepe__.setReadonly(true))
+
+    const accept = page.locator('.editor .milkdown-diff-accept').first()
+    await expect(accept).toBeDisabled()
+    await expect(
+      page.locator('.editor .milkdown-diff-reject').first()
+    ).toBeEnabled()
+    // `force` clicks the button also when it is disabled.
+    await accept.click({ force: true })
+    await waitNextFrame(page)
+    expect(await getMarkdown(page)).toBe('Hello world.\n')
+
+    await page.evaluate(() => window.__crepe__.setReadonly(false))
+    await expect(accept).toBeEnabled()
+    await accept.click()
+    await expect.poll(() => getMarkdown(page)).toBe('Hello milkdown.\n')
+  })
+})
+
 test.describe('inline diff', () => {
   test('text change within a paragraph shows inline decorations', async ({
     page,

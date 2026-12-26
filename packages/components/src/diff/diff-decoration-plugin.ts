@@ -2,8 +2,9 @@ import type { CommandManager } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
 import type { DiffState } from '@milkdown/plugin-diff'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorView } from '@milkdown/prose/view'
 
-import { commandsCtx } from '@milkdown/core'
+import { commandsCtx, editorViewCtx } from '@milkdown/core'
 import {
   acceptableRange,
   acceptDiffRangeCmd,
@@ -101,6 +102,11 @@ export const diffDecorationPlugin = $prose((ctx) => {
     // A change of the labels makes no transaction, and a rebuild keeps
     // the DOM of a widget whose key is the same. So the buttons that are
     // drawn take the new labels here.
+    //
+    // A change of `editable` with `setProps` also makes no transaction,
+    // and does not make the decorations again. The view calls `update`
+    // after `setProps` and after each new state, also after it draws new
+    // widgets. So `update` sets the accept buttons for a read-only view.
     view(view) {
       const slice = ctx.use(diffComponentConfig.key)
       const setLabels = (config: {
@@ -119,10 +125,35 @@ export const diffDecorationPlugin = $prose((ctx) => {
         setText('reject', config.rejectLabel)
       }
       slice.on(setLabels)
-      return { destroy: () => slice.off(setLabels) }
+      syncAcceptButtons(view)
+      return {
+        update: syncAcceptButtons,
+        destroy: () => slice.off(setLabels),
+      }
     },
   })
 })
+
+/// Disable each accept button in a read-only view, and each accept button
+/// of a chunk that an accept cannot apply. A reject does not change the
+/// document, so the reject buttons stay enabled.
+function syncAcceptButtons(view: EditorView): void {
+  const editable = view.editable
+  view.dom
+    .querySelectorAll<HTMLButtonElement>(
+      `.${CLASS_PREFIX}-controls > .${CLASS_PREFIX}-accept`
+    )
+    .forEach((button) => {
+      setAcceptEnabled(button, editable && button.dataset.canAccept === 'true')
+    })
+}
+
+function setAcceptEnabled(button: HTMLButtonElement, enabled: boolean): void {
+  if (button.disabled === !enabled) return
+  button.disabled = !enabled
+  if (enabled) button.removeAttribute('aria-disabled')
+  else button.setAttribute('aria-disabled', 'true')
+}
 
 withMeta(diffDecorationPlugin, {
   displayName: 'Prose<diffDecoration>',
@@ -139,6 +170,7 @@ interface CrossBoundaryOptions {
   segments: ChangeSegment[]
   change: MergedChange
   commands: CommandManager
+  isEditable: () => boolean
   changeKey: ChangeKey
   canAccept: boolean
   acceptLabel: string
@@ -154,6 +186,7 @@ function addCrossBoundaryDecorations({
   segments,
   change,
   commands,
+  isEditable,
   changeKey,
   canAccept,
   acceptLabel,
@@ -203,6 +236,7 @@ function addCrossBoundaryDecorations({
   const controlsPos = snapToBlockBoundary(doc, lastSegEnd)
   const controls = createControlsWidget({
     commands,
+    isEditable,
     isBlockLevel: true,
     change,
     canAccept,
@@ -258,6 +292,7 @@ function buildDecorations(
 ): DecorationSet {
   const decorations: Decoration[] = []
   const commands = ctx.get(commandsCtx)
+  const isEditable = () => ctx.get(editorViewCtx).editable
   const customBlockTypes = new Set(config.customBlockTypes)
   const mergedChanges = chunksOf(doc, diffState, customBlockTypes)
 
@@ -301,6 +336,7 @@ function buildDecorations(
           segments,
           change,
           commands,
+          isEditable,
           changeKey,
           canAccept,
           acceptLabel: config.acceptLabel,
@@ -345,6 +381,7 @@ function buildDecorations(
 
     const controls = createControlsWidget({
       commands,
+      isEditable,
       isBlockLevel,
       change,
       canAccept,
@@ -426,6 +463,8 @@ function controlsKey(
 
 interface ControlsWidgetOptions {
   commands: CommandManager
+  /// `false` in a read-only view. Then an accept does nothing.
+  isEditable: () => boolean
   isBlockLevel: boolean
   change: MergedChange
   /// When `false`, the accept button is disabled.
@@ -436,6 +475,7 @@ interface ControlsWidgetOptions {
 
 function createControlsWidget({
   commands,
+  isEditable,
   isBlockLevel,
   change,
   canAccept,
@@ -450,6 +490,9 @@ function createControlsWidget({
   const handler = (action: 'accept' | 'reject') => (e: Event) => {
     e.preventDefault()
     e.stopPropagation()
+    // An accept changes the document, and a read-only view does not take
+    // a change. A reject keeps the document as it is.
+    if (action === 'accept' && !isEditable()) return
     // A range-based command covers both a custom block and a split
     // cross-boundary change. The range has no version: each doc change
     // and each action makes the widgets again, and a widget keeps its DOM
@@ -482,10 +525,9 @@ function createControlsWidget({
   acceptBtn.className = `${CLASS_PREFIX}-accept`
   acceptBtn.textContent = acceptLabel
   acceptBtn.addEventListener('click', handler('accept'))
-  if (!canAccept) {
-    acceptBtn.disabled = true
-    acceptBtn.setAttribute('aria-disabled', 'true')
-  }
+  // The plugin view also disables the button in a read-only view.
+  acceptBtn.dataset.canAccept = String(canAccept)
+  setAcceptEnabled(acceptBtn, canAccept)
 
   const rejectBtn = document.createElement('button')
   rejectBtn.className = `${CLASS_PREFIX}-reject`

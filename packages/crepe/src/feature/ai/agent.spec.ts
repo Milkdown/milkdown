@@ -656,7 +656,7 @@ describe('the owner of the diff review', () => {
 })
 
 describe('the agent session in a read-only editor', () => {
-  test('hides Review, and the panel does not accept', async () => {
+  test('hides Review, starts no review, and the panel does not accept', async () => {
     const { crepe, view, indicator, button, diffPanel, reviewing } =
       await setup('Alpha\n\nBeta')
     try {
@@ -682,8 +682,16 @@ describe('the agent session in a read-only editor', () => {
       review.click()
       expect(reviewing()).toBe(false)
 
-      // A review that the host starts cannot be accepted from the panel.
-      session.commit()
+      // A commit of the host starts no review in a read-only editor.
+      expect(session.commit()).toEqual({ status: 'locked' })
+      expect(reviewing()).toBe(false)
+      expect(session.pending).toHaveLength(1)
+
+      // A review that is active when the editor becomes read-only cannot
+      // be accepted from the panel.
+      crepe.setReadonly(false)
+      expect(session.commit()).toMatchObject({ status: 'review' })
+      crepe.setReadonly(true)
       expect(diffPanel().dataset.owner).toBe('agent')
       const accept = button(diffPanel(), 'milkdown-ai-diff-actions-btn-accept')!
       expect(accept.disabled).toBe(true)

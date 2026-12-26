@@ -97,6 +97,8 @@ editor.action(callCommand(rejectDiffChunkCmd.key, 0))
 
 The diff automatically deactivates and unlocks the editor when all changes have been resolved.
 
+In a read-only editor (`view.editable` is `false`), the Accept button of each change of the diff component is disabled and does nothing, because an accept changes the document. The Reject button stays enabled, because a reject does not change the document. When the editor is editable again, the Accept buttons are enabled again. The commands do not check `view.editable`: code that calls them can still change the document.
+
 ### Units of Changes
 
 Some changes cannot apply on their own. A node that the schema allows only at some places, such as a frontmatter that must be the first child of the doc, can take the place of a paragraph. The diff then gives two changes: delete the paragraph, and insert the node after it. When the insert applies first, the node is at a place that the schema does not allow, and `tr.replace` changes it into another node.
@@ -231,16 +233,16 @@ The diff component uses CSS classes that you need to style. When using Crepe, st
 
 For standalone usage, the main CSS classes are:
 
-| Class                           | Description                                |
-| ------------------------------- | ------------------------------------------ |
-| `.milkdown-diff-removed`        | Inline deletion (strikethrough)            |
-| `.milkdown-diff-removed-block`  | Block-level deletion (node overlay)        |
-| `.milkdown-diff-added`          | Inline insertion                           |
-| `.milkdown-diff-added-block`    | Block-level insertion widget               |
-| `.milkdown-diff-controls`       | Inline Accept/Reject button container      |
-| `.milkdown-diff-controls-block` | Block-level Accept/Reject button container |
-| `.milkdown-diff-accept`         | Accept button                              |
-| `.milkdown-diff-reject`         | Reject button                              |
+| Class                           | Description                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `.milkdown-diff-removed`        | Inline deletion (strikethrough)                                                          |
+| `.milkdown-diff-removed-block`  | Block-level deletion (node overlay)                                                      |
+| `.milkdown-diff-added`          | Inline insertion                                                                         |
+| `.milkdown-diff-added-block`    | Block-level insertion widget                                                             |
+| `.milkdown-diff-controls`       | Inline Accept/Reject button container                                                    |
+| `.milkdown-diff-controls-block` | Block-level Accept/Reject button container                                               |
+| `.milkdown-diff-accept`         | Accept button. It is `:disabled` when an accept cannot apply, and in a read-only editor. |
+| `.milkdown-diff-reject`         | Reject button                                                                            |
 
 ## Plugin
 
