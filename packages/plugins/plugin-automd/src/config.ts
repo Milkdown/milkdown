@@ -31,30 +31,15 @@ export interface InlineSyncConfig {
   movePlaceholder: (placeholderToMove: string, text: string) => string
 }
 
-// The text of a textblock before `offset`, as `textBetween` gives it. In
-// `markers`, each character of a code span is a space: a `*` or a `_` in a
-// code span is literal, so it cannot be a marker. The two strings have the
-// same length.
-function textBefore(node: Node, offset: number) {
-  let text = ''
-  let markers = ''
-  node.nodesBetween(0, offset, (child, pos) => {
-    let content = ''
-    if (child.isText) content = (child.text ?? '').slice(0, offset - pos)
-    else if (child.isLeaf) content = child.type.spec.leafText?.(child) ?? ''
-    text += content
-    markers += child.marks.some((mark) => mark.type.spec.code)
-      ? ' '.repeat(content.length)
-      : content
-  })
-  return { text, markers }
-}
-
 // Whether the user is in the middle of typing a strong mark, such as
 // `**text*` before the last `*`. The parser reads such text as a literal `*`
 // and an emphasis. If the sync applies it, the next `*` makes `*text*` in
 // front of the cursor, and the emphasis input rule converts it. Thus the
 // strong mark becomes an emphasis.
+//
+// The user types such text as plain text, so the whole of it is in the text
+// node that ends at the cursor. A marker in another node, such as a code
+// span or an inline node, is not a part of it.
 //
 // The check uses the text that the parser gives. That text is the typed text
 // without the last marker and without one marker of the opening pair. Text
@@ -64,13 +49,19 @@ function isHalfTypedStrong(prevNode: Node, nextNode: Node, tr: Transaction) {
   const { $from } = tr.selection
   if ($from.parent !== prevNode) return false
 
-  const { text: before, markers } = textBefore(prevNode, $from.parentOffset)
-  const marker = markers.at(-1)
+  const typed = $from.nodeBefore
+  if (!typed?.isText || typed.marks.some((mark) => mark.type.spec.code))
+    return false
+
+  const run = typed.text ?? ''
+  const marker = run.at(-1)
   if (marker !== '*' && marker !== '_') return false
 
-  const opening = markers.lastIndexOf(marker + marker)
-  if (opening < 0) return false
+  const pair = run.lastIndexOf(marker + marker)
+  if (pair < 0) return false
 
+  const before = prevNode.textBetween(0, $from.parentOffset)
+  const opening = before.length - run.length + pair
   const after = prevNode.textBetween($from.parentOffset, prevNode.content.size)
   return (
     nextNode.textContent ===
