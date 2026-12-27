@@ -78,7 +78,7 @@ export const strikethroughInputRule = $inputRule((ctx) => {
     // As in GFM, a delimiter is a whole run of tildes, and the text between
     // the delimiters does not start or end with a space. A run that can open
     // a strikethrough in that text is the opening delimiter instead.
-    /(?<![\w:/~])(~{1,2})(?![\s~])((?:(?![^\w~]~{1,2}[^\s~]).)+?)(?<![\s~])\1(?!\w|\/)$/,
+    /(?<![\w:/~])(~{1,2})(?![\s~])((?:(?![^\w~]\1[^\s~]).)+?)(?<![\s~])\1(?!\w|\/)$/,
     strikethroughSchema.type(ctx)
   )
 })

@@ -92,6 +92,7 @@ describe('strikethrough input rule delimiters', () => {
     ['~~a~b~~', '~~a\\~b~~\n'],
     ['~a ~ b~', '~~a \\~ b~~\n'],
     ['~a ~~~b~', '~~a \\~\\~\\~b~~\n'],
+    ['~a ~~b~', '~~a \\~\\~b~~\n'],
     // The closing tilde pairs with the nearest opening one.
     ['~5 or ~6~', '\\~5 or ~~6~~\n'],
   ])('creates a strikethrough from %s', async (text, markdown) => {
