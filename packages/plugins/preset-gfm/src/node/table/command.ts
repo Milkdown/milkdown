@@ -245,14 +245,15 @@ withMeta(addColAfterCommand, {
 })
 
 /// A command for adding a row before the current row.
+/// The header row is always the first row of a table,
+/// so the command returns `false` if the selection is in the header row.
 export const addRowBeforeCommand = $command(
   'AddRowBefore',
   (ctx) => () => (state, dispatch) => {
     if (!isInTable(state)) return false
-    if (dispatch) {
-      const rect = selectedRect(state)
-      dispatch(addRowWithAlignment(ctx, state.tr, rect, rect.top))
-    }
+    const rect = selectedRect(state)
+    if (rect.top === 0) return false
+    dispatch?.(addRowWithAlignment(ctx, state.tr, rect, rect.top))
     return true
   }
 )
