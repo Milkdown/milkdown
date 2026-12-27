@@ -37,10 +37,12 @@ const typeTags: Record<SemanticTokenType, Tag> = {
   class: tags.className,
 }
 
-// A theme that changes gives other classes. The class of a keyword tells
-// whether the classes changed.
+// A theme that changes gives other classes. A theme can style only some
+// tags, so the key holds the class of each tag that a token can have.
 const themeKey = (state: EditorState) =>
-  highlightingFor(state, [tags.keyword]) ?? ''
+  Object.values(typeTags)
+    .map((tag) => highlightingFor(state, [tag]) ?? '')
+    .join(' ')
 
 // Draws the tokens again after an async step, such as the load of the
 // service, with no change to the text.
@@ -85,14 +87,17 @@ export function createSemanticHighlight(): Extension {
 
       constructor(private readonly view: EditorView) {
         this.themeKey = themeKey(view.state)
-        loadService()
-          .then((service) => {
+        loadService().then(
+          (service) => {
             if (this.destroyed) return
             this.service = service
             this.redraw()
-          })
+          },
           // Without the service, the stream parser highlights the block.
-          .catch(() => {})
+          // Only a failed load is caught: an error of the redraw is a bug,
+          // and it is reported.
+          () => {}
+        )
       }
 
       update(update: ViewUpdate) {
