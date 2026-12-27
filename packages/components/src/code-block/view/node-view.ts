@@ -147,9 +147,13 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
         })
       })
       .catch((error: unknown) => {
-        // The next update of the node tries the load again.
-        if (load === this.languageLoad) this.languageName = null
         console.error(error)
+        if (load !== this.languageLoad) return
+        // The support of the language before it does not fit the new
+        // language. The next update of the node tries the load again.
+        this.languageName = null
+        if (this.initialized)
+          this.cm.dispatch({ effects: this.languageConf.reconfigure([]) })
       })
   }
 

@@ -506,8 +506,25 @@ describe('CodeMirrorBlock language support', () => {
     await vi.waitFor(() => expect(languageName()).toBeNull())
   })
 
+  it('drops the language when the new one fails to load', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => error.mockRestore())
+    const js = LanguageDescription.of({ name: 'js', support: plain('js') })
+    const broken = LanguageDescription.of({
+      name: 'broken',
+      load: () => Promise.reject(new Error('load failed')),
+    })
+    const { setLanguage, languageName } = await createBlock([js, broken])
+    await vi.waitFor(() => expect(languageName()).toBe('js'))
+
+    setLanguage('broken')
+
+    await vi.waitFor(() => expect(languageName()).toBeNull())
+    expect(error).toHaveBeenCalled()
+  })
+
   it('keeps the last language when an older one loads later', async () => {
-    let finishSlow: (support: LanguageSupport) => void = () => {}
+    let finishSlow: ((support: LanguageSupport) => void) | undefined
     const slow = LanguageDescription.of({
       name: 'slow',
       load: () => new Promise((resolve) => (finishSlow = resolve)),
@@ -523,7 +540,9 @@ describe('CodeMirrorBlock language support', () => {
     setLanguage('slow')
     setLanguage('fast')
     await vi.waitFor(() => expect(languageName()).toBe('fast'))
-    finishSlow(plain('slow'))
+    // The slow load started, so the test covers a load that ends late.
+    expect(finishSlow).toBeDefined()
+    finishSlow!(plain('slow'))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(languageName()).toBe('fast')
