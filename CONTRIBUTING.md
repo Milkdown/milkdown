@@ -40,6 +40,29 @@ Write every comment in plain English, in the style of [ASD-STE100](https://www.a
 - Use a list when a sentence carries more than three items.
 - Wrap at 80 columns, to match `printWidth` in `.oxfmtrc.json`.
 
+# AI-Generated Pull Requests
+
+Do not use an AI tool to scan this repository and open fix pull requests in
+bulk. This rule applies to pull requests for edge cases that no user reported.
+
+The rule covers these cases:
+
+- An AI tool finds edge cases in the code, and you open a pull request for
+  each one.
+- You open many small fix pull requests for cases that do not occur in real
+  use.
+- You submit AI-generated code that you did not run, and you cannot tell what
+  it does.
+
+The maintainers close these pull requests without review. The author is banned
+from the repository at once, with no warning.
+
+You can use AI tools to help you write a change. These conditions apply:
+
+- The change fixes a real problem. Link the issue or show how a user hits it.
+- You know what the change does and why it fixes the problem.
+- You tested the change yourself, and you can answer review questions about it.
+
 # Pre Check
 
 Before you create a pull request, please check the following todo:

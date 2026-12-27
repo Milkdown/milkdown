@@ -7,6 +7,7 @@ We appreciate you spending the time to work on these changes.
 
 - [ ] I read the contributing guide <!-- https://github.com/Saul-Mirone/milkdown/blob/main/CONTRIBUTING.md -->
 - [ ] I agree to follow the code of conduct <!-- https://github.com/Saul-Mirone/milkdown/blob/main/CODE_OF_CONDUCT.md -->
+- [ ] This pull request is not one of a batch of AI-generated edge case fixes. I ran it and I know what it does <!-- https://github.com/Saul-Mirone/milkdown/blob/main/CONTRIBUTING.md#ai-generated-pull-requests -->
 
 ## Summary
 
