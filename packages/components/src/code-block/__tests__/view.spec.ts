@@ -541,8 +541,10 @@ describe('CodeMirrorBlock language support', () => {
     await vi.waitFor(() => expect(error).toHaveBeenCalled())
     expect(languageName()).toBeNull()
 
-    // Another update of the node with the same language.
-    view.dispatch(view.state.tr.insertText('// ', 1))
+    // Another update of the node with the same language. A change of the
+    // meta keeps the text, so CodeMirror has no layout to measure, which
+    // jsdom cannot do.
+    view.dispatch(view.state.tr.setNodeAttribute(0, 'meta', 'title="a"'))
 
     await vi.waitFor(() => expect(languageName()).toBe('flaky'))
   })
