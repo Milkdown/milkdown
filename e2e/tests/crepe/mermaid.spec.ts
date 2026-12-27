@@ -45,3 +45,19 @@ test('shows the last diagram after quick edits', async ({ page }) => {
 
   await expect(codeBlock.locator('.preview svg')).toContainText('Last')
 })
+
+test('highlights a diagram with the language service', async ({ page }) => {
+  await setMarkdown(page, '```mermaid\nflowchart LR\n  A[Write] --> B\n```\n')
+  const line = page.locator('.milkdown-code-block .cm-line').nth(1)
+  const colorOf = (text: string) =>
+    line
+      .locator('span:not(:has(span))', { hasText: new RegExp(`^${text}$`) })
+      .first()
+      .evaluate((span) => getComputedStyle(span).color)
+
+  // The stream parser reads the label and the node as the same kind of
+  // word. The language service marks the label as a string.
+  await expect
+    .poll(async () => (await colorOf('Write')) !== (await colorOf('A')))
+    .toBe(true)
+})
