@@ -1,4 +1,6 @@
-import { rootAttrsCtx, rootDOMCtx } from '@milkdown/kit/core'
+import type { MilkdownPlugin } from '@milkdown/kit/ctx'
+
+import { ConfigReady, rootAttrsCtx, rootDOMCtx } from '@milkdown/kit/core'
 import { describe, expect, test, vi } from 'vitest'
 
 import { createCrepe } from '../__test__/create-crepe'
@@ -48,6 +50,22 @@ describe('theme', () => {
     await crepe.create()
 
     expect(themeOf(crepe)).toBe('frame')
+  })
+
+  test('a plugin reads the theme and its changes once the configs ran', async () => {
+    const crepe = createCrepe({ theme: 'nord' })
+    const names: Array<string | undefined> = []
+    // As in the examples of `useCrepeTheme` and `onCrepeTheme`.
+    const plugin: MilkdownPlugin = (ctx) => async () => {
+      await ctx.wait(ConfigReady)
+      names.push(useCrepeTheme(ctx))
+      onCrepeTheme(ctx, (name) => names.push(name))
+    }
+    crepe.editor.use(plugin)
+    await crepe.create()
+    crepe.setTheme('nord-dark')
+
+    expect(names).toEqual(['nord', 'nord-dark'])
   })
 
   test('keeps the attributes of the host on the container', async () => {

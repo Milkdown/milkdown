@@ -91,9 +91,13 @@ export function onCrepeLocale(ctx: Ctx, fn: (locale: CrepeLocale) => void) {
 
 /// The name of the theme of the editor, from `CrepeBuilderConfig.theme`
 /// and `setTheme`. It is `undefined` when no theme is set.
+/// The slice is there once the configs ran, so a plugin reads it in its
+/// runner, after `ConfigReady`.
 /// ```ts
 /// import { useCrepeTheme } from '@milkdown/crepe'
-/// const plugin = (ctx: Ctx) => {
+/// import { ConfigReady } from '@milkdown/kit/core'
+/// const plugin: MilkdownPlugin = (ctx) => async () => {
+///   await ctx.wait(ConfigReady)
 ///   const dark = useCrepeTheme(ctx)?.endsWith('-dark')
 /// }
 /// ```
@@ -106,9 +110,12 @@ export function useCrepeTheme(ctx: Ctx) {
 /// It gives back a function that stops the calls. The watchers of a
 /// creation go away with it: each creation has its own slice.
 /// An error of `fn` is logged and goes no further, as in `onCrepeLocale`.
+/// Call it after `ConfigReady`, as `useCrepeTheme`.
 /// ```ts
 /// import { onCrepeTheme } from '@milkdown/crepe'
-/// const plugin = (ctx: Ctx) => {
+/// import { ConfigReady } from '@milkdown/kit/core'
+/// const plugin: MilkdownPlugin = (ctx) => async () => {
+///   await ctx.wait(ConfigReady)
 ///   onCrepeTheme(ctx, (name) => {
 ///     // Update what depends on the theme.
 ///   })
