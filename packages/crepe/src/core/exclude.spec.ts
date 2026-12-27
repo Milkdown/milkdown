@@ -303,7 +303,9 @@ describe('the exclude option', () => {
     const event = {
       clipboardData: { getData: (type: string) => data[type] ?? '' },
     } as unknown as ClipboardEvent
-    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+    view.someProp('handlePaste', (handle) =>
+      handle(view, event, Slice.empty, false)
+    )
     // The code is no markdown: it is not a heading, and has no emphasis.
     const { doc } = view.state
     const blocks = Array.from({ length: doc.childCount }, (_, index) =>

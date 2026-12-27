@@ -243,7 +243,8 @@ describe('handlePaste', () => {
       plugin!,
       view,
       event,
-      Slice.empty
+      Slice.empty,
+      false
     )
 
     expect(handled).toBe(true)
@@ -277,7 +278,9 @@ describe('handlePaste of markdown as plain text', () => {
     const event = {
       clipboardData: { getData: (type: string) => data[type] ?? '' },
     } as unknown as ClipboardEvent
-    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+    view.someProp('handlePaste', (handle) =>
+      handle(view, event, Slice.empty, false)
+    )
 
     const { doc } = view.state
     const blocks: [string, string][] = []
@@ -319,7 +322,9 @@ describe('handlePaste of markdown as plain text', () => {
         getData: (type: string) => (type === 'text/plain' ? fence : ''),
       },
     } as unknown as ClipboardEvent
-    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+    view.someProp('handlePaste', (handle) =>
+      handle(view, event, Slice.empty, false)
+    )
     expect(view.state.doc.child(1).attrs.language).toBe('js')
     await editor.destroy()
   })
@@ -423,7 +428,9 @@ describe('handlePaste with a paragraph of another name', () => {
         getData: (type: string) => (type === 'text/plain' ? 'pasted' : ''),
       },
     } as unknown as ClipboardEvent
-    view.someProp('handlePaste', (handle) => handle(view, event, Slice.empty))
+    view.someProp('handlePaste', (handle) =>
+      handle(view, event, Slice.empty, false)
+    )
 
     const { doc } = view.state
     expect(doc.childCount).toBe(1)
