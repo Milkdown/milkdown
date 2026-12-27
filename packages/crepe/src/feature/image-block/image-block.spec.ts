@@ -111,7 +111,7 @@ describe('pasting an image file', () => {
     const view = crepe.editor.ctx.get(editorViewCtx)
     return Boolean(
       view.someProp('handlePaste', (handle) =>
-        handle(view, event, view.state.doc.slice(0, 0))
+        handle(view, event, view.state.doc.slice(0, 0), false)
       )
     )
   }
