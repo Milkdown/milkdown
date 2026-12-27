@@ -56,9 +56,9 @@ export function flushBuffer(
 ///
 /// - Code block → plain text, keeping newlines
 /// - Table cell → plain text, collapsing newlines
-/// - Other textblock, such as a paragraph, a heading, a list item or a
-///   blockquote → split-block
-/// - Between blocks, at depth 0 → full block parse
+/// - Other textblock, such as a paragraph or a heading, also in a list
+///   item or a blockquote → split-block
+/// - Between blocks, at any depth → full block parse
 export function defaultInsertStrategy(resolved: ResolvedPos): InsertStrategy {
   if (resolved.parent.type.spec.code) {
     return { type: 'plain-text', preserveNewlines: true }
@@ -70,7 +70,9 @@ export function defaultInsertStrategy(resolved: ResolvedPos): InsertStrategy {
     }
   }
 
-  if (resolved.depth >= 1) {
+  // Between the blocks of a blockquote or a list item, the parent is not
+  // a textblock, so there is no text to split.
+  if (resolved.parent.isTextblock) {
     return { type: 'split-block' }
   }
 
@@ -163,8 +165,13 @@ function applyPlainText(
 ): InsertResult {
   const textContent = preserveNewlines ? buffer : buffer.replace(/\n/g, ' ')
   const textNode = tr.doc.type.schema.text(textContent)
+  // Between blocks, the replace puts the text in a new block, such as a
+  // paragraph. The end of the range comes from the size change, so the
+  // next flush replaces that block too.
+  const sizeBefore = tr.doc.content.size
   tr = tr.replaceWith(from, to, textNode)
-  return { tr, applied: true, insertEndPos: from + textContent.length }
+  const insertEndPos = to + tr.doc.content.size - sizeBefore
+  return { tr, applied: true, insertEndPos }
 }
 
 /// Patterns that could trigger inline markdown parsing into marks, non-text
@@ -407,7 +414,7 @@ function applySplitBlock({
   // replacements covering the whole inline content, silently drops the
   // next sibling block.
   // `depth > 0` guard: the default strategy resolver only returns
-  // `split-block` for depth >= 1, but a custom `streamingConfig.insertStrategy`
+  // `split-block` in a textblock, but a custom `streamingConfig.insertStrategy`
   // could request `split-block` at depth 0, where `resolvedTo.after(0)`
   // would throw.
   const docSize = tr.doc.content.size
@@ -437,8 +444,8 @@ function applyBlock({
   to,
   resolved,
 }: ApplyArgs): InsertResult {
-  // The default resolver gives this strategy only between the children
-  // of the doc, so `from` and `to` have the same parent.
+  // The default resolver gives this strategy only between blocks, where
+  // `from` and `to` usually have the same parent.
   const $to = tr.doc.resolve(to)
   const content = parseBlocks(
     ctx,

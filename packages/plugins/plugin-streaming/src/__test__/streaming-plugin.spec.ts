@@ -440,6 +440,19 @@ describe('defaultInsertStrategy', () => {
     expect(defaultInsertStrategy(resolved)).toEqual({ type: 'split-block' })
   })
 
+  it('returns block between the blocks of a blockquote', () => {
+    const docNode = extendedSchema.node('doc', null, [
+      extendedSchema.node('blockquote', null, [
+        extendedSchema.node('paragraph', null, [extendedSchema.text('a')]),
+        extendedSchema.node('paragraph', null, [extendedSchema.text('b')]),
+      ]),
+    ])
+    // Position between the two paragraphs, at depth 1
+    const resolved = docNode.resolve(4)
+    expect(resolved.parent.type.name).toBe('blockquote')
+    expect(defaultInsertStrategy(resolved)).toEqual({ type: 'block' })
+  })
+
   it('returns block for depth 0', () => {
     const docNode = extendedSchema.node('doc', null, [
       extendedSchema.node('paragraph', null, [extendedSchema.text('hello')]),
