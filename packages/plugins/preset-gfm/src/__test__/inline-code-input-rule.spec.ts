@@ -68,3 +68,89 @@ describe('strikethrough input rule around inline code', () => {
     expect(editor.action(getMarkdown())).toBe('~~`code`~~\n')
   })
 })
+
+describe('strikethrough input rule delimiters', () => {
+  it.each([
+    ['~a~', '~~a~~\n'],
+    ['~~a~~', '~~a~~\n'],
+    ['~~a b~~', '~~a b~~\n'],
+    ['x ~~a~~ y', 'x ~~a~~ y\n'],
+    // A tilde run of a different length in the text is text.
+    ['~~a~b~~', '~~a\\~b~~\n'],
+    ['~a ~ b~', '~~a \\~ b~~\n'],
+    ['~a ~~~b~', '~~a \\~\\~\\~b~~\n'],
+    ['~a ~~b~', '~~a \\~\\~b~~\n'],
+    // The closing delimiter pairs with the nearest opening delimiter.
+    ['~5 or ~6~', '\\~5 or ~~6~~\n'],
+  ])('creates a strikethrough from %s', async (text, markdown) => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+
+    await user.type(editor.ctx.get(editorViewCtx).dom, text)
+
+    expect(editor.action(getMarkdown())).toBe(markdown)
+  })
+
+  it.each([
+    // A tilde before or after a space does not open or close a strikethrough.
+    '~5 or ~6 minutes',
+    '~ a ~',
+    '~a ~',
+    '~ a~',
+    // The two tilde runs do not have the same length.
+    '~~a~',
+    '~~~',
+    '~~~~',
+  ])('keeps %s as text', async (text) => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await user.type(view.dom, text)
+
+    expect(view.state.doc.textContent).toBe(text)
+  })
+
+  it('ignores a tilde inside inline code when it finds the opening delimiter', async () => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await user.type(view.dom, '~see `a ~b`')
+    moveCaret(editor)
+    await user.keyboard('~')
+
+    expect(editor.action(getMarkdown())).toBe('~~see `a ~b`~~\n')
+  })
+
+  it.each(['~/path', 'a~', '~a'])(
+    'creates a strikethrough around inline code `%s`',
+    async (code) => {
+      const user = userEvent.setup()
+      const editor = await createEditor()
+      const view = editor.ctx.get(editorViewCtx)
+
+      await user.type(view.dom, `\`${code}\``)
+      moveCaret(editor, 1)
+      await user.keyboard('~')
+      moveCaret(editor, code.length + 2)
+      await user.keyboard('~')
+
+      expect(editor.action(getMarkdown())).toBe(`~~\`${code}\`~~\n`)
+    }
+  )
+
+  it('creates a strikethrough around inline code with a tilde in a sentence', async () => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await user.type(view.dom, 'x `a~b`')
+    moveCaret(editor, 3)
+    await user.keyboard('~')
+    moveCaret(editor, 7)
+    await user.keyboard('~')
+
+    expect(editor.action(getMarkdown())).toBe('x ~~`a~b`~~\n')
+  })
+})
