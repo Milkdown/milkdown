@@ -1,5 +1,12 @@
 import type { Extension } from '@codemirror/state'
 
+import {
+  language,
+  LanguageDescription,
+  LanguageSupport,
+  StreamLanguage,
+} from '@codemirror/language'
+import { EditorView } from '@codemirror/view'
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
@@ -463,6 +470,63 @@ describe('CodeMirrorBlock language', () => {
       language: '',
       meta: null,
     })
+  })
+})
+
+describe('CodeMirrorBlock language support', () => {
+  const plain = (name: string) =>
+    new LanguageSupport(
+      StreamLanguage.define({
+        name,
+        token: (stream) => {
+          stream.skipToEnd()
+          return null
+        },
+      })
+    )
+
+  async function createBlock(languages: LanguageDescription[]) {
+    const { view, dom } = await createEditor({ languages })
+    setVisible(dom, true)
+    await nextTick()
+    const cm = EditorView.findFromDOM(dom.querySelector('.cm-editor')!)!
+    const setLanguage = (language: string) =>
+      view.dispatch(view.state.tr.setNodeAttribute(0, 'language', language))
+    const languageName = () => cm.state.facet(language)?.name ?? null
+    return { setLanguage, languageName }
+  }
+
+  it('drops the language when the new one has no support', async () => {
+    const js = LanguageDescription.of({ name: 'js', support: plain('js') })
+    const { setLanguage, languageName } = await createBlock([js])
+    await vi.waitFor(() => expect(languageName()).toBe('js'))
+
+    setLanguage('')
+
+    await vi.waitFor(() => expect(languageName()).toBeNull())
+  })
+
+  it('keeps the last language when an older one loads later', async () => {
+    let finishSlow: (support: LanguageSupport) => void = () => {}
+    const slow = LanguageDescription.of({
+      name: 'slow',
+      load: () => new Promise((resolve) => (finishSlow = resolve)),
+    })
+    const fast = LanguageDescription.of({
+      name: 'fast',
+      support: plain('fast'),
+    })
+    const js = LanguageDescription.of({ name: 'js', support: plain('js') })
+    const { setLanguage, languageName } = await createBlock([js, slow, fast])
+    await vi.waitFor(() => expect(languageName()).toBe('js'))
+
+    setLanguage('slow')
+    setLanguage('fast')
+    await vi.waitFor(() => expect(languageName()).toBe('fast'))
+    finishSlow(plain('slow'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(languageName()).toBe('fast')
   })
 })
 
