@@ -2330,3 +2330,9 @@ again:
 @useCrepeFeatures
 
 @useCrepeLocale
+
+@CrepeThemeName
+
+@useCrepeTheme
+
+@onCrepeTheme
