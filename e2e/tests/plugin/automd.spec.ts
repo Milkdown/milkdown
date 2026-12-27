@@ -110,6 +110,27 @@ test.describe('keep mark symbol', () => {
     expect(await getMarkdown(page)).toBe('The lunatic is [on the grass](url)\n')
   })
 
+  test('text after a link', async ({ page }) => {
+    await focusEditor(page)
+    await page.keyboard.type('The [lunatic](url) is on the grass')
+    await waitNextFrame(page)
+    await expect(page.locator('.editor a')).toHaveText('lunatic')
+    expect(await getMarkdown(page)).toBe('The [lunatic](url) is on the grass\n')
+  })
+
+  test('text with marks after a link', async ({ page }) => {
+    await focusEditor(page)
+    await setMarkdown(page, '[The](url) lunatic **is** on\n')
+    await page.locator('.editor p').click()
+    await pressLineEnd(page)
+    await page.keyboard.type(' the grass')
+    await waitNextFrame(page)
+    await expect(page.locator('.editor a')).toHaveText('The')
+    expect(await getMarkdown(page)).toBe(
+      '[The](url) lunatic **is** on the grass\n'
+    )
+  })
+
   test('inline code with * and _', async ({ page }) => {
     await focusEditor(page)
     await page.keyboard.type('The lunatic is `__`')
@@ -136,6 +157,14 @@ test('auto link', async ({ page }) => {
   await waitNextFrame(page)
   await expect(page.locator('.editor a')).toHaveText('https://milkdown.dev')
   expect(await getMarkdown(page)).toBe('<https://milkdown.dev>\n')
+})
+
+test('text after an auto link', async ({ page }) => {
+  await focusEditor(page)
+  await page.keyboard.type('https://milkdown.dev is great')
+  await waitNextFrame(page)
+  await expect(page.locator('.editor a')).toHaveText('https://milkdown.dev')
+  expect(await getMarkdown(page)).toBe('<https://milkdown.dev> is great\n')
 })
 
 test.describe('code block', () => {
