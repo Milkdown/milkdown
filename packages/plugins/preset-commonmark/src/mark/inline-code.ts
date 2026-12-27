@@ -42,7 +42,11 @@ export const inlineCodeSchema = $markSchema('inlineCode', (ctx) => ({
   toMarkdown: {
     match: (mark) => mark.type.name === 'inlineCode',
     runner: (state, mark, node) => {
-      state.withMark(mark, 'inlineCode', node.text || '')
+      // A code span holds text only. Let every other node, such as an image
+      // or a soft break, write itself outside the span.
+      if (!node.isText) return false
+
+      state.withMark(mark, 'inlineCode', node.text)
       return true
     },
   },

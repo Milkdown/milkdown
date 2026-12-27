@@ -150,6 +150,26 @@ describe('inline math serializing', () => {
     ).toBe(true)
   })
 
+  // A code span holds text only, so it cannot hold math.
+  test('saves math that has an inline code mark', async () => {
+    const editor = await createEditor('')
+    const schema = editor.ctx.get(schemaCtx)
+    const marks = [schema.mark('inlineCode')]
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [
+        schema.text('a ', marks),
+        mathInlineSchema.type(editor.ctx).create({ value: 'x' }, null, marks),
+        schema.text(' b', marks),
+      ]),
+    ])
+
+    const saved = editor.ctx.get(serializerCtx)(doc)
+    expect(saved).toBe('`a `$x$` b`\n')
+    expect(editor.ctx.get(parserCtx)(saved).toString()).toBe(
+      'doc(paragraph(inlineCode("a "), math_inline, inlineCode(" b")))'
+    )
+  })
+
   // `$$` at the start of a line opens a math block that takes the rest of
   // the document, and `$  $` reads back as text.
   test.each(['', '  '])('does not save empty math "%s"', async (value) => {
