@@ -328,6 +328,54 @@ describe('inline math in crepe', () => {
   })
 })
 
+describe('inline math in a table', () => {
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  function mathValues(crepe: Crepe) {
+    const values: string[] = []
+    crepe.editor.ctx.get(editorViewCtx).state.doc.descendants((node) => {
+      if (node.type.name === 'math_inline') values.push(node.attrs.value)
+    })
+    return values
+  }
+
+  // A pipe with no backslash ends the cell, so the math was cut in two and
+  // the table got more columns.
+  test.each([
+    ['|x|', '\\|x\\|', '|x|'],
+    ['a \\\\| b', 'a \\\\\\| b', 'a \\\\| b'],
+    ['\\|x\\|_2', '\\Vert x\\Vert_2', '\\Vert x\\Vert_2'],
+    ['x \\ y', 'x \\ y', 'x \\ y'],
+  ])('saves math "%s" as "%s"', async (value, saved, reopened) => {
+    const crepe = new Crepe({
+      defaultValue: '| $x$ | b |\n| --- | - |\n| c | d |\n',
+    })
+    await crepe.create()
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    // The table, the row, the cell and the paragraph open before the math.
+    view.dispatch(view.state.tr.setNodeAttribute(4, 'value', value))
+
+    const markdown = crepe.getMarkdown()
+    expect(markdown).toContain(`| $${saved}$ | b |\n`)
+
+    crepe.setMarkdown(markdown)
+    expect(mathValues(crepe)).toEqual([reopened])
+    expect(crepe.getMarkdown()).toBe(markdown)
+    await crepe.destroy()
+  })
+
+  test('reads an escaped pipe only in a table as a pipe', async () => {
+    const markdown = '| $P(A\\|B)$ |\n| --------- |\n\n$\\|x\\|$ $|x|$\n'
+    const crepe = new Crepe({ defaultValue: markdown })
+    await crepe.create()
+    expect(mathValues(crepe)).toEqual(['P(A|B)', '\\|x\\|', '|x|'])
+    expect(crepe.getMarkdown()).toBe(markdown)
+    await crepe.destroy()
+  })
+})
+
 describe('inline math input rule', () => {
   test.each(['$E=mc^2$', '$x$', 'a $a b$'])('matches "%s"', (text) => {
     expect(mathInlineRegex.test(text)).toBe(true)

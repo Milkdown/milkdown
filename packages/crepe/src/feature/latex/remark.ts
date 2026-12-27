@@ -114,6 +114,60 @@ withMeta(remarkInlineMathGuardPlugin.options, {
   group: 'Latex',
 })
 
+// Take the backslash off `\|`. The one of `\\` does not escape the pipe.
+const unescapePipes = (value: string) =>
+  value.replace(/\\([\\|])/g, (match, char) => (char === '|' ? char : match))
+
+// Put a backslash before each pipe. A `\|` of TeX has no escaped form, so it
+// becomes `\Vert`, which draws the same symbol.
+const escapePipes = (value: string) =>
+  value.replace(/(\\\|)([a-z]?)|\\[^]|\|/gi, (match, norm, letter) => {
+    if (norm) return letter ? `\\Vert ${letter}` : '\\Vert'
+    return match === '|' ? '\\|' : match
+  })
+
+/// Escape the pipes of inline math in a table cell, as GFM does for inline
+/// code. A pipe with no backslash ends the cell, also inside inline math.
+export const remarkInlineMathInTablePlugin = $remark(
+  'remarkInlineMathInTable',
+  () =>
+    function () {
+      const { toMarkdownExtensions = [] } = this.data()
+      const inlineMath = toMarkdownExtensions.find(
+        (extension) => extension.handlers?.inlineMath
+      )?.handlers?.inlineMath
+      if (inlineMath) {
+        const handler: typeof inlineMath = (node, parent, state, info) => {
+          if (!state.stack.includes('tableCell'))
+            return inlineMath(node, parent, state, info)
+          const value = escapePipes(node.value)
+          return inlineMath({ ...node, value }, parent, state, info)
+        }
+        toMarkdownExtensions.push({
+          handlers: { inlineMath: Object.assign(handler, inlineMath) },
+        })
+      }
+
+      return (tree: Node) => {
+        visit(tree, 'table', (table: Node) => {
+          visit(table, 'inlineMath', (node: Node & { value: string }) => {
+            node.value = unescapePipes(node.value)
+          })
+        })
+      }
+    }
+)
+
+withMeta(remarkInlineMathInTablePlugin.plugin, {
+  displayName: 'Remark<remarkInlineMathInTable>',
+  group: 'Latex',
+})
+
+withMeta(remarkInlineMathInTablePlugin.options, {
+  displayName: 'RemarkConfig<remarkInlineMathInTable>',
+  group: 'Latex',
+})
+
 /// Write a digit that directly follows inline math as a character reference.
 /// The guard reads `$x$2` as text, so math followed by a digit is saved as
 /// `$x$&#x32;`. It loads back as the same math and the same digit.

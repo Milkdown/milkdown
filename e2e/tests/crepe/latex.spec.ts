@@ -117,3 +117,24 @@ test('latex inline edited to end with a space stays math after a reload', async 
   await expect(inlineLatex).toBeVisible()
   expect(await getMarkdown(page)).toEqual(markdown)
 })
+
+test('latex inline with a pipe stays in its table cell after a reload', async ({
+  page,
+}) => {
+  await setMarkdown(page, '| a | b |\n| - | - |\n| c | d |')
+
+  const cells = page.locator('.milkdown td')
+  const inlineLatex = cells.first().locator('span[data-type="math_inline"]')
+  await cells.first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' $|x|$')
+  await expect(inlineLatex).toBeVisible()
+
+  const markdown = await getMarkdown(page)
+  expect(markdown).toContain('| c $\\|x\\|$ | d |')
+
+  await setMarkdown(page, markdown)
+  await expect(cells).toHaveCount(2)
+  await expect(inlineLatex).toHaveAttribute('data-value', '|x|')
+  expect(await getMarkdown(page)).toEqual(markdown)
+})
