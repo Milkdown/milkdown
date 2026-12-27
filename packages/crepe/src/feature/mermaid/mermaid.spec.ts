@@ -59,8 +59,9 @@ describe('createMermaidRenderer', () => {
     const other = await createMermaidRenderer().render(flowchart)
 
     const id = (html: string) => /<svg [^>]*id="([^"]+)"/.exec(html)?.[1]
-    expect(id(first)).toBeDefined()
-    expect(new Set([id(first), id(second), id(other)]).size).toBe(3)
+    const ids = [first, second, other].map(id)
+    ids.forEach((value) => expect(value).toBeDefined())
+    expect(new Set(ids).size).toBe(3)
   })
 
   test('shows the error of a diagram that is not valid', async () => {
