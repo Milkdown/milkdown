@@ -11,7 +11,9 @@ import {
   EditorViewReady,
   editorViewOptionsCtx,
   preserveSourceCtx,
+  rootAttrsCtx,
   rootCtx,
+  rootDOMCtx,
 } from '@milkdown/kit/core'
 import { clipboard } from '@milkdown/kit/plugin/clipboard'
 import { history } from '@milkdown/kit/plugin/history'
@@ -45,6 +47,7 @@ import { footnoteView } from './footnote'
 import { type CrepeFormat, resolveExclude, withoutFormats } from './format'
 import { type CrepeLocale, LocaleCtx, resolveLocale } from './locale'
 import { CrepeCtx, FeaturesCtx, TabIndentCtx, useCrepeFeatures } from './slice'
+import { type CrepeThemeName, themeAttribute, ThemeCtx } from './theme'
 
 type NodeViews = NonNullable<EditorProps['nodeViews']>
 
@@ -113,6 +116,23 @@ export interface CrepeBuilderConfig {
   /// new Crepe({ exclude: ['Heading', 'Table', 'Image'] })
   /// ```
   exclude?: CrepeFormat[]
+
+  /// The theme of the editor. It is set as the `data-crepe-theme`
+  /// attribute of the `.milkdown` container, and the theme file with
+  /// that name gives the colors and the fonts. Crepe does not load the
+  /// file: import each theme that the editor can use. Without a theme,
+  /// the theme file that was loaded last applies.
+  ///
+  /// A name of a theme that is not loaded leaves the editor without the
+  /// variables of a theme. Use `setTheme` to change the theme later.
+  ///
+  /// ```typescript
+  /// import '@milkdown/crepe/theme/nord.css'
+  /// import '@milkdown/crepe/theme/nord-dark.css'
+  ///
+  /// const crepe = new Crepe({ theme: 'nord' })
+  /// ```
+  theme?: CrepeThemeName
 }
 
 /// The crepe builder class.
@@ -158,8 +178,13 @@ export class CrepeBuilder {
   #locale: CrepeLocale
 
   /// @internal
-  /// Whether the creation that is running has injected its locale.
-  #localeInjected = false
+  /// The name of the theme. Each creation starts with it.
+  #theme: CrepeThemeName | undefined
+
+  /// @internal
+  /// Whether the creation that is running has injected its slices of
+  /// the builder: the locale and the theme.
+  #slicesInjected = false
 
   /// @internal
   /// The node view that each constructor of `setLocale` calls. A view
@@ -276,7 +301,7 @@ export class CrepeBuilder {
       }
       return () => {
         this.#viewReady = false
-        this.#localeInjected = false
+        this.#slicesInjected = false
         this.#tracked = false
         if (this.#listenerManager === manager) this.#listenerManager = null
       }
@@ -294,12 +319,14 @@ export class CrepeBuilder {
     tabIndent = true,
     locale,
     exclude,
+    theme,
   }: CrepeBuilderConfig = {}) {
     this.#exclude = resolveExclude(exclude)
     this.#rootElement =
       (typeof root === 'string' ? document.querySelector(root) : root) ??
       document.body
     this.#locale = resolveLocale(locale)
+    this.#theme = theme
     withMeta(this.#trackCreation, {
       displayName: 'TrackCreation',
       group: 'Crepe',
@@ -310,12 +337,18 @@ export class CrepeBuilder {
         ctx.inject(FeaturesCtx, [])
         ctx.inject(TabIndentCtx, tabIndent)
         ctx.inject(LocaleCtx, this.#locale)
-        this.#localeInjected = true
+        ctx.inject(ThemeCtx, this.#theme)
+        this.#slicesInjected = true
       })
       .config((ctx) => {
         ctx.set(rootCtx, this.#rootElement)
         ctx.set(defaultValueCtx, defaultValue)
         ctx.set(preserveSourceCtx, preserveSource)
+        // On the container, so that the first paint has the theme. The
+        // slice can have attributes of the host.
+        ctx.update(rootAttrsCtx, (attrs) =>
+          withThemeAttribute(attrs, this.#theme)
+        )
         const attributes: Record<string, string> = {}
         if (ariaLabel) attributes['aria-label'] = ariaLabel
         if (ariaLabelledBy) attributes['aria-labelledby'] = ariaLabelledBy
@@ -491,10 +524,49 @@ export class CrepeBuilder {
     // Without an editor, the next creation starts with the locale. So
     // does a creation whose config has not run yet: the slice that is
     // there then is the one of the editor before it.
-    if (!created && !(creating && this.#localeInjected)) return this
+    if (!created && !(creating && this.#slicesInjected)) return this
     ctx.set(LocaleCtx, this.#locale)
     if (created || this.#viewReady)
       this.#redrawNodeViews(ctx.get(editorViewCtx))
+    return this
+  }
+
+  /// Get the name of the theme of the editor. It is `undefined` when no
+  /// theme is set.
+  get theme(): CrepeThemeName | undefined {
+    return this.#theme
+  }
+
+  /// Set the theme of the editor, by the name of its theme file. It
+  /// takes what the `theme` option takes. `undefined` takes the theme
+  /// off, and the theme file that was loaded last applies again.
+  ///
+  /// It can be called at any time. Before the editor is created, the
+  /// editor is created with the theme. After that, the editor shows the
+  /// theme right away: only the `data-crepe-theme` attribute of the
+  /// `.milkdown` container changes, and nothing is drawn again.
+  ///
+  /// The CodeMirror feature follows the theme when its `theme` option is
+  /// a function.
+  setTheme = (name: CrepeThemeName | undefined) => {
+    if (name === this.#theme) return this
+    this.#theme = name
+    const { ctx, status } = this.#editor
+    const created = status === EditorStatus.Created
+    const creating = status === EditorStatus.OnCreate
+    // Without an editor, the next creation starts with the theme. So
+    // does a creation whose config has not run yet, as in `setLocale`.
+    if (!created && !(creating && this.#slicesInjected)) return this
+    // The container is made from the attributes once the view is made.
+    if (ctx.isInjected(rootAttrsCtx))
+      ctx.update(rootAttrsCtx, (attrs) => withThemeAttribute(attrs, name))
+    const container = ctx.isInjected(rootDOMCtx) ? ctx.get(rootDOMCtx) : null
+    if (container) {
+      if (name === undefined) container.removeAttribute(themeAttribute)
+      else container.setAttribute(themeAttribute, name)
+    }
+    // Last, so that a watcher sees the container with the new theme.
+    ctx.set(ThemeCtx, name)
     return this
   }
 
@@ -586,4 +658,13 @@ export class CrepeBuilder {
     })
     return this
   }
+}
+
+/// The attributes of the container with the attribute of the theme.
+function withThemeAttribute(
+  attrs: Record<string, string>,
+  name: string | undefined
+) {
+  const { [themeAttribute]: _, ...rest } = attrs
+  return name === undefined ? rest : { ...rest, [themeAttribute]: name }
 }

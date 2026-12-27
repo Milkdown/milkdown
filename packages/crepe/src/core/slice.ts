@@ -89,6 +89,46 @@ export function onCrepeLocale(ctx: Ctx, fn: (locale: CrepeLocale) => void) {
     })
 }
 
+/// The name of the theme of the editor, from `CrepeBuilderConfig.theme`
+/// and `setTheme`. It is `undefined` when no theme is set.
+/// ```ts
+/// import { useCrepeTheme } from '@milkdown/crepe'
+/// const plugin = (ctx: Ctx) => {
+///   const dark = useCrepeTheme(ctx)?.endsWith('-dark')
+/// }
+/// ```
+export function useCrepeTheme(ctx: Ctx) {
+  // The string form keeps the slice out of more than one bundle entry.
+  return ctx.get<string | undefined, 'CrepeThemeCtx'>('CrepeThemeCtx')
+}
+
+/// Call `fn` each time the theme of the editor is set with `setTheme`.
+/// It gives back a function that stops the calls. The watchers of a
+/// creation go away with it: each creation has its own slice.
+/// An error of `fn` is logged and goes no further, as in `onCrepeLocale`.
+/// ```ts
+/// import { onCrepeTheme } from '@milkdown/crepe'
+/// const plugin = (ctx: Ctx) => {
+///   onCrepeTheme(ctx, (name) => {
+///     // Update what depends on the theme.
+///   })
+/// }
+/// ```
+export function onCrepeTheme(ctx: Ctx, fn: (name: string | undefined) => void) {
+  return ctx
+    .use<string | undefined, 'CrepeThemeCtx'>('CrepeThemeCtx')
+    .on((name) => {
+      // A listener can set the theme again. Then a name that is not the
+      // current one any more is left out, as in `onCrepeLocale`.
+      if (useCrepeTheme(ctx) !== name) return
+      try {
+        fn(name)
+      } catch (error) {
+        console.error(error)
+      }
+    })
+}
+
 /// @internal
 export function crepeFeatureConfig(feature: CrepeFeature) {
   return (ctx: Ctx) => {
