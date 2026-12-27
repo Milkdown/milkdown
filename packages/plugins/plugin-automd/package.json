@@ -43,6 +43,7 @@
     "@milkdown/utils": "workspace:*"
   },
   "devDependencies": {
+    "@milkdown/plugin-mdx": "workspace:*",
     "@milkdown/preset-commonmark": "workspace:*",
     "@milkdown/preset-gfm": "workspace:*"
   }

@@ -786,6 +786,9 @@ importers:
         specifier: workspace:*
         version: link:../../utils
     devDependencies:
+      '@milkdown/plugin-mdx':
+        specifier: workspace:*
+        version: link:../plugin-mdx
       '@milkdown/preset-commonmark':
         specifier: workspace:*
         version: link:../preset-commonmark

@@ -38,11 +38,10 @@ export interface InlineSyncConfig {
 function textBefore(node: Node, offset: number) {
   let text = ''
   let markers = ''
-  node.forEach((child, pos) => {
-    if (pos >= offset) return
-    const content = child.isText
-      ? (child.text ?? '').slice(0, offset - pos)
-      : (child.type.spec.leafText?.(child) ?? '')
+  node.nodesBetween(0, offset, (child, pos) => {
+    let content = ''
+    if (child.isText) content = (child.text ?? '').slice(0, offset - pos)
+    else if (child.isLeaf) content = child.type.spec.leafText?.(child) ?? ''
     text += content
     markers += child.marks.some((mark) => mark.type.spec.code)
       ? ' '.repeat(content.length)

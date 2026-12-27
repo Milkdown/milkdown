@@ -1,3 +1,4 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { EditorView } from '@milkdown/prose/view'
 
 import {
@@ -6,6 +7,7 @@ import {
   editorViewCtx,
   serializerCtx,
 } from '@milkdown/core'
+import { mdx } from '@milkdown/plugin-mdx'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
 import { TextSelection } from '@milkdown/prose/state'
@@ -41,13 +43,14 @@ function runFrames() {
   }
 }
 
-async function createEditor(markdown: string) {
+async function createEditor(markdown: string, plugins: MilkdownPlugin[] = []) {
   const editor = Editor.make()
     .config((ctx) => {
       ctx.set(defaultValueCtx, markdown)
     })
     .use(commonmark)
     .use(gfm)
+    .use(plugins)
     .use(automd)
   await editor.create()
 
@@ -96,6 +99,17 @@ describe('a strong mark typed one character at a time', () => {
     expect(editor.ctx.get(serializerCtx)(view.state.doc)).toBe(
       `${start}${typed}\n`
     )
+
+    await editor.destroy()
+  })
+
+  it('after an inline node that holds text', async () => {
+    const { editor, view } = await createEditor('<Tag>x</Tag>', mdx)
+
+    type(view, ' **bold**')
+
+    expect(view.dom.querySelector('strong')?.textContent).toBe('bold')
+    expect(view.dom.querySelectorAll('em')).toHaveLength(0)
 
     await editor.destroy()
   })
