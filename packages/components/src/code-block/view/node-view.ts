@@ -136,8 +136,10 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
     // that ends after the language changed again does not replace it.
     const load = ++this.languageLoad
 
-    this.loader
-      .load(languageName)
+    // A loader can also throw at once. In the chain, that error goes to
+    // the same handler as a rejected load.
+    Promise.resolve()
+      .then(() => this.loader.load(languageName))
       .then((support) => {
         if (load !== this.languageLoad || !this.initialized) return
         // A language with no support drops the support of the language

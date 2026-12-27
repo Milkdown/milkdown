@@ -493,7 +493,7 @@ describe('CodeMirrorBlock language support', () => {
     const setLanguage = (language: string) =>
       view.dispatch(view.state.tr.setNodeAttribute(0, 'language', language))
     const languageName = () => cm.state.facet(language)?.name ?? null
-    return { setLanguage, languageName }
+    return { view, setLanguage, languageName }
   }
 
   it('drops the language when the new one has no support', async () => {
@@ -521,6 +521,30 @@ describe('CodeMirrorBlock language support', () => {
 
     await vi.waitFor(() => expect(languageName()).toBeNull())
     expect(error).toHaveBeenCalled()
+  })
+
+  it('tries a load again after the loader throws at once', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => error.mockRestore())
+    let calls = 0
+    const flaky = LanguageDescription.of({
+      name: 'flaky',
+      load: () => {
+        calls++
+        if (calls === 1) throw new Error('load failed')
+        return Promise.resolve(plain('flaky'))
+      },
+    })
+    const { view, setLanguage, languageName } = await createBlock([flaky])
+
+    expect(() => setLanguage('flaky')).not.toThrow()
+    await vi.waitFor(() => expect(error).toHaveBeenCalled())
+    expect(languageName()).toBeNull()
+
+    // Another update of the node with the same language.
+    view.dispatch(view.state.tr.insertText('// ', 1))
+
+    await vi.waitFor(() => expect(languageName()).toBe('flaky'))
   })
 
   it('keeps the last language when an older one loads later', async () => {
