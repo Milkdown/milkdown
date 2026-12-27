@@ -94,6 +94,13 @@ describe('stream that replaces a block in a container', () => {
     )
   })
 
+  it('replaces a block in a list item with many blocks', async () => {
+    const editor = await createEditor('- a\n\n  ---\n- b\n')
+    selectNode(editor, 'hr')
+    stream(editor, ['one', '\n\ntwo', '\n\n# three'])
+    expect(markdownOf(editor)).toBe('- a\n\n  one\n\n  two\n\n  # three\n- b\n')
+  })
+
   it('replaces a block in a blockquote with plain text', async () => {
     const editor = await createEditor('> a\n>\n> ---\n>\n> b\n', {
       insertStrategy: () => ({ type: 'plain-text' }),
