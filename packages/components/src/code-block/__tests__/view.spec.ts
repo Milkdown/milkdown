@@ -332,6 +332,28 @@ describe('CodeMirrorBlock teardown', () => {
   })
 })
 
+describe('CodeMirrorBlock async preview', () => {
+  it('does not let an old preview replace a newer one', async () => {
+    const applies = new Map<string, (value: string) => void>()
+    const { view, dom } = await createEditor({
+      renderPreview: (_language, content, applyPreview) => {
+        applies.set(content, applyPreview)
+      },
+    })
+    setVisible(dom, true)
+    await nextTick()
+
+    view.dispatch(view.state.tr.insertText('// ', 1))
+    await nextTick()
+
+    applies.get('// const a = 1')!('<p>new</p>')
+    applies.get('const a = 1')!('<p>old</p>')
+    await nextTick()
+
+    expect(dom.querySelector('.preview')?.innerHTML).toBe('<p>new</p>')
+  })
+})
+
 describe('CodeMirrorNodeView subclass', () => {
   const afterInitError = new Error('afterInit failed')
 

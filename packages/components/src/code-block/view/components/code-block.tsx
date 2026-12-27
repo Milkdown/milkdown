@@ -89,13 +89,20 @@ export const CodeBlock = defineComponent<CodeBlockProps>({
       }
     })
 
+    // An async preview can come back after the text changed again. Only
+    // the preview of the last render is applied, so an old result does
+    // not replace a newer one.
+    let renderId = 0
     watch(
       () => [props.text.value, props.language.value],
       () => {
+        const id = ++renderId
         const result = props.config.renderPreview(
           props.language.value,
           props.text.value,
-          (value) => (preview.value = value)
+          (value) => {
+            if (id === renderId) preview.value = value
+          }
         )
         if (result) {
           preview.value = result
