@@ -9,17 +9,10 @@ import {
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { TextSelection } from '@milkdown/prose/state'
-import { afterEach, expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 
 import { gfm } from '..'
 import { addRowBeforeCommand } from '../node/table'
-
-const editors: Editor[] = []
-
-afterEach(async () => {
-  while (editors.length) await editors.pop()!.destroy()
-  document.body.innerHTML = ''
-})
 
 async function createEditor(markdown: string) {
   const root = document.createElement('div')
@@ -32,7 +25,10 @@ async function createEditor(markdown: string) {
   editor.use(commonmark)
   editor.use(gfm)
   await editor.create()
-  editors.push(editor)
+  onTestFinished(async () => {
+    await editor.destroy()
+    root.remove()
+  })
   return editor
 }
 
