@@ -223,7 +223,7 @@ editor.config((ctx) => {
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `{ type: 'plain-text', preserveNewlines?: boolean }` | Insert as plain text. Use `preserveNewlines: true` for code blocks.                      |
 | `{ type: 'split-block' }`                            | First line merges as text into current block, remaining lines parsed as markdown blocks. |
-| `{ type: 'block' }`                                  | Parse entire buffer as markdown and insert as top-level blocks.                          |
+| `{ type: 'block' }`                                  | Parse entire buffer as markdown and insert as blocks between the blocks at the position. |
 
 ## Plugin
 
