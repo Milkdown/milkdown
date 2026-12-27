@@ -8,7 +8,7 @@ import { createCrepe } from '../../__test__/create-crepe'
 import { getGroups } from '../block-edit/menu/config'
 import { CrepeFeature } from '../index'
 import { mermaidLanguage } from './language'
-import { renderMermaid } from './render'
+import { createMermaidRenderer } from './render'
 
 async function createEditor(config: CrepeConfig = {}) {
   const crepe = createCrepe({
@@ -32,7 +32,10 @@ function preview(
 
 const flowchart = 'flowchart LR\n  A[Start] --> B[End]'
 
-describe('renderMermaid', () => {
+describe('createMermaidRenderer', () => {
+  const renderMermaid = (content: string, config?: object) =>
+    createMermaidRenderer().render(content, config)
+
   test('draws a diagram with the colors of the Crepe theme', async () => {
     const html = await renderMermaid(flowchart)
 
@@ -49,12 +52,15 @@ describe('renderMermaid', () => {
   })
 
   test('gives each diagram its own id', async () => {
-    const first = await renderMermaid(flowchart)
-    const second = await renderMermaid(flowchart)
+    const renderer = createMermaidRenderer()
+    const first = await renderer.render(flowchart)
+    const second = await renderer.render(flowchart)
+    // The renderer of another editor on the same page.
+    const other = await createMermaidRenderer().render(flowchart)
 
     const id = (html: string) => /<svg [^>]*id="([^"]+)"/.exec(html)?.[1]
     expect(id(first)).toBeDefined()
-    expect(id(first)).not.toBe(id(second))
+    expect(new Set([id(first), id(second), id(other)]).size).toBe(3)
   })
 
   test('shows the error of a diagram that is not valid', async () => {

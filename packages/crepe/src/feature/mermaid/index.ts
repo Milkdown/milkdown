@@ -7,7 +7,7 @@ import type { DefineFeature } from '../shared'
 import { crepeFeatureConfig, useCrepeFeatures } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
 import { mermaidLanguage } from './language'
-import { renderMermaid } from './render'
+import { createMermaidRenderer } from './render'
 
 export { mermaidLanguage } from './language'
 
@@ -33,6 +33,8 @@ export const mermaid: DefineFeature<MermaidFeatureConfig> = (
       throw new Error('You need to enable CodeMirror to use Mermaid feature')
     }
 
+    const renderer = createMermaidRenderer()
+
     ctx.update(codeBlockConfig.key, (prev) => ({
       ...prev,
       // The picker lists Mermaid, unless the host gives its own.
@@ -43,7 +45,9 @@ export const mermaid: DefineFeature<MermaidFeatureConfig> = (
         : [...prev.languages, mermaidLanguage],
       renderPreview: (language, content, applyPreview) => {
         if (isMermaid(language) && content.trim().length > 0) {
-          void renderMermaid(content, config?.mermaidConfig).then(applyPreview)
+          void renderer
+            .render(content, config?.mermaidConfig)
+            .then(applyPreview)
           return
         }
         return prev.renderPreview(language, content, applyPreview)
