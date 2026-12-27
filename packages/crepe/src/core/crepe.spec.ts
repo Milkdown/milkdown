@@ -12,6 +12,8 @@ import { browser } from '@milkdown/kit/prose'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import { codeMirror, setCodeMirrorTheme } from '../feature/code-mirror'
+import { CrepeBuilder } from './builder'
 import { Crepe } from './crepe'
 
 const editors: Crepe[] = []
@@ -262,4 +264,104 @@ describe('tabIndent', () => {
     expect(view.someProp('handleKeyDown', (f) => f(view, event))).toBe(true)
     expect(crepe.getMarkdown()).toBe('text\n\n* one\n  * two\n')
   })
+})
+
+describe('a CodeMirror theme that is a function', () => {
+  const light: Extension = []
+  const dark: Extension = []
+  const themeOf = (name: string | undefined) =>
+    name?.endsWith('-dark') ? dark : light
+
+  test('gets the theme of the editor when the editor is created', async () => {
+    const names: Array<string | undefined> = []
+    const crepe = await createCrepe({
+      theme: 'nord-dark',
+      featureConfigs: {
+        [Crepe.Feature.CodeMirror]: {
+          theme: (name) => {
+            names.push(name)
+            return themeOf(name)
+          },
+        },
+      },
+    })
+
+    expect(names).toEqual(['nord-dark'])
+    const { extensions } = crepe.editor.ctx.get(codeBlockConfig.key)
+    expect(extensions).toContain(dark)
+    expect(extensions).not.toContain(light)
+  })
+
+  test('gets undefined when the editor has no theme', async () => {
+    const names: Array<string | undefined> = []
+    await createCrepe({
+      featureConfigs: {
+        [Crepe.Feature.CodeMirror]: {
+          theme: (name) => {
+            names.push(name)
+            return light
+          },
+        },
+      },
+    })
+
+    expect(names).toEqual([undefined])
+  })
+
+  test('is called again when the theme is set', async () => {
+    const crepe = await createCrepe({
+      theme: 'nord',
+      featureConfigs: { [Crepe.Feature.CodeMirror]: { theme: themeOf } },
+    })
+    const { ctx } = crepe.editor
+    expect(ctx.get(codeBlockConfig.key).extensions).toContain(light)
+
+    crepe.setTheme('nord-dark')
+    expect(ctx.get(codeBlockConfig.key).extensions).toContain(dark)
+    expect(ctx.get(codeBlockConfig.key).extensions).not.toContain(light)
+
+    crepe.setTheme(undefined)
+    expect(ctx.get(codeBlockConfig.key).extensions).toContain(light)
+  })
+
+  test('replaces the theme of setCodeMirrorTheme when the theme is set', async () => {
+    const other: Extension = []
+    const crepe = await createCrepe({
+      theme: 'nord',
+      featureConfigs: { [Crepe.Feature.CodeMirror]: { theme: themeOf } },
+    })
+    const { ctx } = crepe.editor
+    crepe.editor.action(setCodeMirrorTheme(other))
+    expect(ctx.get(codeBlockConfig.key).extensions).toContain(other)
+
+    crepe.setTheme('nord-dark')
+    expect(ctx.get(codeBlockConfig.key).extensions).toContain(dark)
+    expect(ctx.get(codeBlockConfig.key).extensions).not.toContain(other)
+  })
+
+  test('works with a builder', async () => {
+    const crepe = new CrepeBuilder({ theme: 'frame-dark' })
+    crepe.addFeature(codeMirror, { theme: themeOf })
+    await crepe.create()
+    const { ctx } = crepe.editor
+    expect(ctx.get(codeBlockConfig.key).extensions).toContain(dark)
+
+    crepe.setTheme('frame')
+    expect(ctx.get(codeBlockConfig.key).extensions).toContain(light)
+    await crepe.destroy()
+  })
+})
+
+test('a CodeMirror theme that is an extension does not follow the theme', async () => {
+  const theme: Extension = []
+  const crepe = await createCrepe({
+    theme: 'nord',
+    featureConfigs: { [Crepe.Feature.CodeMirror]: { theme } },
+  })
+  const { ctx } = crepe.editor
+  const { extensions } = ctx.get(codeBlockConfig.key)
+  crepe.setTheme('nord-dark')
+
+  expect(ctx.get(codeBlockConfig.key).extensions).toBe(extensions)
+  expect(extensions).toContain(theme)
 })

@@ -546,6 +546,9 @@ export class CrepeBuilder {
   /// editor is created with the theme. After that, the editor shows the
   /// theme right away: only the `data-crepe-theme` attribute of the
   /// `.milkdown` container changes, and nothing is drawn again.
+  ///
+  /// The CodeMirror feature follows the theme when its `theme` option is
+  /// a function.
   setTheme = (name: CrepeThemeName | undefined) => {
     if (name === this.#theme) return this
     this.#theme = name
