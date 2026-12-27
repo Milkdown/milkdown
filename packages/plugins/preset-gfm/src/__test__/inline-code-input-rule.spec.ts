@@ -154,3 +154,36 @@ describe('strikethrough input rule delimiters', () => {
     expect(editor.action(getMarkdown())).toBe('x ~~`a~b`~~\n')
   })
 })
+
+describe('strikethrough input rule edges', () => {
+  it('keeps a tilde in inline code when a composition ends after it', async () => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await user.type(view.dom, '`~`')
+    moveCaret(editor, 1)
+    await user.keyboard('~x')
+    moveCaret(editor, view.state.doc.content.size - 1)
+    // At the end of a composition, the input rule runs on the text that is
+    // already in the document.
+    view.dom.dispatchEvent(new CompositionEvent('compositionend'))
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(editor.action(getMarkdown())).toBe('\\~x`~`\n')
+  })
+
+  it('sees a tilde run that starts before the 500 character window', async () => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+
+    const text = `~~~${'a'.repeat(497)}~`
+    view.dispatch(view.state.tr.insertText(text, 1))
+    view.focus()
+    moveCaret(editor, text.length + 1)
+    await user.keyboard('~')
+
+    expect(view.state.doc.textContent).toBe(`${text}~`)
+  })
+})

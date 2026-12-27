@@ -84,17 +84,21 @@ const strikethroughRegexp =
 
 // The input rule gets the text of an inline code span as plain text. A
 // character in the span is literal, so it is replaced with a backtick, which is
-// not a delimiter and is not a space. The last character is the typed
-// delimiter, which is not in the document yet.
-function maskCodeText(state: EditorState, text: string, start: number) {
-  const chars = text.split('')
-  const maskEnd = start + text.length - 1
-  if (start >= maskEnd) return text
+// not a delimiter and is not a space. Only the document range from `start` to
+// `end` is masked. The typed text after it is not in the document yet.
+function maskCodeText(
+  state: EditorState,
+  text: string,
+  start: number,
+  end: number
+) {
+  if (start >= end) return text
 
-  state.doc.nodesBetween(start, maskEnd, (node, pos) => {
+  const chars = text.split('')
+  state.doc.nodesBetween(start, end, (node, pos) => {
     if (!node.isInline || !hasCodeMark(node.marks)) return
     const from = Math.max(pos, start)
-    const to = Math.min(pos + node.nodeSize, maskEnd)
+    const to = Math.min(pos + node.nodeSize, end)
     for (let i = from; i < to; i++) chars[i - start] = '`'
   })
   return chars.join('')
@@ -116,12 +120,23 @@ export const strikethroughInputRule = $inputRule((ctx) => {
   return new InputRule(/[\s\S]*~$/, (state, match, start, end) => {
     if (typedCharInCodeSpan(state, end)) return null
 
-    const text = maskCodeText(state, match[0], start)
+    // The input rule gets at most 500 characters before the caret. Add the
+    // character before them, so that the regex can see a tilde run that starts
+    // before the window.
+    const textblockStart = state.doc.resolve(start).start()
+    const windowStart = Math.max(textblockStart, start - 1)
+    const prefix = state.doc.textBetween(
+      windowStart,
+      start,
+      undefined,
+      '\uFFFC'
+    )
+    const text = maskCodeText(state, prefix + match[0], windowStart, end)
     const found = strikethroughRegexp.exec(text)
-    if (!found) return null
+    if (!found || found.index < prefix.length) return null
 
     const [, delimiter = '', content = ''] = found
-    const openStart = start + found.index
+    const openStart = windowStart + found.index
     const textStart = openStart + delimiter.length
     const textEnd = textStart + content.length
 
