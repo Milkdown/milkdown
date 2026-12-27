@@ -38,11 +38,12 @@ const typeTags: Record<SemanticTokenType, Tag> = {
 }
 
 // A theme that changes gives other classes. A theme can style only some
-// tags, so the key holds the class of each tag that a token can have.
+// tags, so the key holds the class of each tag that a token can have. A
+// class can hold spaces, so the key keeps the class of each tag apart.
 const themeKey = (state: EditorState) =>
-  Object.values(typeTags)
-    .map((tag) => highlightingFor(state, [tag]) ?? '')
-    .join(' ')
+  JSON.stringify(
+    Object.values(typeTags).map((tag) => highlightingFor(state, [tag]) ?? '')
+  )
 
 // Draws the tokens again after an async step, such as the load of the
 // service, with no change to the text.
