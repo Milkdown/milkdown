@@ -785,6 +785,13 @@ importers:
       '@milkdown/utils':
         specifier: workspace:*
         version: link:../../utils
+    devDependencies:
+      '@milkdown/preset-commonmark':
+        specifier: workspace:*
+        version: link:../preset-commonmark
+      '@milkdown/preset-gfm':
+        specifier: workspace:*
+        version: link:../preset-gfm
 
   packages/plugins/plugin-block:
     dependencies:
