@@ -4,6 +4,9 @@ import {
   StreamLanguage,
   type StreamParser,
 } from '@codemirror/language'
+import { Prec } from '@codemirror/state'
+
+import { createSemanticHighlight } from './semantic'
 
 // The first word of a diagram tells its type.
 const diagramType =
@@ -39,11 +42,22 @@ const parser: StreamParser<unknown> = {
   },
 }
 
-/// The language of a mermaid code block in CodeMirror. It lets the
-/// language picker list Mermaid, and it highlights the comments, the
-/// keywords and the arrows of a diagram.
-export const mermaidLanguage = LanguageDescription.of({
-  name: 'Mermaid',
-  load: () =>
-    Promise.resolve(new LanguageSupport(StreamLanguage.define(parser))),
-})
+/// Make the language of a mermaid code block in CodeMirror. It lets the
+/// language picker list Mermaid. The language service of Mermaid
+/// highlights the block. Until it is loaded, the stream parser
+/// highlights the comments, the keywords and the arrows.
+///
+/// Each editor makes its own language, because the language holds the
+/// language service of the editor.
+export function createMermaidLanguage(): LanguageDescription {
+  const semanticHighlight = createSemanticHighlight()
+  return LanguageDescription.of({
+    name: 'Mermaid',
+    load: () =>
+      Promise.resolve(
+        new LanguageSupport(StreamLanguage.define(parser), [
+          Prec.highest(semanticHighlight),
+        ])
+      ),
+  })
+}

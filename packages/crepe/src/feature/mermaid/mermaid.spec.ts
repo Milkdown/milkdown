@@ -7,7 +7,7 @@ import type { CrepeConfig } from '../../core'
 import { createCrepe } from '../../__test__/create-crepe'
 import { getGroups } from '../block-edit/menu/config'
 import { CrepeFeature } from '../index'
-import { mermaidLanguage } from './language'
+import { createMermaidLanguage } from './language'
 import { createMermaidRenderer } from './render'
 
 async function createEditor(config: CrepeConfig = {}) {
@@ -122,15 +122,18 @@ describe('mermaid feature', () => {
     const crepe = await createEditor()
     const { languages } = crepe.editor.ctx.get(codeBlockConfig.key)
 
-    expect(languages).toContain(mermaidLanguage)
-    expect(mermaidLanguage.alias).toContain('mermaid')
+    const mermaid = languages.filter((language) =>
+      language.alias.includes('mermaid')
+    )
+    expect(mermaid).toHaveLength(1)
+    expect(mermaid[0]!.name).toBe('Mermaid')
   })
 
   test('keeps a Mermaid language of the host', async () => {
     const own = LanguageDescription.of({
       name: 'My Mermaid',
       alias: ['mermaid'],
-      load: () => mermaidLanguage.load(),
+      load: () => createMermaidLanguage().load(),
     })
     const crepe = await createEditor({
       featureConfigs: {

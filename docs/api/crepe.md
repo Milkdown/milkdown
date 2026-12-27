@@ -1254,6 +1254,8 @@ Mermaid is large. The feature loads it with a dynamic `import('mermaid')` at the
 
 The slash menu has a `Diagram` item, and the top bar has one when it is on. They add an empty `mermaid` code block. The language picker lists `Mermaid`, unless the `languages` of the CodeMirror feature already have a language with the alias `mermaid`.
 
+The code of a diagram is highlighted by the language service of Mermaid (`@mermaid-js/language-service`). It uses the parser that draws the diagram, so it knows every type of diagram, and it tells a node from the text of its label. The colors come from the CodeMirror theme. The service is loaded at the first diagram, and the support of each type of diagram when a block first has that type. Until then, a simple highlighter marks the comments, the keywords and the arrows.
+
 When `mermaidConfig` sets no `theme`, the diagram uses the `base` theme of Mermaid, and the Crepe theme sets its colors from the `--crepe-color-*` variables. So a diagram follows the Crepe theme, also a dark one, and it changes with the theme without a new render. Set `theme` to use a theme of Mermaid instead. To change only some colors, set the `--mermaid-*` variables on `.milkdown-mermaid-themed`:
 
 ```css
