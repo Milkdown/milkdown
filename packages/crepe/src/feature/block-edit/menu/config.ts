@@ -38,6 +38,7 @@ import {
   codeIcon,
   componentIcon,
   dataObjectIcon,
+  diagramIcon,
   dividerIcon,
   functionsIcon,
   h1Icon,
@@ -143,6 +144,7 @@ export function getGroups(
   const locale = useCrepeLocale(ctx)
   const flags = useCrepeFeatures(ctx).get()
   const isLatexEnabled = flags.includes(CrepeFeature.Latex)
+  const isMermaidEnabled = flags.includes(CrepeFeature.Mermaid)
   const isImageBlockEnabled = flags.includes(CrepeFeature.ImageBlock)
   const isTableEnabled = flags.includes(CrepeFeature.Table)
   const isMdxEnabled = flags.includes(CrepeFeature.Mdx)
@@ -458,6 +460,23 @@ export function getGroups(
           commands.call(addBlockTypeCommand.key, {
             nodeType: codeBlock,
             attrs: { language: 'LaTeX' },
+          })
+        },
+      })
+    }
+
+    if (config?.advancedGroup?.diagram !== null && isMermaidEnabled) {
+      advancedGroup.addItem('diagram', {
+        label: config?.advancedGroup?.diagram?.label ?? locale['block.diagram'],
+        icon: config?.advancedGroup?.diagram?.icon ?? diagramIcon,
+        onRun: (ctx) => {
+          const commands = ctx.get(commandsCtx)
+          const codeBlock = codeBlockSchema.type(ctx)
+
+          commands.call(clearTextInCurrentBlockCommand.key)
+          commands.call(addBlockTypeCommand.key, {
+            nodeType: codeBlock,
+            attrs: { language: 'mermaid' },
           })
         },
       })

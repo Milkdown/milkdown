@@ -1,0 +1,26 @@
+.milkdown {
+  .milkdown-mermaid {
+    margin: 0;
+  }
+
+  /* A diagram with no theme of the host uses the `base` theme of Mermaid.
+     Its other colors are mixed from these, so the diagram follows the
+     Crepe theme, also a dark one. */
+  .milkdown-mermaid-themed {
+    --mermaid-background: var(--crepe-color-surface);
+    --mermaid-primaryColor: var(--crepe-color-secondary);
+    --mermaid-primaryTextColor: var(--crepe-color-on-secondary);
+    --mermaid-primaryBorderColor: var(--crepe-color-outline);
+    --mermaid-secondaryColor: var(--crepe-color-surface-low);
+    --mermaid-tertiaryColor: var(--crepe-color-surface-low);
+    --mermaid-lineColor: var(--crepe-color-on-surface-variant);
+  }
+
+  .milkdown-mermaid-error {
+    text-align: left;
+    white-space: pre-wrap;
+    font-family: var(--crepe-font-code);
+    font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+    color: var(--crepe-color-error);
+  }
+}

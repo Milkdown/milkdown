@@ -3,6 +3,7 @@ import { crepeAgent } from './crepe-agent'
 import { crepeDiff } from './crepe-diff'
 import { crepeFrontmatter } from './crepe-frontmatter'
 import { crepeMdx } from './crepe-mdx'
+import { crepeMermaid } from './crepe-mermaid'
 import { crepeStreaming } from './crepe-streaming'
 import { crepeTopBar } from './crepe-top-bar'
 import { imageBlock } from './image-block'
@@ -27,6 +28,7 @@ export const cases: { title: string; link: string }[] = [
   crepeDiff,
   crepeFrontmatter,
   crepeMdx,
+  crepeMermaid,
   crepeStreaming,
   crepeTopBar,
   imageBlock,

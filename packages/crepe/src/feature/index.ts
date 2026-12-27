@@ -8,6 +8,7 @@ import type { LatexFeatureConfig } from './latex'
 import type { LinkTooltipFeatureConfig } from './link-tooltip'
 import type { ListItemFeatureConfig } from './list-item'
 import type { MdxFeatureConfig } from './mdx'
+import type { MermaidFeatureConfig } from './mermaid'
 import type { PlaceholderFeatureConfig } from './placeholder'
 import type { TableFeatureConfig } from './table'
 import type { ToolbarFeatureConfig } from './toolbar'
@@ -15,7 +16,7 @@ import type { TopBarFeatureConfig } from './top-bar'
 
 /// The crepe editor feature flags.
 /// Most features are enabled by default, also `Frontmatter`; `TopBar`,
-/// `AI` and `Mdx` are opt-in.
+/// `AI`, `Mdx` and `Mermaid` are opt-in.
 /// See `defaultFeatures` for the per-flag default.
 export enum CrepeFeature {
   /// Syntax highlighting and editing for a code block, with language
@@ -74,6 +75,11 @@ export enum CrepeFeature {
   /// editor reads the fences as thematic breaks and loses the
   /// frontmatter when it writes the document.
   Frontmatter = 'frontmatter',
+
+  /// Diagrams in a `mermaid` code block, drawn by Mermaid. It is opt-in.
+  /// Mermaid is large, so it is loaded at the first diagram, not with
+  /// the editor.
+  Mermaid = 'mermaid',
 }
 
 export interface CrepeFeatureConfig {
@@ -91,6 +97,7 @@ export interface CrepeFeatureConfig {
   [CrepeFeature.AI]?: AIFeatureConfig
   [CrepeFeature.Mdx]?: MdxFeatureConfig
   [CrepeFeature.Frontmatter]?: FrontmatterFeatureConfig
+  [CrepeFeature.Mermaid]?: MermaidFeatureConfig
 }
 
 export const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -108,4 +115,5 @@ export const defaultFeatures: Record<CrepeFeature, boolean> = {
   [CrepeFeature.AI]: false,
   [CrepeFeature.Mdx]: false,
   [CrepeFeature.Frontmatter]: true,
+  [CrepeFeature.Mermaid]: false,
 }

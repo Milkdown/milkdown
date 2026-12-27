@@ -24,6 +24,7 @@ const featureEntry = [
   'link-tooltip',
   'list-item',
   'mdx',
+  'mermaid',
   'placeholder',
   'table',
   'toolbar',

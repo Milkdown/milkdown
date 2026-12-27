@@ -4,7 +4,7 @@ The crepe editor, built on top of milkdown.
 
 ## Features
 
-Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled, also `Frontmatter`. `TopBar`, `AI` and `Mdx` are disabled:
+Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled, also `Frontmatter`. `TopBar`, `AI`, `Mdx` and `Mermaid` are disabled:
 
 ```typescript
 const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -22,6 +22,7 @@ const defaultFeatures: Record<CrepeFeature, boolean> = {
   [Crepe.Feature.AI]: false,
   [Crepe.Feature.Mdx]: false,
   [Crepe.Feature.Frontmatter]: true,
+  [Crepe.Feature.Mermaid]: false,
 }
 ```
 
@@ -195,6 +196,7 @@ const defaultLocale = {
   'block.table': 'Table',
   'block.codeBlock': 'Code block',
   'block.mathBlock': 'Math block',
+  'block.diagram': 'Diagram',
   'block.frontmatter': 'Frontmatter',
 
   // The groups of the slash menu, and the items that it words in its
@@ -434,12 +436,12 @@ An excluded format has no node or mark in the schema, so it cannot be typed, pas
 
 A feature that works on an excluded format is not added, also when it is turned on or added to a `CrepeBuilder`:
 
-| Excluded    | Features that are not added |
-| ----------- | --------------------------- |
-| `Table`     | `Table`                     |
-| `Link`      | `LinkTooltip`               |
-| `Image`     | `ImageBlock`                |
-| `CodeBlock` | `CodeMirror` and `Latex`    |
+| Excluded    | Features that are not added         |
+| ----------- | ----------------------------------- |
+| `Table`     | `Table`                             |
+| `Link`      | `LinkTooltip`                       |
+| `Image`     | `ImageBlock`                        |
+| `CodeBlock` | `CodeMirror`, `Latex` and `Mermaid` |
 
 So one builder can serve several fields that differ only in what they exclude.
 
@@ -786,6 +788,7 @@ const config: CrepeConfig = {
         codeBlock: null,
         table: null,
         math: null,
+        diagram: null,
       },
       buildMenu: (builder) => {
         // Custom menu building logic
@@ -990,6 +993,7 @@ interface TopBarFeatureConfig {
   footnoteIcon?: string
   codeBlockIcon?: string
   mathIcon?: string
+  diagramIcon?: string
   quoteIcon?: string
   hrIcon?: string
   bulletListIcon?: string
@@ -1012,6 +1016,7 @@ interface TopBarFeatureConfig {
   footnoteLabel?: string
   codeBlockLabel?: string
   mathLabel?: string
+  diagramLabel?: string
   quoteLabel?: string
   hrLabel?: string
 
@@ -1216,6 +1221,45 @@ const config: CrepeConfig = {
       },
     },
   },
+}
+```
+
+#### Mermaid Feature
+
+Draw a [Mermaid](https://mermaid.js.org/) diagram in a code block with the language `mermaid`. The feature is off by default. It needs the CodeMirror feature.
+
+```typescript
+interface MermaidFeatureConfig {
+  // The config of Mermaid for each diagram, such as `theme`,
+  // `themeVariables` or `securityLevel`.
+  mermaidConfig?: InitializeConfig
+}
+
+// Example:
+const config: CrepeConfig = {
+  features: {
+    [Crepe.Feature.Mermaid]: true,
+  },
+  featureConfigs: {
+    [Crepe.Feature.Mermaid]: {
+      mermaidConfig: { securityLevel: 'strict' },
+    },
+  },
+}
+```
+
+The diagram shows in the preview of the code block, below the code. It is drawn again when the code changes. When the code is not valid, the preview shows the error of Mermaid.
+
+Mermaid is large. The feature loads it with a dynamic `import('mermaid')` at the first diagram, so a bundler puts it in a chunk of its own, and a document with no diagram does not load it.
+
+The slash menu has a `Diagram` item, and the top bar has one when it is on. They add an empty `mermaid` code block. The language picker lists `Mermaid`, unless the `languages` of the CodeMirror feature already have a language with the alias `mermaid`.
+
+When `mermaidConfig` sets no `theme`, the diagram uses the `base` theme of Mermaid, and the Crepe theme sets its colors from the `--crepe-color-*` variables. So a diagram follows the Crepe theme, also a dark one, and it changes with the theme without a new render. Set `theme` to use a theme of Mermaid instead. To change only some colors, set the `--mermaid-*` variables on `.milkdown-mermaid-themed`:
+
+```css
+.milkdown .milkdown-mermaid-themed {
+  --mermaid-primaryColor: #e8f0fe;
+  --mermaid-lineColor: #5f6368;
 }
 ```
 

@@ -10,6 +10,7 @@
 @import './toolbar.css';
 @import './table.css';
 @import './latex.css';
+@import './mermaid.css';
 @import './footnote.css';
 @import './mdx.css';
 @import './frontmatter.css';
