@@ -134,6 +134,17 @@ describe('text that only looks like a half-typed strong mark', () => {
     await editor.destroy()
   })
 
+  it('reads an emphasis after a code span that holds a pair', async () => {
+    const { editor, view } = await createEditor('`**`')
+
+    type(view, '*bold*')
+
+    expect(view.dom.querySelector('code')?.textContent).toBe('**')
+    expect(view.dom.querySelector('em')?.textContent).toBe('bold')
+
+    await editor.destroy()
+  })
+
   it('reads a strong mark that holds a literal marker', async () => {
     const { editor, view } = await createEditor('x')
 

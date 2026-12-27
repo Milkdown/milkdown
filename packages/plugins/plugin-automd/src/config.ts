@@ -31,6 +31,26 @@ export interface InlineSyncConfig {
   movePlaceholder: (placeholderToMove: string, text: string) => string
 }
 
+// The text of a textblock before `offset`, as `textBetween` gives it. In
+// `markers`, each character of a code span is a space: a `*` or a `_` in a
+// code span is literal, so it cannot be a marker. The two strings have the
+// same length.
+function textBefore(node: Node, offset: number) {
+  let text = ''
+  let markers = ''
+  node.forEach((child, pos) => {
+    if (pos >= offset) return
+    const content = child.isText
+      ? (child.text ?? '').slice(0, offset - pos)
+      : (child.type.spec.leafText?.(child) ?? '')
+    text += content
+    markers += child.marks.some((mark) => mark.type.spec.code)
+      ? ' '.repeat(content.length)
+      : content
+  })
+  return { text, markers }
+}
+
 // Whether the user is in the middle of typing a strong mark, such as
 // `**text*` before the last `*`. The parser reads such text as a literal `*`
 // and an emphasis. If the sync applies it, the next `*` makes `*text*` in
@@ -45,11 +65,11 @@ function isHalfTypedStrong(prevNode: Node, nextNode: Node, tr: Transaction) {
   const { $from } = tr.selection
   if ($from.parent !== prevNode) return false
 
-  const before = prevNode.textBetween(0, $from.parentOffset)
-  const marker = before.at(-1)
+  const { text: before, markers } = textBefore(prevNode, $from.parentOffset)
+  const marker = markers.at(-1)
   if (marker !== '*' && marker !== '_') return false
 
-  const opening = before.lastIndexOf(marker + marker)
+  const opening = markers.lastIndexOf(marker + marker)
   if (opening < 0) return false
 
   const after = prevNode.textBetween($from.parentOffset, prevNode.content.size)
