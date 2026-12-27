@@ -1,6 +1,9 @@
+import type { Mark } from '@milkdown/prose/model'
+import type { EditorState } from '@milkdown/prose/state'
+
 import { commandsCtx } from '@milkdown/core'
-import { markRule } from '@milkdown/prose'
 import { toggleMark } from '@milkdown/prose/commands'
+import { InputRule } from '@milkdown/prose/inputrules'
 import {
   $command,
   $inputRule,
@@ -72,12 +75,83 @@ withMeta(toggleStrikethroughCommand, {
   group: 'Strikethrough',
 })
 
+// As in GFM, a delimiter is a whole run of one or two tildes, and the text
+// between the delimiters does not start or end with a space. A run that can
+// open a strikethrough in that text is the opening delimiter instead, so the
+// closing delimiter pairs with the nearest opening delimiter.
+const strikethroughRegexp =
+  /(?<![\w:/~])(~{1,2})(?![\s~])((?:(?![^\w:/~]\1[^\s~]).)+?)(?<![\s~])\1(?!\w|\/)$/
+
+// The input rule gets the text of an inline code span as plain text. A
+// character in the span is literal, so it is replaced with a backtick, which is
+// not a delimiter and is not a space. Only the document range from `start` to
+// `end` is masked. The typed text after it is not in the document yet.
+function maskCodeText(
+  state: EditorState,
+  text: string,
+  start: number,
+  end: number
+) {
+  if (start >= end) return text
+
+  const chars = text.split('')
+  state.doc.nodesBetween(start, end, (node, pos) => {
+    if (!node.isInline || !hasCodeMark(node.marks)) return
+    const from = Math.max(pos, start)
+    const to = Math.min(pos + node.nodeSize, end)
+    for (let i = from; i < to; i++) chars[i - start] = '`'
+  })
+  return chars.join('')
+}
+
+function hasCodeMark(marks: readonly Mark[]) {
+  return marks.some((mark) => mark.type.spec.code)
+}
+
+// A delimiter typed inside an inline code span is literal.
+function typedCharInCodeSpan(state: EditorState, pos: number) {
+  return hasCodeMark(state.storedMarks ?? state.doc.resolve(pos).marks())
+}
+
 /// Input rule to create the strikethrough mark.
 export const strikethroughInputRule = $inputRule((ctx) => {
-  return markRule(
-    /(?<![\w:/])(~{1,2})(.+?)\1(?!\w|\/)$/,
-    strikethroughSchema.type(ctx)
-  )
+  // Match all the text before the caret, so that the handler can find the
+  // characters that have a code mark.
+  return new InputRule(/[\s\S]*~$/, (state, match, start, end) => {
+    if (typedCharInCodeSpan(state, end)) return null
+
+    // The input rule gets at most 500 characters before the caret. Add the
+    // character before them, so that the regex can see a tilde run that starts
+    // before the window.
+    const textblockStart = state.doc.resolve(start).start()
+    const windowStart = Math.max(textblockStart, start - 1)
+    const prefix = state.doc.textBetween(
+      windowStart,
+      start,
+      undefined,
+      '\uFFFC'
+    )
+    const text = maskCodeText(state, prefix + match[0], windowStart, end)
+    const found = strikethroughRegexp.exec(text)
+    if (!found || found.index < prefix.length) return null
+
+    const [, delimiter = '', content = ''] = found
+    const openStart = windowStart + found.index
+    const textStart = openStart + delimiter.length
+    const textEnd = textStart + content.length
+
+    const { tr } = state
+    const storedMarks = tr.storedMarks ?? []
+    if (textEnd < end) tr.delete(textEnd, end)
+    tr.delete(openStart, textStart)
+    tr.addMark(
+      openStart,
+      openStart + content.length,
+      strikethroughSchema.type(ctx).create()
+    )
+    tr.setStoredMarks(storedMarks)
+    return tr
+  })
 })
 
 withMeta(strikethroughInputRule, {
