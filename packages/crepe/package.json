@@ -57,6 +57,9 @@
     "./feature/mdx": {
       "import": "./src/feature/mdx/index.ts"
     },
+    "./feature/mermaid": {
+      "import": "./src/feature/mermaid/index.ts"
+    },
     "./feature/placeholder": {
       "import": "./src/feature/placeholder/index.ts"
     },
@@ -147,6 +150,11 @@
         "import": "./lib/esm/feature/mdx/index.js",
         "require": "./lib/cjs/feature/mdx/index.js"
       },
+      "./feature/mermaid": {
+        "types": "./lib/types/feature/mermaid/index.d.ts",
+        "import": "./lib/esm/feature/mermaid/index.js",
+        "require": "./lib/cjs/feature/mermaid/index.js"
+      },
       "./feature/placeholder": {
         "types": "./lib/types/feature/placeholder/index.d.ts",
         "import": "./lib/esm/feature/placeholder/index.js",
@@ -204,6 +212,7 @@
     "codemirror": "^6.0.1",
     "dompurify": "^3.2.5",
     "katex": "^0.19.0",
+    "mermaid": "^13.0.0",
     "prosemirror-virtual-cursor": "^0.4.2",
     "remark-math": "^6.0.0",
     "unist-util-visit": "^5.0.0",

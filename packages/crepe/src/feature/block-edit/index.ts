@@ -123,6 +123,12 @@ interface BlockEditConfig {
       label: string
       icon: string
     } | null
+    /// The item that adds a mermaid diagram. It is there when the
+    /// mermaid feature is on.
+    diagram: {
+      label: string
+      icon: string
+    } | null
     /// The item that adds a frontmatter at the start of the document. It
     /// is there when the frontmatter feature is on and the document has
     /// no frontmatter yet.

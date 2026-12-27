@@ -97,6 +97,8 @@ async function createCrepeInstance(
       [Crepe.Feature.TopBar]: args.enableTopBar,
       [Crepe.Feature.AI]: args.enableAI,
       [Crepe.Feature.Mdx]: !!mdxConfig,
+      // A diagram is a code block, so it needs CodeMirror.
+      [Crepe.Feature.Mermaid]: args.enableCodemirror,
     },
     locale: language === 'JA' ? ja : undefined,
     featureConfigs: {
@@ -483,6 +485,13 @@ The equation $E=mc^2$ describes mass-energy equivalence.
 $$
 \\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}
 $$
+
+\`\`\`mermaid
+flowchart LR
+  A[Write markdown] --> B{Valid?}
+  B -->|Yes| C[Render diagram]
+  B -->|No| D[Show error]
+\`\`\`
 
 Open your eyes, look up to the skies and see.
 

@@ -13,6 +13,7 @@ import { latex } from './latex'
 import { linkTooltip } from './link-tooltip'
 import { listItem } from './list-item'
 import { mdx } from './mdx'
+import { mermaid } from './mermaid'
 import { placeholder } from './placeholder'
 import { table } from './table'
 import { toolbar } from './toolbar'
@@ -49,6 +50,8 @@ export function featureOf(feature: CrepeFeature): DefineFeature<never> {
       return mdx
     case CrepeFeature.Frontmatter:
       return frontmatter
+    case CrepeFeature.Mermaid:
+      return mermaid
   }
 }
 

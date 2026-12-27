@@ -28,6 +28,7 @@ interface TopBarConfig {
   footnoteIcon: string
   codeBlockIcon: string
   mathIcon: string
+  diagramIcon: string
   quoteIcon: string
   hrIcon: string
   bulletListIcon: string
@@ -49,6 +50,7 @@ interface TopBarConfig {
   footnoteLabel: string
   codeBlockLabel: string
   mathLabel: string
+  diagramLabel: string
   quoteLabel: string
   hrLabel: string
   buildTopBar: (builder: GroupBuilder<TopBarItem>) => void
