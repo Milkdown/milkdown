@@ -59,6 +59,7 @@ interface CrepeConfig {
   tabIndent?: boolean // Whether Tab and Shift-Tab indent (default: true)
   locale?: Partial<CrepeLocale> // Texts of the UI, for localization
   exclude?: CrepeFormat[] // Formats to make the editor without
+  theme?: CrepeThemeName // Name of the theme of the editor
 }
 ```
 
@@ -100,6 +101,10 @@ interface CrepeBuilderConfig {
 
   /// The formats to make the editor without.
   exclude?: CrepeFormat[]
+
+  /// The name of the theme of the editor, set as the `data-crepe-theme`
+  /// attribute of the `.milkdown` container.
+  theme?: CrepeThemeName
 }
 ```
 
@@ -1116,7 +1121,7 @@ The default toolbar groups are:
 interface CodeMirrorFeatureConfig {
   extensions?: Extension[] // Custom CodeMirror extensions
   languages?: LanguageDescription[] // Available languages
-  theme?: Extension // CodeMirror theme
+  theme?: Extension | ((name: string | undefined) => Extension) // CodeMirror theme
 
   // UI customization
   expandIcon?: string
@@ -1196,6 +1201,23 @@ import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 
 crepe.editor.action(setCodeMirrorTheme(isDark ? oneDark : []))
 ```
+
+To make the code blocks follow the [theme of the editor](#switching-themes), pass a function as `theme`. It gets the name of the theme when the editor is created, and again each time `setTheme` changes it. It gets `undefined` when the editor has no theme.
+
+```typescript
+import { oneDark } from '@codemirror/theme-one-dark'
+
+const crepe = new Crepe({
+  theme: 'nord',
+  featureConfigs: {
+    [Crepe.Feature.CodeMirror]: {
+      theme: (name) => (name?.endsWith('-dark') ? oneDark : []),
+    },
+  },
+})
+```
+
+With a function, the next change of the theme of the editor replaces a theme that `setCodeMirrorTheme` set. A `setTheme` with the name that the editor has already does not change it. A theme that is an extension does not change with `setTheme`.
 
 The CodeMirror theme colors the code editor, including its background, gutters and panels. `Crepe` uses `oneDark` by default. Without a theme, the editor, its gutters and its panels use `--crepe-color-surface` as the background, and panel text uses `--crepe-color-on-surface`. A theme that isn't dark gets these colors for the parts it leaves unset. A dark theme gets CodeMirror's own dark colors there.
 
@@ -2191,7 +2213,7 @@ import '@milkdown/crepe/theme/common/block-edit.css'
 import '@milkdown/crepe/theme/common/toolbar.css'
 import '@milkdown/crepe/theme/common/top-bar.css'
 // And introduce the theme
-import '@milkdown/crepe/theme/crepe.css'
+import '@milkdown/crepe/theme/classic.css'
 
 const builder = new CrepeBuilder({
   root: '#editor',
@@ -2233,13 +2255,79 @@ Crepe comes with several built-in themes that can be imported:
 
 ```typescript
 // Light themes
-import '@milkdown/crepe/theme/crepe.css'
+import '@milkdown/crepe/theme/classic.css'
 import '@milkdown/crepe/theme/nord.css'
 import '@milkdown/crepe/theme/frame.css'
 // Dark themes
-import '@milkdown/crepe/theme/crepe-dark.css'
+import '@milkdown/crepe/theme/classic-dark.css'
 import '@milkdown/crepe/theme/nord-dark.css'
 import '@milkdown/crepe/theme/frame-dark.css'
+```
+
+When you import one theme, it applies to every editor. When you import more than one and set no `theme`, the theme that was loaded last applies.
+
+### Switching themes
+
+To switch themes at runtime, import each theme that the editor can use, and give the name of the theme with the `theme` option. The name is the name of the file: `classic`, `classic-dark`, `nord`, `nord-dark`, `frame` or `frame-dark`.
+
+```typescript
+import '@milkdown/crepe/theme/nord.css'
+import '@milkdown/crepe/theme/nord-dark.css'
+
+const crepe = new Crepe({ root: '#editor', theme: 'nord' })
+await crepe.create()
+
+crepe.setTheme('nord-dark')
+crepe.theme // 'nord-dark'
+```
+
+The name is set as the `data-crepe-theme` attribute of the `.milkdown` container, and only the theme with that name applies to the editor. The order in which the themes were loaded does not matter then. Each editor has its own theme, so two editors on one page can have different themes. The menus and the tooltips are in the container, so they get the theme too.
+
+`setTheme` works at any time. Before the editor is created, the editor is created with the theme. After that, the editor shows the theme right away, and nothing is drawn again. `setTheme(undefined)` takes the attribute off, and the theme that was loaded last applies again.
+
+Crepe does not load the CSS of a theme. A name of a theme that is not loaded leaves the editor without the variables of a theme, so it has no colors.
+
+The code blocks use a CodeMirror theme, which does not read the CSS variables. To make them follow the theme, give the [CodeMirror feature](#codemirror-feature) a function as its `theme`.
+
+To follow the light or dark mode of the system, set the theme from a media query:
+
+```typescript
+const dark = window.matchMedia('(prefers-color-scheme: dark)')
+const themeFor = (isDark: boolean) => (isDark ? 'nord-dark' : 'nord')
+
+const crepe = new Crepe({ root: '#editor', theme: themeFor(dark.matches) })
+dark.addEventListener('change', (event) => {
+  crepe.setTheme(themeFor(event.matches))
+})
+```
+
+A plugin reads the theme with `useCrepeTheme(ctx)`, and gets each change with `onCrepeTheme(ctx, fn)`. The theme is set by a config, so call them in the runner of the plugin, after `ConfigReady`:
+
+```typescript
+import { onCrepeTheme, useCrepeTheme } from '@milkdown/crepe'
+import { ConfigReady } from '@milkdown/kit/core'
+
+const plugin: MilkdownPlugin = (ctx) => async () => {
+  await ctx.wait(ConfigReady)
+  const isDark = (name?: string) => name?.endsWith('-dark') ?? false
+  let dark = isDark(useCrepeTheme(ctx))
+  onCrepeTheme(ctx, (name) => {
+    dark = isDark(name)
+  })
+}
+```
+
+To add a theme of your own, write a rule for its name that sets every variable. It does not need to be registered:
+
+```css
+.milkdown[data-crepe-theme='mine'] {
+  --crepe-color-background: #ffffff;
+  /* ... every other variable of a theme */
+}
+```
+
+```typescript
+crepe.setTheme('mine')
 ```
 
 ### Customizing theme variables
