@@ -345,10 +345,11 @@ export class CrepeBuilder {
         ctx.set(defaultValueCtx, defaultValue)
         ctx.set(preserveSourceCtx, preserveSource)
         // On the container, so that the first paint has the theme. The
-        // slice can have attributes of the host.
-        ctx.update(rootAttrsCtx, (attrs) =>
-          withThemeAttribute(attrs, this.#theme)
-        )
+        // slice can have attributes of the host. Without a theme, an
+        // attribute of the theme that a plugin of the host set stays.
+        const theme = this.#theme
+        if (theme !== undefined)
+          ctx.update(rootAttrsCtx, (attrs) => withThemeAttribute(attrs, theme))
         const attributes: Record<string, string> = {}
         if (ariaLabel) attributes['aria-label'] = ariaLabel
         if (ariaLabelledBy) attributes['aria-labelledby'] = ariaLabelledBy
@@ -545,9 +546,6 @@ export class CrepeBuilder {
   /// editor is created with the theme. After that, the editor shows the
   /// theme right away: only the `data-crepe-theme` attribute of the
   /// `.milkdown` container changes, and nothing is drawn again.
-  ///
-  /// The CodeMirror feature follows the theme when its `theme` option is
-  /// a function.
   setTheme = (name: CrepeThemeName | undefined) => {
     if (name === this.#theme) return this
     this.#theme = name
@@ -560,6 +558,9 @@ export class CrepeBuilder {
     // The container is made from the attributes once the view is made.
     if (ctx.isInjected(rootAttrsCtx))
       ctx.update(rootAttrsCtx, (attrs) => withThemeAttribute(attrs, name))
+    // A watcher of the attributes can set the theme again. That call has
+    // then set the newer theme everywhere.
+    if (this.#theme !== name) return this
     const container = ctx.isInjected(rootDOMCtx) ? ctx.get(rootDOMCtx) : null
     if (container) {
       if (name === undefined) container.removeAttribute(themeAttribute)

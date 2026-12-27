@@ -35,6 +35,21 @@ describe('theme', () => {
     await crepe.destroy()
   })
 
+  test('without a theme, keeps an attribute of the theme that a plugin set', async () => {
+    const crepe = createCrepe()
+    // A plugin is prepared before the configs run.
+    crepe.editor.use((ctx) => {
+      ctx.update(rootAttrsCtx, (attrs) => ({
+        ...attrs,
+        'data-crepe-theme': 'frame',
+      }))
+      return () => {}
+    })
+    await crepe.create()
+
+    expect(themeOf(crepe)).toBe('frame')
+  })
+
   test('keeps the attributes of the host on the container', async () => {
     const crepe = createCrepe({ theme: 'nord' })
     crepe.editor.config((ctx) => {
@@ -157,6 +172,38 @@ describe('setTheme', () => {
     crepe.setTheme('nord-dark')
 
     expect(seen).toEqual(['nord-dark'])
+  })
+
+  test('a watcher of the attributes can set the theme again', async () => {
+    const crepe = createCrepe({ theme: 'nord' })
+    await crepe.create()
+    const { ctx } = crepe.editor
+    let once = true
+    ctx.use(rootAttrsCtx).on(() => {
+      if (!once) return
+      once = false
+      crepe.setTheme('frame')
+    })
+    crepe.setTheme('nord-dark')
+
+    expect(crepe.theme).toBe('frame')
+    expect(useCrepeTheme(ctx)).toBe('frame')
+    expect(themeOf(crepe)).toBe('frame')
+    expect(ctx.get(rootAttrsCtx)['data-crepe-theme']).toBe('frame')
+  })
+
+  test('a watcher gets each theme once when another sets it again', async () => {
+    const crepe = createCrepe({ theme: 'nord' })
+    await crepe.create()
+    const { ctx } = crepe.editor
+    onCrepeTheme(ctx, (name) => {
+      if (name === 'nord-dark') crepe.setTheme('frame')
+    })
+    const watcher = vi.fn()
+    onCrepeTheme(ctx, watcher)
+    crepe.setTheme('nord-dark')
+
+    expect(watcher.mock.calls).toEqual([['frame']])
   })
 
   test('a watcher that throws does not stop the others', async () => {

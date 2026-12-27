@@ -115,12 +115,18 @@ export function useCrepeTheme(ctx: Ctx) {
 /// }
 /// ```
 export function onCrepeTheme(ctx: Ctx, fn: (name: string | undefined) => void) {
+  // The name that `fn` got last. When a listener sets the theme again,
+  // the slice gives the new name to the listeners after it twice: once
+  // for the new theme and once more for the theme before it.
+  let last: { name: string | undefined } | null = null
   return ctx
     .use<string | undefined, 'CrepeThemeCtx'>('CrepeThemeCtx')
     .on((name) => {
       // A listener can set the theme again. Then a name that is not the
       // current one any more is left out, as in `onCrepeLocale`.
       if (useCrepeTheme(ctx) !== name) return
+      if (last && last.name === name) return
+      last = { name }
       try {
         fn(name)
       } catch (error) {
