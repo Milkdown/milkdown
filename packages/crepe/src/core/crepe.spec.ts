@@ -394,6 +394,36 @@ describe('a CodeMirror theme function that sets the theme again', () => {
   })
 })
 
+test('a CodeMirror theme function keeps the result of its last call', async () => {
+  // The result of the call that started last.
+  let latest: Extension | undefined
+  let moved = false
+  const crepe: Crepe = await createCrepe({
+    theme: 'nord',
+    featureConfigs: {
+      [Crepe.Feature.CodeMirror]: {
+        theme: (name) => {
+          const result: Extension = []
+          latest = result
+          // The first call for `nord-dark` moves away and back, so a
+          // later call for the same name ends before it.
+          if (name === 'nord-dark' && !moved) {
+            moved = true
+            crepe.setTheme('frame')
+            crepe.setTheme('nord-dark')
+          }
+          return result
+        },
+      },
+    },
+  })
+  crepe.setTheme('nord-dark')
+
+  expect(crepe.theme).toBe('nord-dark')
+  const { extensions } = crepe.editor.ctx.get(codeBlockConfig.key)
+  expect(extensions).toContain(latest)
+})
+
 test('a CodeMirror theme that is an extension does not follow the theme', async () => {
   const theme: Extension = []
   const crepe = await createCrepe({

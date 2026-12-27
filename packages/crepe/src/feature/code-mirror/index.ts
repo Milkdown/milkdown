@@ -154,11 +154,15 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
           hasEditorTheme ? useCrepeTheme(ctx) : undefined
         // The code blocks are made again by the path of
         // `setCodeMirrorTheme`.
+        // The number of the last call of the function.
+        let calls = 0
         const apply = (name: string | undefined) => {
+          const call = ++calls
           const theme = themeOption(name)
-          // The function can set the theme of the editor again. That
-          // change has then set its own CodeMirror theme.
-          if (currentName() !== name) return
+          // The function can set the theme of the editor again, also back
+          // to this name. That change has then set its own CodeMirror
+          // theme, from a later call.
+          if (call !== calls || currentName() !== name) return
           ctx.set(CodeMirrorThemeCtx, theme)
         }
         // First, so that a change in the first call is applied too.
