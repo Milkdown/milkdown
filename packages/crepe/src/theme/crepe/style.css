@@ -1,4 +1,5 @@
-.milkdown {
+.milkdown:where(:not([data-crepe-theme])),
+.milkdown:where([data-crepe-theme='classic']) {
   --crepe-color-background: #fffdfb;
   --crepe-color-on-background: #1f1b16;
   --crepe-color-surface: #fff8f4;
