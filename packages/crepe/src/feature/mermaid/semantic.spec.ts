@@ -8,10 +8,10 @@ import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { describe, expect, onTestFinished, test, vi } from 'vitest'
 
-import { mermaidLanguage } from './language'
+import { createMermaidLanguage } from './language'
 
 async function createView(doc: string) {
-  const support = await mermaidLanguage.load()
+  const support = await createMermaidLanguage().load()
   const view = new EditorView({
     state: EditorState.create({
       doc,

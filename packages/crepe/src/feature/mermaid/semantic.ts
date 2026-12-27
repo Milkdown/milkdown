@@ -20,21 +20,6 @@ import {
 } from '@codemirror/view'
 import { type Tag, tags } from '@lezer/highlight'
 
-let loading: Promise<LanguageService> | undefined
-
-/// The language service of Mermaid is large, so it is loaded at the first
-/// mermaid code block. A failed load is tried again at the next block.
-function loadService(): Promise<LanguageService> {
-  loading ??= import('@mermaid-js/language-service').then(
-    (module) => module.createLanguageService(),
-    (error: unknown) => {
-      loading = undefined
-      throw error
-    }
-  )
-  return loading
-}
-
 /// The tag of each type of token, so that the CodeMirror theme gives it
 /// its color.
 const typeTags: Record<SemanticTokenType, Tag> = {
@@ -61,87 +46,108 @@ const themeKey = (state: EditorState) =>
 // service, with no change to the text.
 const refresh = StateEffect.define<null>()
 
-let documentCount = 0
-
 /// Highlights a mermaid code block with the tokens of the language service
 /// of Mermaid. Its parser is the one that draws the diagram, so it knows
 /// every type of diagram, and a node from the text of its label. Until the
 /// service is loaded, and for a type of diagram that it has no support for,
 /// the block keeps the highlight of the stream parser.
-export const semanticHighlight: Extension = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet = Decoration.none
-    private service: LanguageService | undefined
-    private tokens: readonly SemanticToken[] = []
-    private themeKey: string
-    private destroyed = false
-    private readonly preloaded = new Set<string>()
-    private readonly uri = `milkdown-mermaid-${++documentCount}`
+///
+/// Each editor makes its own highlighter, with its own language service,
+/// so no state is shared between the editors of a page.
+export function createSemanticHighlight(): Extension {
+  let loading: Promise<LanguageService> | undefined
 
-    constructor(private readonly view: EditorView) {
-      this.themeKey = themeKey(view.state)
-      loadService()
-        .then((service) => {
-          if (this.destroyed) return
-          this.service = service
-          this.redraw()
-        })
-        // Without the service, the stream parser highlights the block.
-        .catch(() => {})
-    }
-
-    update(update: ViewUpdate) {
-      if (!this.service) return
-      if (update.docChanged) {
-        this.parse(update.state)
-        return
+  // The language service of Mermaid is large, so it is loaded at the first
+  // mermaid code block. A failed load is tried again at the next block.
+  const loadService = (): Promise<LanguageService> => {
+    loading ??= import('@mermaid-js/language-service').then(
+      (module) => module.createLanguageService(),
+      (error: unknown) => {
+        loading = undefined
+        throw error
       }
-      const key = themeKey(update.state)
-      const isRefresh = update.transactions.some((tr) =>
-        tr.effects.some((effect) => effect.is(refresh))
-      )
-      if (key !== this.themeKey || isRefresh) this.build(update.state)
-    }
+    )
+    return loading
+  }
 
-    destroy() {
-      this.destroyed = true
-      this.service?.close(this.uri)
-    }
+  // The documents of one service need different uris.
+  let documentCount = 0
 
-    private redraw() {
-      this.parse(this.view.state)
-      this.view.dispatch({ effects: refresh.of(null) })
-    }
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet = Decoration.none
+      private service: LanguageService | undefined
+      private tokens: readonly SemanticToken[] = []
+      private themeKey: string
+      private destroyed = false
+      private readonly preloaded = new Set<string>()
+      private readonly uri = `mermaid-${++documentCount}`
 
-    private parse(state: EditorState) {
-      const service = this.service!
-      const snapshot = service.update(this.uri, state.doc.toString())
-      const { type } = snapshot
-      // The support of each type of diagram is loaded when a block first
-      // has that type.
-      if (!snapshot.facet && type && !this.preloaded.has(type)) {
-        this.preloaded.add(type)
-        void service.preload({ types: [type] }).then(() => {
-          if (!this.destroyed) this.redraw()
-        })
+      constructor(private readonly view: EditorView) {
+        this.themeKey = themeKey(view.state)
+        loadService()
+          .then((service) => {
+            if (this.destroyed) return
+            this.service = service
+            this.redraw()
+          })
+          // Without the service, the stream parser highlights the block.
+          .catch(() => {})
       }
-      this.tokens = snapshot.facet ? snapshot.semanticTokens() : []
-      this.build(state)
-    }
 
-    private build(state: EditorState) {
-      this.themeKey = themeKey(state)
-      const builder = new RangeSetBuilder<Decoration>()
-      const length = state.doc.length
-      for (const token of this.tokens) {
-        const { start, end } = token.range
-        if (start >= end || end > length) continue
-        const className = highlightingFor(state, [typeTags[token.type]])
-        if (className)
-          builder.add(start, end, Decoration.mark({ class: className }))
+      update(update: ViewUpdate) {
+        if (!this.service) return
+        if (update.docChanged) {
+          this.parse(update.state)
+          return
+        }
+        const key = themeKey(update.state)
+        const isRefresh = update.transactions.some((tr) =>
+          tr.effects.some((effect) => effect.is(refresh))
+        )
+        if (key !== this.themeKey || isRefresh) this.build(update.state)
       }
-      this.decorations = builder.finish()
-    }
-  },
-  { decorations: (plugin) => plugin.decorations }
-)
+
+      destroy() {
+        this.destroyed = true
+        this.service?.close(this.uri)
+      }
+
+      private redraw() {
+        this.parse(this.view.state)
+        this.view.dispatch({ effects: refresh.of(null) })
+      }
+
+      private parse(state: EditorState) {
+        const service = this.service!
+        const snapshot = service.update(this.uri, state.doc.toString())
+        const { type } = snapshot
+        // The support of each type of diagram is loaded when a block first
+        // has that type.
+        if (!snapshot.facet && type && !this.preloaded.has(type)) {
+          this.preloaded.add(type)
+          void service.preload({ types: [type] }).then(() => {
+            if (!this.destroyed) this.redraw()
+          })
+        }
+        this.tokens = snapshot.facet ? snapshot.semanticTokens() : []
+        this.build(state)
+      }
+
+      private build(state: EditorState) {
+        this.themeKey = themeKey(state)
+        const builder = new RangeSetBuilder<Decoration>()
+        const length = state.doc.length
+        for (const token of this.tokens) {
+          const { start, end } = token.range
+          if (start >= end || end > length) continue
+          const className = highlightingFor(state, [typeTags[token.type]])
+          if (className)
+            builder.add(start, end, Decoration.mark({ class: className }))
+        }
+        this.decorations = builder.finish()
+      }
+    },
+    { decorations: (plugin) => plugin.decorations }
+  )
+}

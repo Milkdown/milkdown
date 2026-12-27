@@ -6,10 +6,10 @@ import type { DefineFeature } from '../shared'
 
 import { crepeFeatureConfig, useCrepeFeatures } from '../../core/slice'
 import { CrepeFeature } from '../../feature'
-import { mermaidLanguage } from './language'
+import { createMermaidLanguage } from './language'
 import { createMermaidRenderer } from './render'
 
-export { mermaidLanguage } from './language'
+export { createMermaidLanguage } from './language'
 
 export interface MermaidConfig {
   /// The config of Mermaid for each diagram, such as `theme`,
@@ -42,7 +42,7 @@ export const mermaid: DefineFeature<MermaidFeatureConfig> = (
         language.alias.includes('mermaid')
       )
         ? prev.languages
-        : [...prev.languages, mermaidLanguage],
+        : [...prev.languages, createMermaidLanguage()],
       renderPreview: (language, content, applyPreview) => {
         if (isMermaid(language) && content.trim().length > 0) {
           void renderer
