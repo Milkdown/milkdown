@@ -16,7 +16,9 @@ import type { DefineFeature } from '../shared'
 import {
   crepeFeatureConfig,
   onCrepeLocale,
+  onCrepeTheme,
   useCrepeLocale,
+  useCrepeTheme,
 } from '../../core/slice'
 import {
   chevronDownIcon,
@@ -29,8 +31,18 @@ import {
 import { escapeHtml } from '../../utils/html'
 import { CrepeFeature } from '../index'
 
+/// The CodeMirror theme of the code blocks. A function gets the name of
+/// the theme of the editor, `undefined` when it has none, and is called
+/// again each time `setTheme` changes it.
+/// ```ts
+/// theme: (name) => (name?.endsWith('-dark') ? oneDark : [])
+/// ```
+export type CodeMirrorTheme =
+  | Extension
+  | ((name: string | undefined) => Extension)
+
 interface CodeMirrorConfig extends CodeBlockConfig {
-  theme: Extension
+  theme: CodeMirrorTheme
   previewToggleIcon: (previewOnlyMode: boolean) => string
   previewToggleText: (previewOnlyMode: boolean) => string
 }
@@ -69,7 +81,9 @@ const surfaceTheme = EditorView.baseTheme({
 /// Switch the CodeMirror theme of every code block after the editor is
 /// created, e.g. when the page switches between light and dark mode.
 /// Pass `[]` to drop the theme. It does nothing when the CodeMirror
-/// feature is disabled.
+/// feature is disabled. When the `theme` option of the feature is a
+/// function, the next change of the theme of the editor replaces this
+/// theme.
 /// ```ts
 /// import { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
 /// crepe.editor.action(setCodeMirrorTheme(isDark ? oneDark : []))
@@ -89,7 +103,14 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
   editor
     .config(crepeFeatureConfig(CrepeFeature.CodeMirror))
     .config((ctx) => {
-      const { languages = [], theme = [] } = config
+      const { languages = [] } = config
+      const themeOption = config.theme ?? []
+      // The editor of a builder has the theme slice. A host that adds the
+      // feature to an `Editor` of its own has no theme.
+      const hasEditorTheme = ctx.isInjected('CrepeThemeCtx')
+      // An extension of CodeMirror is an array or an object, never a
+      // function.
+      const followsTheme = typeof themeOption === 'function'
       // The string form keeps the slice out of more than one bundle entry.
       const tabIndent =
         !ctx.isInjected('CrepeTabIndentCtx') ||
@@ -120,7 +141,7 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
           config.previewLoading || escapeHtml(locale['code.previewLoading']),
       })
 
-      ctx.inject(CodeMirrorThemeCtx, theme)
+      ctx.inject(CodeMirrorThemeCtx, followsTheme ? [] : themeOption)
       ctx.use(CodeMirrorThemeCtx).on((theme) => {
         ctx.update(codeBlockConfig.key, (prev) => ({
           ...prev,
@@ -128,8 +149,29 @@ export const codeMirror: DefineFeature<CodeMirrorFeatureConfig> = (
         }))
       })
 
+      if (followsTheme) {
+        const currentName = () =>
+          hasEditorTheme ? useCrepeTheme(ctx) : undefined
+        // The code blocks are made again by the path of
+        // `setCodeMirrorTheme`.
+        // The number of the last call of the function.
+        let calls = 0
+        const apply = (name: string | undefined) => {
+          const call = ++calls
+          const theme = themeOption(name)
+          // The function can set the theme of the editor again, also back
+          // to this name. That change has then set its own CodeMirror
+          // theme, from a later call.
+          if (call !== calls || currentName() !== name) return
+          ctx.set(CodeMirrorThemeCtx, theme)
+        }
+        // First, so that a change in the first call is applied too.
+        if (hasEditorTheme) onCrepeTheme(ctx, apply)
+        apply(currentName())
+      }
+
       ctx.update(codeBlockConfig.key, (defaultConfig) => ({
-        extensions: buildExtensions(theme),
+        extensions: buildExtensions(ctx.get(CodeMirrorThemeCtx)),
         languages,
 
         expandIcon: config.expandIcon || chevronDownIcon,
