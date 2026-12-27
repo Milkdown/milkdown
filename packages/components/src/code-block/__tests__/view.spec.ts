@@ -1,5 +1,12 @@
 import type { Extension } from '@codemirror/state'
 
+import {
+  language,
+  LanguageDescription,
+  LanguageSupport,
+  StreamLanguage,
+} from '@codemirror/language'
+import { EditorView } from '@codemirror/view'
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
@@ -463,6 +470,108 @@ describe('CodeMirrorBlock language', () => {
       language: '',
       meta: null,
     })
+  })
+})
+
+describe('CodeMirrorBlock language support', () => {
+  const plain = (name: string) =>
+    new LanguageSupport(
+      StreamLanguage.define({
+        name,
+        token: (stream) => {
+          stream.skipToEnd()
+          return null
+        },
+      })
+    )
+
+  async function createBlock(languages: LanguageDescription[]) {
+    const { view, dom } = await createEditor({ languages })
+    setVisible(dom, true)
+    await nextTick()
+    const cm = EditorView.findFromDOM(dom.querySelector('.cm-editor')!)!
+    const setLanguage = (language: string) =>
+      view.dispatch(view.state.tr.setNodeAttribute(0, 'language', language))
+    const languageName = () => cm.state.facet(language)?.name ?? null
+    return { view, setLanguage, languageName }
+  }
+
+  it('drops the language when the new one has no support', async () => {
+    const js = LanguageDescription.of({ name: 'js', support: plain('js') })
+    const { setLanguage, languageName } = await createBlock([js])
+    await vi.waitFor(() => expect(languageName()).toBe('js'))
+
+    setLanguage('')
+
+    await vi.waitFor(() => expect(languageName()).toBeNull())
+  })
+
+  it('drops the language when the new one fails to load', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => error.mockRestore())
+    const js = LanguageDescription.of({ name: 'js', support: plain('js') })
+    const broken = LanguageDescription.of({
+      name: 'broken',
+      load: () => Promise.reject(new Error('load failed')),
+    })
+    const { setLanguage, languageName } = await createBlock([js, broken])
+    await vi.waitFor(() => expect(languageName()).toBe('js'))
+
+    setLanguage('broken')
+
+    await vi.waitFor(() => expect(languageName()).toBeNull())
+    expect(error).toHaveBeenCalled()
+  })
+
+  it('tries a load again after the loader throws at once', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => error.mockRestore())
+    let calls = 0
+    const flaky = LanguageDescription.of({
+      name: 'flaky',
+      load: () => {
+        calls++
+        if (calls === 1) throw new Error('load failed')
+        return Promise.resolve(plain('flaky'))
+      },
+    })
+    const { view, setLanguage, languageName } = await createBlock([flaky])
+
+    expect(() => setLanguage('flaky')).not.toThrow()
+    await vi.waitFor(() => expect(error).toHaveBeenCalled())
+    expect(languageName()).toBeNull()
+
+    // Another update of the node with the same language. A change of the
+    // meta keeps the text, so CodeMirror has no layout to measure, which
+    // jsdom cannot do.
+    view.dispatch(view.state.tr.setNodeAttribute(0, 'meta', 'title="a"'))
+
+    await vi.waitFor(() => expect(languageName()).toBe('flaky'))
+  })
+
+  it('keeps the last language when an older one loads later', async () => {
+    let finishSlow: ((support: LanguageSupport) => void) | undefined
+    const slow = LanguageDescription.of({
+      name: 'slow',
+      load: () => new Promise((resolve) => (finishSlow = resolve)),
+    })
+    const fast = LanguageDescription.of({
+      name: 'fast',
+      support: plain('fast'),
+    })
+    const js = LanguageDescription.of({ name: 'js', support: plain('js') })
+    const { setLanguage, languageName } = await createBlock([js, slow, fast])
+    await vi.waitFor(() => expect(languageName()).toBe('js'))
+
+    setLanguage('slow')
+    setLanguage('fast')
+    await vi.waitFor(() => expect(languageName()).toBe('fast'))
+    // The slow load started, so the test covers a load that ends late.
+    expect(finishSlow).toBeDefined()
+    finishSlow!(plain('slow'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(languageName()).toBe('fast')
   })
 })
 

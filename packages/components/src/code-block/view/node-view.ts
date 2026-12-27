@@ -31,7 +31,9 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
 
   protected readonly placeholderClass = 'milkdown-code-block-placeholder'
 
-  private languageName: string = ''
+  /// The language that is loaded or loading, or `null` when none is.
+  private languageName: string | null = null
+  private languageLoad = 0
   private disposeSelectedWatcher: WatchHandle
   /**
    * Whether only the preview is shown. It lives here, not in the block UI,
@@ -81,7 +83,10 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
 
   protected unmount() {
     this.app.unmount()
-    this.languageName = ''
+    // CodeMirror is destroyed. A load that ends now has no editor, and the
+    // next editor loads its language again.
+    this.languageName = null
+    this.languageLoad++
   }
 
   protected override afterInit() {
@@ -121,23 +126,37 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
   }
 
   private updateLanguage() {
-    const languageName = this.node.attrs.language
+    const languageName = this.node.attrs.language ?? ''
 
     if (languageName === this.languageName) return
 
+    this.languageName = languageName
     this.language.value = languageName
-    const language = this.loader.load(languageName ?? '')
+    // A language loads async. Only the last load is applied, so a load
+    // that ends after the language changed again does not replace it.
+    const load = ++this.languageLoad
 
-    language
-      .then((lang) => {
-        if (lang) {
-          this.cm.dispatch({
-            effects: this.languageConf.reconfigure(lang),
-          })
-          this.languageName = languageName
-        }
+    // A loader can also throw at once. In the chain, that error goes to
+    // the same handler as a rejected load.
+    Promise.resolve()
+      .then(() => this.loader.load(languageName))
+      .then((support) => {
+        if (load !== this.languageLoad || !this.initialized) return
+        // A language with no support drops the support of the language
+        // before it.
+        this.cm.dispatch({
+          effects: this.languageConf.reconfigure(support ?? []),
+        })
       })
-      .catch(console.error)
+      .catch((error: unknown) => {
+        console.error(error)
+        if (load !== this.languageLoad) return
+        // The support of the language before it does not fit the new
+        // language. The next update of the node tries the load again.
+        this.languageName = null
+        if (this.initialized)
+          this.cm.dispatch({ effects: this.languageConf.reconfigure([]) })
+      })
   }
 
   protected override codeMirrorKeymap(): KeyBinding[] {
