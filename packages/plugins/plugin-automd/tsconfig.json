@@ -11,6 +11,9 @@
     { "path": "../../core" },
     { "path": "../../ctx" },
     { "path": "../../prose" },
-    { "path": "../../utils" }
+    { "path": "../../utils" },
+    { "path": "../plugin-mdx" },
+    { "path": "../preset-commonmark" },
+    { "path": "../preset-gfm" }
   ]
 }
