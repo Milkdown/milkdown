@@ -1,0 +1,79 @@
+.milkdown {
+  .milkdown-collab-cursor {
+    position: relative;
+    margin: 0 -1px;
+    border-left: 1px solid var(--milkdown-collab-color);
+    border-right: 1px solid var(--milkdown-collab-color);
+    word-break: normal;
+    pointer-events: none;
+  }
+
+  .milkdown-collab-label,
+  .milkdown-collab-activity-label {
+    font-family: var(--crepe-font-default);
+    font-size: calc(var(--crepe-base-font-size, 16px) * 0.6875);
+    font-weight: 500;
+    font-style: normal;
+    line-height: 1.4;
+    white-space: nowrap;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+    /* The color of a peer can be dark or light. White text with a dark
+       shade of the color behind it is legible on both. */
+    color: #fff;
+    background-color: color-mix(
+      in srgb,
+      var(--milkdown-collab-color),
+      #000 55%
+    );
+  }
+
+  .milkdown-collab-label {
+    position: absolute;
+    bottom: 100%;
+    left: -1px;
+    padding: 1px 6px;
+    border-radius: 4px 4px 4px 0;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  .milkdown-collab-selection {
+    background-color: color-mix(
+      in srgb,
+      var(--milkdown-collab-color),
+      transparent 70%
+    );
+  }
+
+  .milkdown-collab-activity {
+    text-decoration: underline;
+    text-decoration-color: var(--milkdown-collab-color);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  .milkdown-collab-activity-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 4px;
+    padding: 1px 8px 1px 6px;
+    border-radius: 999px;
+    vertical-align: middle;
+  }
+
+  .milkdown-collab-activity-icon {
+    display: inline-flex;
+
+    svg {
+      width: 12px;
+      height: 12px;
+      fill: currentcolor;
+    }
+  }
+}

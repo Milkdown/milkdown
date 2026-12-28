@@ -33,6 +33,7 @@ import {
   yUndoPluginKey,
 } from 'y-prosemirror'
 
+import { guardAwareness } from './awareness-guard'
 import { fillFragment, unknownNamesIn } from './shared-doc'
 import { createYjsHistory } from './yjs-history'
 
@@ -351,7 +352,17 @@ export class CollabService {
     if (this.#awareness) {
       const { yCursorOpts, yCursorStateField } = this.#options
       plugins.push(
-        yCursorPlugin(this.#awareness, yCursorOpts, yCursorStateField)
+        yCursorPlugin(
+          this.#awareness,
+          {
+            ...yCursorOpts,
+            awarenessStateFilter: guardAwareness(
+              () => this.#xmlFragment?.doc,
+              yCursorOpts?.awarenessStateFilter
+            ),
+          },
+          yCursorStateField
+        )
       )
     }
 
@@ -553,6 +564,11 @@ export class CollabService {
     this.#options = { ...this.#options, ...options }
     this.#reconnect()
     return this
+  }
+
+  /// The awareness that the service uses now, or `null`.
+  get awareness(): Awareness | null {
+    return this.#awareness
   }
 
   /// Set the awareness of the service.

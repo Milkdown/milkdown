@@ -32,5 +32,6 @@ collab.meta = {
   displayName: 'Collab',
 }
 
+export { readPeerPosition } from './awareness-guard'
 export * from './collab-service'
 export { docToMarkdown, markdownToFragment } from './shared-doc'

@@ -17,6 +17,7 @@ const featureEntry = [
   'ai',
   'block-edit',
   'code-mirror',
+  'collab',
   'cursor',
   'frontmatter',
   'image-block',
