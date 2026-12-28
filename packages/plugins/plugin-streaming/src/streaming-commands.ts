@@ -1,8 +1,7 @@
 import type { ContentMatch, Node } from '@milkdown/prose/model'
 
-import { commandsCtx } from '@milkdown/core'
+import { commandsCtx, transactionOriginMeta } from '@milkdown/core'
 import { startDiffReviewFromDocCmd } from '@milkdown/plugin-diff'
-import { Slice } from '@milkdown/prose/model'
 import { $command } from '@milkdown/utils'
 
 import type {
@@ -16,6 +15,7 @@ import type {
 
 import { withMeta } from './__internal__/with-meta'
 import { performFlush } from './flush'
+import { restoreBaseDoc } from './remote'
 import { streamingConfig } from './streaming-config'
 import { streamingPluginKey } from './streaming-plugin'
 
@@ -64,7 +64,7 @@ function isSameSession(session: StreamingState, id: string | undefined) {
 }
 
 /// Start a streaming session. The command captures the current doc and
-/// locks editing. Pass `{ insertAt: 'cursor' }` or `{ insertAt: <pos> }`
+/// locks local editing. Remote changes go on. Pass `{ insertAt: 'cursor' }` or `{ insertAt: <pos> }`
 /// for insert-at-cursor mode. Pass `{ id }` to name the session, so the
 /// other commands can refuse a call that is for a different session.
 export const startStreamingCmd = $command('StartStreaming', () => {
@@ -131,7 +131,7 @@ export const startStreamingCmd = $command('StartStreaming', () => {
       const tr = state.tr.setMeta(streamingPluginKey, {
         type: 'start',
         id: options?.id,
-        originalDoc: state.doc,
+        baseDoc: state.doc,
         insertPos,
         insertEndPos,
         lastApplyTime: Date.now(),
@@ -191,20 +191,15 @@ export const endStreamingCmd = $command('EndStreaming', (ctx) => {
       const result = performFlush(ctx, state.tr, streamingState)
       let tr = result.tr
 
-      tr = tr.setMeta(streamingPluginKey, {
-        type: 'end',
-      } satisfies StreamingAction)
+      tr = tr
+        .setMeta(streamingPluginKey, { type: 'end' } satisfies StreamingAction)
+        .setMeta(transactionOriginMeta, 'streaming')
 
-      // Diff review handoff: restore original doc, then start diff review.
+      // Diff review handoff: restore the base doc, then start diff review.
       if (diffReview && result.newDoc) {
         const finalDoc = tr.doc
 
-        tr = tr.replace(
-          0,
-          tr.doc.content.size,
-          new Slice(streamingState.originalDoc.content, 0, 0)
-        )
-        dispatch(tr)
+        dispatch(restoreBaseDoc(tr, streamingState.baseDoc))
 
         // Start diff review via public command (separate transaction).
         // Always use startDiffReviewFromDocCmd to avoid the serialize→parse
@@ -230,8 +225,8 @@ withMeta(endStreamingCmd, {
   group: 'Streaming',
 })
 
-/// Abort the streaming session. Optionally keep partial content or
-/// restore the original document.
+/// Abort the streaming session. Keep the partial content, or put the
+/// original content of the range back.
 export const abortStreamingCmd = $command('AbortStreaming', (ctx) => {
   return (options?: AbortStreamingOptions) => (state, dispatch) => {
     const streamingState = streamingPluginKey.getState(state)
@@ -247,17 +242,14 @@ export const abortStreamingCmd = $command('AbortStreaming', (ctx) => {
         const result = performFlush(ctx, tr, streamingState)
         tr = result.tr
       } else {
-        // Restore original document (both insert and replace modes).
-        tr = tr.replace(
-          0,
-          state.doc.content.size,
-          new Slice(streamingState.originalDoc.content, 0, 0)
-        )
+        tr = restoreBaseDoc(tr, streamingState.baseDoc)
       }
 
-      tr = tr.setMeta(streamingPluginKey, {
-        type: 'abort',
-      } satisfies StreamingAction)
+      tr = tr
+        .setMeta(streamingPluginKey, {
+          type: 'abort',
+        } satisfies StreamingAction)
+        .setMeta(transactionOriginMeta, 'streaming')
 
       dispatch(tr)
     }
