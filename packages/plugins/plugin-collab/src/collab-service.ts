@@ -126,6 +126,39 @@ function createOriginPlugin(): Plugin {
   })
 }
 
+/// Make the sync plugin. Its view marks the binding as destroyed when it is.
+///
+/// `y-prosemirror` sends each awareness change to the editor in a timer. The
+/// timer drops the change when `isDestroyed` of the binding is `true`, but
+/// `y-prosemirror` 1.3 never sets that property. Without the mark, an
+/// awareness change right before the editor is destroyed, such as when the
+/// provider disconnects, dispatches a transaction to a destroyed editor.
+///
+/// ProseMirror also destroys the view and makes it again when only another
+/// plugin changes. The binding then goes on, so a new view clears the mark.
+function createSyncPlugin(
+  xmlFragment: XmlFragment,
+  options: YSyncOpts | undefined
+): Plugin {
+  const plugin: Plugin = ySyncPlugin(xmlFragment, options)
+  const createView = plugin.spec.view
+  if (!createView) return plugin
+
+  plugin.spec.view = (view) => {
+    const pluginView = createView(view)
+    const binding = ySyncPluginKey.getState(view.state)?.binding
+    if (binding) binding.isDestroyed = false
+    return {
+      ...pluginView,
+      destroy: () => {
+        pluginView.destroy?.()
+        if (binding) binding.isDestroyed = true
+      },
+    }
+  }
+  return plugin
+}
+
 /// Return true when the document has no text and no leaf or atom node.
 /// Empty blocks, such as an empty paragraph, do not count as content.
 function isEmptyDoc(doc: Node): boolean {
@@ -253,10 +286,10 @@ export class CollabService {
   #createPlugins(undoManager: UndoManager | null): Plugin[] {
     if (!this.#xmlFragment) throw missingYjsDoc()
     const { ySyncOpts } = this.#options
-    // `ySyncPlugin` and `yCursorPlugin` return `any` in the types of
-    // `y-prosemirror`. The annotation keeps the array typed as `Plugin[]`.
+    // `yCursorPlugin` returns `any` in the types of `y-prosemirror`. The
+    // annotation keeps the array typed as `Plugin[]`.
     const plugins: Plugin[] = [
-      ySyncPlugin(this.#xmlFragment, ySyncOpts),
+      createSyncPlugin(this.#xmlFragment, ySyncOpts),
       this.#createUndoPlugin(undoManager),
       new Plugin({
         key: CollabKeymapPluginKey,
