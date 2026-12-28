@@ -143,6 +143,30 @@ it.each([true, false])(
   }
 )
 
+it.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])(
+  'does not deliver an old conflict after a replacement starts (review: %s, ended: %s)',
+  async (review, ended) => {
+    const { a, b, send } = await start(review)
+    const callback = review ? a.invalidated : a.liveConflict
+    callback.mockImplementation(() => a.commands.call(abortStreamingCmd.key))
+    send(a.doc, b.doc)
+    b.view.dispatch(b.view.state.tr.insertText('!', 9))
+    send(b.doc, a.doc)
+    expect(a.commands.call(startStreamingCmd.key, { insertAt: 'cursor' })).toBe(
+      true
+    )
+    if (ended) expect(a.commands.call(abortStreamingCmd.key)).toBe(true)
+    await Promise.resolve()
+    expect(callback).not.toHaveBeenCalled()
+    expect(a.commands.call(pushChunkCmd.key, 'replacement')).toBe(!ended)
+  }
+)
+
 it.each([false, true])(
   'preserves peer edits in a live stream (abort: %s)',
   async (abort) => {

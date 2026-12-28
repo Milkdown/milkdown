@@ -252,6 +252,21 @@ describe('a remote change before diff review', () => {
     expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nBeta\n')
   })
 
+  it.each([
+    [11, 'Alpha\n\nold\n\nBeta'],
+    [5, 'Alpha\n\n> old\n\nBeta'],
+  ] as const)(
+    'rejects a surviving duplicate that can have changed containers (%i)',
+    async (from, after) => {
+      const { editor, sync } = await start('A\n\n> old\n\nold\n\nB', from)
+      call(editor, pushChunkCmd.key, 'new')
+      sync(after)
+      expect(call(editor, endStreamingCmd.key)).toBe(false)
+      expect(diffStateOf(editor)).toBeNull()
+      expect(markdownOf(editor)).toBe(after + '\n')
+    }
+  )
+
   it('ignores a duplicate outside the changed range', async () => {
     const { editor, sync } = await start('old\n\nA\n\nold\n\nB', 9)
     sync('old\n\nAlpha\n\nold\n\nBeta')

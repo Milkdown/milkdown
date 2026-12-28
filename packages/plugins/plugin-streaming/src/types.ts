@@ -51,6 +51,8 @@ export interface StreamingConfig {
   /// With `diffConfig.isRemoteTransaction`, buffer tokens locally until
   /// the stream ends. Follow remote edits outside the selected range.
   /// A conflict ends the stream and discards any unflushed tokens.
+  /// Its notification is deferred until the view updates and skipped if
+  /// another stream has started in the meantime.
   diffReviewOnEnd: boolean
   /// A live conflict leaves flushed output and the peer edit in place.
   /// The stream has ended. Use the pre-stream document (including earlier

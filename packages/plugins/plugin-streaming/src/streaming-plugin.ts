@@ -101,19 +101,34 @@ function followSelection(
     const target = $from.parent.isTextblock ? $from.parent : $from.nodeAfter
     if (target) {
       const offset = $from.parent.isTextblock ? 1 : 0
-      const repeated = (node: Node, limit: number) => {
-        let matches = 0
+      const matches = (node: Node, limit: number) => {
+        const contexts: ResolvedPos[] = []
         node.nodesBetween(start, limit, (child, pos) => {
-          if (
-            child.eq(target) &&
-            sameContext($from, node.resolve(pos + offset))
-          )
-            matches++
-          return !child.isTextblock && matches < 2
+          if (child.eq(target)) contexts.push(node.resolve(pos + offset))
+          return !child.isTextblock
         })
-        return matches > 1
+        return contexts
       }
-      if (repeated(before, end.a) || repeated(doc, end.b)) return null
+      const oldMatches = matches(before, end.a)
+      const newMatches = matches(doc, end.b)
+      const otherContexts = (positions: ResolvedPos[]) =>
+        positions.filter((pos) => !sameContext($from, pos))
+      const oldOthers = otherContexts(oldMatches)
+      const newOthers = otherContexts(newMatches)
+      if (
+        oldMatches.length - oldOthers.length > 1 ||
+        newMatches.length - newOthers.length > 1
+      )
+        return null
+      // Different containers only disambiguate surviving duplicates if
+      // their contexts are still represented on both sides of the sync.
+      // Otherwise a duplicate could have moved into the target's place.
+      for (const pos of oldOthers) {
+        const index = newOthers.findIndex((other) => sameContext(pos, other))
+        if (index < 0) return null
+        newOthers.splice(index, 1)
+      }
+      if (newOthers.length) return null
     }
     shift = 0
     for (const change of computeDocDiff(before, doc)) {
@@ -221,16 +236,24 @@ export const streamingPlugin = $prose((ctx) => {
     },
     view() {
       const controller = createFlushController(ctx, config)
+      let sessionVersion = 0
       return {
         update(view, prev) {
+          if (!streaming(prev) && streaming(view.state)) sessionVersion++
           controller.update(view)
           if (!conflicts.has(view.state)) return
           const stream = streamingPluginKey.getState(prev)
           if (!stream?.active) return
           // Let all plugin views release the old session before a host
           // callback can start a replacement stream.
+          const version = sessionVersion
           queueMicrotask(() => {
-            if (view.isDestroyed) return
+            if (
+              view.isDestroyed ||
+              version !== sessionVersion ||
+              streaming(view.state)
+            )
+              return
             if (!stream.buffered && config.onLiveConflict)
               config.onLiveConflict(stream.originalDoc)
             else diff?.onReviewInvalidated?.('conflict')
