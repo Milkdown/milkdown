@@ -177,11 +177,13 @@ describe('a diff review during streaming', () => {
 })
 
 describe('a remote change before diff review', () => {
-  async function start() {
-    const editor = await createEditor('A\n\nold\n\nB\n', true)
+  async function start(markdown = 'A\n\nold\n\nB\n', from = 4) {
+    const editor = await createEditor(markdown, true)
     const view = editor.ctx.get(editorViewCtx)
     view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, 4, 7))
+      view.state.tr.setSelection(
+        TextSelection.create(view.state.doc, from, from + 3)
+      )
     )
     call(editor, startStreamingCmd.key, { insertAt: 'selection' })
     const sync = (text: string) => {
@@ -217,6 +219,30 @@ describe('a remote change before diff review', () => {
     call(editor, endStreamingCmd.key)
     call(editor, acceptAllDiffsCmd.key)
     expect(markdownOf(editor)).toBe('Alpha\n\nnew\n\nBeta\n')
+  })
+
+  it.each([
+    ['A\n\nold\n\nold\n\nB', 9, 'Alpha\n\nold\n\nBeta'],
+    ['A\n\nold\n\nB', 4, 'Alpha\n\nold\n\nold\n\nBeta'],
+  ] as const)(
+    'rejects an ambiguous target in %s',
+    async (before, from, after) => {
+      const { editor, sync } = await start(before, from)
+      call(editor, pushChunkCmd.key, 'new')
+      sync(after)
+      expect(call(editor, endStreamingCmd.key)).toBe(false)
+      expect(diffStateOf(editor)).toBeNull()
+      expect(markdownOf(editor)).toBe(after + '\n')
+    }
+  )
+
+  it('ignores a duplicate outside the changed range', async () => {
+    const { editor, sync } = await start('old\n\nA\n\nold\n\nB', 9)
+    sync('old\n\nAlpha\n\nold\n\nBeta')
+    call(editor, pushChunkCmd.key, 'new')
+    call(editor, endStreamingCmd.key)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('old\n\nAlpha\n\nnew\n\nBeta\n')
   })
 
   it('keeps repeated characters away from the target on both sides', async () => {

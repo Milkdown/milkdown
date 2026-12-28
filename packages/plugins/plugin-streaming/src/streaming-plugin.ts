@@ -87,6 +87,21 @@ function followSelection(
   if (Math.min(start, end.a, end.b) >= to) shift = 0
   else if (Math.max(end.a, start, start - shift) > from) {
     if (start > Math.min(end.a, end.b)) return null
+    // A diff can pair a deleted paragraph with an identical survivor.
+    // Only the changed window can contain competing matches.
+    const $from = before.resolve(from)
+    const target = $from.parent.isTextblock ? $from.parent : $from.nodeAfter
+    if (target) {
+      const repeated = (node: Node, limit: number) => {
+        let matches = 0
+        node.nodesBetween(start, limit, (child) => {
+          if (child.eq(target)) matches++
+          return !child.isTextblock && matches < 2
+        })
+        return matches > 1
+      }
+      if (repeated(before, end.a) || repeated(doc, end.b)) return null
+    }
     shift = 0
     for (const change of computeDocDiff(before, doc)) {
       if (change.fromA >= to) break
