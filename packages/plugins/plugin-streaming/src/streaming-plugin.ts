@@ -88,6 +88,16 @@ function followSelection(
   if (from == null || to == null) return null
   const end = before.content.findDiffEnd(doc.content)
   if (!end) return null
+  const $from = before.resolve(from)
+  const target = $from.parent.isTextblock ? $from.parent : $from.nodeAfter
+  if (
+    target &&
+    !target.isTextblock &&
+    end.a >= from &&
+    end.a < to &&
+    end.b < to
+  )
+    return null
 
   // Most edits are on just one side. Only diff a sync that spans the
   // target, and reject ambiguous placements in repeated text.
@@ -97,8 +107,6 @@ function followSelection(
     if (start > Math.min(end.a, end.b)) return null
     // A diff can pair a deleted paragraph with an identical survivor.
     // Only the changed window can contain competing matches.
-    const $from = before.resolve(from)
-    const target = $from.parent.isTextblock ? $from.parent : $from.nodeAfter
     if (target) {
       const offset = $from.parent.isTextblock ? 1 : 0
       const findMatches = (node: Node, limit: number) => {
@@ -115,10 +123,21 @@ function followSelection(
       }
       const old = findMatches(before, end.a)
       const next = findMatches(doc, end.b)
+      const sameContainer = (a: ResolvedPos, b: ResolvedPos) => {
+        if (!sameContext(a, b)) return false
+        for (let depth = 0; depth < a.depth; depth++)
+          if (a.index(depth) !== b.index(depth)) return false
+        return true
+      }
       const otherTargets = (positions: ResolvedPos[]) =>
         positions.filter((pos) => !sameContext($from, pos))
       const oldOthers = otherTargets(old.targets)
       const newOthers = otherTargets(next.targets)
+      if (!target.isTextblock) {
+        if (end.a >= from && end.a < to && end.b < to) return null
+        if (old.targets.length > 1 || next.targets.length > 1) return null
+        if (!old.targets.length || !next.targets.length) return null
+      }
       if (
         old.targets.length - oldOthers.length > 1 ||
         next.targets.length - newOthers.length > 1
@@ -131,7 +150,7 @@ function followSelection(
         oldOthers.some(
           (oldOther) =>
             !next.contexts.some((nextContext) =>
-              sameContext(oldOther, nextContext)
+              sameContainer(oldOther, nextContext)
             )
         )
       )

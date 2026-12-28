@@ -20,7 +20,7 @@ import {
 } from '@milkdown/plugin-diff'
 import { frontmatter } from '@milkdown/plugin-frontmatter'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { TextSelection } from '@milkdown/prose/state'
+import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { getMarkdown } from '@milkdown/utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -259,6 +259,31 @@ describe('a remote change before diff review', () => {
     expect(call(editor, endStreamingCmd.key)).toBe(true)
     call(editor, acceptAllDiffsCmd.key)
     expect(markdownOf(editor)).toBe('Alpha\n\n> edited\n\nnew\n\nBeta\n')
+  })
+
+  it('rejects a deleted duplicate non-textblock target', async () => {
+    const editor = await createEditor('A\n\n> old\n\n> old\n\nB', true)
+    const view = editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(NodeSelection.create(view.state.doc, 10))
+    )
+    call(editor, startStreamingCmd.key, { insertAt: 'selection' })
+    call(editor, pushChunkCmd.key, 'new')
+    const doc = editor.ctx.get(parserCtx)('Alpha\n\n> old\n\nB')
+    view.dispatch(
+      view.state.tr
+        .replaceWith(0, view.state.doc.content.size, doc.content)
+        .setMeta('remote', true)
+    )
+    expect(call(editor, endStreamingCmd.key)).toBe(false)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nB\n')
+  })
+
+  it('does not use an unrelated quote to preserve a deleted target', async () => {
+    const { editor, sync } = await start('A\n\n> old\n\nold\n\n> keep\n\nB', 11)
+    sync('Alpha\n\nold\n\n> keep\n\nBeta')
+    expect(call(editor, endStreamingCmd.key)).toBe(false)
+    expect(markdownOf(editor)).toBe('Alpha\n\nold\n\n> keep\n\nBeta\n')
   })
 
   it.each([[11, 'Alpha\n\nold\n\nBeta']] as const)(
