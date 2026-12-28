@@ -1,5 +1,23 @@
 # @milkdown/plugin-mdx
 
+## 7.28.1
+
+### Patch Changes
+
+- 8089896: Milkdown patch version release.
+
+  ## Fix
+  - fix(preset-gfm): add the missing cells of a short table row (#2816)
+  - fix(plugin-automd): keep a half-typed strong mark until the next character (#2815)
+
+- Updated dependencies [8089896]
+  - @milkdown/core@7.28.1
+  - @milkdown/ctx@7.28.1
+  - @milkdown/preset-commonmark@7.28.1
+  - @milkdown/prose@7.28.1
+  - @milkdown/transformer@7.28.1
+  - @milkdown/utils@7.28.1
+
 ## 7.28.0
 
 ### Minor Changes
