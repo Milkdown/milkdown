@@ -2,6 +2,7 @@ import type { DiffAction } from '@milkdown/kit/plugin/diff'
 
 import { commandsCtx } from '@milkdown/kit/core'
 import { acceptAllDiffsCmd, diffPluginKey } from '@milkdown/kit/plugin/diff'
+import { streamingPluginKey } from '@milkdown/kit/plugin/streaming'
 import { Plugin } from '@milkdown/kit/prose/state'
 import { $prose } from '@milkdown/kit/utils'
 
@@ -105,6 +106,8 @@ export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
           // A read-only view does not take a change of the review.
           if (!view.editable) return false
           event.preventDefault()
+          // A review that still streams takes no action.
+          if (streamingPluginKey.getState(view.state)?.active) return true
           const commands = ctx.get(commandsCtx)
           commands.call(acceptAllDiffsCmd.key)
           return true

@@ -20,8 +20,7 @@ export const diffActionsPanelKey = new PluginKey<number>(
 /// The owner of the active diff review, and what the panel recorded when
 /// the review started.
 export interface DiffOwnerRecord {
-  /// Who started the review: the streaming hand-off of `runAICmd`
-  /// (`ai`), the `commit` of the active agent session (`agent`), or other
+  /// Who started the review: the stream of `runAICmd` (`ai`), the `commit` of the active agent session (`agent`), or other
   /// code (`null`), such as a manual `startDiffReviewCmd` call.
   readonly owner: 'ai' | 'agent' | null
   /// The count of starts of the diff actions plugin for this review.

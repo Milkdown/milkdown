@@ -549,7 +549,7 @@ test.describe('a locked editor', () => {
     expect(result.ok).toBe(false)
     expect(result.text).toMatch(/^editor_locked error:/)
 
-    await page.evaluate(() => window.__endStreaming__({ diffReview: false }))
+    await page.evaluate(() => window.__endStreaming__())
     expect(await getMarkdown(page)).toContain('Beta')
   })
 
@@ -570,7 +570,7 @@ test.describe('a locked editor', () => {
       await page.evaluate(() => window.__agentSession__!.pending.length)
     ).toBe(1)
 
-    await page.evaluate(() => window.__endStreaming__({ diffReview: false }))
+    await page.evaluate(() => window.__endStreaming__())
     await expect(indicator(page)).toHaveAttribute('data-show', 'true')
     await expect(indicator(page)).toHaveAttribute('data-count', '1')
 

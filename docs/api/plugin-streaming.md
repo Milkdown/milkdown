@@ -108,24 +108,33 @@ When the selection is non-empty, the selected range is replaced by the streamed 
 
 The insert strategy is resolved based on the position at `selection.from`. For example, if the selection starts inside a paragraph, the `split-block` strategy is used; if it starts inside a code block, plain-text insertion is used.
 
-After streaming ends, aborting with `keep: false` restores the original document including the selected text. Diff review mode also works correctly — the diff shows the original selection being replaced.
+An abort with `keep: false` puts the selected text back. In the review mode, the diff shows the original selection being replaced.
 
-## Diff Review After Streaming
+## Modes
 
-When the diff plugin is also loaded (e.g. via `Crepe.Feature.AI` in Crepe, or by manually calling `editor.use(diff)` on a standalone editor), you can hand off to diff review mode after streaming ends:
+The `mode` of a stream tells how it changes the document:
+
+| Mode                 | The document                               | The user sees                              | Undo steps          |
+| -------------------- | ------------------------------------------ | ------------------------------------------ | ------------------- |
+| `'direct'` (default) | Each flush changes it.                     | The content, as normal content.            | The flushes         |
+| `'review'`           | It changes when the user accepts a change. | A diff review of the content, which grows. | One for each accept |
+
+The review mode needs the diff plugin, for example from `Crepe.Feature.AI` in Crepe, or from `editor.use(diff)` on a standalone editor.
 
 ```typescript
-// End streaming and enter diff review
 editor.action((ctx) => {
-  ctx.get(commandsCtx).call(endStreamingCmd.key, { diffReview: true })
+  ctx.get(commandsCtx).call(startStreamingCmd.key, {
+    insertAt: 'selection',
+    mode: 'review',
+  })
 })
 ```
 
-This restores the original document and shows the streamed content as a diff that users can accept or reject. See [@milkdown/plugin-diff](./plugin-diff.md) for diff review commands.
+The user can accept or reject the changes after `endStreamingCmd`. Before that, the plugin rejects each action on the review. See [@milkdown/plugin-diff](./plugin-diff.md) for the commands of a review.
 
-While streaming is active, the streaming plugin rejects the start of a diff review, for example by `startDiffReviewCmd`. Such a review would block the transaction that ends the stream and lock the editor. `endStreamingCmd` starts its own review after the stream ends.
+`startStreamingCmd` returns `false` while a diff review is active. While a direct stream is active, the plugin rejects the start of a diff review. Such a review would block the transaction that ends the stream and lock the editor.
 
-You can also enable diff review by default in the config:
+You can also set the mode in the config:
 
 ```typescript
 import { streamingConfig } from '@milkdown/kit/plugin/streaming'
@@ -133,7 +142,7 @@ import { streamingConfig } from '@milkdown/kit/plugin/streaming'
 editor.config((ctx) => {
   ctx.update(streamingConfig.key, (prev) => ({
     ...prev,
-    diffReviewOnEnd: true,
+    mode: 'review',
   }))
 })
 ```
@@ -154,11 +163,13 @@ editor.action((ctx) => {
 
 An abort with `keep: false` puts back the content that the range of the stream had when the stream started. The range is the insert point or the selection, or the full document when `insertAt` is not set.
 
+In the review mode, an abort does not change the document. With `keep: true`, a review of the partial content stays. With `keep: false`, the review goes.
+
 ## Collaboration
 
-A stream locks the local edits of the editor. It does not lock remote changes: a transaction whose `transactionOriginMeta` is `remoteOrigin`. `@milkdown/plugin-collab` sets this origin, so a stream in a collaborative editor needs no configuration. The peers see the content while it streams.
+A stream locks the local edits of the editor. It does not lock remote changes: a transaction whose `transactionOriginMeta` is `remoteOrigin`. `@milkdown/plugin-collab` sets this origin, so a stream in a collaborative editor needs no configuration. In the direct mode, the peers see the content while it streams. In the review mode, they see only the changes that the user accepts.
 
-What a remote change does depends on its place:
+In the direct mode, what a remote change does depends on its place:
 
 | Place of the change                        | Result                                                                             |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -170,7 +181,9 @@ One update can have edits both before and after the range. The stream goes on wh
 
 A stream of blocks can split a block. A change of the structure right after the range, such as a new block between the content and the rest of the split block, also ends the stream with `conflict`. The change and the content stay. A change of only the attributes of the rest, such as the level of a heading, does not end the stream. An abort joins the two parts again, so it drops this change.
 
-Use `insertAt` in a collaborative editor. A stream with no `insertAt` owns the full document, so it writes over the edits of all peers.
+In the review mode, the rules of the diff plugin apply: the review and the stream go on when the remote change is in blocks before or after the changes of the review. Else both end, and `onInterrupted` gets the reason `conflict`. See [Collaborative review](./plugin-diff.md#collaborative-review).
+
+Use `insertAt` in a collaborative editor. A stream with no `insertAt` owns the full document, so it writes over the edits of all peers. In the review mode, each edit of a peer then ends the stream with `conflict`.
 
 ```typescript
 import { streamingConfig } from '@milkdown/kit/plugin/streaming'
@@ -218,8 +231,8 @@ editor.config((ctx) => {
   ctx.update(streamingConfig.key, (prev) => ({
     ...prev,
     throttleMs: 100, // Flush interval in ms (default: 100)
-    scrollFollow: true, // Auto-scroll to follow content (default: true)
-    diffReviewOnEnd: false, // Enter diff review on end (default: false)
+    scrollFollow: true, // Auto-scroll to follow content (default: true). In the review mode, Crepe scrolls, and a standalone editor does not.
+    mode: 'direct', // 'direct' or 'review' (default: 'direct')
   }))
 })
 ```
@@ -280,6 +293,7 @@ editor.config((ctx) => {
 ## Types
 
 @StreamingState
+@StreamingMode
 @StreamingInterruptReason
 @StreamingConfig
 @StartStreamingOptions

@@ -1,9 +1,14 @@
 import type { Ctx } from '@milkdown/kit/ctx'
+import type { StreamingState } from '@milkdown/kit/plugin/streaming'
 import type { Node } from '@milkdown/kit/prose/model'
+import type { EditorState } from '@milkdown/kit/prose/state'
+import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { commandsCtx } from '@milkdown/kit/core'
+import { diffPluginKey } from '@milkdown/kit/plugin/diff'
 import {
   abortStreamingCmd,
+  streamingConfig,
   streamingPluginKey,
 } from '@milkdown/kit/plugin/streaming'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
@@ -97,6 +102,16 @@ class IndicatorWidget {
   }
 }
 
+/// Where the content of the stream ends in the document. The content of a
+/// review stream is in the widgets of the diff review. The last one is at
+/// the end of the last change, which can be after the range of the stream.
+function contentEnd(state: EditorState, stream: StreamingState): number {
+  const end = stream.insertEndPos ?? 0
+  const review = stream.mode === 'review' ? diffPluginKey.getState(state) : null
+  const last = review?.changes.at(-1)
+  return last ? Math.max(end, last.toA) : end
+}
+
 interface StreamingIndicatorPluginOptions {
   config?: AIStreamingIndicatorConfig
 }
@@ -129,13 +144,23 @@ export function streamingIndicatorPlugin(
       }
     }
 
-    function buildSet(doc: Node, insertEndPos: number): DecorationSet {
-      const pos = Math.min(insertEndPos, doc.content.size)
+    function buildSet(doc: Node, end: number): DecorationSet {
+      const pos = Math.min(end, doc.content.size)
       const decoration = Decoration.widget(pos, ensureWidget().dom, {
         side: 1,
         key: 'ai-streaming-indicator',
       })
       return DecorationSet.create(doc, [decoration])
+    }
+
+    // The content of a review stream is a decoration, so the selection
+    // does not move with it. The pill is after the content.
+    function followReview(view: EditorView, prevState: EditorState): void {
+      if (!ctx.get(streamingConfig.key).scrollFollow) return
+      if (streamingPluginKey.getState(view.state)?.mode !== 'review') return
+      const target = diffPluginKey.getState(view.state)?.newDoc
+      if (target === diffPluginKey.getState(prevState)?.newDoc) return
+      widget?.dom.scrollIntoView?.({ block: 'nearest' })
     }
 
     return new Plugin<DecorationSet>({
@@ -144,12 +169,16 @@ export function streamingIndicatorPlugin(
         init: () => DecorationSet.empty,
         apply(tr, decorations, _oldState, newState) {
           const streaming = streamingPluginKey.getState(newState)
-          if (!streaming?.active || streaming.insertEndPos == null) {
+          // A direct stream with no range replaces the full document.
+          if (
+            !streaming?.active ||
+            (streaming.insertEndPos == null && streaming.mode === 'direct')
+          ) {
             dropWidget()
             return DecorationSet.empty
           }
           if (tr.getMeta(streamingPluginKey) || tr.docChanged) {
-            return buildSet(newState.doc, streaming.insertEndPos)
+            return buildSet(newState.doc, contentEnd(newState, streaming))
           }
           return decorations.map(tr.mapping, tr.doc)
         },
@@ -171,6 +200,7 @@ export function streamingIndicatorPlugin(
             const wasActive = streamingPluginKey.getState(prevState)?.active
             const isActive = streamingPluginKey.getState(view.state)?.active
             if (wasActive && !isActive) releaseAIStream(ctx)
+            if (isActive) followReview(view, prevState)
             if (view.editable) return
             abortAIForReadonly(ctx)
           },
@@ -180,6 +210,14 @@ export function streamingIndicatorPlugin(
         }
       },
       props: {
+        // The theme hides the accept and reject buttons of each change
+        // while the review still streams.
+        attributes(state): Record<string, string> {
+          const stream = streamingPluginKey.getState(state)
+          return stream?.active && stream.mode === 'review'
+            ? { class: `${CLASS_PREFIX}-review` }
+            : {}
+        },
         decorations(state) {
           return indicatorKey.getState(state) ?? DecorationSet.empty
         },

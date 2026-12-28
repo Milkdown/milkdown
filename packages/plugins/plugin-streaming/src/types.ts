@@ -1,10 +1,21 @@
 import type { Node, ResolvedPos } from '@milkdown/prose/model'
 
+/// How a stream changes the document.
+///
+/// - `'direct'`: each flush changes the document.
+/// - `'review'`: the stream does not change the document. It shows its
+///   content as a diff review, which grows with each flush. The document
+///   changes when the user accepts a change after the stream. This mode
+///   needs `@milkdown/plugin-diff`.
+export type StreamingMode = 'direct' | 'review'
+
 /// The streaming plugin state.
 export interface StreamingState {
   /// The id of the session, as given to `startStreamingCmd`
   /// (null = the session has no id).
   id: string | null
+  /// How the session changes the document.
+  mode: StreamingMode
   /// The full accumulated markdown buffer.
   buffer: string
   /// The document without the content of the session. It is the document
@@ -21,8 +32,9 @@ export interface StreamingState {
   /// The start of the range of the session in the current doc (null =
   /// replace-whole-doc mode). A remote change moves it.
   insertPos: number | null
-  /// The end of the range of the session in the current doc. A flush and
-  /// a remote change move it.
+  /// The end of the range of the session in the current doc. A remote
+  /// change moves it, and in the `'direct'` mode a flush moves it too. In
+  /// the `'review'` mode, the range has the original content.
   insertEndPos: number | null
 }
 
@@ -48,10 +60,13 @@ export type InsertStrategyResolver = (resolved: ResolvedPos) => InsertStrategy
 export interface StreamingConfig {
   /// Throttle interval for parse+diff+apply in ms (default: 100).
   throttleMs: number
-  /// Auto-scroll to follow streaming content (default: true).
+  /// Auto-scroll to follow streaming content (default: true). In the
+  /// `'review'` mode, the user interface of the review must scroll. Crepe
+  /// does it.
   scrollFollow: boolean
-  /// Enter diff review mode after streaming ends (default: false).
-  diffReviewOnEnd: boolean
+  /// How a stream changes the document (default: `'direct'`).
+  /// `startStreamingCmd` can set another mode for one session.
+  mode: StreamingMode
   /// Map of node type names to attribute keys to ignore when diffing
   /// during streaming flush. By default this is the marker of a list:
   /// `{ bullet_list: ['marker'], ordered_list: ['delimiter'] }`.
@@ -60,13 +75,16 @@ export interface StreamingConfig {
   /// based on cursor position. When not set, uses `defaultInsertStrategy`.
   insertStrategy?: InsertStrategyResolver
   /// Called when a remote change ends the session, because the change
-  /// crosses an edge of the range of the session. The content that is
-  /// already in the document stays. The session is not active any more.
+  /// conflicts with it. The session is not active any more. In the
+  /// `'direct'` mode, the content that is already in the document stays. In
+  /// the `'review'` mode, the diff review of the session ends too.
   onInterrupted?: (reason: StreamingInterruptReason) => void
 }
 
 /// Why a session ended with no command. `'conflict'`: a remote change
-/// crossed an edge of the range of the session.
+/// crossed an edge of the range of the session. In the `'review'` mode,
+/// also a remote change in the range, and a change that ended the diff
+/// review of the session.
 export type StreamingInterruptReason = 'conflict'
 
 /// Options for starting a streaming session.
@@ -84,6 +102,9 @@ export interface StartStreamingOptions {
   /// that must be the first child of the doc. `insertAt: 0` in a document
   /// that starts with a frontmatter thus inserts after the frontmatter.
   insertAt?: 'cursor' | 'selection' | number
+  /// How this session changes the document. The default is the `mode` of
+  /// `streamingConfig`.
+  mode?: StreamingMode
   /// An id for the session. Give the same id to `pushChunkCmd`,
   /// `endStreamingCmd` and `abortStreamingCmd`, and each of them then
   /// does nothing when a different session is active. This stops a
@@ -107,8 +128,6 @@ export interface EndStreamingOptions {
   /// The id of the session to end. When set, the command does nothing
   /// unless the active session has this id.
   id?: string
-  /// Override the default diffReviewOnEnd config.
-  diffReview?: boolean
 }
 
 /// Options for aborting a streaming session.
@@ -116,7 +135,8 @@ export interface AbortStreamingOptions {
   /// The id of the session to abort. When set, the command does nothing
   /// unless the active session has this id.
   id?: string
-  /// If true, keep the partial content. If false, put the content that
+  /// If true, keep the partial content. In the `'review'` mode, this is a
+  /// diff review of the partial content. If false, put the content that
   /// the range of the session had at the start back. Remote changes
   /// outside the range stay. Defaults to false.
   keep?: boolean
@@ -127,6 +147,7 @@ export type StreamingAction =
   | {
       type: 'start'
       id?: string
+      mode?: StreamingMode
       baseDoc: Node
       insertPos?: number
       insertEndPos?: number
@@ -136,3 +157,4 @@ export type StreamingAction =
   | { type: 'apply'; lastApplyTime: number; insertEndPos?: number }
   | { type: 'end' }
   | { type: 'abort' }
+  | { type: 'interrupt'; reason: StreamingInterruptReason }

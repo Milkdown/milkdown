@@ -9,6 +9,7 @@ import {
 import {
   acceptAllDiffsCmd,
   acceptDiffChunkCmd,
+  clearDiffReviewCmd,
   diff,
   diffPluginKey,
   getPendingChanges,
@@ -19,8 +20,9 @@ import {
 } from '@milkdown/plugin-diff'
 import { frontmatter } from '@milkdown/plugin-frontmatter'
 import { commonmark } from '@milkdown/preset-commonmark'
+import { TextSelection } from '@milkdown/prose/state'
 import { getMarkdown } from '@milkdown/utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import {
   abortStreamingCmd,
@@ -63,26 +65,29 @@ const call = (editor: Editor, key: any, payload?: unknown): boolean =>
   editor.ctx.get(commandsCtx).call(key, payload)
 const stateOf = (editor: Editor) => editor.ctx.get(editorViewCtx).state
 const diffStateOf = (editor: Editor) => diffPluginKey.getState(stateOf(editor))
+const streamOf = (editor: Editor) =>
+  streamingPluginKey.getState(stateOf(editor))
 const markdownOf = (editor: Editor) => editor.action(getMarkdown())
 const meaningOf = (editor: Editor, markdown: string) =>
   editor.ctx.get(serializerCtx)(editor.ctx.get(parserCtx)(markdown))
 
 /// Stream `markdown` in chunks of 3 characters over the doc of `editor`,
-/// and hand the result to the diff review.
+/// as a diff review.
 function streamToReview(editor: Editor, markdown: string) {
-  expect(call(editor, startStreamingCmd.key)).toBe(true)
+  const { doc } = stateOf(editor)
+  expect(call(editor, startStreamingCmd.key, { mode: 'review' })).toBe(true)
   for (let i = 0; i < markdown.length; i += 3) {
     expect(call(editor, pushChunkCmd.key, markdown.slice(i, i + 3))).toBe(true)
-    stateOf(editor).doc.check()
+    expect(stateOf(editor).doc).toBe(doc)
   }
-  expect(call(editor, endStreamingCmd.key, { diffReview: true })).toBe(true)
+  expect(call(editor, endStreamingCmd.key)).toBe(true)
   expect(diffStateOf(editor)).toBeTruthy()
 }
 
 const FM_TARGET = '---\ntitle: a\n---\n\n# Hello\n\nbody\n'
 const AB_TARGET = '---\nt: 1\n---\n\nB\n'
 
-describe('a stream that hands a new frontmatter to the diff review', () => {
+describe('a review stream with a new frontmatter', () => {
   it.each([
     ['Old text\n', FM_TARGET],
     ['A\n\nB\n', AB_TARGET],
@@ -132,8 +137,8 @@ describe('a stream that hands a new frontmatter to the diff review', () => {
   })
 })
 
-describe('a diff review during streaming', () => {
-  it('does not start, and the stream ends with its own review', async () => {
+describe('a diff review during a direct stream', () => {
+  it('does not start', async () => {
     const editor = await createEditor('A\n')
     expect(call(editor, startStreamingCmd.key, { insertAt: 'cursor' })).toBe(
       true
@@ -145,16 +150,11 @@ describe('a diff review during streaming', () => {
     call(editor, startDiffReviewFromDocCmd.key, other)
     expect(stateOf(editor)).toBe(before)
     expect(diffStateOf(editor)).toBeFalsy()
-    expect(streamingPluginKey.getState(stateOf(editor))?.active).toBe(true)
+    expect(streamOf(editor)?.active).toBe(true)
 
-    expect(call(editor, endStreamingCmd.key, { diffReview: true })).toBe(true)
-    expect(streamingPluginKey.getState(stateOf(editor))).toBeNull()
-    expect(diffStateOf(editor)?.active).toBe(true)
-    expect(markdownOf(editor)).toBe('A\n')
-    call(editor, acceptAllDiffsCmd.key)
-    expect(diffStateOf(editor)).toBeNull()
-    expect(markdownOf(editor)).not.toBe('A\n')
-    expect(markdownOf(editor)).toContain('B')
+    expect(call(editor, endStreamingCmd.key)).toBe(true)
+    expect(diffStateOf(editor)).toBeFalsy()
+    expect(markdownOf(editor)).toBe('BA\n')
   })
 
   it('starts again after the stream ends', async () => {
@@ -165,5 +165,128 @@ describe('a diff review during streaming', () => {
     call(editor, abortStreamingCmd.key)
     call(editor, startDiffReviewCmd.key, 'Other\n')
     expect(diffStateOf(editor)?.active).toBe(true)
+  })
+})
+
+describe('a review stream', () => {
+  const START = 'one\n\ntwo old end\n\nthree\n'
+
+  /// Start a review stream over the word `old`.
+  async function start() {
+    const editor = await createEditor(START)
+    const view = editor.ctx.get(editorViewCtx)
+    // `old` is after `one` and `two `.
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 10, 13))
+    )
+    const { doc } = view.state
+    expect(doc.textBetween(10, 13)).toBe('old')
+    const options = { mode: 'review', insertAt: 'selection' }
+    expect(call(editor, startStreamingCmd.key, options)).toBe(true)
+    return { editor, view, doc }
+  }
+
+  const targetOf = (editor: Editor) =>
+    editor.ctx.get(serializerCtx)(diffStateOf(editor)!.newDoc)
+
+  it('shows the content as a review that grows, and does not change the doc', async () => {
+    const { editor, view, doc } = await start()
+    expect(diffStateOf(editor)).toBeNull()
+    call(editor, pushChunkCmd.key, 'new')
+    expect(targetOf(editor)).toBe('one\n\ntwo new end\n\nthree\n')
+    call(editor, pushChunkCmd.key, 'er\n\n- item')
+    expect(targetOf(editor)).toBe(
+      'one\n\ntwo newer\n\n- item\n\n&#x20;end\n\nthree\n'
+    )
+    expect(view.state.doc).toBe(doc)
+
+    expect(call(editor, endStreamingCmd.key)).toBe(true)
+    expect(streamOf(editor)).toBeNull()
+    expect(view.state.doc).toBe(doc)
+    expect(call(editor, acceptAllDiffsCmd.key)).toBe(true)
+    expect(markdownOf(editor)).toBe(
+      'one\n\ntwo newer\n\n- item\n\n&#x20;end\n\nthree\n'
+    )
+  })
+
+  it('takes no action on the review and no edit before its end', async () => {
+    const { editor, view, doc } = await start()
+    call(editor, pushChunkCmd.key, 'new')
+    const review = diffStateOf(editor)
+    for (const [key, payload] of [
+      [acceptAllDiffsCmd.key],
+      [acceptDiffChunkCmd.key, 0],
+      [rejectDiffChunkCmd.key, 0],
+      [clearDiffReviewCmd.key],
+      [startDiffReviewCmd.key, 'Other'],
+    ] as const)
+      call(editor, key, payload)
+    view.dispatch(view.state.tr.insertText('X', 1))
+    expect(diffStateOf(editor)).toBe(review)
+    expect(view.state.doc).toBe(doc)
+
+    call(editor, endStreamingCmd.key)
+    expect(call(editor, acceptDiffChunkCmd.key, 0)).toBe(true)
+    expect(markdownOf(editor)).toContain('new')
+  })
+
+  it('removes the review on an abort', async () => {
+    const { editor, view, doc } = await start()
+    call(editor, pushChunkCmd.key, 'new')
+    expect(call(editor, abortStreamingCmd.key)).toBe(true)
+    expect(streamOf(editor)).toBeNull()
+    expect(diffStateOf(editor)).toBeNull()
+    expect(view.state.doc).toBe(doc)
+    view.dispatch(view.state.tr.insertText('X', 1))
+    expect(markdownOf(editor)).toContain('Xone')
+  })
+
+  it('keeps a review of the partial content on an abort with keep', async () => {
+    const { editor, view, doc } = await start()
+    call(editor, pushChunkCmd.key, 'new')
+    expect(call(editor, abortStreamingCmd.key, { keep: true })).toBe(true)
+    expect(streamOf(editor)).toBeNull()
+    expect(view.state.doc).toBe(doc)
+    expect(targetOf(editor)).toBe('one\n\ntwo new end\n\nthree\n')
+  })
+
+  it('leaves no review when there is no content or no change', async () => {
+    for (const chunk of ['', 'old']) {
+      const { editor } = await start()
+      call(editor, pushChunkCmd.key, chunk)
+      expect(call(editor, endStreamingCmd.key)).toBe(true)
+      expect(diffStateOf(editor)).toBeNull()
+      expect(markdownOf(editor)).toBe(START)
+    }
+  })
+
+  it('does not start while a review is active, and takes the mode of the config', async () => {
+    const editor = await createEditor('A\n')
+    call(editor, startDiffReviewCmd.key, 'Other\n')
+    const review = diffStateOf(editor)
+    for (const mode of ['review', 'direct'])
+      expect(call(editor, startStreamingCmd.key, { mode })).toBe(false)
+    expect(diffStateOf(editor)).toBe(review)
+    call(editor, clearDiffReviewCmd.key)
+
+    editor.ctx.update(streamingConfig.key, (prev) => ({
+      ...prev,
+      mode: 'review' as const,
+    }))
+    expect(call(editor, startStreamingCmd.key)).toBe(true)
+    expect(streamOf(editor)?.mode).toBe('review')
+    call(editor, abortStreamingCmd.key)
+    call(editor, startStreamingCmd.key, { mode: 'direct' })
+    expect(streamOf(editor)?.mode).toBe('direct')
+  })
+
+  it('does not start without the diff plugin', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+    const editor = Editor.make().use(commonmark).use(streaming)
+    await editor.create()
+    editors.push(editor)
+    expect(call(editor, startStreamingCmd.key, { mode: 'review' })).toBe(false)
+    expect(warn).toHaveBeenCalledOnce()
   })
 })

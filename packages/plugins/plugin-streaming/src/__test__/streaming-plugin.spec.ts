@@ -29,6 +29,7 @@ function text(str: string) {
 function createStreamingState(buffer = ''): StreamingState {
   return {
     id: null,
+    mode: 'direct',
     buffer,
     baseDoc: doc(p(text('original'))),
     baseEndPos: null,

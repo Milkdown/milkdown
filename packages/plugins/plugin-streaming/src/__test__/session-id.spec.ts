@@ -4,7 +4,7 @@ import {
   Editor,
   editorViewCtx,
 } from '@milkdown/core'
-import { diff, diffPluginKey } from '@milkdown/plugin-diff'
+import { diff } from '@milkdown/plugin-diff'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { getMarkdown } from '@milkdown/utils'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -101,17 +101,6 @@ describe('streaming session id', () => {
     )
     expect(call(editor, endStreamingCmd.key, { id: 'b' })).toBe(true)
     expect(markdownOf(editor)).toBe('half rest\n')
-  })
-
-  it('refuses an end with diff review for a different session', async () => {
-    const editor = await replaceSession()
-
-    expect(call(editor, pushChunkCmd.key, { chunk: 'new', id: 'b' })).toBe(true)
-    expect(
-      call(editor, endStreamingCmd.key, { id: 'a', diffReview: true })
-    ).toBe(false)
-    expect(streamingOf(editor)?.active).toBe(true)
-    expect(diffPluginKey.getState(stateOf(editor))).toBeFalsy()
   })
 
   it('refuses an abort for a different session', async () => {

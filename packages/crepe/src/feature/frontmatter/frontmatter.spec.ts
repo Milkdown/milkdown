@@ -830,7 +830,7 @@ describe('frontmatter and the changes of the AI feature', () => {
     // The flushes of the stream gave the document already.
     expect(crepe.getMarkdown()).toBe(result)
     const commands = crepe.editor.ctx.get(commandsCtx)
-    expect(commands.call(endStreamingCmd.key, { diffReview: false })).toBe(true)
+    expect(commands.call(endStreamingCmd.key)).toBe(true)
     expect(crepe.getMarkdown()).toBe(result)
   })
 

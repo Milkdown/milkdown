@@ -9,7 +9,7 @@ export const streamingConfig = $ctx<StreamingConfig, 'streamingConfig'>(
   {
     throttleMs: 100,
     scrollFollow: true,
-    diffReviewOnEnd: false,
+    mode: 'direct',
     ignoreAttrs: {
       bullet_list: ['marker'],
       ordered_list: ['delimiter'],

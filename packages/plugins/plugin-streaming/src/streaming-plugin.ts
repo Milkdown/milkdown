@@ -18,6 +18,7 @@ import type {
 import { withMeta } from './__internal__/with-meta'
 import { performFlush } from './flush'
 import { followRemoteChange } from './remote'
+import { reviewTarget, startReview } from './review'
 import { streamingConfig } from './streaming-config'
 
 /// The plugin key for accessing streaming state.
@@ -37,6 +38,7 @@ export function applyStreamingAction(
     case 'start':
       return {
         id: action.id ?? null,
+        mode: action.mode ?? 'direct',
         buffer: '',
         baseDoc: action.baseDoc,
         active: true,
@@ -62,6 +64,7 @@ export function applyStreamingAction(
 
     case 'end':
     case 'abort':
+    case 'interrupt':
       return null
 
     default:
@@ -88,6 +91,8 @@ export const streamingPlugin = $prose((ctx) => {
           if (!next) interruptions.set(newState, 'conflict')
           return next
         }
+        if (value && action?.type === 'interrupt')
+          interruptions.set(newState, action.reason)
         // Another transaction can follow before the view of this plugin
         // sees the state, so each later state keeps the reason. The view
         // reports it only when it sees the session end.
@@ -110,15 +115,33 @@ export const streamingPlugin = $prose((ctx) => {
       if (tr.docChanged)
         return tr.getMeta(transactionOriginMeta) === remoteOrigin
 
-      // Block the start of a diff review during streaming. The diff
-      // plugin would then block the transaction that ends the stream,
-      // and the editor would stay locked. `endStreamingCmd` starts its
-      // own review after the end transaction, when streaming is no
-      // longer active.
+      // A direct stream blocks the start of a diff review. The diff plugin
+      // would then block the transaction that ends the stream, and the
+      // editor would stay locked. In a review stream, the review is not
+      // complete, so all actions of the user on it wait for the end of the
+      // stream.
       const diffAction = tr.getMeta(diffPluginKey) as DiffAction | undefined
-      if (diffAction?.type === 'start') return false
-
-      return true
+      if (!diffAction) return true
+      return state.mode === 'direct' && diffAction.type !== 'start'
+    },
+    // A remote change that conflicts ends both a review session and its
+    // diff review. The review of a part of the content must not stay: the
+    // accept of it deletes the rest of the range.
+    appendTransaction(trs, oldState, newState) {
+      if (streamingPluginKey.getState(oldState)?.mode !== 'review') return null
+      if (!trs.some((tr) => tr.docChanged)) return null
+      const reviewing = !!diffPluginKey.getState(newState)?.active
+      if (!streamingPluginKey.getState(newState)?.active)
+        return reviewing && interruptions.has(newState)
+          ? newState.tr.setMeta(diffPluginKey, {
+              type: 'clear',
+            } satisfies DiffAction)
+          : null
+      if (reviewing || !diffPluginKey.getState(oldState)?.active) return null
+      return newState.tr.setMeta(streamingPluginKey, {
+        type: 'interrupt',
+        reason: 'conflict',
+      } satisfies StreamingAction)
     },
     view() {
       const controller = createFlushController(ctx, config)
@@ -156,6 +179,19 @@ function createFlushController(ctx: Ctx, config: StreamingConfig) {
     if (!state?.active || state.buffer.length === lastKnownBufferLen) return
 
     lastKnownBufferLen = state.buffer.length
+
+    if (state.mode === 'review') {
+      const target = reviewTarget(ctx, view.state, state)
+      if (!target) return
+      const tr = startReview(view.state.tr, target).setMeta(
+        streamingPluginKey,
+        { type: 'apply', lastApplyTime: Date.now() } satisfies StreamingAction
+      )
+      // The selection does not move with the content of a review, so a
+      // scroll to the selection would move away from the content.
+      view.dispatch(tr)
+      return
+    }
 
     const result = performFlush(ctx, view.state.tr, state)
     if (!result.newDoc) return
