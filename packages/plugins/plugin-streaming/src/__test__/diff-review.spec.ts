@@ -210,6 +210,25 @@ describe('a remote change before diff review', () => {
     expect(markdownOf(editor)).toBe('Alpha\n\nnew\n\nBeta\n')
   })
 
+  it('keeps repeated characters away from the target on both sides', async () => {
+    const { editor, sync } = await start()
+    sync('AA\n\nold\n\nB')
+    sync('AA\n\nold\n\nBB')
+    call(editor, pushChunkCmd.key, 'new')
+    call(editor, endStreamingCmd.key)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('AA\n\nnew\n\nBB\n')
+  })
+
+  it('still flushes live when a session opts out of review', async () => {
+    const editor = await createEditor('old', true)
+    call(editor, startStreamingCmd.key, { diffReview: false })
+    call(editor, pushChunkCmd.key, 'live')
+    expect(markdownOf(editor)).toBe('live\n')
+    call(editor, endStreamingCmd.key)
+    expect(diffStateOf(editor)).toBeNull()
+  })
+
   it('keeps a remote change on abort', async () => {
     const { editor, sync } = await start()
     call(editor, pushChunkCmd.key, 'partial')

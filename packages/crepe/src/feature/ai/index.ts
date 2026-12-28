@@ -92,11 +92,18 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
     .config(crepeFeatureConfig(CrepeFeature.AI))
     // -- Diff plugin + component --
     .config((ctx) => {
+      const {
+        ignoreAttrs,
+        isRemoteTransaction,
+        onReviewInvalidated,
+        ...componentConfig
+      } = diffCfg
       ctx.update(diffConfig.key, (prev) => ({
         ...prev,
-        ignoreAttrs: diffCfg.ignoreAttrs ?? crepeIgnoreAttrs(),
+        ignoreAttrs: ignoreAttrs ?? crepeIgnoreAttrs(),
+        isRemoteTransaction: isRemoteTransaction ?? prev.isRemoteTransaction,
+        onReviewInvalidated: onReviewInvalidated ?? prev.onReviewInvalidated,
       }))
-      const { ignoreAttrs: _, ...componentConfig } = diffCfg
       const texts = (locale: CrepeLocale) => ({
         acceptLabel: componentConfig.acceptLabel ?? locale['ai.accept'],
         rejectLabel: componentConfig.rejectLabel ?? locale['ai.reject'],

@@ -2763,3 +2763,36 @@ describe('AI session when the editor is destroyed', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 })
+
+test('the default AI review accepts syncs before the first token and blocks local undo', async () => {
+  const crepe = new Crepe({
+    defaultValue: 'Notes\n\nold',
+    features: { [CrepeFeature.AI]: true },
+    featureConfigs: {
+      [CrepeFeature.AI]: {
+        provider: async function* () {
+          yield 'new'
+        },
+        diff: { isRemoteTransaction: (tr) => tr.getMeta('remote') === true },
+      },
+    },
+  })
+  await crepe.create()
+  onTestFinished(async () => {
+    await crepe.destroy()
+  })
+  const view = crepe.editor.ctx.get(editorViewCtx)
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, 8, 11))
+  )
+  crepe.editor.action(callCommand(runAICmd.key, { instruction: 'rewrite' }))
+  view.dispatch(view.state.tr.insertText('!', 6).setMeta('remote', true))
+  expect(view.state.doc.textContent).toBe('Notes!old')
+  expect(dispatchKeyDown(view, 'z', { ctrlKey: true })).toBe(true)
+  await flushStream()
+  expect(diffPluginKey.getState(view.state)?.newDoc.textContent).toBe(
+    'Notes!new'
+  )
+  crepe.editor.action(callCommand(acceptAllDiffsCmd.key))
+  expect(view.state.doc.textContent).toBe('Notes!new')
+})

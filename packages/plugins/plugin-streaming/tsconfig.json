@@ -13,6 +13,7 @@
     { "path": "../plugin-diff" },
     { "path": "../../prose" },
     { "path": "../../utils" },
+    { "path": "../plugin-collab" },
     { "path": "../plugin-frontmatter" },
     { "path": "../preset-commonmark" }
   ]

@@ -131,6 +131,7 @@ export const startStreamingCmd = $command('StartStreaming', () => {
       const tr = state.tr.setMeta(streamingPluginKey, {
         type: 'start',
         id: options?.id,
+        diffReview: options?.diffReview,
         originalDoc: state.doc,
         insertPos,
         insertEndPos,
@@ -186,7 +187,10 @@ export const endStreamingCmd = $command('EndStreaming', (ctx) => {
 
     if (dispatch) {
       const config = ctx.get(streamingConfig.key)
-      const diffReview = options?.diffReview ?? config.diffReviewOnEnd
+      const diffReview =
+        options?.diffReview ??
+        streamingState.diffReview ??
+        config.diffReviewOnEnd
 
       const result = performFlush(ctx, state.tr, streamingState)
       const end = { type: 'end' } satisfies StreamingAction

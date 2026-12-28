@@ -9,6 +9,8 @@ export interface StreamingState {
   buffer: string
   /// The document before streaming, with any remote edits applied.
   originalDoc: Node
+  /// The review override requested at the start of this session.
+  diffReview?: boolean
   /// True when tokens stay local until the end of the stream.
   buffered?: boolean
   /// Whether streaming is actively receiving tokens.
@@ -62,6 +64,9 @@ export interface StreamingConfig {
 
 /// Options for starting a streaming session.
 export interface StartStreamingOptions {
+  /// Override diffReviewOnEnd for this session. Request review here so
+  /// collaborative editors can keep tokens private from the first chunk.
+  diffReview?: boolean
   /// Insert at cursor position, replace the current selection, or insert
   /// at a specific position instead of replacing the whole document.
   /// - `'cursor'`: resolves to current `selection.head` (insert point).
@@ -98,7 +103,8 @@ export interface EndStreamingOptions {
   /// The id of the session to end. When set, the command does nothing
   /// unless the active session has this id.
   id?: string
-  /// Override the default diffReviewOnEnd config.
+  /// Override the review decision at the end. This cannot hide tokens
+  /// already flushed by a stream started without review.
   diffReview?: boolean
 }
 
@@ -116,6 +122,7 @@ export interface AbortStreamingOptions {
 export type StreamingAction =
   | {
       type: 'start'
+      diffReview?: boolean
       id?: string
       originalDoc: Node
       insertPos?: number

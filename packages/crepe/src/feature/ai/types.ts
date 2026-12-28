@@ -1,6 +1,7 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
 import type { AgentConfig } from '@milkdown/kit/plugin/agent'
+import type { DiffConfig } from '@milkdown/kit/plugin/diff'
 import type { StreamingConfig } from '@milkdown/kit/plugin/streaming'
 
 import type { AISuggestionsBuilder } from './instruction-tooltip/suggestions'
@@ -35,7 +36,10 @@ export type AIProvider = (
 ) => AsyncIterable<string>
 
 /// Diff-related config options passed through to the diff plugin and component.
-export interface AIDiffConfig {
+export interface AIDiffConfig extends Pick<
+  DiffConfig,
+  'isRemoteTransaction' | 'onReviewInvalidated'
+> {
   acceptLabel?: string
   rejectLabel?: string
   customBlockTypes?: string[]

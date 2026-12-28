@@ -491,7 +491,12 @@ export const runAICmd = $command('RunAI', (ctx) => {
     const insertAt = state.selection.empty
       ? ('cursor' as const)
       : ('selection' as const)
-    if (!commands.call(startStreamingCmd.key, { insertAt })) {
+    if (
+      !commands.call(startStreamingCmd.key, {
+        insertAt,
+        diffReview: config.diffReviewOnEnd,
+      })
+    ) {
       clearActiveSession(ctx)
       return false
     }

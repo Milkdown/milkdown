@@ -1,9 +1,11 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { DiffAction } from '@milkdown/plugin-diff'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorState } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
 import { diffConfig, diffPluginKey } from '@milkdown/plugin-diff'
+import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -30,6 +32,7 @@ export function applyStreamingAction(
     case 'start':
       return {
         id: action.id ?? null,
+        diffReview: action.diffReview,
         buffer: '',
         originalDoc: action.originalDoc,
         active: true,
@@ -68,16 +71,19 @@ function followSelection(
   doc: Node
 ): StreamingState | null {
   const { originalDoc: base, insertPos: from, insertEndPos: to } = state
-  if (base.eq(doc)) return state
-  if (from == null || to == null || !base.sameMarkup(doc)) return null
-
+  if (!base.sameMarkup(doc)) return null
   const start = base.content.findDiffStart(doc.content)
+  if (start == null) return state
+  if (from == null || to == null) return null
   const end = base.content.findDiffEnd(doc.content)
-  if (start == null || !end || start > Math.min(end.a, end.b)) return null
-  if (start >= to) return { ...state, originalDoc: doc }
-  if (end.a > from) return null
+  if (!end) return null
 
+  // Repeated text can make the common prefix and suffix overlap.
+  // All possible positions must lie on the same side of the selection.
   const delta = end.b - end.a
+  if (Math.min(start, end.a, end.b) >= to) return { ...state, originalDoc: doc }
+  if (Math.max(end.a, start, start - delta) > from) return null
+
   return {
     ...state,
     originalDoc: doc,
@@ -90,24 +96,46 @@ function followSelection(
 export const streamingPlugin = $prose((ctx) => {
   const config = ctx.get(streamingConfig.key)
 
-  const isRemote =
-    config.diffReviewOnEnd && ctx.isInjected(diffConfig.key)
-      ? ctx.get(diffConfig.key).isRemoteTransaction
-      : undefined
+  const diff = ctx.isInjected(diffConfig.key)
+    ? ctx.get(diffConfig.key)
+    : undefined
+  const conflicts = new WeakSet<EditorState>()
+  const buffered = (state: EditorState) =>
+    !!streamingPluginKey.getState(state)?.buffered
 
   return new Plugin<StreamingState | null>({
     key: streamingPluginKey,
+    // Intercept undo before the collaboration keymap changes the shared doc.
+    props: diff?.isRemoteTransaction
+      ? {
+          handleKeyDown: keydownHandler({
+            'Mod-z': buffered,
+            'Mod-y': buffered,
+            'Mod-Shift-z': buffered,
+          }),
+        }
+      : {},
     state: {
       init: () => null,
-      apply(tr, value) {
+      apply(tr, value, prev, nextState) {
+        if (tr.getMeta('appendedTransaction') && conflicts.has(prev))
+          conflicts.add(nextState)
         const action = tr.getMeta(streamingPluginKey) as
           | StreamingAction
           | undefined
-        if (value?.buffered && !action && tr.docChanged)
-          return followSelection(value, tr.doc)
+        if (value?.buffered && !action && tr.docChanged) {
+          const updated = followSelection(value, tr.doc)
+          if (!updated) conflicts.add(nextState)
+          return updated
+        }
 
         const next = applyStreamingAction(value, action)
-        if (isRemote && next && action?.type === 'start')
+        if (
+          action?.type === 'start' &&
+          next &&
+          diff?.isRemoteTransaction &&
+          (action.diffReview ?? config.diffReviewOnEnd)
+        )
           return { ...next, buffered: true }
 
         return next
@@ -120,7 +148,8 @@ export const streamingPlugin = $prose((ctx) => {
       // Allow streaming plugin's own transactions
       if (tr.getMeta(streamingPluginKey)) return true
 
-      if (tr.docChanged) return isRemote?.(tr) ?? false
+      if (tr.docChanged)
+        return !!state.buffered && !!diff?.isRemoteTransaction?.(tr)
 
       // Block the start of a diff review during streaming. The diff
       // plugin would then block the transaction that ends the stream,
@@ -133,9 +162,15 @@ export const streamingPlugin = $prose((ctx) => {
       return true
     },
     view() {
-      // A flush into the shared document would publish unreviewed tokens.
-      if (isRemote) return {}
-      return createFlushController(ctx, config)
+      const controller = createFlushController(ctx, config)
+      return {
+        update(view, prev) {
+          controller.update(view)
+          if (buffered(prev) && conflicts.has(view.state))
+            diff?.onReviewInvalidated?.('conflict')
+        },
+        destroy: () => controller.destroy(),
+      }
     },
   })
 })
@@ -190,8 +225,8 @@ function createFlushController(ctx: Ctx, config: StreamingConfig) {
       view = updatedView
 
       const state = streamingPluginKey.getState(updatedView.state)
-      if (!state?.active) {
-        // Streaming ended or aborted, so clear the trailing timer.
+      // Never publish unreviewed tokens in the shared document.
+      if (!state?.active || state.buffered) {
         if (trailingTimer != null) {
           clearTimeout(trailingTimer)
           trailingTimer = null
