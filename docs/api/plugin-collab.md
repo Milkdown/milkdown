@@ -1,14 +1,28 @@
 # @milkdown/plugin-collab
 
-This plugin used to support collaborative editing for milkdown.
+This plugin adds collaborative editing to milkdown, with [Yjs](https://yjs.dev/).
 
 Please check the [collaborative editing guide](/docs/guide/collaborative-editing) to learn more.
 
+## Usage
+
+Install the packages of Yjs. They are optional peer dependencies of `@milkdown/kit` and of `@milkdown/plugin-collab`, so your package manager does not install them for you:
+
+```sh
+npm install yjs y-prosemirror y-protocols
+```
+
+This example also uses `y-websocket` as the provider. Install it, or use another provider.
+
 ```typescript
-import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
+import { Editor } from '@milkdown/kit/core'
+import { collab, collabServiceCtx } from '@milkdown/kit/plugin/collab'
+import { commonmark } from '@milkdown/kit/preset/commonmark'
+import { WebsocketProvider } from 'y-websocket'
+import { Doc } from 'yjs'
 
 async function setup() {
-  const editor = await Editor.make().use(collab).create()
+  const editor = await Editor.make().use(commonmark).use(collab).create()
 
   const doc = new Doc()
   const wsProvider = new WebsocketProvider('<YOUR_WS_HOST>', 'milkdown', doc)
@@ -46,9 +60,9 @@ async function setup() {
 
 ```typescript
 import { Editor } from '@milkdown/kit/core'
+import { docToMarkdown } from '@milkdown/kit/plugin/collab'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
 import { gfm } from '@milkdown/kit/preset/gfm'
-import { docToMarkdown } from '@milkdown/plugin-collab'
 
 const editor = await Editor.make()
   .enableView(false)
