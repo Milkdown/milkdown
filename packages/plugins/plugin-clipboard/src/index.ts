@@ -233,9 +233,18 @@ export const clipboard = $prose((ctx) => {
         const doc = schema.topNodeType.createAndFill(undefined, content)
         if (!doc) return ''
         const value = serializer(doc)
-        return isInlineFragment || isOpenTextblock
+        const text = isInlineFragment || isOpenTextblock
           ? value.replace(/\n$/, '')
           : value
+        // The serializer drops the last empty paragraph. A selection that
+        // ends on one keeps it as the empty-line placeholder (#2746).
+        const last = content.lastChild
+        const endsEmpty =
+          !isInlineFragment &&
+          !isOpenTextblock &&
+          last?.type.name === 'paragraph' &&
+          last.content.size === 0
+        return endsEmpty ? text.replace(/\n*$/, '\n\n<br />\n') : text
       },
     },
   })

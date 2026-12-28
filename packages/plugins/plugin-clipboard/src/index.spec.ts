@@ -202,6 +202,33 @@ describe('clipboardTextSerializer', () => {
 
     await editor.destroy()
   })
+
+  // A selection that ends on an empty paragraph keeps that paragraph (#2746).
+  it('keeps an empty paragraph at the end of a selection', async () => {
+    const editor = makeEditor()
+    await editor.create()
+
+    const view = editor.ctx.get(editorViewCtx)
+    const { schema } = view.state
+    const plugin = view.state.plugins.find(
+      (candidate) => candidate.props.clipboardTextSerializer
+    )
+    const serialize = plugin?.props.clipboardTextSerializer
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [schema.text('First line')]),
+      schema.node('paragraph'),
+      schema.node('paragraph', null, [schema.text('Second line')]),
+    ])
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc))
+    const end = doc.child(0).nodeSize + doc.child(1).nodeSize + 1
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, end)))
+
+    expect(serialize!.call(plugin!, view.state.selection.content(), view)).toBe(
+      'First line\n\n<br />\n'
+    )
+
+    await editor.destroy()
+  })
 })
 
 describe('handlePaste', () => {

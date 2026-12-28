@@ -35,6 +35,16 @@ export function getMarkdown(range?: { from: number; to: number }) {
       console.error('No document found')
       return ''
     }
-    return serializer(doc)
+    const value = serializer(doc)
+    // The serializer drops the last empty paragraph. A range that covers
+    // a whole one keeps it. A caret inside the typing area covers none
+    // of it and reads nothing (#2746).
+    const last = slice.content.lastChild
+    const endsEmpty =
+      range.from !== range.to &&
+      last?.type.name === 'paragraph' &&
+      last.content.size === 0
+    if (!endsEmpty) return value
+    return value.trim() === '' ? '\n\n<br />\n' : value.replace(/\n*$/, '\n\n<br />\n')
   }
 }
