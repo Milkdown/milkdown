@@ -7,13 +7,15 @@ export interface StreamingState {
   id: string | null
   /// The full accumulated markdown buffer.
   buffer: string
-  /// Snapshot of the editor doc before streaming started.
+  /// The document before streaming, with any remote edits applied.
   originalDoc: Node
+  /// True when tokens stay local until the end of the stream.
+  buffered?: boolean
   /// Whether streaming is actively receiving tokens.
   active: boolean
   /// Timestamp of last apply cycle (for throttle tracking).
   lastApplyTime: number
-  /// Insert position in the original doc (null = replace-whole-doc mode).
+  /// Insert position in originalDoc (null = replace-whole-doc mode).
   insertPos: number | null
   /// End position of inserted content after last flush (for tracking).
   insertEndPos: number | null
@@ -44,6 +46,9 @@ export interface StreamingConfig {
   /// Auto-scroll to follow streaming content (default: true).
   scrollFollow: boolean
   /// Enter diff review mode after streaming ends (default: false).
+  /// With `diffConfig.isRemoteTransaction`, buffer tokens locally until
+  /// the stream ends. Follow remote edits outside the selected range.
+  /// A conflicting edit ends the stream and discards the proposal.
   diffReviewOnEnd: boolean
   /// Map of node type names to attribute keys to ignore when diffing
   /// during streaming flush. By default these are the id of a heading and

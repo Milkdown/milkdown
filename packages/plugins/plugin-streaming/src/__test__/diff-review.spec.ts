@@ -10,6 +10,7 @@ import {
   acceptAllDiffsCmd,
   acceptDiffChunkCmd,
   diff,
+  diffConfig,
   diffPluginKey,
   getPendingChanges,
   getPendingUnits,
@@ -19,6 +20,7 @@ import {
 } from '@milkdown/plugin-diff'
 import { frontmatter } from '@milkdown/plugin-frontmatter'
 import { commonmark } from '@milkdown/preset-commonmark'
+import { TextSelection } from '@milkdown/prose/state'
 import { getMarkdown } from '@milkdown/utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -39,13 +41,19 @@ afterEach(async () => {
 })
 
 /// Make an editor with commonmark, the frontmatter plugins, diff and
-/// streaming. A flush runs at each push, with no timer.
-async function createEditor(value: string) {
+/// streaming. Only collaborative sessions buffer the proposal until review.
+async function createEditor(value: string, collaborative = false) {
   const editor = Editor.make()
     .config((ctx) => {
       ctx.set(defaultValueCtx, value)
+      if (collaborative)
+        ctx.update(diffConfig.key, (prev) => ({
+          ...prev,
+          isRemoteTransaction: (tr) => tr.getMeta('remote') === true,
+        }))
       ctx.update(streamingConfig.key, (config) => ({
         ...config,
+        diffReviewOnEnd: collaborative,
         throttleMs: 0,
         scrollFollow: false,
       }))
@@ -165,5 +173,75 @@ describe('a diff review during streaming', () => {
     call(editor, abortStreamingCmd.key)
     call(editor, startDiffReviewCmd.key, 'Other\n')
     expect(diffStateOf(editor)?.active).toBe(true)
+  })
+})
+
+describe('a remote change before diff review', () => {
+  async function start() {
+    const editor = await createEditor('A\n\nold\n\nB\n', true)
+    const view = editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 4, 7))
+    )
+    call(editor, startStreamingCmd.key, { insertAt: 'selection' })
+    const sync = (text: string) => {
+      // A sync can replace the whole document in one step.
+      const doc = editor.ctx.get(parserCtx)(text)
+      view.dispatch(
+        view.state.tr
+          .replaceWith(0, view.state.doc.content.size, doc.content)
+          .setMeta('remote', true)
+      )
+    }
+    return { editor, view, sync }
+  }
+
+  it('keeps the proposal local and follows the selection across syncs', async () => {
+    const { editor, view, sync } = await start()
+    sync('Alpha\n\nold\n\nB')
+    view.dispatch(view.state.tr.insertText('local', 1))
+    call(editor, pushChunkCmd.key, 'new')
+    expect(markdownOf(editor)).toBe('Alpha\n\nold\n\nB\n')
+    sync('Alpha\n\nold\n\nBeta')
+    call(editor, endStreamingCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\nold\n\nBeta\n')
+    expect(diffStateOf(editor)?.active).toBe(true)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\nnew\n\nBeta\n')
+  })
+
+  it('keeps a remote change on abort', async () => {
+    const { editor, sync } = await start()
+    call(editor, pushChunkCmd.key, 'partial')
+    sync('A\n\nold\n\nBeta')
+    call(editor, abortStreamingCmd.key)
+    expect(markdownOf(editor)).toBe('A\n\nold\n\nBeta\n')
+  })
+
+  it('can keep a partial response on top of a remote edit', async () => {
+    const { editor, sync } = await start()
+    sync('A\n\nold\n\nBeta')
+    call(editor, pushChunkCmd.key, 'partial')
+    call(editor, abortStreamingCmd.key, { keep: true })
+    expect(markdownOf(editor)).toBe('A\n\npartial\n\nBeta\n')
+  })
+
+  it('discards a whole-document proposal when the shared document changes', async () => {
+    const editor = await createEditor('A\n', true)
+    const view = editor.ctx.get(editorViewCtx)
+    call(editor, startStreamingCmd.key)
+    call(editor, pushChunkCmd.key, 'new')
+    view.dispatch(view.state.tr.insertText('B', 2).setMeta('remote', true))
+    expect(call(editor, endStreamingCmd.key)).toBe(false)
+    expect(markdownOf(editor)).toBe('AB\n')
+  })
+
+  it('ends the stream when a remote edit changes the selection', async () => {
+    const { editor, sync } = await start()
+    sync('A\n\nchanged\n\nB')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(false)
+    expect(call(editor, endStreamingCmd.key)).toBe(false)
+    expect(diffStateOf(editor)).toBeNull()
+    expect(markdownOf(editor)).toBe('A\n\nchanged\n\nB\n')
   })
 })

@@ -189,22 +189,23 @@ export const endStreamingCmd = $command('EndStreaming', (ctx) => {
       const diffReview = options?.diffReview ?? config.diffReviewOnEnd
 
       const result = performFlush(ctx, state.tr, streamingState)
-      let tr = result.tr
+      const end = { type: 'end' } satisfies StreamingAction
+      const tr = result.tr.setMeta(streamingPluginKey, end)
 
-      tr = tr.setMeta(streamingPluginKey, {
-        type: 'end',
-      } satisfies StreamingAction)
-
-      // Diff review handoff: restore original doc, then start diff review.
       if (diffReview && result.newDoc) {
         const finalDoc = tr.doc
-
-        tr = tr.replace(
-          0,
-          tr.doc.content.size,
-          new Slice(streamingState.originalDoc.content, 0, 0)
-        )
-        dispatch(tr)
+        // A buffered proposal never entered the shared document.
+        if (streamingState.buffered) {
+          dispatch(state.tr.setMeta(streamingPluginKey, end))
+        } else {
+          dispatch(
+            tr.replace(
+              0,
+              tr.doc.content.size,
+              new Slice(streamingState.originalDoc.content, 0, 0)
+            )
+          )
+        }
 
         // Start diff review via public command (separate transaction).
         // Always use startDiffReviewFromDocCmd to avoid the serialize→parse
@@ -246,7 +247,7 @@ export const abortStreamingCmd = $command('AbortStreaming', (ctx) => {
         // Final flush to ensure latest buffered tokens are applied
         const result = performFlush(ctx, tr, streamingState)
         tr = result.tr
-      } else {
+      } else if (!streamingState.buffered) {
         // Restore original document (both insert and replace modes).
         tr = tr.replace(
           0,

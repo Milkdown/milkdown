@@ -1,8 +1,9 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { DiffAction } from '@milkdown/plugin-diff'
+import type { Node } from '@milkdown/prose/model'
 import type { EditorView } from '@milkdown/prose/view'
 
-import { diffPluginKey } from '@milkdown/plugin-diff'
+import { diffConfig, diffPluginKey } from '@milkdown/plugin-diff'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -60,9 +61,39 @@ export function applyStreamingAction(
   }
 }
 
+// A sync can replace the whole document. Its step map cannot tell
+// which side of the selection changed. Stop on overlap or ambiguity.
+function followSelection(
+  state: StreamingState,
+  doc: Node
+): StreamingState | null {
+  const { originalDoc: base, insertPos: from, insertEndPos: to } = state
+  if (base.eq(doc)) return state
+  if (from == null || to == null || !base.sameMarkup(doc)) return null
+
+  const start = base.content.findDiffStart(doc.content)
+  const end = base.content.findDiffEnd(doc.content)
+  if (start == null || !end || start > Math.min(end.a, end.b)) return null
+  if (start >= to) return { ...state, originalDoc: doc }
+  if (end.a > from) return null
+
+  const delta = end.b - end.a
+  return {
+    ...state,
+    originalDoc: doc,
+    insertPos: from + delta,
+    insertEndPos: to + delta,
+  }
+}
+
 /// The ProseMirror plugin that manages streaming state and the flush loop.
 export const streamingPlugin = $prose((ctx) => {
   const config = ctx.get(streamingConfig.key)
+
+  const isRemote =
+    config.diffReviewOnEnd && ctx.isInjected(diffConfig.key)
+      ? ctx.get(diffConfig.key).isRemoteTransaction
+      : undefined
 
   return new Plugin<StreamingState | null>({
     key: streamingPluginKey,
@@ -72,7 +103,14 @@ export const streamingPlugin = $prose((ctx) => {
         const action = tr.getMeta(streamingPluginKey) as
           | StreamingAction
           | undefined
-        return applyStreamingAction(value, action)
+        if (value?.buffered && !action && tr.docChanged)
+          return followSelection(value, tr.doc)
+
+        const next = applyStreamingAction(value, action)
+        if (isRemote && next && action?.type === 'start')
+          return { ...next, buffered: true }
+
+        return next
       },
     },
     filterTransaction(tr, editorState) {
@@ -82,8 +120,7 @@ export const streamingPlugin = $prose((ctx) => {
       // Allow streaming plugin's own transactions
       if (tr.getMeta(streamingPluginKey)) return true
 
-      // Block user edits during streaming
-      if (tr.docChanged) return false
+      if (tr.docChanged) return isRemote?.(tr) ?? false
 
       // Block the start of a diff review during streaming. The diff
       // plugin would then block the transaction that ends the stream,
@@ -96,6 +133,8 @@ export const streamingPlugin = $prose((ctx) => {
       return true
     },
     view() {
+      // A flush into the shared document would publish unreviewed tokens.
+      if (isRemote) return {}
       return createFlushController(ctx, config)
     },
   })
