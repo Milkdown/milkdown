@@ -18,6 +18,7 @@ import type {
   findRef,
   resultBlocks,
 } from './src/crepe-agent/scripted-agent'
+import type { CollabPeer } from './src/crepe-collab/types'
 
 declare global {
   var __milkdown__: Editor
@@ -72,6 +73,19 @@ declare global {
   var __pushChunk__: (token: string) => boolean
   var __endStreaming__: () => boolean
   var __abortStreaming__: (options?: { keep?: boolean }) => boolean
+
+  /// The two editors of the collab page. The commands of the page act
+  /// on `a`.
+  var __peers__: { a: CollabPeer; b: CollabPeer }
+  /// Replace the content of the shared document.
+  var __setShared__: (markdown: string) => void
+  var __runAI__: () => boolean
+  /// Give the next chunk to the provider of the AI feature. `null` ends the
+  /// output.
+  var __sendChunk__: (chunk: string | null) => void
+  /// Remove the awareness state of `a`, as a provider does when it
+  /// disconnects.
+  var __disconnectAwareness__: () => void
 
   var __agentSession__: AgentSession | undefined
   /// The texts of `formatReviewResult` of the reviews of the session.
