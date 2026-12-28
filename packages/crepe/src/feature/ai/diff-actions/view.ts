@@ -219,7 +219,8 @@ export class DiffActionsPanelView implements PluginView {
 
     if (diffActive && !record) {
       // A review starts. Capture ownership now; from this point on any
-      // doc drift means the user has accepted individual diffs. The
+      // doc drift means the user has accepted individual diffs, or a
+      // remote change came in. The
       // agent session tells in this update that its `commit` started
       // the review. Retry has no meaning for it, because the host owns
       // the loop of the agent. The AI flag is for one review only.
