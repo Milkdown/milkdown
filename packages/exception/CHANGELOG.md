@@ -1,5 +1,15 @@
 # @milkdown/exception
 
+## 7.28.1
+
+### Patch Changes
+
+- 8089896: Milkdown patch version release.
+
+  ## Fix
+  - fix(preset-gfm): add the missing cells of a short table row (#2816)
+  - fix(plugin-automd): keep a half-typed strong mark until the next character (#2815)
+
 ## 7.28.0
 
 ### Minor Changes

@@ -1,5 +1,41 @@
 # @milkdown/kit
 
+## 7.28.1
+
+### Patch Changes
+
+- 8089896: Milkdown patch version release.
+
+  ## Fix
+  - fix(preset-gfm): add the missing cells of a short table row (#2816)
+  - fix(plugin-automd): keep a half-typed strong mark until the next character (#2815)
+
+- Updated dependencies [8089896]
+  - @milkdown/components@7.28.1
+  - @milkdown/core@7.28.1
+  - @milkdown/ctx@7.28.1
+  - @milkdown/exception@7.28.1
+  - @milkdown/plugin-agent@7.28.1
+  - @milkdown/plugin-block@7.28.1
+  - @milkdown/plugin-clipboard@7.28.1
+  - @milkdown/plugin-cursor@7.28.1
+  - @milkdown/plugin-diff@7.28.1
+  - @milkdown/plugin-frontmatter@7.28.1
+  - @milkdown/plugin-history@7.28.1
+  - @milkdown/plugin-indent@7.28.1
+  - @milkdown/plugin-listener@7.28.1
+  - @milkdown/plugin-mdx@7.28.1
+  - @milkdown/plugin-slash@7.28.1
+  - @milkdown/plugin-streaming@7.28.1
+  - @milkdown/plugin-tooltip@7.28.1
+  - @milkdown/plugin-trailing@7.28.1
+  - @milkdown/plugin-upload@7.28.1
+  - @milkdown/preset-commonmark@7.28.1
+  - @milkdown/preset-gfm@7.28.1
+  - @milkdown/prose@7.28.1
+  - @milkdown/transformer@7.28.1
+  - @milkdown/utils@7.28.1
+
 ## 7.28.0
 
 ### Minor Changes
