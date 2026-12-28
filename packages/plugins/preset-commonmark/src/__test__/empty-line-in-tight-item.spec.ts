@@ -78,7 +78,6 @@ describe('empty paragraph before a block in a tight list item', () => {
     })
   })
 
-  // The parser gives a heading no id, so compare the text only.
   it('should write an item that starts with a heading without a placeholder', async () => {
     expect(await roundTrip('* # h\n')).toBe('* # h\n')
   })

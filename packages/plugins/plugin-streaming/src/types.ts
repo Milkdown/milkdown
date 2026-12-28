@@ -46,9 +46,8 @@ export interface StreamingConfig {
   /// Enter diff review mode after streaming ends (default: false).
   diffReviewOnEnd: boolean
   /// Map of node type names to attribute keys to ignore when diffing
-  /// during streaming flush. By default these are the id of a heading and
-  /// the marker of a list: `{ heading: ['id'], bullet_list: ['marker'],
-  /// ordered_list: ['delimiter'] }`.
+  /// during streaming flush. By default this is the marker of a list:
+  /// `{ bullet_list: ['marker'], ordered_list: ['delimiter'] }`.
   ignoreAttrs?: Record<string, string[]>
   /// Custom resolver for determining how streamed content is inserted
   /// based on cursor position. When not set, uses `defaultInsertStrategy`.

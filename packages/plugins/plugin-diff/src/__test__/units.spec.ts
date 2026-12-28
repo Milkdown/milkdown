@@ -395,8 +395,7 @@ describe('the plugins of the frontmatter', () => {
           const doc = docOf(editor)
           expect(call(editor, key, 0)).toBe(true)
           // The transaction of the command applied. No plugin refused it,
-          // and no other transaction changed the frontmatter. The plugin
-          // of the heading ids can append a change when the review ends.
+          // and no other transaction changed the frontmatter.
           const [own, ...others] = applied.slice(count)
           expect(own!.getMeta(diffPluginKey)).toBeTruthy()
           expect(own!.before.eq(doc)).toBe(true)

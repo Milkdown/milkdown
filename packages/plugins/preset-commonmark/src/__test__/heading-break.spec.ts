@@ -155,7 +155,7 @@ async function withJson<T>(fn: (editor: Editor) => T) {
             { type: 'paragraph', content: [{ type: 'text', text: 'x' }] },
             {
               type: 'heading',
-              attrs: { level: 3, id: 'a-b' },
+              attrs: { level: 3 },
               content: [
                 { type: 'text', text: 'a' },
                 { type: 'hardbreak', attrs: { isInline: true } },

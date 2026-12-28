@@ -35,10 +35,10 @@ export const remarkPlugins: readonly MilkdownPlugin[] = [
 /// change how the editor behaves, and markdown reads and writes the same
 /// without them.
 ///
-/// Five of them change the document on their own, after a change of the
+/// Four of them change the document on their own, after a change of the
 /// user or when the editor is created: `codeLineEndPlugin`,
-/// `hardbreakClearMarkPlugin`, `headingBreakPlugin`, `syncHeadingIdPlugin`
-/// and `syncListOrderPlugin`. Leave them out when every change to the
+/// `hardbreakClearMarkPlugin`, `headingBreakPlugin` and
+/// `syncListOrderPlugin`. Leave them out when every change to the
 /// document has to come from the user:
 ///
 /// ```typescript
@@ -47,7 +47,6 @@ export const remarkPlugins: readonly MilkdownPlugin[] = [
 ///     codeLineEndPlugin,
 ///     hardbreakClearMarkPlugin,
 ///     headingBreakPlugin,
-///     syncHeadingIdPlugin,
 ///     syncListOrderPlugin,
 ///   ].flat()
 /// )

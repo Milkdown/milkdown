@@ -18,7 +18,6 @@ export const defaultMaxWriteChars = 20000
 function createDefaultConfig(): AgentConfig {
   return {
     ignoreAttrs: {
-      heading: ['id'],
       bullet_list: ['marker'],
       ordered_list: ['delimiter'],
     },
@@ -34,10 +33,9 @@ const agentConfigSlice = createSlice<AgentConfig, 'agentConfig'>(
 
 /// The configuration context for the agent plugin.
 ///
-/// By default a block reference does not count the attrs that say
-/// nothing about the content: the id of a heading, which comes from its
-/// text, and the marker of a list, which is only how the list is written
-/// in markdown. The same default is in `diffConfig`.
+/// By default a block reference does not count the marker of a list,
+/// which says nothing about the content. It is only how the list is
+/// written in markdown. The same default is in `diffConfig`.
 ///
 /// The write tools need an editor that applies a dispatched transaction
 /// at once, in `view.dispatch`, as Milkdown does by default. A write tool

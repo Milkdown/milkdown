@@ -103,7 +103,7 @@ const supersededEvent = 'milkdown-set-markdown-superseded'
 ///
 /// Plugins that change the document on their own still run after this
 /// change, for example the one that keeps an empty paragraph at the end
-/// or the one that gives each heading an id. Their changes are not part
+/// or the one that aligns the cells of a table. Their changes are not part
 /// of the markdown that was set. They do not run when `origin` is
 /// `remoteOrigin` or `historyOrigin`.
 export function setMarkdown(

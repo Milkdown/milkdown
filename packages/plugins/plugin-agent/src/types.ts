@@ -88,12 +88,10 @@ export interface AgentWrite {
   /// The document after the change.
   ///
   /// The new blocks have only the attrs that the Markdown parser gives.
-  /// An attr that a plugin sets later is not set yet, for example the
-  /// `id` of a heading, which a plugin view sets after the change. In the
-  /// `'review'` mode, no plugin of the editor runs on the working
-  /// document. Thus compare the content of the blocks, or attrs that come
-  /// from the Markdown, such as the level of a heading. Do not compare
-  /// the `id` of a heading. In the `'direct'` mode, plugins of the editor
+  /// An attr that a plugin sets later is not set yet. In the `'review'` mode, no plugin of the
+  /// editor runs on the working document. Thus compare the content of the
+  /// blocks, or attrs that come from the Markdown, such as the level of a
+  /// heading. In the `'direct'` mode, plugins of the editor
   /// can change the document more when the editor applies the change,
   /// for example with `appendTransaction`.
   readonly after: Node

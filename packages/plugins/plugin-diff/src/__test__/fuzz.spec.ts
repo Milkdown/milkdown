@@ -42,11 +42,8 @@ afterAll(async () => {
 const keyOf = ({ fromA, toA, fromB, toB }: DiffRange) =>
   `${fromA}-${toA}/${fromB}-${toB}`
 
-const IGNORE = { ignoreAttrs: { heading: ['id'] } }
-
-/// Whether two docs are the same, with no regard to the ids of the
-/// headings. The editor sets them when the review ends.
-const same = (a: Node, b: Node) => computeDocDiff(a, b, IGNORE).length === 0
+/// Whether two docs are the same.
+const same = (a: Node, b: Node) => computeDocDiff(a, b).length === 0
 
 /// The words of `doc` from `from` to `to`, each with the type of its
 /// textblock and its marks, as `type|marks|word`. A word that the range

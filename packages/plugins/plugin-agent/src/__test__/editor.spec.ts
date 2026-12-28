@@ -1,7 +1,7 @@
 import type { EditorView } from '@milkdown/prose/view'
 
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
-import { commonmark } from '@milkdown/preset-commonmark'
+import { commonmark, getHeadingIds } from '@milkdown/preset-commonmark'
 import { replaceAll } from '@milkdown/utils'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
@@ -83,27 +83,22 @@ describe('agent plugin in an editor', () => {
   })
 })
 
-describe('headings with ids', () => {
-  it('starts a heading at rev 0', async () => {
-    const view = await createEditor('# Intro\n\nText')
-    expect(view.state.doc.child(0).attrs.id).toBe('intro')
-    expect(refs(view)).toEqual(['b1@0', 'b2@0'])
-  })
-
+describe('headings', () => {
   it('increases the rev of a heading by 1 for one edit', async () => {
     const view = await createEditor('# Intro\n\nText')
+    expect(refs(view)).toEqual(['b1@0', 'b2@0'])
     append(view, 0, 'X')
-    expect(view.state.doc.child(0).attrs.id).toBe('introx')
     expect(refs(view)).toEqual(['b1@1', 'b2@0'])
   })
 
-  it('does not change the rev of a heading when another one changes', async () => {
+  it('does not change the rev of a heading when its id changes', async () => {
     const view = await createEditor('# Intro\n\nText\n\n# Intro')
-    const before = view.state.doc.child(2).attrs.id
-    expect(before).not.toBe('intro')
+    expect([...getHeadingIds(view.state).values()]).toEqual([
+      'intro',
+      'intro-#2',
+    ])
     append(view, 0, 'X')
-    // The heading plugin gives the free id to the second heading.
-    expect(view.state.doc.child(2).attrs.id).toBe('intro')
+    expect([...getHeadingIds(view.state).values()]).toEqual(['introx', 'intro'])
     expect(refs(view)).toEqual(['b1@1', 'b2@0', 'b3@0'])
   })
 
@@ -115,10 +110,6 @@ describe('headings with ids', () => {
       schema.text('IntroX')
     )
     view.dispatch(view.state.tr.insert(0, heading))
-    const ids = view.state.doc.children.map((node) => node.attrs.id)
-    // The new heading takes the id of the old one.
-    expect(ids[0]).toBe('introx')
-    expect(ids[1]).not.toBe('introx')
     expect(refs(view)).toEqual(['b3@0', 'b1@0', 'b2@0'])
   })
 
@@ -130,7 +121,7 @@ describe('headings with ids', () => {
 
     expect(firstConfig).not.toBe(secondConfig)
     expect(firstConfig.ignoreAttrs).not.toBe(secondConfig.ignoreAttrs)
-    firstConfig.ignoreAttrs?.heading?.push('level')
-    expect(secondConfig.ignoreAttrs?.heading).toEqual(['id'])
+    firstConfig.ignoreAttrs?.bullet_list?.push('spread')
+    expect(secondConfig.ignoreAttrs?.bullet_list).toEqual(['marker'])
   })
 })

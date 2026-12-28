@@ -72,8 +72,6 @@ describe('commonmark and gfm without a view', () => {
   })
 })
 
-// The heading ids come from a plugin view, which never runs without an
-// editor view, so the outline has empty ids.
 describe('macros without a view', () => {
   function createEditor(defaultValue: string, preserveSource = false) {
     return Editor.make()
@@ -93,7 +91,7 @@ describe('macros without a view', () => {
     expect(editor.action(getMarkdown())).toBe(markdown)
     expect(editor.action(getMarkdown({ from: 0, to: 7 }))).toBe('# Title\n')
     expect(editor.action(outline())).toEqual([
-      { text: 'Title', level: 1, id: '' },
+      { text: 'Title', level: 1, id: 'title' },
     ])
 
     await editor.destroy()
@@ -118,8 +116,8 @@ Some __strong__ and _emphasis_.
 
     expect(editor.action(getMarkdown())).toBe(source)
     expect(editor.action(outline())).toEqual([
-      { text: 'Title', level: 1, id: '' },
-      { text: 'Second', level: 2, id: '' },
+      { text: 'Title', level: 1, id: 'title' },
+      { text: 'Second', level: 2, id: 'second' },
     ])
 
     await editor.destroy()

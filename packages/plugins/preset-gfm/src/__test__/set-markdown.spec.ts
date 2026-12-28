@@ -281,7 +281,7 @@ describe('setMarkdown', () => {
           const seen = recordTransactions(editor)
           editor.action(setMarkdown(target))
           // Look at the document that `setMarkdown` made. A plugin can
-          // change it afterwards, for example to give a heading an id.
+          // change it afterwards.
           const tr = seen.find((tr) => tr.docChanged)
           expect(tr?.doc.eq(parse(editor, target))).toBe(true)
         })

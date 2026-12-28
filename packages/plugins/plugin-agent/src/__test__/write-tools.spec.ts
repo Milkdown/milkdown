@@ -112,8 +112,7 @@ describe('edit_block', () => {
         })
       )
     ).toBe('Edited block b1.')
-    // The heading plugin changes the id in the same dispatch.
-    expect(view.state.doc.child(0).attrs.id).toBe('new-title')
+    expect(view.state.doc.child(0).textContent).toBe('New title')
     expect(refs()).toEqual(['b1@1', 'b2@0'])
   })
 
