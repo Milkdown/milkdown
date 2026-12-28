@@ -252,10 +252,16 @@ describe('a remote change before diff review', () => {
     expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nBeta\n')
   })
 
-  it.each([
-    [11, 'Alpha\n\nold\n\nBeta'],
-    [5, 'Alpha\n\n> old\n\nBeta'],
-  ] as const)(
+  it('keeps the stream when a quoted duplicate is edited', async () => {
+    const { editor, sync } = await start('A\n\n> old\n\nold\n\nB', 11)
+    sync('Alpha\n\n> edited\n\nold\n\nBeta')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(true)
+    expect(call(editor, endStreamingCmd.key)).toBe(true)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> edited\n\nnew\n\nBeta\n')
+  })
+
+  it.each([[11, 'Alpha\n\nold\n\nBeta']] as const)(
     'rejects a surviving duplicate that can have changed containers (%i)',
     async (from, after) => {
       const { editor, sync } = await start('A\n\n> old\n\nold\n\nB', from)

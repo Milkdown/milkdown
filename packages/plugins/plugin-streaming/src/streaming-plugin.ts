@@ -101,34 +101,41 @@ function followSelection(
     const target = $from.parent.isTextblock ? $from.parent : $from.nodeAfter
     if (target) {
       const offset = $from.parent.isTextblock ? 1 : 0
-      const matches = (node: Node, limit: number) => {
+      const findMatches = (node: Node, limit: number) => {
+        const targets: ResolvedPos[] = []
         const contexts: ResolvedPos[] = []
         node.nodesBetween(start, limit, (child, pos) => {
-          if (child.eq(target)) contexts.push(node.resolve(pos + offset))
+          if (!child.isTextblock) return true
+          const resolved = node.resolve(pos + offset)
+          contexts.push(resolved)
+          if (child.eq(target)) targets.push(resolved)
           return !child.isTextblock
         })
-        return contexts
+        return { targets, contexts }
       }
-      const oldMatches = matches(before, end.a)
-      const newMatches = matches(doc, end.b)
-      const otherContexts = (positions: ResolvedPos[]) =>
+      const old = findMatches(before, end.a)
+      const next = findMatches(doc, end.b)
+      const otherTargets = (positions: ResolvedPos[]) =>
         positions.filter((pos) => !sameContext($from, pos))
-      const oldOthers = otherContexts(oldMatches)
-      const newOthers = otherContexts(newMatches)
+      const oldOthers = otherTargets(old.targets)
+      const newOthers = otherTargets(next.targets)
       if (
-        oldMatches.length - oldOthers.length > 1 ||
-        newMatches.length - newOthers.length > 1
+        old.targets.length - oldOthers.length > 1 ||
+        next.targets.length - newOthers.length > 1
       )
         return null
-      // Different containers only disambiguate surviving duplicates if
-      // their contexts are still represented on both sides of the sync.
-      // Otherwise a duplicate could have moved into the target's place.
-      for (const pos of oldOthers) {
-        const index = newOthers.findIndex((other) => sameContext(pos, other))
-        if (index < 0) return null
-        newOthers.splice(index, 1)
-      }
-      if (newOthers.length) return null
+      // An edited paragraph in a surviving container is not a competing
+      // target. A removed or unwrapped container has no matching context and
+      // must still invalidate the stream instead of redirecting it.
+      if (
+        oldOthers.some(
+          (oldOther) =>
+            !next.contexts.some((nextContext) =>
+              sameContext(oldOther, nextContext)
+            )
+        )
+      )
+        return null
     }
     shift = 0
     for (const change of computeDocDiff(before, doc)) {
