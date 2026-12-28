@@ -95,6 +95,7 @@ function followSelection(
     !target.isTextblock &&
     end.a >= from &&
     end.a < to &&
+    end.b > 0 &&
     end.b < to
   )
     return null
@@ -121,20 +122,27 @@ function followSelection(
         })
         return { targets, contexts }
       }
-      const old = findMatches(before, end.a)
-      const next = findMatches(doc, end.b)
+      const oldLimit =
+        target && !target.isTextblock
+          ? Math.max(end.a, from + target.nodeSize)
+          : end.a
+      const nextLimit =
+        target && !target.isTextblock
+          ? Math.max(end.b, from + (end.b - end.a) + target.nodeSize)
+          : end.b
+      const old = findMatches(before, oldLimit)
+      const next = findMatches(doc, nextLimit)
       const sameContainer = (a: ResolvedPos, b: ResolvedPos) => {
         if (!sameContext(a, b)) return false
-        for (let depth = 0; depth < a.depth; depth++)
-          if (a.index(depth) !== b.index(depth)) return false
-        return true
+        const nextTarget = from + end.b - end.a
+        return a.pos < $from.pos === b.pos < nextTarget
       }
       const otherTargets = (positions: ResolvedPos[]) =>
         positions.filter((pos) => !sameContext($from, pos))
       const oldOthers = otherTargets(old.targets)
       const newOthers = otherTargets(next.targets)
       if (!target.isTextblock) {
-        if (end.a >= from && end.a < to && end.b < to) return null
+        if (end.a >= from && end.a < to && end.b > 0 && end.b < to) return null
         if (old.targets.length > 1 || next.targets.length > 1) return null
         if (!old.targets.length || !next.targets.length) return null
       }
