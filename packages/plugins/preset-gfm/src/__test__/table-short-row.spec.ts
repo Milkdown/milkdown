@@ -167,6 +167,7 @@ describe('table with a short row', () => {
     const source = table(1000, 0, 1000)
     await withEditor(source, (editor) => {
       const counts = rows(editor).map((row) => row.length)
+      expect(counts).toHaveLength(1001)
       expect(counts[0]).toBe(1000)
       expect(counts.slice(1).every((n) => n === 1)).toBe(true)
     })
@@ -176,7 +177,9 @@ describe('table with a short row', () => {
     // 20 columns, 100 full rows and 100 rows of one cell: 1900 missing
     // cells, 2120 source cells.
     await withEditor(table(20, 100, 100), (editor) => {
-      expect(rows(editor).every((row) => row.length === 20)).toBe(true)
+      const counts = rows(editor).map((row) => row.length)
+      expect(counts).toHaveLength(201)
+      expect(counts.every((n) => n === 20)).toBe(true)
     })
   })
 
