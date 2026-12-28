@@ -1,7 +1,9 @@
+import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
+import type { Transaction } from '@milkdown/prose/state'
 import type { Transform } from '@milkdown/prose/transform'
 
-import { parserCtx } from '@milkdown/core'
+import { editorHistoryCtx, parserCtx } from '@milkdown/core'
 import { joinTouching } from '@milkdown/prose'
 import { Transform as DocTransform } from '@milkdown/prose/transform'
 import { $command } from '@milkdown/utils'
@@ -215,6 +217,11 @@ function growToUnits(range: DiffRange, units: readonly DiffUnit[]): DiffRange {
   return grown
 }
 
+/// Make an accept start an undo step of its own.
+function newUndoStep(ctx: Ctx, tr: Transaction): Transaction {
+  return ctx.get(editorHistoryCtx)?.closeGroup(tr) ?? tr
+}
+
 /// Start a diff review with modified markdown.
 export const startDiffReviewCmd = $command('StartDiffReview', (ctx) => {
   return (modifiedMarkdown?: string) => (state, dispatch) => {
@@ -277,7 +284,7 @@ withMeta(startDiffReviewFromDocCmd, {
 /// replace would undo a reject, does not change the doc, or does not put
 /// the content of the unit in its place as it is in newDoc. Thus an
 /// accept that returns `true` always changes the doc. See `undoesReject`.
-export const acceptDiffChunkCmd = $command('AcceptDiffChunk', () => {
+export const acceptDiffChunkCmd = $command('AcceptDiffChunk', (ctx) => {
   return (changeIndex?: number) => (state, dispatch) => {
     if (changeIndex == null) return false
 
@@ -306,7 +313,7 @@ export const acceptDiffChunkCmd = $command('AcceptDiffChunk', () => {
         changeIndex,
       } satisfies DiffAction)
 
-      dispatch(tr)
+      dispatch(newUndoStep(ctx, tr))
     }
     return true
   }
@@ -367,7 +374,7 @@ withMeta(rejectDiffChunkCmd, {
 /// is in newDoc. So an accept never applies a rejected change, also when
 /// the range covers one, apart from repeated content (see
 /// `isChangeRejected`). See `acceptableRange` and `undoesReject`.
-export const acceptDiffRangeCmd = $command('AcceptDiffRange', () => {
+export const acceptDiffRangeCmd = $command('AcceptDiffRange', (ctx) => {
   return (input?: DiffRange) => (state, dispatch) => {
     if (!input) return false
 
@@ -390,7 +397,7 @@ export const acceptDiffRangeCmd = $command('AcceptDiffRange', () => {
         range,
       } satisfies DiffAction)
 
-      dispatch(tr)
+      dispatch(newUndoStep(ctx, tr))
     }
     return true
   }
@@ -442,7 +449,7 @@ withMeta(rejectDiffRangeCmd, {
 /// changes that are left. The command returns `false` and changes
 /// nothing when no replace can apply. The last replace can leave a
 /// filler block, such as an empty paragraph.
-export const acceptAllDiffsCmd = $command('AcceptAllDiffs', () => {
+export const acceptAllDiffsCmd = $command('AcceptAllDiffs', (ctx) => {
   return () => (state, dispatch) => {
     const diffState = diffPluginKey.getState(state)
     if (!diffState) return false
@@ -465,7 +472,7 @@ export const acceptAllDiffsCmd = $command('AcceptAllDiffs', () => {
         left === 0
           ? { type: 'acceptAll' }
           : { type: 'acceptAll', partial: true }
-      dispatch(tr.setMeta(diffPluginKey, action))
+      dispatch(newUndoStep(ctx, tr.setMeta(diffPluginKey, action)))
     }
     return true
   }

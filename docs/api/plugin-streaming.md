@@ -116,7 +116,7 @@ The `mode` of a stream tells how it changes the document:
 
 | Mode                 | The document                               | The user sees                              | Undo steps          |
 | -------------------- | ------------------------------------------ | ------------------------------------------ | ------------------- |
-| `'direct'` (default) | Each flush changes it.                     | The content, as normal content.            | The flushes         |
+| `'direct'` (default) | Each flush changes it.                     | The content, as normal content.            | One for the stream  |
 | `'review'`           | It changes when the user accepts a change. | A diff review of the content, which grows. | One for each accept |
 
 The review mode needs the diff plugin, for example from `Crepe.Feature.AI` in Crepe, or from `editor.use(diff)` on a standalone editor.
@@ -197,6 +197,10 @@ editor.config((ctx) => {
 ```
 
 The transactions of a stream that change the document have the origin `'streaming'`.
+
+## Undo
+
+A direct stream is one undo step, also when it is slow. While a stream runs, undo and redo do nothing. This needs a history in `editorHistoryCtx`, from `@milkdown/plugin-history` or `@milkdown/plugin-collab`.
 
 ## Session Id
 

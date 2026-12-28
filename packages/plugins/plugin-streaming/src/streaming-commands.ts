@@ -18,10 +18,11 @@ import type {
 
 import { withMeta } from './__internal__/with-meta'
 import { performFlush } from './flush'
+import { addToUndoStep, endUndoStep } from './history'
+import { streamingPluginKey } from './plugin-key'
 import { restoreBaseDoc } from './remote'
 import { reviewTarget, startReview } from './review'
 import { streamingConfig } from './streaming-config'
-import { streamingPluginKey } from './streaming-plugin'
 
 /// Whether one or more nodes can go at the child `index` of `doc`,
 /// before the children from there on. It follows the content expression
@@ -92,6 +93,8 @@ export const startStreamingCmd = $command('StartStreaming', (ctx) => {
     if (diffPluginKey.getState(state)?.active) return false
 
     if (dispatch) {
+      // A session that a remote change ended can still have its undo step.
+      endUndoStep(ctx)
       let insertPos: number | undefined
       let insertEndPos: number | undefined
       if (options?.insertAt != null) {
@@ -225,7 +228,7 @@ export const endStreamingCmd = $command('EndStreaming', (ctx) => {
       const tr =
         session.mode === 'review'
           ? finishReview(ctx, state, session, true)
-          : performFlush(ctx, state.tr, session).tr
+          : addToUndoStep(ctx, performFlush(ctx, state.tr, session).tr)
       dispatch(
         tr
           .setMeta(streamingPluginKey, {
@@ -233,6 +236,7 @@ export const endStreamingCmd = $command('EndStreaming', (ctx) => {
           } satisfies StreamingAction)
           .setMeta(transactionOriginMeta, 'streaming')
       )
+      endUndoStep(ctx)
     }
     return true
   }
@@ -258,8 +262,9 @@ export const abortStreamingCmd = $command('AbortStreaming', (ctx) => {
       if (session.mode === 'review')
         tr = finishReview(ctx, state, session, keep)
       // A final flush applies the latest tokens of the buffer.
-      else if (keep) tr = performFlush(ctx, state.tr, session).tr
-      else tr = restoreBaseDoc(state.tr, session.baseDoc)
+      else if (keep)
+        tr = addToUndoStep(ctx, performFlush(ctx, state.tr, session).tr)
+      else tr = addToUndoStep(ctx, restoreBaseDoc(state.tr, session.baseDoc))
 
       dispatch(
         tr
@@ -268,6 +273,7 @@ export const abortStreamingCmd = $command('AbortStreaming', (ctx) => {
           } satisfies StreamingAction)
           .setMeta(transactionOriginMeta, 'streaming')
       )
+      endUndoStep(ctx)
     }
     return true
   }

@@ -1,6 +1,6 @@
 import type { Editor } from '@milkdown/core'
 
-import { editorViewCtx } from '@milkdown/core'
+import { editorHistoryCtx, editorViewCtx } from '@milkdown/core'
 import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
 import { acceptAllDiffsCmd, diff } from '@milkdown/plugin-diff'
 import { callCommand } from '@milkdown/utils'
@@ -98,6 +98,47 @@ describe('a real y-prosemirror binding', () => {
     )
     sync()
     expect(viewOf(remote).state.doc.textContent).toBe('OneTwoGamma remote')
+    session.dispose()
+  })
+
+  it('makes each write one undo step of this editor', async () => {
+    const { local, remote, session, sync } = await setup('direct')
+    const undo = () => {
+      const view = viewOf(local)
+      const done = local.ctx
+        .get(editorHistoryCtx)!
+        .undo(view.state, view.dispatch)
+      sync()
+      return done
+    }
+    typeIn(local, 'Alpha', '!')
+    // The two writes and the change of the user come one right after the
+    // other.
+    for (const [needle, text] of [
+      ['Alpha', 'One'],
+      ['Beta', 'Two'],
+    ] as const)
+      content(
+        await session.call('edit_block', {
+          block: refOf(local, needle),
+          old_text: needle,
+          new_text: text,
+        })
+      )
+    typeIn(local, 'Gamma', '?')
+    sync()
+    typeIn(remote, 'Gamma', ' remote')
+    sync()
+
+    const texts = [viewOf(remote).state.doc.textContent]
+    while (undo()) texts.push(viewOf(remote).state.doc.textContent)
+    expect(texts).toEqual([
+      'One!TwoGamma? remote',
+      'One!TwoGamma remote',
+      'One!BetaGamma remote',
+      'Alpha!BetaGamma remote',
+      'AlphaBetaGamma remote',
+    ])
     session.dispose()
   })
 

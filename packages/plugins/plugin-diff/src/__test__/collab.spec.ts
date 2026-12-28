@@ -1,10 +1,14 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+
 import {
   commandsCtx,
   defaultValueCtx,
   Editor,
+  editorHistoryCtx,
   editorViewCtx,
 } from '@milkdown/core'
 import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
+import { history } from '@milkdown/plugin-history'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { TextSelection } from '@milkdown/prose/state'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -47,7 +51,8 @@ interface Peer {
 /// diff plugin has its default config, apart from `config`.
 async function createPeer(
   ydoc: Doc,
-  config: Partial<DiffConfig> = {}
+  config: Partial<DiffConfig> = {},
+  plugins: MilkdownPlugin[] = []
 ): Promise<Peer> {
   const reasons: string[] = []
   const editor = Editor.make().config((ctx) => {
@@ -58,7 +63,7 @@ async function createPeer(
       onReviewInvalidated: (reason) => reasons.push(reason),
     }))
   })
-  editor.use(commonmark).use(collab).use(diff)
+  editor.use(commonmark).use(plugins).use(collab).use(diff)
   await editor.create()
   editors.push(editor)
   editor.ctx.get(collabServiceCtx).bindDoc(ydoc).connect()
@@ -86,8 +91,12 @@ function sync(a: Peer, b: Peer) {
 }
 
 /// Two peers that share `markdown`. Peer A has `config`.
-async function createPeers(markdown: string, config?: Partial<DiffConfig>) {
-  const a = await createPeer(new Doc(), config)
+async function createPeers(
+  markdown: string,
+  config?: Partial<DiffConfig>,
+  plugins?: MilkdownPlugin[]
+) {
+  const a = await createPeer(new Doc(), config, plugins)
   a.editor.ctx.get(collabServiceCtx).applyTemplate(markdown)
   const b = await createPeer(new Doc())
   sync(a, b)
@@ -114,6 +123,19 @@ function moveSelection(editor: Editor, pos: number) {
   view.dispatch(
     view.state.tr.setSelection(TextSelection.create(view.state.doc, pos))
   )
+}
+
+/// Press the undo key.
+function pressUndo(editor: Editor) {
+  const view = viewOf(editor)
+  const mac = /Mac/.test(navigator.platform)
+  const event = new KeyboardEvent('keydown', {
+    key: 'z',
+    keyCode: 90,
+    ctrlKey: !mac,
+    metaKey: mac,
+  })
+  return view.someProp('handleKeyDown', (handle) => handle(view, event))
 }
 
 /// The pending changes of the review: the range of the current doc,
@@ -240,9 +262,81 @@ describe('diff review with y-prosemirror', () => {
     expectEverywhere([a, b], 'Remote AlphaBetaGamma')
   })
 
-  // The docs tell the host to disable the Yjs undo during a review. The
-  // plugin blocks the undo keys, but a direct call of `undo` changes the
-  // shared doc first. The transaction has the origin `history` and not
+  it.each([true, false])(
+    'does not undo during a review, and undoes each accept after it (plugin-history: %s)',
+    async (withHistory) => {
+      const { a, b } = await createPeers(
+        'Hello\n\nWorld',
+        {},
+        withHistory ? history : []
+      )
+      const undoNow = () => {
+        const { state, dispatch } = viewOf(a.editor)
+        return a.editor.ctx.get(editorHistoryCtx)!.undo(state, dispatch)
+      }
+      typeAt(a.editor, 1, 'X')
+      call(a.editor, startDiffReviewCmd.key, 'XHello there\n\nWorld changed')
+      expect(undoNow()).toBe(true)
+      expect(pressUndo(a.editor)).toBe(true)
+      expect(sharedTextOf(a.editor, a.ydoc)).toBe('XHelloWorld')
+
+      // The two accepts come one right after the other.
+      expect(call(a.editor, acceptDiffChunkCmd.key, 0)).toBe(true)
+      expect(undoNow()).toBe(true)
+      expect(textOf(a.editor)).toBe('XHello thereWorld')
+      expect(call(a.editor, acceptDiffChunkCmd.key, 0)).toBe(true)
+      expect(diffStateOf(a.editor)).toBeNull()
+      sync(a, b)
+
+      const texts: string[] = []
+      while (undoNow()) {
+        sync(a, b)
+        texts.push(textOf(b.editor))
+      }
+      expect(texts).toEqual(['XHello thereWorld', 'XHelloWorld', 'HelloWorld'])
+    }
+  )
+
+  it('blocks undo when the service connects during a review', async () => {
+    const a = await createPeer(new Doc(), {}, history)
+    const service = a.editor.ctx.get(collabServiceCtx)
+    service.applyTemplate('Hello')
+    const historyNow = () => a.editor.ctx.get(editorHistoryCtx)!
+    typeAt(a.editor, 6, '!')
+    service.disconnect()
+    typeAt(a.editor, 1, 'A')
+    call(a.editor, startDiffReviewCmd.key, 'AHello! more')
+    const { dispatch } = viewOf(a.editor)
+    expect(historyNow().undo(viewOf(a.editor).state, dispatch)).toBe(true)
+    expect(textOf(a.editor)).toBe('AHello!')
+
+    // The shared doc has other content, so the review ends.
+    service.connect()
+    expect(diffStateOf(a.editor)).toBeNull()
+    typeAt(a.editor, 1, 'B')
+    expect(historyNow().undo(viewOf(a.editor).state, dispatch)).toBe(true)
+    expect(textOf(a.editor)).toBe('Hello!')
+
+    // The history from before the connect came back, with no lock.
+    service.disconnect()
+    typeAt(a.editor, 1, 'C')
+    expect(historyNow().undo(viewOf(a.editor).state, dispatch)).toBe(true)
+    expect(textOf(a.editor)).toBe('Hello!')
+  })
+
+  it('keeps the lock when the service disconnects during a review', async () => {
+    const { a } = await createPeers('Hello\n\nWorld', {}, history)
+    typeAt(a.editor, 1, 'X')
+    call(a.editor, startDiffReviewCmd.key, 'XHello\n\nWorld changed')
+    a.editor.ctx.get(collabServiceCtx).disconnect()
+    expect(diffStateOf(a.editor)?.active).toBe(true)
+    const { state, dispatch } = viewOf(a.editor)
+    expect(a.editor.ctx.get(editorHistoryCtx)!.undo(state, dispatch)).toBe(true)
+    expect(textOf(a.editor)).toBe('XHelloWorld')
+  })
+
+  // The docs tell the host to use `editorHistoryCtx`. A direct call of the
+  // `undo` of `y-prosemirror` changes the shared doc first. The transaction has the origin `history` and not
   // `remote`, so the lock rejects it. The shared doc keeps the undo until
   // the next update of the editor.
   it('known limit: the next local update writes the doc back after a direct Yjs undo', async () => {

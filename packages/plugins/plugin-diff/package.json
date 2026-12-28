@@ -46,6 +46,7 @@
   "devDependencies": {
     "@milkdown/plugin-collab": "workspace:*",
     "@milkdown/plugin-frontmatter": "workspace:*",
+    "@milkdown/plugin-history": "workspace:*",
     "@milkdown/preset-commonmark": "workspace:*",
     "@milkdown/preset-gfm": "workspace:*",
     "y-prosemirror": "^1.3.7",

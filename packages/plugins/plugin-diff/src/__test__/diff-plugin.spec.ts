@@ -346,32 +346,6 @@ describe('collaborative review', () => {
     expect(diffPluginKey.getState(next)?.newDoc.eq(target)).toBe(true)
   })
 
-  it('blocks local history shortcuts only while reviewing', () => {
-    const state = review()
-    const view = new EditorView(null, { state })
-    const key = (key: string, shiftKey = false) => {
-      const mac = /Mac/.test(navigator.platform)
-      const event = new KeyboardEvent('keydown', {
-        key,
-        keyCode: key.toUpperCase().charCodeAt(0),
-        shiftKey,
-        ctrlKey: !mac,
-        metaKey: mac,
-      })
-      return view.someProp('handleKeyDown', (handle) => handle(view, event))
-    }
-    try {
-      expect(key('z')).toBe(true)
-      expect(key('y')).toBe(true)
-      expect(key('Z', true)).toBe(true)
-      expect(key('a')).toBeFalsy()
-      view.dispatch(state.tr.setMeta(diffPluginKey, { type: 'clear' }))
-      expect(key('z')).toBeFalsy()
-    } finally {
-      view.destroy()
-    }
-  })
-
   it('keeps rejected changes on a sync with identical content', () => {
     const state = review(doc(p(text('XfirstY')), p(text('second'))))
     const rejected = state.apply(

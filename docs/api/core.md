@@ -106,6 +106,8 @@ The core module for milkdown.
 @editorHistoryCtx
 @EditorHistory
 @HistoryGroup
+@createHistoryLock
+@HistoryLock
 
 ## Transaction Origin
 

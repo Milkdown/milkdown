@@ -3,9 +3,13 @@ import type { DiffAction } from '@milkdown/plugin-diff'
 import type { EditorState } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
-import { remoteOrigin, transactionOriginMeta } from '@milkdown/core'
+import {
+  createHistoryLock,
+  remoteOrigin,
+  transactionOriginMeta,
+} from '@milkdown/core'
 import { diffPluginKey } from '@milkdown/plugin-diff'
-import { Plugin, PluginKey } from '@milkdown/prose/state'
+import { Plugin } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
 import type {
@@ -17,14 +21,11 @@ import type {
 
 import { withMeta } from './__internal__/with-meta'
 import { performFlush } from './flush'
+import { addToUndoStep, endUndoStep } from './history'
+import { streamingPluginKey } from './plugin-key'
 import { followRemoteChange } from './remote'
 import { reviewTarget, startReview } from './review'
 import { streamingConfig } from './streaming-config'
-
-/// The plugin key for accessing streaming state.
-export const streamingPluginKey = new PluginKey<StreamingState | null>(
-  'MILKDOWN_STREAMING'
-)
 
 /// Pure state reducer for the streaming plugin. Exported for testing.
 export function applyStreamingAction(
@@ -143,11 +144,29 @@ export const streamingPlugin = $prose((ctx) => {
         reason: 'conflict',
       } satisfies StreamingAction)
     },
-    view() {
+    view(editorView) {
       const controller = createFlushController(ctx, config)
+      // The lock of the stream rejects the undo of a collaboration binding
+      // too late: the shared document already has it.
+      const historyLock = createHistoryLock(
+        ctx,
+        (state) => !!streamingPluginKey.getState(state)?.active
+      )
+      historyLock.update(editorView.state)
       return {
-        ...controller,
+        destroy() {
+          controller.destroy()
+          historyLock.destroy()
+        },
         update(view, prevState) {
+          historyLock.update(view.state)
+          // The commands end the undo step themselves. This is for a
+          // session that ends with no command.
+          if (
+            streamingPluginKey.getState(prevState)?.active &&
+            !streamingPluginKey.getState(view.state)?.active
+          )
+            queueMicrotask(() => endUndoStep(ctx))
           controller.update(view, prevState)
           if (!streamingPluginKey.getState(prevState)?.active) return
           const reason = interruptions.get(view.state)
@@ -210,7 +229,7 @@ function createFlushController(ctx: Ctx, config: StreamingConfig) {
 
     if (config.scrollFollow) tr = tr.scrollIntoView()
 
-    view.dispatch(tr)
+    view.dispatch(addToUndoStep(ctx, tr))
   }
 
   function scheduleTrailingFlush(delay: number) {
