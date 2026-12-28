@@ -1,5 +1,6 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 
 import { parserCtx, serializerCtx } from '@milkdown/core'
 import {
@@ -11,7 +12,7 @@ import {
   startDiffReviewCmd,
 } from '@milkdown/plugin-diff'
 import { history } from '@milkdown/plugin-history'
-import { undoDepth } from '@milkdown/prose/history'
+import { closeHistory, undoDepth } from '@milkdown/prose/history'
 import { callCommand } from '@milkdown/utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,7 +23,7 @@ import type {
   AgentWrite,
 } from '..'
 
-import { agentConfig, getBlockRefs, proseHistoryAdapter } from '..'
+import { agentConfig, getBlockRefs } from '..'
 import { openSession } from '../session'
 import { readTools, writeTools } from '../tools'
 import { content, createEditor, failure } from './helpers'
@@ -472,8 +473,8 @@ describe.each(modes)('checkWrite in the %s mode', (mode) => {
 describe('checkWrite in the direct mode', () => {
   it('does not call the history adapter or add an undo step for a refused write', async () => {
     let reason: string | undefined = 'No.'
-    const beginWrite = vi.fn(proseHistoryAdapter.beginWrite)
-    const endWrite = vi.fn(proseHistoryAdapter.endWrite)
+    const beginWrite = vi.fn((tr: Transaction) => closeHistory(tr))
+    const endWrite = vi.fn((state: EditorState) => closeHistory(state.tr))
     const { view, call, markdown } = await setup(
       'direct',
       'A',

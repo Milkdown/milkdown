@@ -472,34 +472,11 @@ A change of the user to one block does not make the other blocks stale. There is
 
 In the review mode, the changes of the agent come into the document through the diff review. The accept all of the diff plugin is one undo step.
 
-In the direct mode, each call of a write tool is one transaction. To make each call one undo step, set `proseHistoryAdapter` with `@milkdown/plugin-history`:
+In the direct mode, each call of a write tool is one undo step, with no configuration. The session uses the history in `editorHistoryCtx`: the one of `@milkdown/plugin-history`, or the one of `@milkdown/plugin-collab` while it is connected. A change of the agent does not join a change of the user in one undo step, and two changes of the agent do not join. The user undoes the changes of the agent one call at a time. The session cannot put all changes of one agent turn in one undo step.
 
-```typescript
-import { Editor } from '@milkdown/kit/core'
-import {
-  agent,
-  agentConfig,
-  proseHistoryAdapter,
-} from '@milkdown/kit/plugin/agent'
-import { history } from '@milkdown/kit/plugin/history'
-import { commonmark } from '@milkdown/kit/preset/commonmark'
+For another history, set an adapter in `agentConfig.history`. See [AgentHistory](#interface-agenthistory).
 
-const editor = await Editor.make()
-  .config((ctx) => {
-    ctx.update(agentConfig.key, (prev) => ({
-      ...prev,
-      history: proseHistoryAdapter,
-    }))
-  })
-  .use(commonmark)
-  .use(history)
-  .use(agent)
-  .create()
-```
-
-With the adapter, a change of the agent does not join a change of the user in one undo step, and two changes of the agent do not join. The user undoes the changes of the agent one call at a time. The adapter cannot put all changes of one agent turn in one undo step.
-
-Without the adapter, the history groups the changes of the agent as it groups all other transactions.
+Each change of the agent has the origin `'agent'` in its `transactionOriginMeta`.
 
 ## Configuration
 
@@ -523,7 +500,7 @@ Editor.make()
 | `ignoreAttrs`   | the marker of lists | Attrs that do not count as content. A change of only these attrs does not make a block stale.   |
 | `maxReadChars`  | `20000`             | The maximum number of characters that one read returns. The minimum is 100.                     |
 | `maxWriteChars` | `20000`             | The maximum number of characters that one write can write. A character is a Unicode code point. |
-| `history`       | none                | The adapter to the undo history. See [Undo](#undo).                                             |
+| `history`       | none                | An adapter to a history that is not in `editorHistoryCtx`. See [Undo](#undo).                   |
 | `canUse`        | none                | The permission hook. See [Permission Hook](#permission-hook).                                   |
 | `checkWrite`    | none                | The write hook: refuses a change of the agent with a reason. See [Write Hook](#write-hook).     |
 | `buildTools`    | none                | Removes tools and adds tools of the host. See [Custom Tools](#custom-tools).                    |
@@ -816,7 +793,7 @@ When you are done, tell the user in one or two sentences what you changed. Do no
 
 - Refs and read records are local to one client. They are not in the shared document and not in the awareness state. Each client can have its own session.
 - The plugin works with a Yjs binding such as `@milkdown/plugin-collab`. A remote change of the binding replaces the full document in one transaction. The plugin does not use position mapping. It matches the old blocks to the new blocks by node, so the refs stay stable. A remote change to a block makes the block stale for the agent, as a local change does.
-- The undo of a Yjs binding does not use `prosemirror-history`, so `proseHistoryAdapter` has no effect there. Write an adapter for the undo manager of the binding: call `undoManager.stopCapturing()` in `beginWrite` and in `endWrite`, return the transaction from `beginWrite`, and return nothing from `endWrite`. This package has no test of such an adapter.
+- The undo of the user undoes only the changes of this editor, also the changes of its agent. Each change of the agent is one undo step, with no configuration.
 - Use the review mode with a binding. The pending changes are local, so the peers see only the changes that the user accepts. A remote change before `commit` is a change of another person: see [Conflicts](#conflicts). A test with two editors and a real binding of `@milkdown/plugin-collab` checks the refs, the `stale` error and the conflicts of pending changes after a remote change.
 - During the review, the diff plugin rejects each local change of the document that is not its own. It lets a remote change through, with no configuration. See the [Collaborative review](./plugin-diff.md#collaborative-review) section of the diff plugin. A remote change in blocks before or after all changes of the review moves the review target, and the review goes on. A remote change that overlaps a change, or any remote change after a reject, ends the review. The session then emits `review` with `end: 'interrupted'`, and the document has the changes that the user accepted before, and the remote change. The status of a change that the remote change touched is `partial`. A block that a remote peer inserts right before or right after a change does not change its status.
 
@@ -846,7 +823,6 @@ When you are done, tell the user in one or two sentences what you changed. Do no
 
 @createAgentSession
 @formatReviewResult
-@proseHistoryAdapter
 
 ## Provider Helpers
 

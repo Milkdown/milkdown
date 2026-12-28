@@ -1,5 +1,6 @@
 import type { Extension } from '@codemirror/state'
 import type { KeyBinding } from '@codemirror/view'
+import type { EditorHistory } from '@milkdown/core'
 import type { Node } from '@milkdown/prose/model'
 import type { EditorView } from '@milkdown/prose/view'
 
@@ -47,6 +48,7 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
     getPos: () => number | undefined,
     public loader: LanguageLoader,
     public config: CodeBlockConfig,
+    getHistory: () => EditorHistory | null,
     watchConfig?: (watcher: (config: CodeBlockConfig) => void) => () => void
   ) {
     super(
@@ -54,6 +56,7 @@ export class CodeMirrorBlock extends CodeMirrorNodeView {
       view,
       getPos,
       config.extensions,
+      getHistory,
       watchConfig &&
         ((onChange: (extensions: Extension[]) => void) =>
           watchConfig(({ extensions }) => onChange(extensions)))

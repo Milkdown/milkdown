@@ -1,4 +1,5 @@
 import type { Extension, Line, SelectionRange } from '@codemirror/state'
+import type { EditorHistory } from '@milkdown/core'
 import type { Node } from '@milkdown/prose/model'
 import type { EditorView, NodeView } from '@milkdown/prose/view'
 
@@ -11,7 +12,6 @@ import {
   drawSelection,
 } from '@codemirror/view'
 import { exitCode } from '@milkdown/prose/commands'
-import { redo, undo } from '@milkdown/prose/history'
 import { TextSelection } from '@milkdown/prose/state'
 
 const visibilityCallbacks = new WeakMap<
@@ -96,6 +96,8 @@ export abstract class CodeMirrorNodeView implements NodeView {
     public view: EditorView,
     public getPos: () => number | undefined,
     extensions: Extension[],
+    /// Get the undo history of the editor: the value of `editorHistoryCtx`.
+    private readonly getHistory: () => EditorHistory | null,
     watchExtensions?: CodeMirrorExtensionsWatcher
   ) {
     this.extensions = extensions
@@ -295,8 +297,9 @@ export abstract class CodeMirrorNodeView implements NodeView {
   /// while the editor is not editable.
   protected codeMirrorKeymap(): KeyBinding[] {
     const view = this.view
-    const edit = (command: typeof undo) => () =>
-      view.editable && command(view.state, view.dispatch)
+    const edit = (name: 'undo' | 'redo') => () =>
+      view.editable &&
+      !!this.getHistory()?.[name](view.state, view.dispatch, view)
     return [
       { key: 'ArrowUp', run: () => this.maybeEscape('line', -1) },
       { key: 'ArrowLeft', run: () => this.maybeEscape('char', -1) },
@@ -312,9 +315,9 @@ export abstract class CodeMirrorNodeView implements NodeView {
           return true
         },
       },
-      { key: 'Mod-z', run: edit(undo) },
-      { key: 'Shift-Mod-z', run: edit(redo) },
-      { key: 'Mod-y', run: edit(redo) },
+      { key: 'Mod-z', run: edit('undo') },
+      { key: 'Shift-Mod-z', run: edit('redo') },
+      { key: 'Mod-y', run: edit('redo') },
     ]
   }
 

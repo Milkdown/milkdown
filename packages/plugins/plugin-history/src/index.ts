@@ -1,28 +1,34 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
-import { commandsCtx } from '@milkdown/core'
-import {
-  history as prosemirrorHistory,
-  redo,
-  undo,
-} from '@milkdown/prose/history'
+import { commandsCtx, editorHistoryCtx } from '@milkdown/core'
+import { history as prosemirrorHistory } from '@milkdown/prose/history'
 import { $command, $ctx, $prose, $useKeymap } from '@milkdown/utils'
 
 import { withMeta } from './__internal__/with-meta'
+import { createProseHistory } from './prose-history'
 
-/// The milkdown command wrapper of the
-/// [undo API](https://prosemirror.net/docs/ref/#history.undo) in
-/// [prosemirror-history](https://prosemirror.net/docs/ref/#history).
-export const undoCommand = $command('Undo', () => () => undo)
+/// Undo the last change. It uses the history in `editorHistoryCtx`. This is
+/// [prosemirror-history](https://prosemirror.net/docs/ref/#history), unless
+/// another plugin took its place.
+export const undoCommand = $command(
+  'Undo',
+  (ctx) => () => (state, dispatch, view) =>
+    ctx.get(editorHistoryCtx)?.undo(state, dispatch, view) ?? false
+)
 
 withMeta(undoCommand, {
   displayName: 'Command<undo>',
 })
 
-/// The milkdown command wrapper of the
-/// [redo API](https://prosemirror.net/docs/ref/#history.redo) in
-/// [prosemirror-history](https://prosemirror.net/docs/ref/#history).
-export const redoCommand = $command('Redo', () => () => redo)
+/// Redo the last undone change. It uses the history in `editorHistoryCtx`.
+/// This is
+/// [prosemirror-history](https://prosemirror.net/docs/ref/#history), unless
+/// another plugin took its place.
+export const redoCommand = $command(
+  'Redo',
+  (ctx) => () => (state, dispatch, view) =>
+    ctx.get(editorHistoryCtx)?.redo(state, dispatch, view) ?? false
+)
 
 withMeta(redoCommand, {
   displayName: 'Command<redo>',
@@ -42,10 +48,13 @@ withMeta(historyProviderConfig, {
 
 /// The milkdown wrapper of the
 /// [history API](https://prosemirror.net/docs/ref/#history.history) in
-/// [prosemirror-history](https://prosemirror.net/docs/ref/#history).
-export const historyProviderPlugin = $prose((ctx) =>
-  prosemirrorHistory(ctx.get(historyProviderConfig.key))
-)
+/// [prosemirror-history](https://prosemirror.net/docs/ref/#history). It also
+/// sets `editorHistoryCtx`.
+export const historyProviderPlugin = $prose((ctx) => {
+  const plugin = prosemirrorHistory(ctx.get(historyProviderConfig.key))
+  ctx.set(editorHistoryCtx, createProseHistory(plugin))
+  return plugin
+})
 
 withMeta(historyProviderPlugin, {
   displayName: 'Ctx<historyProviderPlugin>',

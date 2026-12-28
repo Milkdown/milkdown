@@ -101,6 +101,12 @@ The core module for milkdown.
 @SourceParser
 @ParsedMarkdown
 
+## Undo History
+
+@editorHistoryCtx
+@EditorHistory
+@HistoryGroup
+
 ## Transaction Origin
 
 @transactionOriginMeta

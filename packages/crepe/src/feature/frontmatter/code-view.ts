@@ -1,6 +1,7 @@
 import type { LanguageSupport } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 import type { KeyBinding } from '@codemirror/view'
+import type { EditorHistory } from '@milkdown/kit/core'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
@@ -28,6 +29,8 @@ import { Selection } from '@milkdown/kit/prose/state'
 export interface FrontmatterCodeViewOptions {
   extensions: Extension[]
   watchExtensions: CodeMirrorExtensionsWatcher
+  /// Get the undo history of the editor.
+  getHistory: () => EditorHistory | null
   /// The language of a format, or `null` for none. Called each time
   /// CodeMirror is created, and when the format changes.
   loadLanguage: (format: string) => Promise<LanguageSupport | null>
@@ -84,8 +87,14 @@ export class FrontmatterCodeView extends CodeMirrorNodeView {
       EditorState.lineSeparator.of('\n'),
       ...extensions,
     ]
-    super(node, view, getPos, raw(options.extensions), (onChange) =>
-      options.watchExtensions((extensions) => onChange(raw(extensions)))
+    super(
+      node,
+      view,
+      getPos,
+      raw(options.extensions),
+      options.getHistory,
+      (onChange) =>
+        options.watchExtensions((extensions) => onChange(raw(extensions)))
     )
     this.loadLanguage = options.loadLanguage
     this.label = options.label

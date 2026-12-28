@@ -1,6 +1,7 @@
 export * from './atoms'
 export * from './commands'
 export * from './config'
+export * from './editor-history'
 export * from './editor-state'
 export {
   editorView,

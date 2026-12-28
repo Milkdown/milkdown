@@ -1,7 +1,7 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
-import { commandsCtx } from '@milkdown/kit/core'
+import { commandsCtx, editorHistoryCtx } from '@milkdown/kit/core'
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
 import {
   addFootnoteDefinitionCommand,
@@ -9,7 +9,6 @@ import {
   goToFootnoteDefinitionCommand,
 } from '@milkdown/kit/preset/gfm'
 import { baseKeymap, toggleMark } from '@milkdown/kit/prose/commands'
-import { redo, undo } from '@milkdown/kit/prose/history'
 import { keymap } from '@milkdown/kit/prose/keymap'
 import { Fragment, type Node, Slice } from '@milkdown/kit/prose/model'
 import {
@@ -201,9 +200,11 @@ class FootnoteTooltipView implements PluginView {
     const view = this.#view
     const { schema } = view.state
     const outer =
-      (command: Command): Command =>
+      (name: 'undo' | 'redo'): Command =>
       () =>
-        command(view.state, view.dispatch)
+        this.#ctx
+          .get(editorHistoryCtx)
+          ?.[name](view.state, view.dispatch, view) ?? false
     const marks: Record<string, Command> = {}
     for (const [name, key] of Object.entries(markKeys)) {
       const type = schema.marks[name]
@@ -215,9 +216,9 @@ class FootnoteTooltipView implements PluginView {
         doc: schema.topNodeType.create(null, definition.node.content),
         plugins: [
           keymap({
-            'Mod-z': outer(undo),
-            'Shift-Mod-z': outer(redo),
-            'Mod-y': outer(redo),
+            'Mod-z': outer('undo'),
+            'Shift-Mod-z': outer('redo'),
+            'Mod-y': outer('redo'),
             Escape: () => {
               this.#hide()
               view.focus()

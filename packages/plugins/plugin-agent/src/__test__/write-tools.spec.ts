@@ -3,7 +3,12 @@ import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
-import { parserCtx, serializerCtx } from '@milkdown/core'
+import {
+  editorHistoryCtx,
+  parserCtx,
+  serializerCtx,
+  transactionOriginMeta,
+} from '@milkdown/core'
 import {
   clearDiffReviewCmd,
   diff,
@@ -18,7 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentConfig } from '..'
 
-import { getBlockRefs, proseHistoryAdapter, resolveBlockRef } from '..'
+import { getBlockRefs, resolveBlockRef } from '..'
 import { openSession } from '../session'
 import { readTools, writeTools } from '../tools'
 import { content, createEditor, failure } from './helpers'
@@ -881,12 +886,8 @@ describe('lists next to lists', () => {
 })
 
 describe('undo history', () => {
-  it('makes each write one undo step with proseHistoryAdapter', async () => {
-    const { view, call, markdown } = await setup(
-      'A',
-      { history: proseHistoryAdapter },
-      history
-    )
+  it('makes each write one undo step', async () => {
+    const { view, call, markdown } = await setup('A', {}, history)
     await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'AB' })
     await call('edit_block', { block: 'b1', old_text: 'AB', new_text: 'ABC' })
     await call('insert_blocks', { after: 'b1', markdown: 'D' })
@@ -914,11 +915,10 @@ describe('undo history', () => {
           }),
         })
     )
-    const { view, call, markdown } = await setup(
-      'A',
-      { history: proseHistoryAdapter },
-      [...history, throwing]
-    )
+    const { view, call, markdown } = await setup('A', {}, [
+      ...history,
+      throwing,
+    ])
     fail = true
     expect(
       content(
@@ -937,11 +937,10 @@ describe('undo history', () => {
     // The user types "ab". The agent writes during a diff review, which
     // refuses the write. The user ends the review and types "c" at once.
     const run = async (write: boolean) => {
-      const { editor, view, call, markdown } = await setup(
-        'A\n\nB',
-        { history: proseHistoryAdapter },
-        [...history, ...diff]
-      )
+      const { editor, view, call, markdown } = await setup('A\n\nB', {}, [
+        ...history,
+        ...diff,
+      ])
       view.dispatch(view.state.tr.insertText('a', 2))
       view.dispatch(view.state.tr.insertText('b', 3))
       editor.action(callCommand(startDiffReviewCmd.key, 'Aab\n\nB\n\nC'))
@@ -967,11 +966,7 @@ describe('undo history', () => {
   })
 
   it('keeps a change of the user right after a write in its own step', async () => {
-    const { view, call, markdown } = await setup(
-      'A',
-      { history: proseHistoryAdapter },
-      history
-    )
+    const { view, call, markdown } = await setup('A', {}, history)
     await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'AB' })
     view.dispatch(view.state.tr.insertText('C', 3))
     expect(markdown()).toBe('ABC\n')
@@ -980,8 +975,50 @@ describe('undo history', () => {
     expect(markdown()).toBe('AB\n')
   })
 
-  it('without an adapter, joins a quick write next to a change of the user', async () => {
-    const { view, call, markdown } = await setup('A', {}, history)
+  it('calls the adapter as a method, and names the origin of the write', async () => {
+    class Adapter {
+      calls: unknown[] = []
+      beginWrite(tr: Transaction) {
+        this.calls.push(tr.getMeta(transactionOriginMeta))
+      }
+      endWrite() {
+        this.calls.push('end')
+      }
+    }
+    const adapter = new Adapter()
+    const { call, markdown } = await setup('A', { history: adapter }, history)
+    await call('edit_block', { block: 'b1', old_text: 'A', new_text: 'AB' })
+    expect(markdown()).toBe('AB\n')
+    expect(adapter.calls).toEqual(['agent', 'end'])
+  })
+
+  it('does not end the undo group of other code for a refused write', async () => {
+    const { editor, view, call } = await setup('A', {}, [
+      ...history,
+      $prose(
+        () =>
+          new Plugin({
+            filterTransaction: (tr) => !tr.docChanged || !!tr.getMeta('own'),
+          })
+      ),
+    ])
+    const now = vi.spyOn(Date, 'now')
+    const group = editor.ctx.get(editorHistoryCtx)!.startGroup()
+    for (const time of [1000, 2000, 3000]) {
+      now.mockReturnValue(time)
+      view.dispatch(
+        group.add(view.state.tr.insertText('x', 1).setMeta('own', true))
+      )
+      expect(
+        failure(await call('insert_blocks', { after: 'b1', markdown: 'B' }))
+          .code
+      ).toBe('editor_locked')
+    }
+    expect(undoDepth(view.state)).toBe(1)
+  })
+
+  it('uses the adapter of the config in place of the history of the editor', async () => {
+    const { view, call, markdown } = await setup('A', { history: {} }, history)
     view.dispatch(view.state.tr.insertText('B', 2))
     await call('edit_block', { block: 'b1', old_text: 'AB', new_text: 'ABC' })
     expect(undoDepth(view.state)).toBe(1)
@@ -1639,12 +1676,11 @@ describe('get_selection before a write', () => {
 })
 
 describe('plugins that add a block in the same dispatch', () => {
-  it('writes with proseHistoryAdapter and plugin-trailing', async () => {
-    const { view, call, markdown } = await setup(
-      '```\ncode\n```',
-      { history: proseHistoryAdapter },
-      [...history, ...trailing]
-    )
+  it('writes with plugin-history and plugin-trailing', async () => {
+    const { view, call, markdown } = await setup('```\ncode\n```', {}, [
+      ...history,
+      ...trailing,
+    ])
     expect(
       content(
         await call('edit_block', {

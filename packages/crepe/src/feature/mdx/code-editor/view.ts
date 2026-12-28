@@ -1,6 +1,7 @@
 import type { LanguageSupport } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 import type { KeyBinding } from '@codemirror/view'
+import type { EditorHistory } from '@milkdown/kit/core'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
@@ -31,6 +32,8 @@ export interface MdxCodeViewOptions {
   kind: MdxCodeKind
   extensions: Extension[]
   watchExtensions: CodeMirrorExtensionsWatcher
+  /// Get the undo history of the editor.
+  getHistory: () => EditorHistory | null
   /// The language of the code, or `null` for none. Called each time
   /// CodeMirror is created.
   loadLanguage: () => Promise<LanguageSupport | null>
@@ -74,7 +77,14 @@ export class MdxCodeView extends CodeMirrorNodeView {
     getPos: () => number | undefined,
     options: MdxCodeViewOptions
   ) {
-    super(node, view, getPos, options.extensions, options.watchExtensions)
+    super(
+      node,
+      view,
+      getPos,
+      options.extensions,
+      options.getHistory,
+      options.watchExtensions
+    )
     const { kind, config } = options
     this.loadLanguage = options.loadLanguage
 

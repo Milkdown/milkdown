@@ -2,7 +2,7 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { PluginKey, PluginView } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
-import { commandsCtx } from '@milkdown/kit/core'
+import { commandsCtx, editorHistoryCtx } from '@milkdown/kit/core'
 import {
   attributesToProps,
   mdxComponentsConfig,
@@ -12,7 +12,6 @@ import {
   type MdxPropValue,
 } from '@milkdown/kit/plugin/mdx'
 import { TooltipProvider } from '@milkdown/kit/plugin/tooltip'
-import { closeHistory } from '@milkdown/kit/prose/history'
 import {
   createApp,
   shallowReactive,
@@ -295,11 +294,12 @@ export class MdxPropsPanelView implements PluginView {
       .get(updateMdxJsxAttributesCommand.key)
     // Each change is a step of its own in the history, apart from what
     // was typed before it and what is typed after it.
+    const history = this.#ctx.get(editorHistoryCtx)
     command({ pos: target.pos, props: { [name]: result.value } })(
       view.state,
-      (tr) => view.dispatch(closeHistory(tr))
+      (tr) => view.dispatch(history?.closeGroup(tr) ?? tr)
     )
-    view.dispatch(closeHistory(view.state.tr))
+    if (history) view.dispatch(history.closeGroup(view.state.tr))
     return result
   }
 

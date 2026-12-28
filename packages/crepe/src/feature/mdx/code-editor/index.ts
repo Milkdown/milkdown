@@ -6,6 +6,7 @@ import {
   codeBlockConfig,
   moveIntoCodeWithArrowKey,
 } from '@milkdown/kit/component/code-block'
+import { editorHistoryCtx } from '@milkdown/kit/core'
 import {
   mdxEsmSchema,
   mdxFlowExpressionSchema,
@@ -83,6 +84,7 @@ export function mdxCodeEditor(
           extensions: configSlice.get().extensions,
           watchExtensions: (onChange) =>
             configSlice.on(({ extensions }) => onChange(extensions)),
+          getHistory: () => ctx.get(editorHistoryCtx),
           loadLanguage:
             kind === 'invalid' ? () => Promise.resolve(null) : loadLanguage,
           // Read for each view, so a view that is made again after

@@ -7,7 +7,12 @@ import {
   StreamLanguage,
 } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
-import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
+import {
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+  editorHistoryCtx,
+} from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import {
@@ -387,8 +392,14 @@ describe('CodeMirrorNodeView subclass', () => {
   }
 
   async function createView() {
-    const { view } = await createEditor({})
-    const nodeView = new TestView(view.state.doc.child(0), view, () => 0, [])
+    const { editor, view } = await createEditor({})
+    const nodeView = new TestView(
+      view.state.doc.child(0),
+      view,
+      () => 0,
+      [],
+      () => editor.ctx.get(editorHistoryCtx)
+    )
     document.body.appendChild(nodeView.dom)
     onTestFinished(() => {
       nodeView.destroy()
@@ -448,7 +459,8 @@ describe('CodeMirrorBlock language', () => {
       view,
       () => 0,
       new LanguageLoader(config.languages),
-      config
+      config,
+      () => editor.ctx.get(editorHistoryCtx)
     )
     onTestFinished(() => block.destroy())
     return { view, block }
