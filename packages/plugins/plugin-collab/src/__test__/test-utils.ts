@@ -1,3 +1,4 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { Doc } from 'yjs'
 
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
@@ -8,12 +9,12 @@ import { applyUpdate, encodeStateAsUpdate } from 'yjs'
 
 import { collab, collabServiceCtx } from '..'
 
-/// Make an editor with commonmark and collab.
-export async function createEditor(value = '') {
+/// Make an editor with commonmark and collab, and with `plugins`.
+export async function createEditor(value = '', plugins: MilkdownPlugin[] = []) {
   const editor = Editor.make().config((ctx) => {
     ctx.set(defaultValueCtx, value)
   })
-  editor.use(commonmark).use(collab)
+  editor.use(commonmark).use(collab).use(plugins)
   await editor.create()
   return editor
 }

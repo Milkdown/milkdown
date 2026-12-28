@@ -1,15 +1,19 @@
 import type { DefaultValue } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 import type { Awareness } from 'y-protocols/awareness'
 import type { Doc, UndoManager, XmlFragment } from 'yjs'
 
 import {
   editorViewCtx,
   getDoc,
+  historyOrigin,
   parserCtx,
   prosePluginsCtx,
+  remoteOrigin,
   schemaCtx,
+  transactionOriginMeta,
 } from '@milkdown/core'
 import { ctxNotBind, missingYjsDoc } from '@milkdown/exception'
 import { keydownHandler } from '@milkdown/prose/keymap'
@@ -71,12 +75,56 @@ export interface CollabServiceOptions {
 /// @internal
 export const CollabKeymapPluginKey = new PluginKey('MILKDOWN_COLLAB_KEYMAP')
 
+/// @internal
+export const CollabOriginPluginKey = new PluginKey('MILKDOWN_COLLAB_ORIGIN')
+
 const collabPluginKeys = [
+  CollabOriginPluginKey,
   CollabKeymapPluginKey,
   ySyncPluginKey,
   yCursorPluginKey,
   yUndoPluginKey,
 ]
+
+/// The origin of a transaction that `y-prosemirror` made from the shared
+/// document, or `null` for each other transaction.
+///
+/// `isUndoRedoOperation` is `true` for each undo manager. Two editors on one
+/// page can share a document, so an undo is local only while the manager of
+/// this editor runs it.
+function originOf(tr: Transaction, state: EditorState): string | null {
+  const sync = tr.getMeta(ySyncPluginKey)
+  if (!sync) return null
+  if (sync.isChangeOrigin) {
+    const manager = yUndoPluginKey.getState(state)?.undoManager
+    const isLocal = !!manager && (manager.undoing || manager.redoing)
+    return sync.isUndoRedoOperation && isLocal ? historyOrigin : remoteOrigin
+  }
+  // The binding does not set `isChangeOrigin` when it stops to show a
+  // snapshot and puts the shared document back in the editor.
+  if (tr.docChanged && sync.snapshot === null) return remoteOrigin
+  return null
+}
+
+/// Make the plugin that names the origin of each transaction that comes
+/// from Yjs. A change of the shared document gets `remoteOrigin`. An undo
+/// or a redo of a local undo manager gets `historyOrigin`. A transaction
+/// that already has an origin keeps it.
+///
+/// The plugin does not filter. ProseMirror calls `filterTransaction` of
+/// each plugin, in the plugin order, before it applies a transaction. So
+/// the plugin must be the first one: then all other plugins see the origin.
+function createOriginPlugin(): Plugin {
+  return new Plugin({
+    key: CollabOriginPluginKey,
+    filterTransaction: (tr, state) => {
+      const origin = originOf(tr, state)
+      if (origin && tr.getMeta(transactionOriginMeta) == null)
+        tr.setMeta(transactionOriginMeta, origin)
+      return true
+    },
+  })
+}
 
 /// Return true when the document has no text and no leaf or atom node.
 /// Empty blocks, such as an empty paragraph, do not count as content.
@@ -202,7 +250,7 @@ export class CollabService {
   }
 
   /// @internal
-  #createPlugins(undoManager: UndoManager | null = null): Plugin[] {
+  #createPlugins(undoManager: UndoManager | null): Plugin[] {
     if (!this.#xmlFragment) throw missingYjsDoc()
     const { ySyncOpts } = this.#options
     // `ySyncPlugin` and `yCursorPlugin` return `any` in the types of
@@ -229,6 +277,20 @@ export class CollabService {
     }
 
     return plugins
+  }
+
+  /// @internal
+  /// Add the collab plugins to the plugins of the editor. The origin plugin
+  /// goes before all other plugins, and the rest goes after them.
+  #withCollabPlugins(
+    plugins: Plugin[],
+    undoManager: UndoManager | null = null
+  ): Plugin[] {
+    return [
+      createOriginPlugin(),
+      ...plugins,
+      ...this.#createPlugins(undoManager),
+    ]
   }
 
   /// @internal
@@ -283,7 +345,7 @@ export class CollabService {
       this.#ctx.get(prosePluginsCtx)
     )
     const pluginSource = this.#requestedSource()
-    const plugins = prosePlugins.concat(this.#createPlugins(keptUndoManager))
+    const plugins = this.#withCollabPlugins(prosePlugins, keptUndoManager)
     this.#ctx.set(prosePluginsCtx, plugins)
 
     // Two reconfigures are necessary. `reconfigure` keeps the state field
@@ -429,8 +491,7 @@ export class CollabService {
 
     const prosePlugins = this.#ctx.get(prosePluginsCtx)
     const pluginSource = this.#requestedSource()
-    const collabPlugins = this.#createPlugins()
-    const plugins = prosePlugins.concat(collabPlugins)
+    const plugins = this.#withCollabPlugins(prosePlugins)
 
     this.#flushEditor(plugins)
     this.#pluginSource = pluginSource

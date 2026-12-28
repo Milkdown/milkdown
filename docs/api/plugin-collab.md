@@ -36,3 +36,21 @@ async function setup() {
 @collabServiceCtx
 @CollabService
 @CollabServiceOptions
+
+## Transaction origin
+
+While the service is connected, each transaction that comes from Yjs has an origin in its `transactionOriginMeta`:
+
+| Transaction                                                                                                   | Origin                        |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| A change of the shared document, and the content that a connect, a reconnect or a snapshot puts in the editor | `remoteOrigin` (`'remote'`)   |
+| An undo or a redo of the local undo manager                                                                   | `historyOrigin` (`'history'`) |
+| A local change                                                                                                | None                          |
+
+```typescript
+import { remoteOrigin, transactionOriginMeta } from '@milkdown/kit/core'
+
+const isRemote = tr.getMeta(transactionOriginMeta) === remoteOrigin
+```
+
+`filterTransaction` of a plugin gets a transaction that another plugin appended before ProseMirror sets its `appendedTransaction` meta. So a filter cannot see that such a transaction follows a remote change.
