@@ -5,6 +5,7 @@ import { $remark } from '@milkdown/utils'
 import remarkGFM from 'remark-gfm'
 
 import { withMeta } from '../__internal__'
+import { padShortRows } from '../__internal__/pad-short-rows'
 
 interface FlowNode {
   type: string
@@ -54,6 +55,9 @@ function joinTable(
 /// The plugin also keeps a table apart from the text before it. In a tight
 /// list item, a table that follows a nested list or a block quote gets a
 /// blank line before it.
+///
+/// When it parses a table, it adds the empty cells that a short body row
+/// leaves out.
 export const remarkGFMPlugin: $Remark<'remarkGFM', Options | null | undefined> =
   $remark(
     'remarkGFM',
@@ -64,6 +68,8 @@ export const remarkGFMPlugin: $Remark<'remarkGFM', Options | null | undefined> =
         const data = this.data() as { toMarkdownExtensions?: unknown[] }
         data.toMarkdownExtensions ??= []
         data.toMarkdownExtensions.push({ join: [joinTable] })
+
+        return padShortRows
       }
   )
 

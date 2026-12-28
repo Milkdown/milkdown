@@ -67,18 +67,6 @@ function withoutSpan(rules: readonly TagParseRule[] | undefined) {
   }))
 }
 
-// GFM lets a body row have fewer cells than the header row. The missing
-// cells are empty. Add them here, because the table commands of
-// prosemirror-tables move or delete the wrong cells when a row is short.
-function padRow(cells: MarkdownNode[], width: number): MarkdownNode[] {
-  if (cells.length >= width) return cells
-  const padding = Array.from(
-    { length: width - cells.length },
-    (): MarkdownNode => ({ type: 'tableCell', children: [] })
-  )
-  return [...cells, ...padding]
-}
-
 /// Schema for table node.
 export const tableSchema = $nodeSchema('table', () => ({
   ...originalSchema.table,
@@ -90,7 +78,6 @@ export const tableSchema = $nodeSchema('table', () => ({
       const align = node.align as (string | null)[]
       const children = (node.children as MarkdownNode[]).map((x, i) => ({
         ...x,
-        children: padRow(x.children ?? [], align.length),
         align,
         isHeader: i === 0,
       }))

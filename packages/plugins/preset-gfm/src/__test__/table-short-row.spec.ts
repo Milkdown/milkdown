@@ -148,4 +148,39 @@ describe('table with a short row', () => {
       await editor.destroy()
     }
   })
+
+  it('limits the cells that a wide table with many short rows adds', async () => {
+    const width = 1000
+    const source =
+      '|' +
+      'a|'.repeat(width) +
+      '\n|' +
+      '-|'.repeat(width) +
+      '\n' +
+      '|x|\n'.repeat(1000)
+    await withEditor(source, (editor) => {
+      const counts = rows(editor).map((row) => row.length)
+      // The budget of 10,000 cells pads 10 rows. The other rows stay short.
+      expect(counts.filter((n) => n === width)).toHaveLength(11)
+      expect(counts.filter((n) => n === 1)).toHaveLength(990)
+    })
+  })
+
+  it('shares the limit between all tables of a document', async () => {
+    const table =
+      '|' +
+      'a|'.repeat(100) +
+      '\n|' +
+      '-|'.repeat(100) +
+      '\n' +
+      '|x|\n'.repeat(100)
+    const source = Array.from({ length: 20 }, () => table).join('\n')
+    await withEditor(source, (editor) => {
+      const added =
+        rows(editor).reduce((sum, row) => sum + row.length, 0) -
+        20 * (100 + 100)
+      expect(added).toBeLessThanOrEqual(10_000)
+      expect(added).toBeGreaterThan(9_000)
+    })
+  })
 })
