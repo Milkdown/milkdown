@@ -25,6 +25,11 @@
       "groupName": "playwright"
     },
     {
+      "matchDepNames": ["mcr.microsoft.com/playwright"],
+      "description": "MCR gives no release timestamps, so a minimum release age holds the image back. The @playwright/test release age is sufficient",
+      "minimumReleaseAge": null
+    },
+    {
       "groupName": "all non-major dependencies",
       "groupSlug": "all-minor-patch",
       "matchUpdateTypes": ["minor", "patch"],
