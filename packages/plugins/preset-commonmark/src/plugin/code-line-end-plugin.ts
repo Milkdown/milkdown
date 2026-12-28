@@ -1,6 +1,7 @@
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
 
+import { isSyncedChain } from '@milkdown/core'
 import {
   NodeSelection,
   Plugin,
@@ -218,7 +219,8 @@ function normalize(
 /// The markdown parser makes code blocks with `\n` only. This plugin is for
 /// the other ways in: a JSON document, and text that a command inserts. It
 /// changes only `code_block`. Other code nodes, such as a frontmatter, keep
-/// their line ends.
+/// their line ends. It does not act on a remote change, or on
+/// an undo of a collaboration binding.
 export const codeLineEndPlugin = $prose(() => {
   return new Plugin({
     key: new PluginKey('MILKDOWN_CODE_LINE_END'),
@@ -231,7 +233,9 @@ export const codeLineEndPlugin = $prose(() => {
     appendTransaction: (trs, _oldState, newState) =>
       // Only a replace can bring a `\r`. The range of a mark step can span
       // older text.
-      normalize(newState, changedRanges(trs, hasLineEnd, true)),
+      trs.some(isSyncedChain)
+        ? null
+        : normalize(newState, changedRanges(trs, hasLineEnd, true)),
   })
 })
 

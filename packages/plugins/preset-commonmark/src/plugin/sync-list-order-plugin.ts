@@ -1,6 +1,7 @@
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
 
+import { isSyncedChain } from '@milkdown/core'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -10,7 +11,8 @@ import { listItemSchema } from '../node/list-item'
 import { orderedListSchema } from '../node/ordered-list'
 
 /// This plugin keeps the label of a list item current in an ordered
-/// list.
+/// list. It does not act on a remote change, or on
+/// an undo of a collaboration binding.
 export const syncListOrderPlugin = $prose((ctx) => {
   const syncOrderLabel = (
     transactions: readonly Transaction[],
@@ -21,7 +23,10 @@ export const syncListOrderPlugin = $prose((ctx) => {
     if (
       !newState.selection ||
       transactions.some(
-        (tr) => tr.getMeta('addToHistory') === false || !tr.isGeneric
+        (tr) =>
+          tr.getMeta('addToHistory') === false ||
+          !tr.isGeneric ||
+          isSyncedChain(tr)
       )
     )
       return null

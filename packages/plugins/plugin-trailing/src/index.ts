@@ -2,6 +2,7 @@ import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 
+import { isSyncedChain } from '@milkdown/core'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $ctx, $prose } from '@milkdown/utils'
 
@@ -38,33 +39,50 @@ trailingConfig.meta = {
   displayName: 'Ctx<trailingConfig>',
 }
 
+interface TrailingState {
+  /// Whether the document needs a node at its end.
+  append: boolean
+  /// Whether the last change of the document came from a shared document.
+  synced: boolean
+}
+
 /// The prosemirror plugin for trailing.
+///
+/// It does not act on a remote change, or on an undo of a collaboration
+/// binding: else each peer adds a node. When the document needs a node
+/// after such a change, the next local change of the document adds it. This
+/// is also so for the content that a connect puts in the editor, such as a
+/// template. Two peers that change such a document at the same time can
+/// both add a node.
 export const trailingPlugin = $prose((ctx) => {
-  const trailingPluginKey = new PluginKey('MILKDOWN_TRAILING')
+  const trailingPluginKey = new PluginKey<TrailingState>('MILKDOWN_TRAILING')
   const { shouldAppend, getNode } = ctx.get(trailingConfig.key)
-  const plugin = new Plugin({
+  const plugin = new Plugin<TrailingState>({
     key: trailingPluginKey,
     state: {
       init: (_, state) => {
         const lastNode = state.tr.doc.lastChild
 
-        return shouldAppend(lastNode, state)
+        return { append: shouldAppend(lastNode, state), synced: false }
       },
       apply: (tr, value, _, state) => {
         if (!tr.docChanged) return value
 
         const lastNode = tr.doc.lastChild
 
-        return shouldAppend(lastNode, state)
+        return {
+          append: shouldAppend(lastNode, state),
+          synced: isSyncedChain(tr),
+        }
       },
     },
     appendTransaction: (_, __, state) => {
       const { doc, tr } = state
       const nodeType = getNode?.(state)
-      const shouldInsertNodeAtEnd = plugin.getState(state)
+      const { append, synced } = plugin.getState(state)!
       const endPosition = doc.content.size
 
-      if (!shouldInsertNodeAtEnd || !nodeType) return
+      if (!append || synced || !nodeType) return
 
       return tr.insert(endPosition, nodeType)
     },

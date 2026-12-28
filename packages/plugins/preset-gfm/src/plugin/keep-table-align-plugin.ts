@@ -1,6 +1,7 @@
 import type { Node } from '@milkdown/prose/model'
 import type { Transaction } from '@milkdown/prose/state'
 
+import { isSyncedChain } from '@milkdown/core'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -30,11 +31,14 @@ function changedRange(prev: Node, next: Node) {
   return { from, to: Math.max(diff.b, from) }
 }
 
+/// This plugin gives each table cell the alignment of the header cell of
+/// its column. It does not act on a remote change, or on
+/// an undo of a collaboration binding.
 export const keepTableAlignPlugin = $prose(() => {
   return new Plugin({
     key: pluginKey,
-    appendTransaction: (_tr, oldState, state) => {
-      if (oldState.doc === state.doc) return
+    appendTransaction: (trs, oldState, state) => {
+      if (oldState.doc === state.doc || trs.some(isSyncedChain)) return
 
       const range = changedRange(oldState.doc, state.doc)
       if (!range) return

@@ -2,6 +2,7 @@ import type { Editor } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
 import type { Node as ProseNode } from '@milkdown/prose/model'
 
+import { remoteOrigin, transactionOriginMeta } from '@milkdown/core'
 import { history, redo, undo } from '@milkdown/prose/history'
 import { Selection, TextSelection } from '@milkdown/prose/state'
 import { $node, $prose } from '@milkdown/utils'
@@ -719,6 +720,33 @@ describe('mdx invalid upgrade when the focus leaves', () => {
       expect(docOf(editor)).toBe(
         'doc(mdx_invalid("a <br /> b"), paragraph("c"))'
       )
+    })
+  })
+})
+
+describe('a remote change', () => {
+  // A binding that sends steps. The cursor of this editor is in the node.
+  const repair = (editor: Editor, origin?: string) => {
+    const view = viewOf(editor)
+    const { doc } = view.state
+    const end = doc.child(0).nodeSize - 1
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, end)))
+    const tr = view.state.tr.insertText('>', end)
+    if (origin) tr.setMeta(transactionOriginMeta, origin)
+    view.dispatch(tr)
+    return docOf(editor)
+  }
+
+  it('does not read the node again, also when the editor loses the focus', async () => {
+    const source = '<Callout /'
+    await withEditor(source, (editor) => {
+      expect(repair(editor)).not.toContain('mdx_invalid')
+    })
+    await withEditor(source, (editor) => {
+      const after = repair(editor, remoteOrigin)
+      expect(after).toContain('mdx_invalid')
+      viewOf(editor).dom.dispatchEvent(new FocusEvent('blur'))
+      expect(docOf(editor)).toBe(after)
     })
   })
 })
