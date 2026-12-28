@@ -46,6 +46,19 @@ function rows(editor: Editor) {
   return result
 }
 
+/// A table with `width` header cells, `full` full body rows and `short`
+/// body rows of one cell.
+function table(width: number, full: number, short: number) {
+  const header = Array.from({ length: width }, (_, i) => `h${i}`)
+  const line = (cells: string[]) => `| ${cells.join(' | ')} |\n`
+  return (
+    line(header) +
+    line(header.map(() => '-')) +
+    line(header.map(() => 'f')).repeat(full) +
+    line(['x']).repeat(short)
+  )
+}
+
 function putCursorIn(editorView: EditorView, text: string) {
   let pos = -1
   editorView.state.doc.descendants((node, nodePos) => {
@@ -149,38 +162,54 @@ describe('table with a short row', () => {
     }
   })
 
-  it('limits the cells that a wide table with many short rows adds', async () => {
-    const width = 1000
-    const source =
-      '|' +
-      'a|'.repeat(width) +
-      '\n|' +
-      '-|'.repeat(width) +
-      '\n' +
-      '|x|\n'.repeat(1000)
+  it('does not pad a table that adds too many cells', async () => {
+    // 1000 missing cells per row, 1000 rows: far more than the source.
+    const source = table(1000, 0, 1000)
     await withEditor(source, (editor) => {
       const counts = rows(editor).map((row) => row.length)
-      // The budget of 10,000 cells pads 10 rows. The other rows stay short.
-      expect(counts.filter((n) => n === width)).toHaveLength(11)
-      expect(counts.filter((n) => n === 1)).toHaveLength(990)
+      expect(counts[0]).toBe(1000)
+      expect(counts.slice(1).every((n) => n === 1)).toBe(true)
     })
   })
 
-  it('shares the limit between all tables of a document', async () => {
-    const table =
-      '|' +
-      'a|'.repeat(100) +
-      '\n|' +
-      '-|'.repeat(100) +
-      '\n' +
-      '|x|\n'.repeat(100)
-    const source = Array.from({ length: 20 }, () => table).join('\n')
-    await withEditor(source, (editor) => {
-      const added =
-        rows(editor).reduce((sum, row) => sum + row.length, 0) -
-        20 * (100 + 100)
-      expect(added).toBeLessThanOrEqual(10_000)
-      expect(added).toBeGreaterThan(9_000)
+  it('pads a table that adds more than the minimum limit but not more than its source cells', async () => {
+    // 20 columns, 100 full rows and 100 rows of one cell: 1900 missing
+    // cells, 2120 source cells.
+    await withEditor(table(20, 100, 100), (editor) => {
+      expect(rows(editor).every((row) => row.length === 20)).toBe(true)
     })
+  })
+
+  it('pads each table on its own', async () => {
+    // The first table is over the limit. The second table still pads.
+    const source = table(101, 0, 101) + '\n' + table(2, 0, 1)
+    await withEditor(source, (editor) => {
+      const counts = rows(editor).map((row) => row.length)
+      expect(counts.slice(0, 102)).toEqual([101, ...Array(101).fill(1)])
+      expect(counts.slice(102)).toEqual([2, 2])
+    })
+  })
+
+  it('keeps the source of a table after an edit in an earlier table', async () => {
+    const second = '| b | c |\n|---|---|\n| y |\n'
+    const source = table(101, 0, 101) + '\n' + second
+    const editor = Editor.make()
+      .config((ctx) => {
+        ctx.set(defaultValueCtx, source)
+        ctx.set(preserveSourceCtx, true)
+      })
+      .use(commonmark)
+      .use(gfm)
+    await editor.create()
+    try {
+      const editorView = view(editor)
+      putCursorIn(editorView, 'h0')
+      editorView.dispatch(editorView.state.tr.insertText('new '))
+      const markdown = editor.action(getMarkdown())
+      expect(markdown).toContain('new h0')
+      expect(markdown.endsWith('\n' + second)).toBe(true)
+    } finally {
+      await editor.destroy()
+    }
   })
 })

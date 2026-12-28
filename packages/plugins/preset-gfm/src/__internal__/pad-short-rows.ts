@@ -4,16 +4,35 @@ interface TableNode {
   align?: unknown[] | null
 }
 
-// A document can add at least this number of cells, even when its tables
-// have fewer cells in the source.
-const MIN_PADDING_BUDGET = 10_000
+// A table can add at least this number of cells, even when it has fewer
+// cells in the source.
+const MIN_PADDING_LIMIT = 100
 
-function collectTables(node: TableNode, tables: TableNode[]) {
-  if (node.type === 'table') {
-    tables.push(node)
-    return
-  }
-  node.children?.forEach((child) => collectTables(child, tables))
+function padTable(table: TableNode) {
+  const rows = table.children ?? []
+  const width = table.align?.length ?? 0
+
+  let sourceCells = 0
+  let missingCells = 0
+  rows.forEach((row) => {
+    const cells = row.children?.length ?? 0
+    sourceCells += cells
+    missingCells += Math.max(0, width - cells)
+  })
+  if (missingCells === 0) return
+  if (missingCells > Math.max(MIN_PADDING_LIMIT, sourceCells)) return
+
+  rows.forEach((row) => {
+    const cells = row.children ?? []
+    if (cells.length >= width) return
+    row.children = [
+      ...cells,
+      ...Array.from({ length: width - cells.length }, (): TableNode => ({
+        type: 'tableCell',
+        children: [],
+      })),
+    ]
+  })
 }
 
 /// GFM lets a body row have fewer cells than the header row. The missing
@@ -22,37 +41,17 @@ function collectTables(node: TableNode, tables: TableNode[]) {
 ///
 /// A small input can have a wide header and many short rows, and padding
 /// all of them makes a table that grows with the rows times the columns.
-/// So the cells that one document can add are limited to the cells in its
-/// source, or `MIN_PADDING_BUDGET` if that is more. When the limit is
-/// reached, the remaining short rows stay as they are.
-export function padShortRows(tree: TableNode) {
-  const tables: TableNode[] = []
-  collectTables(tree, tables)
-  if (!tables.length) return
-
-  let sourceCells = 0
-  tables.forEach((table) =>
-    table.children?.forEach((row) => {
-      sourceCells += row.children?.length ?? 0
-    })
-  )
-  let budget = Math.max(MIN_PADDING_BUDGET, sourceCells)
-
-  for (const table of tables) {
-    const width = table.align?.length ?? 0
-    for (const row of table.children ?? []) {
-      const cells = row.children ?? []
-      const missing = width - cells.length
-      if (missing <= 0) continue
-      if (missing > budget) return
-      budget -= missing
-      row.children = [
-        ...cells,
-        ...Array.from({ length: missing }, (): TableNode => ({
-          type: 'tableCell',
-          children: [],
-        })),
-      ]
-    }
+/// So a table is padded only when the cells it adds are not more than the
+/// cells in its source, or `MIN_PADDING_LIMIT` if that is more. Otherwise
+/// all its rows stay as they are.
+///
+/// The result of a table depends only on that table. The serializer parses
+/// one block again to check that its source is still correct, so a table
+/// must parse the same with or without the rest of the document.
+export function padShortRows(node: TableNode) {
+  if (node.type === 'table') {
+    padTable(node)
+    return
   }
+  node.children?.forEach(padShortRows)
 }
