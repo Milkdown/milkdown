@@ -21,12 +21,8 @@
     },
     {
       "matchDepNames": ["@playwright/test", "mcr.microsoft.com/playwright"],
-      "description": "The e2e container image must use the same version as @playwright/test",
-      "groupName": "playwright"
-    },
-    {
-      "matchDepNames": ["mcr.microsoft.com/playwright"],
-      "description": "MCR gives no release timestamps, so a minimum release age holds the image back. The @playwright/test release age is sufficient",
+      "description": "The e2e container image must use the same version as @playwright/test. MCR gives no release timestamps, so a minimum release age holds the image back. Both updates have no release age, so that the image does not update before the package",
+      "groupName": "playwright",
       "minimumReleaseAge": null
     },
     {
