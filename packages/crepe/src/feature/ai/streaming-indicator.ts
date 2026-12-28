@@ -186,19 +186,22 @@ export function streamingIndicatorPlugin(
         handleKeyDown(view, event) {
           if (event.key !== 'Escape') return false
           const commands = ctx.get(commandsCtx)
+          // Escape keeps live output but must never publish a private draft.
+          const stream = streamingPluginKey.getState(view.state)
+          const keep = !stream?.buffered
           // AI-driven session: route through abortAICmd so the AI
           // session state (abortController, label) cleans up too.
           if (ctx.get(aiSessionCtx.key).abortController) {
             event.preventDefault()
-            commands.call(abortAICmd.key, { keep: true })
+            commands.call(abortAICmd.key, { keep })
             return true
           }
           // A manual streaming session runs with no AI session in
           // flight, so abort the streaming plugin directly. The pill
           // shows an "Esc to cancel" hint that must stay true.
-          if (streamingPluginKey.getState(view.state)?.active) {
+          if (stream?.active) {
             event.preventDefault()
-            commands.call(abortStreamingCmd.key, { keep: true })
+            commands.call(abortStreamingCmd.key, { keep })
             return true
           }
           return false

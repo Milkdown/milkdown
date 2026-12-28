@@ -24,6 +24,7 @@ import {
 async function peer() {
   const doc = new Doc()
   const invalidated = vi.fn()
+  const liveConflict = vi.fn()
   const editor = Editor.make()
     .config((ctx) => {
       ctx.update(diffConfig.key, (prev) => ({
@@ -34,6 +35,7 @@ async function peer() {
       }))
       ctx.update(streamingConfig.key, (prev) => ({
         ...prev,
+        onLiveConflict: liveConflict,
         throttleMs: 0,
         scrollFollow: false,
       }))
@@ -55,6 +57,7 @@ async function peer() {
     view: editor.ctx.get(editorViewCtx),
     commands: editor.ctx.get(commandsCtx),
     invalidated,
+    liveConflict,
   }
 }
 
@@ -102,7 +105,15 @@ it.each([true, false])(
     send(a.doc, b.doc)
     b.view.dispatch(b.view.state.tr.insertText('!', 9))
     send(b.doc, a.doc)
-    expect(a.invalidated).toHaveBeenCalledExactlyOnceWith('conflict')
+    await Promise.resolve()
+    if (review) {
+      expect(a.invalidated).toHaveBeenCalledExactlyOnceWith('conflict')
+      expect(a.liveConflict).not.toHaveBeenCalled()
+    } else {
+      expect(a.liveConflict).toHaveBeenCalledTimes(1)
+      expect(a.liveConflict.mock.calls[0]?.[0].textContent).toBe('Notesold')
+    }
+    expect(a.commands.call(abortStreamingCmd.key)).toBe(false)
     expect(a.commands.call(endStreamingCmd.key)).toBe(false)
     expect(a.view.state.doc.textContent).toBe(
       review ? 'Noteso!ld' : 'Notesn!ew'

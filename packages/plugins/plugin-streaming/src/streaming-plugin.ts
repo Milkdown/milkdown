@@ -1,6 +1,6 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { DiffAction } from '@milkdown/plugin-diff'
-import type { Node } from '@milkdown/prose/model'
+import type { Node, ResolvedPos } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
@@ -66,6 +66,14 @@ export function applyStreamingAction(
   }
 }
 
+// An identical paragraph inside a quote cannot replace a top-level one.
+function sameContext(a: ResolvedPos, b: ResolvedPos) {
+  if (a.depth !== b.depth) return false
+  for (let depth = 1; depth <= a.depth; depth++)
+    if (!a.node(depth).sameMarkup(b.node(depth))) return false
+  return true
+}
+
 // A sync can replace the whole document. Compare the actual documents,
 // since the step map then marks even an untouched selection as deleted.
 function followSelection(
@@ -92,10 +100,15 @@ function followSelection(
     const $from = before.resolve(from)
     const target = $from.parent.isTextblock ? $from.parent : $from.nodeAfter
     if (target) {
+      const offset = $from.parent.isTextblock ? 1 : 0
       const repeated = (node: Node, limit: number) => {
         let matches = 0
-        node.nodesBetween(start, limit, (child) => {
-          if (child.eq(target)) matches++
+        node.nodesBetween(start, limit, (child, pos) => {
+          if (
+            child.eq(target) &&
+            sameContext($from, node.resolve(pos + offset))
+          )
+            matches++
           return !child.isTextblock && matches < 2
         })
         return matches > 1
@@ -115,6 +128,7 @@ function followSelection(
   if (
     insertPos < 0 ||
     insertEndPos > doc.content.size ||
+    !sameContext(before.resolve(from), doc.resolve(insertPos)) ||
     !before.slice(from, to).eq(doc.slice(insertPos, insertEndPos))
   )
     return null
@@ -210,8 +224,17 @@ export const streamingPlugin = $prose((ctx) => {
       return {
         update(view, prev) {
           controller.update(view)
-          if (streaming(prev) && conflicts.has(view.state))
-            diff?.onReviewInvalidated?.('conflict')
+          if (!conflicts.has(view.state)) return
+          const stream = streamingPluginKey.getState(prev)
+          if (!stream?.active) return
+          // Let all plugin views release the old session before a host
+          // callback can start a replacement stream.
+          queueMicrotask(() => {
+            if (view.isDestroyed) return
+            if (!stream.buffered && config.onLiveConflict)
+              config.onLiveConflict(stream.originalDoc)
+            else diff?.onReviewInvalidated?.('conflict')
+          })
         },
         destroy: () => controller.destroy(),
       }

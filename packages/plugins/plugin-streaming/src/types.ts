@@ -50,8 +50,13 @@ export interface StreamingConfig {
   /// Enter diff review mode after streaming ends (default: false).
   /// With `diffConfig.isRemoteTransaction`, buffer tokens locally until
   /// the stream ends. Follow remote edits outside the selected range.
-  /// A conflicting edit ends the stream and discards the proposal.
+  /// A conflict ends the stream and discards any unflushed tokens.
   diffReviewOnEnd: boolean
+  /// A live conflict leaves flushed output and the peer edit in place.
+  /// The stream has ended. Use the pre-stream document (including earlier
+  /// peer edits) for manual recovery only: it excludes the conflicting edit.
+  /// Falls back to diffConfig.onReviewInvalidated when omitted.
+  onLiveConflict?: (originalDoc: Node) => void
   /// Map of node type names to attribute keys to ignore when diffing
   /// during streaming flush. By default these are the id of a heading and
   /// the marker of a list: `{ heading: ['id'], bullet_list: ['marker'],

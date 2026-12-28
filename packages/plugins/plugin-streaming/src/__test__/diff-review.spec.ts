@@ -236,6 +236,22 @@ describe('a remote change before diff review', () => {
     }
   )
 
+  it('distinguishes a quoted paragraph from a top-level target', async () => {
+    const { editor, sync } = await start('A\n\n> old\n\nold\n\nB', 11)
+    sync('Alpha\n\n> old\n\nold\n\nBeta')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(true)
+    call(editor, endStreamingCmd.key)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nnew\n\nBeta\n')
+  })
+
+  it('does not redirect a deleted paragraph into a quote', async () => {
+    const { editor, sync } = await start('A\n\n> old\n\nold\n\nB', 11)
+    sync('Alpha\n\n> old\n\nBeta')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(false)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nBeta\n')
+  })
+
   it('ignores a duplicate outside the changed range', async () => {
     const { editor, sync } = await start('old\n\nA\n\nold\n\nB', 9)
     sync('old\n\nAlpha\n\nold\n\nBeta')

@@ -2349,6 +2349,67 @@ describe('AI onAbort', () => {
     }
   })
 
+  test.each([
+    [true, true],
+    [false, true],
+    [true, false],
+    [false, false],
+  ])('Esc keeps only live output (AI: %s, review: %s)', async (ai, review) => {
+    const crepe = await makeCrepe({
+      diffReviewOnEnd: review,
+      diff: { isRemoteTransaction: (tr) => tr.getMeta('remote') === true },
+    })
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      if (ai) await startSession(crepe)
+      else {
+        crepe.editor.action(
+          callCommand(startStreamingCmd.key, {
+            insertAt: 'cursor',
+            diffReview: review,
+          })
+        )
+        crepe.editor.action(callCommand(pushChunkCmd.key, 'partial'))
+      }
+      expect(streamingPluginKey.getState(view.state)?.buffer).toBe('partial')
+      expect(dispatchKeyDown(view, 'Escape')).toBe(true)
+      expect(view.state.doc.textContent).toBe(
+        review ? 'hello world' : 'partialhello world'
+      )
+      expect(stateOf(crepe).streaming).toBe(false)
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
+  test('a replacement from the conflict callback belongs to the host', async () => {
+    const crepe = await makeCrepe({
+      diff: {
+        isRemoteTransaction: (tr) => tr.getMeta('remote') === true,
+        onReviewInvalidated: () => {
+          crepe.editor.action(
+            callCommand(startStreamingCmd.key, { id: 'host' })
+          )
+        },
+      },
+    })
+    try {
+      const view = crepe.editor.ctx.get(editorViewCtx)
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 6))
+      )
+      await startSession(crepe)
+      const signal = stateOf(crepe).session?.signal
+      view.dispatch(view.state.tr.insertText('!', 3).setMeta('remote', true))
+      await flushStream()
+      expect(signal?.aborted).toBe(true)
+      expect(crepe.editor.action(callCommand(abortAICmd.key))).toBe(false)
+      expect(streamingPluginKey.getState(view.state)?.id).toBe('host')
+    } finally {
+      await crepe.destroy()
+    }
+  })
+
   test("calls 'user' once for Esc", async () => {
     const onAbort = vi.fn()
     const crepe = await makeCrepe({ onAbort })
