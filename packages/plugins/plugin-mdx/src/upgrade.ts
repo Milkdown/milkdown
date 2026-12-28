@@ -4,7 +4,13 @@ import type { Mappable } from '@milkdown/prose/transform'
 import type { EditorView } from '@milkdown/prose/view'
 import type { Parser, Serializer } from '@milkdown/transformer'
 
-import { parserCtx, remarkCtx, schemaCtx, serializerCtx } from '@milkdown/core'
+import {
+  isSyncedChain,
+  parserCtx,
+  remarkCtx,
+  schemaCtx,
+  serializerCtx,
+} from '@milkdown/core'
 import { isHistoryTransaction } from '@milkdown/prose/history'
 import {
   Plugin,
@@ -468,6 +474,9 @@ const key = new PluginKey<number | null>('MILKDOWN_MDX_INVALID_UPGRADE')
 /// has a link definition, which has no node in the document. Such a node
 /// has no message once its text is valid.
 ///
+/// The plugin does not act on a remote change, or on
+/// an undo of a collaboration binding.
+///
 /// The plugin replaces no node while the editor is not editable. A node
 /// that was edited before stays as it is then, also when the selection
 /// leaves it or the editor loses focus. It is read again after the next
@@ -579,7 +588,10 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
         const node = newState.doc.nodeAt(pos)
         if (node?.type !== type || !isInside(newState.selection, pos, node))
           return null
-        const changed = !node.content.eq(before.node.content)
+        // A change of a peer is not an edit of this editor. The peer reads
+        // the node again itself.
+        const changed =
+          !isSyncedChain(tr) && !node.content.eq(before.node.content)
         return edited != null || changed ? pos : null
       },
     },
@@ -592,6 +604,7 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
       }
     },
     appendTransaction: (transactions, oldState, newState) => {
+      if (transactions.some(isSyncedChain)) return null
       // An undo or a redo only gets the messages of its nodes again. It
       // does not replace a node.
       const restored = transactions.some(

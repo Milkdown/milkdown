@@ -1,6 +1,7 @@
 import type { Node, NodeType } from '@milkdown/prose/model'
 import type { Transaction } from '@milkdown/prose/state'
 
+import { isSyncedChain } from '@milkdown/core'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import {
   Mapping,
@@ -97,6 +98,9 @@ function findMerge(
 /// as `block+` does. With a doc node such as `frontmatter? blockquote+`,
 /// the text of the body stays in the frontmatter, as without this plugin.
 ///
+/// The plugin does not act on a remote change, or on
+/// an undo of a collaboration binding.
+///
 /// The fix is part of the same change, so one undo takes back both. A
 /// selection that covers the whole frontmatter, such as after select-all
 /// or a click on the node, does not start in its text. Its change removes
@@ -131,6 +135,7 @@ export const frontmatterBoundaryPlugin = $prose((ctx) => {
     },
     appendTransaction: (trs, _oldState, newState) => {
       if (!trs.some((tr) => tr.docChanged)) return null
+      if (trs.some(isSyncedChain)) return null
       // A fix moves the text under a composition, and the input method
       // breaks. A change of a composition stays as it is.
       if (trs.some((tr) => tr.getMeta('composition') != null)) return null

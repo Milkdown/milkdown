@@ -106,6 +106,7 @@ The core module for milkdown.
 @transactionOriginMeta
 @remoteOrigin
 @historyOrigin
+@isSyncedChain
 
 ## Commands
 

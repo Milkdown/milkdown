@@ -19,8 +19,10 @@ import { Slice } from '@milkdown/prose/model'
 export interface SetMarkdownOptions {
   /// Whether the change can be undone. Default: `true`.
   addToHistory?: boolean
-  /// Where the change comes from, such as `'agent'` or `'remote'`. It is
-  /// set as the `transactionOriginMeta` of the transaction.
+  /// Where the change comes from, such as `'agent'`. It is
+  /// set as the `transactionOriginMeta` of the transaction. The values of
+  /// `remoteOrigin` and `historyOrigin` have a meaning for plugins: do not
+  /// use them for a change that is not in a shared document.
   origin?: string
   /// Attributes to leave out when the documents are compared, as a map of
   /// node type names to attribute names. A node that differs only in these
@@ -102,7 +104,8 @@ const supersededEvent = 'milkdown-set-markdown-superseded'
 /// Plugins that change the document on their own still run after this
 /// change, for example the one that keeps an empty paragraph at the end
 /// or the one that gives each heading an id. Their changes are not part
-/// of the markdown that was set.
+/// of the markdown that was set. They do not run when `origin` is
+/// `remoteOrigin` or `historyOrigin`.
 export function setMarkdown(
   markdown: string,
   options: SetMarkdownOptions = {}
