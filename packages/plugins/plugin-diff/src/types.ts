@@ -27,7 +27,11 @@ export interface DiffState {
 
 /// Configuration options for the diff plugin.
 export interface DiffConfig {
-  /** Allow selected transactions through the review lock. Defaults to blocking document changes. */
+  /** Allow selected transactions through the review lock. The default of
+   *  `diffConfig` allows the transactions whose `transactionOriginMeta` is
+   *  `remoteOrigin`. Without a function, the lock blocks all document
+   *  changes that are not from the review. With a function, the plugin
+   *  also intercepts the undo and redo keys during a review. */
   isRemoteTransaction?: (tr: Transaction) => boolean
   /** Called after a remote edit interrupts a review in the editor view. */
   onReviewInvalidated?: (reason: 'conflict' | 'rejected-changes') => void

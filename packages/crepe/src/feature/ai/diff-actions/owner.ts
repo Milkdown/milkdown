@@ -27,7 +27,8 @@ export interface DiffOwnerRecord {
   /// The count of starts of the diff actions plugin for this review.
   readonly start: number
   /// The document when the review started. A live document that is not
-  /// the same means that the user accepted a change, which makes Retry
+  /// the same means that the user accepted a change, or that a remote change
+  /// came in, which makes Retry
   /// unsafe.
   readonly doc: Node
 }

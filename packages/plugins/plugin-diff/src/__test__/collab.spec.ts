@@ -1,5 +1,3 @@
-import type { Transaction } from '@milkdown/prose/state'
-
 import {
   commandsCtx,
   defaultValueCtx,
@@ -10,12 +8,10 @@ import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { TextSelection } from '@milkdown/prose/state'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  undo,
-  yXmlFragmentToProseMirrorRootNode,
-  ySyncPluginKey,
-} from 'y-prosemirror'
+import { undo, yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror'
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector } from 'yjs'
+
+import type { DiffConfig } from '..'
 
 import {
   acceptAllDiffsCmd,
@@ -40,10 +36,6 @@ afterEach(async () => {
   await Promise.all(editors.splice(0).map((editor) => editor.destroy()))
 })
 
-/// The remote changes of `y-prosemirror`.
-const isRemote = (tr: Transaction) =>
-  tr.getMeta(ySyncPluginKey)?.isChangeOrigin === true
-
 interface Peer {
   editor: Editor
   ydoc: Doc
@@ -51,17 +43,18 @@ interface Peer {
   reasons: string[]
 }
 
-/// Make an editor with commonmark, collab and diff, bound to `ydoc`.
+/// Make an editor with commonmark, collab and diff, bound to `ydoc`. The
+/// diff plugin has its default config, apart from `config`.
 async function createPeer(
   ydoc: Doc,
-  isRemoteTransaction?: (tr: Transaction) => boolean
+  config: Partial<DiffConfig> = {}
 ): Promise<Peer> {
   const reasons: string[] = []
   const editor = Editor.make().config((ctx) => {
     ctx.set(defaultValueCtx, '')
     ctx.update(diffConfig.key, (prev) => ({
       ...prev,
-      isRemoteTransaction,
+      ...config,
       onReviewInvalidated: (reason) => reasons.push(reason),
     }))
   })
@@ -92,12 +85,9 @@ function sync(a: Peer, b: Peer) {
   applyUpdate(a.ydoc, encodeStateAsUpdate(b.ydoc, encodeStateVector(a.ydoc)))
 }
 
-/// Two peers that share `markdown`. Peer A has the hook, if given.
-async function createPeers(
-  markdown: string,
-  isRemoteTransaction?: (tr: Transaction) => boolean
-) {
-  const a = await createPeer(new Doc(), isRemoteTransaction)
+/// Two peers that share `markdown`. Peer A has `config`.
+async function createPeers(markdown: string, config?: Partial<DiffConfig>) {
+  const a = await createPeer(new Doc(), config)
   a.editor.ctx.get(collabServiceCtx).applyTemplate(markdown)
   const b = await createPeer(new Doc())
   sync(a, b)
@@ -140,8 +130,10 @@ function pendingOf(editor: Editor) {
 }
 
 describe('diff review with y-prosemirror', () => {
-  it('without the hook, the next view update removes a remote change on all peers', async () => {
-    const { a, b } = await createPeers('Hello\n\nWorld')
+  it('with a lock that rejects remote changes, the next view update removes a remote change on all peers', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld', {
+      isRemoteTransaction: undefined,
+    })
     call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
     expect(diffStateOf(a.editor)?.active).toBe(true)
 
@@ -159,8 +151,8 @@ describe('diff review with y-prosemirror', () => {
     expectEverywhere([a, b], 'HelloWorld')
   })
 
-  it('with the hook, a remote change stays in both docs and both editors', async () => {
-    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+  it('by default, a remote change stays in both docs and both editors', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
 
     typeAt(b.editor, 1, 'Remote ')
@@ -176,15 +168,15 @@ describe('diff review with y-prosemirror', () => {
     expect(a.reasons).toEqual([])
   })
 
-  it('with the hook, a local edit is still rejected', async () => {
-    const { a } = await createPeers('Hello\n\nWorld', isRemote)
+  it('by default, a local edit is rejected', async () => {
+    const { a } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
     typeAt(a.editor, 1, 'Local ')
     expect(textOf(a.editor)).toBe('HelloWorld')
   })
 
   it('keeps a remote change on accept all', async () => {
-    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    const { a, b } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
     typeAt(b.editor, 1, 'Remote ')
     sync(a, b)
@@ -195,7 +187,7 @@ describe('diff review with y-prosemirror', () => {
   })
 
   it('syncs the accept of one chunk after a remote change to the peer', async () => {
-    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    const { a, b } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
     typeAt(b.editor, 1, 'Remote ')
     sync(a, b)
@@ -207,7 +199,7 @@ describe('diff review with y-prosemirror', () => {
   })
 
   it('ends the review on a remote edit in the block of a change', async () => {
-    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    const { a, b } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello there\n\nWorld changed')
     typeAt(b.editor, 1, 'Remote ')
     sync(a, b)
@@ -222,7 +214,7 @@ describe('diff review with y-prosemirror', () => {
   // both make. It ends the review as a conflict, also when the two edits
   // are equal.
   it('ends the review as a conflict when a remote change makes the same edit', async () => {
-    const { a, b } = await createPeers('Hello\n\nWorld', isRemote)
+    const { a, b } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello\n\nWorld changed')
     typeAt(b.editor, 13, ' changed')
     sync(a, b)
@@ -234,7 +226,7 @@ describe('diff review with y-prosemirror', () => {
   })
 
   it('ends the review after a reject and keeps the remote change', async () => {
-    const { a, b } = await createPeers('Alpha\n\nBeta\n\nGamma', isRemote)
+    const { a, b } = await createPeers('Alpha\n\nBeta\n\nGamma')
     call(a.editor, startDiffReviewCmd.key, 'Alpha\n\nBeta changed\n\nGamma!')
     expect(call(a.editor, rejectDiffChunkCmd.key, 0)).toBe(true)
     expect(diffStateOf(a.editor)?.active).toBe(true)
@@ -250,17 +242,41 @@ describe('diff review with y-prosemirror', () => {
 
   // The docs tell the host to disable the Yjs undo during a review. The
   // plugin blocks the undo keys, but a direct call of `undo` changes the
-  // shared doc first.
-  it('known limit: a direct Yjs undo of an accept drops that change from the review', async () => {
-    const { a } = await createPeers('Hello\n\nWorld', isRemote)
+  // shared doc first. The transaction has the origin `history` and not
+  // `remote`, so the lock rejects it. The shared doc keeps the undo until
+  // the next update of the editor.
+  it('known limit: the next local update writes the doc back after a direct Yjs undo', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello there\n\nWorld changed')
     expect(call(a.editor, acceptDiffChunkCmd.key, 0)).toBe(true)
-    expect(textOf(a.editor)).toBe('Hello thereWorld')
+    sync(a, b)
+    expectEverywhere([a, b], 'Hello thereWorld')
 
     expect(undo(viewOf(a.editor).state)).toBe(true)
-    expect(textOf(a.editor)).toBe('HelloWorld')
-    // The plugin takes the undo as a remote edit and moves the target.
-    // The undone change is not pending again.
-    expect(pendingOf(a.editor)).toEqual([[13, 13, '', ' changed']])
+    expect(textOf(a.editor)).toBe('Hello thereWorld')
+    expect(sharedTextOf(a.editor, a.ydoc)).toBe('HelloWorld')
+
+    moveSelection(a.editor, 2)
+    sync(a, b)
+    expectEverywhere([a, b], 'Hello thereWorld')
+    expect(pendingOf(a.editor)).toEqual([[19, 19, '', ' changed']])
+  })
+
+  it('known limit: the next remote change brings a direct Yjs undo into the editor', async () => {
+    const { a, b } = await createPeers('Hello\n\nWorld\n\nTail')
+    call(
+      a.editor,
+      startDiffReviewCmd.key,
+      'Hello there\n\nWorld changed\n\nTail'
+    )
+    expect(call(a.editor, acceptDiffChunkCmd.key, 0)).toBe(true)
+    sync(a, b)
+    expect(undo(viewOf(a.editor).state)).toBe(true)
+    expect(textOf(a.editor)).toBe('Hello thereWorldTail')
+
+    typeAt(b.editor, 25, '!')
+    sync(a, b)
+    expectEverywhere([a, b], 'HelloWorldTail!')
+    expect(a.reasons).toEqual(['conflict'])
   })
 })

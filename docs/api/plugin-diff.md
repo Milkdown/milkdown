@@ -146,21 +146,22 @@ Known limits:
 
 ### Collaborative review
 
-By default, review locks document edits. To allow incoming changes, identify synchronization transactions in your integration. For example, with y-prosemirror:
+A review locks the local edits of the document. It lets a remote change through: a transaction whose `transactionOriginMeta` is `remoteOrigin`. `@milkdown/plugin-collab` sets this origin, so a collaborative review needs no configuration. Set `onReviewInvalidated` to know when a remote change ends a review:
 
 ```typescript
 import { diffConfig } from '@milkdown/kit/plugin/diff'
-import { ySyncPluginKey } from 'y-prosemirror'
 
 editor.config((ctx) => {
   ctx.update(diffConfig.key, (config) => ({
     ...config,
-    isRemoteTransaction: (tr) =>
-      tr.getMeta(ySyncPluginKey)?.isChangeOrigin === true,
     onReviewInvalidated: (reason) => console.warn('Review interrupted', reason),
   }))
 })
 ```
+
+For a binding that does not set the origin, set the origin on its transactions, or set `diffConfig.isRemoteTransaction`. Do not reject remote changes. A remote change is already in the shared document, so the next update of the editor would write the old content back, and the change would be lost for all peers.
+
+The peers do not see the review. They see only the changes that the user accepts.
 
 The review can continue when the incoming edits are in blocks entirely before or entirely after the proposed changes. A single update that edits both sides of a suggestion counts as a conflict, even if it leaves the suggested block untouched. Each incoming content change can trigger a full document diff. Overlapping or ambiguous edits end the review with `conflict`. An edit after a rejection ends it with `rejected-changes` to avoid restoring rejected suggestions.
 
@@ -168,9 +169,9 @@ Units returned by `getPendingUnits` capture `diffState.version`. Include that ve
 
 The version does not make an index safe. An index names a place in the list of `getPendingChanges`, and a reject removes an item from that list without a change of the version. So, after a reject, a kept index can name a different change. For a delayed accept or reject of one change, such as after a confirmation dialog, keep the unit from `getPendingUnits` and pass it to `acceptDiffRangeCmd` or `rejectDiffRangeCmd`. For a delayed bulk command, check the version before dispatch.
 
-During collaborative review, the plugin intercepts undo and redo shortcuts. Disable direct Yjs undo and redo controls while `diffPluginKey.getState(view.state)?.active` is true. Yjs changes the shared document before the editor can filter the transaction.
+During a review, also with no collaboration, the plugin intercepts undo and redo shortcuts. Disable direct Yjs undo and redo controls while `diffPluginKey.getState(view.state)?.active` is true. Yjs changes the shared document before the editor can filter the transaction. The lock rejects such an undo, but the next remote change can bring it into the editor and end the review.
 
-Keep snapshot previews and live reviews mutually exclusive. The example above also matches historical snapshots rendered by y-prosemirror. Disable snapshot rendering during review and return to the live document before starting a review.
+Keep snapshot previews and live reviews mutually exclusive. A historical snapshot that y-prosemirror renders also has the remote origin. Disable snapshot rendering during review and return to the live document before starting a review.
 
 ## Plugin Configuration
 

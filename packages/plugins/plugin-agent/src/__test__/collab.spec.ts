@@ -194,4 +194,27 @@ describe('a real y-prosemirror binding', () => {
     expect(ends).toEqual(['resolved accepted'])
     session.dispose()
   })
+
+  it('keeps a remote change that comes during a review', async () => {
+    const { local, remote, session, sync } = await setup('review')
+    content(
+      await session.call('edit_block', {
+        block: refOf(local, 'Alpha'),
+        old_text: 'Alpha',
+        new_text: 'One',
+      })
+    )
+    expect(session.commit().status).toBe('review')
+
+    typeIn(remote, 'Gamma', ' remote')
+    sync()
+    expect(session.reviewing).toBe(true)
+    expect(viewOf(local).state.doc.textContent).toBe('AlphaBetaGamma remote')
+
+    expect(local.action(callCommand(acceptAllDiffsCmd.key))).toBe(true)
+    sync()
+    expect(viewOf(local).state.doc.textContent).toBe('OneBetaGamma remote')
+    expect(viewOf(remote).state.doc.textContent).toBe('OneBetaGamma remote')
+    session.dispose()
+  })
 })
