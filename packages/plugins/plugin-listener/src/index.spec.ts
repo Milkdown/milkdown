@@ -4,6 +4,7 @@ import type { EditorView } from '@milkdown/prose/view'
 
 import {
   defaultValueCtx,
+  documentSerializerCtx,
   Editor,
   editorViewCtx,
   nodesCtx,
@@ -721,10 +722,90 @@ describe('listener', () => {
       await editor.destroy()
     })
 
+    it('reports a change that stays out of the history when it has an origin', async () => {
+      const { editor, updated, markdownUpdated, type } = await createEditor(
+        undefined,
+        [follower()]
+      )
+
+      type('?', 'remote', false)
+      vi.advanceTimersByTime(200)
+
+      expect(updated).toHaveLength(1)
+      expect(markdownUpdated).toEqual([
+        ['!a?\n', 'a\n', { origins: ['remote'] }],
+      ])
+      await editor.destroy()
+    })
+
+    it('does not hold back a change of this editor while a peer types', async () => {
+      const { editor, markdownUpdated, type } = await createEditor()
+
+      type('b')
+      for (let i = 0; i < 5; i++) {
+        vi.advanceTimersByTime(50)
+        type('c', 'remote', false)
+      }
+      expect(markdownUpdated).toEqual([
+        ['abccc\n', 'a\n', { origins: [undefined, 'remote'] }],
+      ])
+      vi.advanceTimersByTime(200)
+      expect(markdownUpdated).toHaveLength(2)
+      expect(markdownUpdated[1]![2]).toEqual({ origins: ['remote'] })
+      await editor.destroy()
+    })
+
+    it('tries a report that failed again at the next remote change', async () => {
+      const { editor, markdownUpdated, type } = await createEditor()
+      const serialize = editor.ctx.get(documentSerializerCtx)
+      editor.ctx.set(documentSerializerCtx, () => {
+        throw new Error('The serializer failed')
+      })
+      type('b')
+      expect(() => vi.advanceTimersByTime(200)).toThrow('The serializer failed')
+
+      editor.ctx.set(documentSerializerCtx, serialize)
+      type('c', 'remote', false)
+      vi.advanceTimersByTime(200)
+      expect(markdownUpdated).toEqual([
+        ['abc\n', 'a\n', { origins: [undefined, 'remote'] }],
+      ])
+      await editor.destroy()
+    })
+
+    it('reports a change that waits when the plugins change', async () => {
+      const { editor, view, markdownUpdated, type } = await createEditor()
+
+      type('b')
+      const { plugins } = view.state
+      view.updateState(
+        view.state.reconfigure({ plugins: [...plugins, new Plugin({})] })
+      )
+      vi.advanceTimersByTime(200)
+      expect(markdownUpdated).toEqual([
+        ['ab\n', 'a\n', { origins: [undefined] }],
+      ])
+      await editor.destroy()
+    })
+
+    it('reports an appended change that names an origin itself', async () => {
+      const { editor, markdownUpdated, type } = await createEditor(undefined, [
+        follower('plugin'),
+      ])
+
+      type('?', undefined, false)
+      vi.advanceTimersByTime(200)
+
+      expect(markdownUpdated).toEqual([
+        ['!a?\n', 'a\n', { origins: ['plugin'] }],
+      ])
+      await editor.destroy()
+    })
+
     it('leaves out changes that are not reported', async () => {
       const { editor, markdownUpdated, type } = await createEditor()
 
-      type('b', 'host', false)
+      type('b', undefined, false)
       type('c', 'agent')
       vi.advanceTimersByTime(200)
 

@@ -46,6 +46,7 @@
     "@milkdown/prose": "workspace:*"
   },
   "devDependencies": {
+    "@milkdown/plugin-listener": "workspace:*",
     "@milkdown/plugin-trailing": "workspace:*",
     "@milkdown/preset-commonmark": "workspace:*",
     "@milkdown/preset-gfm": "workspace:*",

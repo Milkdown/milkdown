@@ -848,6 +848,9 @@ importers:
         specifier: workspace:*
         version: link:../../prose
     devDependencies:
+      '@milkdown/plugin-listener':
+        specifier: workspace:*
+        version: link:../plugin-listener
       '@milkdown/plugin-trailing':
         specifier: workspace:*
         version: link:../plugin-trailing

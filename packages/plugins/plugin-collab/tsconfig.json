@@ -12,6 +12,7 @@
     { "path": "../../ctx" },
     { "path": "../../exception" },
     { "path": "../../prose" },
+    { "path": "../plugin-listener" },
     { "path": "../plugin-trailing" },
     { "path": "../preset-commonmark" },
     { "path": "../preset-gfm" }
