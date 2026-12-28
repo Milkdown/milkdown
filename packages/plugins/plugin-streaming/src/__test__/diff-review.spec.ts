@@ -210,6 +210,15 @@ describe('a remote change before diff review', () => {
     expect(markdownOf(editor)).toBe('Alpha\n\nnew\n\nBeta\n')
   })
 
+  it('follows changes on both sides in one sync', async () => {
+    const { editor, sync } = await start()
+    sync('Alpha\n\nold\n\nBeta')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(true)
+    call(editor, endStreamingCmd.key)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\nnew\n\nBeta\n')
+  })
+
   it('keeps repeated characters away from the target on both sides', async () => {
     const { editor, sync } = await start()
     sync('AA\n\nold\n\nB')

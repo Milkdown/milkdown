@@ -5,8 +5,10 @@ import type { EditorState } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
 import { diffConfig, diffPluginKey } from '@milkdown/plugin-diff'
+import { computeDocDiff } from '@milkdown/prose'
 import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
+import { ReplaceStep } from '@milkdown/prose/transform'
 import { $prose } from '@milkdown/utils'
 
 import type { StreamingAction, StreamingConfig, StreamingState } from './types'
@@ -64,32 +66,60 @@ export function applyStreamingAction(
   }
 }
 
-// A sync can replace the whole document. Its step map cannot tell
-// which side of the selection changed. Stop on overlap or ambiguity.
+// A sync can replace the whole document. Compare the actual documents,
+// since the step map then marks even an untouched selection as deleted.
 function followSelection(
   state: StreamingState,
+  before: Node,
   doc: Node
 ): StreamingState | null {
-  const { originalDoc: base, insertPos: from, insertEndPos: to } = state
-  if (!base.sameMarkup(doc)) return null
-  const start = base.content.findDiffStart(doc.content)
+  const { originalDoc, insertPos: from, insertEndPos: to } = state
+  if (!before.sameMarkup(doc)) return null
+  const start = before.content.findDiffStart(doc.content)
   if (start == null) return state
   if (from == null || to == null) return null
-  const end = base.content.findDiffEnd(doc.content)
+  const end = before.content.findDiffEnd(doc.content)
   if (!end) return null
 
-  // Repeated text can make the common prefix and suffix overlap.
-  // All possible positions must lie on the same side of the selection.
-  const delta = end.b - end.a
-  if (Math.min(start, end.a, end.b) >= to) return { ...state, originalDoc: doc }
-  if (Math.max(end.a, start, start - delta) > from) return null
-
-  return {
-    ...state,
-    originalDoc: doc,
-    insertPos: from + delta,
-    insertEndPos: to + delta,
+  // Most edits are on just one side. Only diff a sync that spans the
+  // target, and reject ambiguous placements in repeated text.
+  let shift = end.b - end.a
+  if (Math.min(start, end.a, end.b) >= to) shift = 0
+  else if (Math.max(end.a, start, start - shift) > from) {
+    if (start > Math.min(end.a, end.b)) return null
+    shift = 0
+    for (const change of computeDocDiff(before, doc)) {
+      if (change.fromA >= to) break
+      if (change.toA > from) return null
+      shift = change.toB - change.toA
+    }
   }
+
+  const insertPos = from + shift
+  const insertEndPos = to + shift
+  if (
+    insertPos < 0 ||
+    insertEndPos > doc.content.size ||
+    !before.slice(from, to).eq(doc.slice(insertPos, insertEndPos))
+  )
+    return null
+
+  // A live stream already wrote tokens. Undo just that range in the
+  // rollback snapshot, keeping all peer edits even on abort.
+  let snapshot = doc
+  if (!state.buffered && originalDoc !== before) {
+    const oldEnd = to + originalDoc.content.size - before.content.size
+    if (oldEnd < from || oldEnd > originalDoc.content.size) return null
+    const restore = new ReplaceStep(
+      insertPos,
+      insertEndPos,
+      originalDoc.slice(from, oldEnd)
+    )
+    const result = restore.apply(doc)
+    if (!result.doc) return null
+    snapshot = result.doc
+  }
+  return { ...state, originalDoc: snapshot, insertPos, insertEndPos }
 }
 
 /// The ProseMirror plugin that manages streaming state and the flush loop.
@@ -100,8 +130,8 @@ export const streamingPlugin = $prose((ctx) => {
     ? ctx.get(diffConfig.key)
     : undefined
   const conflicts = new WeakSet<EditorState>()
-  const buffered = (state: EditorState) =>
-    !!streamingPluginKey.getState(state)?.buffered
+  const streaming = (state: EditorState) =>
+    !!streamingPluginKey.getState(state)?.active
 
   return new Plugin<StreamingState | null>({
     key: streamingPluginKey,
@@ -109,9 +139,9 @@ export const streamingPlugin = $prose((ctx) => {
     props: diff?.isRemoteTransaction
       ? {
           handleKeyDown: keydownHandler({
-            'Mod-z': buffered,
-            'Mod-y': buffered,
-            'Mod-Shift-z': buffered,
+            'Mod-z': streaming,
+            'Mod-y': streaming,
+            'Mod-Shift-z': streaming,
           }),
         }
       : {},
@@ -123,8 +153,8 @@ export const streamingPlugin = $prose((ctx) => {
         const action = tr.getMeta(streamingPluginKey) as
           | StreamingAction
           | undefined
-        if (value?.buffered && !action && tr.docChanged) {
-          const updated = followSelection(value, tr.doc)
+        if (value?.active && !action && tr.docChanged) {
+          const updated = followSelection(value, tr.before, tr.doc)
           if (!updated) conflicts.add(nextState)
           return updated
         }
@@ -148,8 +178,7 @@ export const streamingPlugin = $prose((ctx) => {
       // Allow streaming plugin's own transactions
       if (tr.getMeta(streamingPluginKey)) return true
 
-      if (tr.docChanged)
-        return !!state.buffered && !!diff?.isRemoteTransaction?.(tr)
+      if (tr.docChanged) return diff?.isRemoteTransaction?.(tr) ?? false
 
       // Block the start of a diff review during streaming. The diff
       // plugin would then block the transaction that ends the stream,
@@ -166,7 +195,7 @@ export const streamingPlugin = $prose((ctx) => {
       return {
         update(view, prev) {
           controller.update(view)
-          if (buffered(prev) && conflicts.has(view.state))
+          if (streaming(prev) && conflicts.has(view.state))
             diff?.onReviewInvalidated?.('conflict')
         },
         destroy: () => controller.destroy(),

@@ -64,8 +64,9 @@ export interface StreamingConfig {
 
 /// Options for starting a streaming session.
 export interface StartStreamingOptions {
-  /// Override diffReviewOnEnd for this session. Request review here so
-  /// collaborative editors can keep tokens private from the first chunk.
+  /// Override diffReviewOnEnd for this session. Tokens stay private only
+  /// when review is requested at start and diffConfig.isRemoteTransaction
+  /// is configured. Otherwise the stream updates the document live.
   diffReview?: boolean
   /// Insert at cursor position, replace the current selection, or insert
   /// at a specific position instead of replacing the whole document.

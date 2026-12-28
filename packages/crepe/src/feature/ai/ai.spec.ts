@@ -2764,35 +2764,49 @@ describe('AI session when the editor is destroyed', () => {
   })
 })
 
-test('the default AI review accepts syncs before the first token and blocks local undo', async () => {
-  const crepe = new Crepe({
-    defaultValue: 'Notes\n\nold',
-    features: { [CrepeFeature.AI]: true },
-    featureConfigs: {
-      [CrepeFeature.AI]: {
-        provider: async function* () {
-          yield 'new'
+test.each([8, 11])(
+  'Retry follows a remote edit before the selection ending at %i',
+  async (to) => {
+    const selections: string[] = []
+    const crepe = new Crepe({
+      defaultValue: 'Notes\n\nold',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider: async function* (prompt) {
+            selections.push(prompt.selection.trim())
+            yield 'new'
+          },
+          diff: { isRemoteTransaction: (tr) => tr.getMeta('remote') === true },
         },
-        diff: { isRemoteTransaction: (tr) => tr.getMeta('remote') === true },
       },
-    },
-  })
-  await crepe.create()
-  onTestFinished(async () => {
-    await crepe.destroy()
-  })
-  const view = crepe.editor.ctx.get(editorViewCtx)
-  view.dispatch(
-    view.state.tr.setSelection(TextSelection.create(view.state.doc, 8, 11))
-  )
-  crepe.editor.action(callCommand(runAICmd.key, { instruction: 'rewrite' }))
-  view.dispatch(view.state.tr.insertText('!', 6).setMeta('remote', true))
-  expect(view.state.doc.textContent).toBe('Notes!old')
-  expect(dispatchKeyDown(view, 'z', { ctrlKey: true })).toBe(true)
-  await flushStream()
-  expect(diffPluginKey.getState(view.state)?.newDoc.textContent).toBe(
-    'Notes!new'
-  )
-  crepe.editor.action(callCommand(acceptAllDiffsCmd.key))
-  expect(view.state.doc.textContent).toBe('Notes!new')
-})
+    })
+    await crepe.create()
+    onTestFinished(async () => {
+      await crepe.destroy()
+    })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 8, to))
+    )
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'rewrite' }))
+    view.dispatch(view.state.tr.insertText('!', 6).setMeta('remote', true))
+    expect(view.state.doc.textContent).toBe('Notes!old')
+    expect(dispatchKeyDown(view, 'z', { ctrlKey: true })).toBe(true)
+    await flushStream()
+    const session = crepe.editor.ctx.get(aiSessionCtx.key)
+    expect([session.lastFrom, session.lastTo]).toEqual([9, to + 1])
+    const retry = view.dom
+      .closest('.milkdown')
+      ?.querySelector<HTMLButtonElement>('.milkdown-ai-diff-actions-btn-retry')
+    expect(retry?.disabled).toBe(false)
+    retry?.click()
+    await flushStream()
+    const expected = to === 8 ? '' : 'old'
+    expect(selections).toEqual([expected, expected])
+    crepe.editor.action(callCommand(acceptAllDiffsCmd.key))
+    expect(view.state.doc.textContent).toBe(
+      to === 8 ? 'Notes!newold' : 'Notes!new'
+    )
+  }
+)

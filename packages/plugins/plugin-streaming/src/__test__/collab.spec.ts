@@ -13,6 +13,7 @@ import { ySyncPluginKey } from 'y-prosemirror'
 import { applyUpdate, Doc, encodeStateAsUpdate } from 'yjs'
 
 import {
+  abortStreamingCmd,
   startStreamingCmd,
   pushChunkCmd,
   endStreamingCmd,
@@ -57,7 +58,7 @@ async function peer() {
   }
 }
 
-async function start() {
+async function start(diffReview = true) {
   const a = await peer()
   a.service.applyTemplate('Notes\n\nold')
   const b = await peer()
@@ -70,7 +71,7 @@ async function start() {
   )
   commands.call(startStreamingCmd.key, {
     insertAt: 'selection',
-    diffReview: true,
+    diffReview,
   })
   commands.call(pushChunkCmd.key, 'new')
   return { a, b, send }
@@ -94,30 +95,60 @@ it('keeps tokens private and preserves a peer edit through acceptance', async ()
   expect(a.invalidated).not.toHaveBeenCalled()
 })
 
-it('reports a conflict once and keeps the peer edit', async () => {
-  const { a, b, send } = await start()
-  b.view.dispatch(b.view.state.tr.insertText('!', 9))
-  send(b.doc, a.doc)
-  expect(a.invalidated).toHaveBeenCalledExactlyOnceWith('conflict')
-  expect(a.commands.call(endStreamingCmd.key)).toBe(false)
-  expect(a.view.state.doc.textContent).toBe('Noteso!ld')
-  expect(a.view.state.doc.toJSON()).toEqual(b.view.state.doc.toJSON())
-})
-
-it('intercepts undo and redo before the collaboration keymap', async () => {
-  const { a } = await start()
-  for (const key of ['z', 'y', 'Z']) {
-    const event = new KeyboardEvent('keydown', {
-      key,
-      ctrlKey: true,
-      keyCode: key.toUpperCase().charCodeAt(0),
-      shiftKey: key === 'Z',
-      cancelable: true,
-    })
-    a.view.dom.dispatchEvent(event)
-    expect(event.defaultPrevented, key).toBe(true)
+it.each([true, false])(
+  'keeps the peer edit on conflict (review: %s)',
+  async (review) => {
+    const { a, b, send } = await start(review)
+    send(a.doc, b.doc)
+    b.view.dispatch(b.view.state.tr.insertText('!', 9))
+    send(b.doc, a.doc)
+    expect(a.invalidated).toHaveBeenCalledExactlyOnceWith('conflict')
+    expect(a.commands.call(endStreamingCmd.key)).toBe(false)
+    expect(a.view.state.doc.textContent).toBe(
+      review ? 'Noteso!ld' : 'Notesn!ew'
+    )
+    expect(a.view.state.doc.toJSON()).toEqual(b.view.state.doc.toJSON())
   }
-  expect(a.view.state.doc.textContent).toBe('Notesold')
-  expect(a.invalidated).not.toHaveBeenCalled()
-  expect(a.commands.call(endStreamingCmd.key)).toBe(true)
-})
+)
+
+it.each([true, false])(
+  'intercepts undo and redo before the collaboration keymap (review: %s)',
+  async (review) => {
+    const { a } = await start(review)
+    for (const key of ['z', 'y', 'Z']) {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        ctrlKey: true,
+        keyCode: key.toUpperCase().charCodeAt(0),
+        shiftKey: key === 'Z',
+        cancelable: true,
+      })
+      a.view.dom.dispatchEvent(event)
+      expect(event.defaultPrevented, key).toBe(true)
+    }
+    expect(a.view.state.doc.textContent).toBe(review ? 'Notesold' : 'Notesnew')
+    expect(a.invalidated).not.toHaveBeenCalled()
+    expect(a.commands.call(endStreamingCmd.key)).toBe(true)
+  }
+)
+
+it.each([false, true])(
+  'preserves peer edits in a live stream (abort: %s)',
+  async (abort) => {
+    const { a, b, send } = await start(false)
+    a.commands.call(pushChunkCmd.key, ' text')
+    send(a.doc, b.doc)
+    expect(b.view.state.doc.textContent).toBe('Notesnew text')
+    b.view.dispatch(b.view.state.tr.insertText(' from B', 6))
+    send(b.doc, a.doc)
+    expect(a.view.state.doc.textContent).toBe('Notes from Bnew text')
+    expect(a.commands.call(pushChunkCmd.key, '!')).toBe(true)
+    if (abort) a.commands.call(abortStreamingCmd.key)
+    else a.commands.call(endStreamingCmd.key)
+    send(a.doc, b.doc)
+    expect(b.view.state.doc.textContent).toBe(
+      abort ? 'Notes from Bold' : 'Notes from Bnew text!'
+    )
+    expect(a.view.state.doc.toJSON()).toEqual(b.view.state.doc.toJSON())
+  }
+)

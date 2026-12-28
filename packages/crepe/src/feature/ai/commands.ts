@@ -313,6 +313,9 @@ async function runProvider(
   abortController: AbortController
 ): Promise<void> {
   try {
+    const initialPos = streamingPluginKey.getState(
+      ctx.get(editorViewCtx).state
+    )?.insertPos
     const iterable = provider(promptContext, abortController.signal)
     const commands = ctx.get(commandsCtx)
     // Host code can end the AI stream and start its own stream while the
@@ -343,9 +346,22 @@ async function runProvider(
     // panel clears it on the true to false edge of the diff, and that
     // edge never fires when no review starts.
     const config = ctx.get(aiProviderConfig.key)
+    const { state: endState } = ctx.get(editorViewCtx)
+    const stream = streamingPluginKey.getState(endState)
     if (config.diffReviewOnEnd) {
       const cur = ctx.get(aiSessionCtx.key)
-      ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: true })
+      // Retry the same selection. A cursor can span an empty block in
+      // the stream, so shift the saved endpoints instead of copying it.
+      const shift =
+        initialPos != null && stream?.insertPos != null
+          ? stream.insertPos - initialPos
+          : 0
+      ctx.set(aiSessionCtx.key, {
+        ...cur,
+        diffOwnedByAI: true,
+        lastFrom: cur.lastFrom + shift,
+        lastTo: cur.lastTo + shift,
+      })
     }
     // The run is complete, so clear the session before the end dispatch.
     // The editor can become read-only in that dispatch, for example with
@@ -354,8 +370,6 @@ async function runProvider(
     // The final flush of `endStreamingCmd` can throw before the dispatch,
     // for example in a custom `insertStrategy`. The stream is then still
     // the stream of this session, so abort it and report the error here.
-    const { state: endState } = ctx.get(editorViewCtx)
-    const stream = streamingPluginKey.getState(endState)
     const reviewBefore = !!diffPluginKey.getState(endState)?.active
     clearActiveSession(ctx)
     // Abort the stream while it is still the stream of this run, and
