@@ -15,11 +15,14 @@ import {
   schemaCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
-import { ctxNotBind, missingYjsDoc } from '@milkdown/exception'
+import {
+  collabSchemaMismatch,
+  ctxNotBind,
+  missingYjsDoc,
+} from '@milkdown/exception'
 import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import {
-  prosemirrorToYXmlFragment,
   redo,
   undo,
   yCursorPlugin,
@@ -30,6 +33,8 @@ import {
   yUndoPlugin,
   yUndoPluginKey,
 } from 'y-prosemirror'
+
+import { fillFragment, unknownNamesIn } from './shared-doc'
 
 // The option types below come from the types of `y-prosemirror`.
 // Do not copy the fields here. Then new options of the library are
@@ -206,6 +211,16 @@ export class CollabService {
 
     const doc = getDoc(value, parser, schema)
     return doc
+  }
+
+  /// @internal
+  /// Throw when the fragment has a node or a mark that the schema does not
+  /// have. `y-prosemirror` deletes such content from the shared document
+  /// when it reads the fragment, so check before that.
+  #checkSchema(xmlFragment: XmlFragment) {
+    if (!this.#ctx) throw ctxNotBind()
+    const names = unknownNamesIn(xmlFragment, this.#ctx.get(schemaCtx))
+    if (names.length > 0) throw collabSchemaMismatch(names)
   }
 
   /// @internal
@@ -415,6 +430,7 @@ export class CollabService {
   /// The service uses the `prosemirror` fragment of the document.
   /// If the service is connected, it reconnects at once to the new fragment.
   /// If the fragment does not change, it does nothing.
+  /// It throws a `collabSchemaMismatch` error and stays connected to the old fragment when the editor does not have the schema of the new one.
   /// The awareness must belong to the same document, so set the awareness of the new document too.
   /// A user `undoManager` in `yUndoOpts` stays. It tracks only its own scope,
   /// so give a new one for the new fragment.
@@ -425,11 +441,13 @@ export class CollabService {
   /// Bind the Yjs XmlFragment to the service.
   /// If the service is connected, it reconnects at once to the new fragment.
   /// If the fragment does not change, it does nothing.
+  /// It throws a `collabSchemaMismatch` error and stays connected to the old fragment when the editor does not have the schema of the new one.
   /// The awareness must belong to the same document, so set the awareness of the new document too.
   /// A user `undoManager` in `yUndoOpts` stays. It tracks only its own scope,
   /// so give a new one for the new fragment.
   bindXmlFragment(xmlFragment: XmlFragment) {
     if (this.#xmlFragment === xmlFragment) return this
+    if (this.#connected) this.#checkSchema(xmlFragment)
     this.#xmlFragment = xmlFragment
     this.#reconnect()
     return this
@@ -485,6 +503,7 @@ export class CollabService {
   /// Examples are an empty paragraph and an empty table.
   /// If such a block is content in your schema, give a condition.
   /// When the fragment is not in a document, the condition always gets an empty node.
+  /// It throws a `collabSchemaMismatch` error when the editor does not have the schema of the content of the fragment.
   applyTemplate(
     template: DefaultValue,
     condition?: (yDocNode: Node, templateNode: Node) => boolean
@@ -493,6 +512,7 @@ export class CollabService {
     if (!this.#xmlFragment) throw missingYjsDoc()
     const conditionFn = condition || isEmptyDoc
 
+    this.#checkSchema(this.#xmlFragment)
     const node = this.#valueToNode(template)
     const schema = this.#ctx.get(schemaCtx)
     const yDocNode = yXmlFragmentToProseMirrorRootNode(
@@ -501,15 +521,7 @@ export class CollabService {
     )
 
     if (node && conditionFn(yDocNode, node)) {
-      const fragment = this.#xmlFragment
-      // `prosemirrorToYXmlFragment` expects an empty fragment,
-      // so remove the old content first in the same transaction.
-      const fill = () => {
-        fragment.delete(0, fragment.length)
-        prosemirrorToYXmlFragment(node, fragment)
-      }
-      if (fragment.doc) fragment.doc.transact(fill)
-      else fill()
+      fillFragment(node, this.#xmlFragment)
     }
 
     return this
@@ -518,12 +530,16 @@ export class CollabService {
   /// Connect the service.
   /// If the service is already connected, it does nothing.
   /// It always returns the service, so you can chain calls.
+  /// It throws a `collabSchemaMismatch` error and does not connect when the
+  /// shared document has a node or a mark that the schema of the editor does
+  /// not have. A connect would delete this content for all peers.
   connect(): this {
     if (!this.#ctx) throw ctxNotBind()
     if (this.#connected) return this
 
     const prosePlugins = this.#ctx.get(prosePluginsCtx)
     const pluginSource = this.#requestedSource()
+    this.#checkSchema(pluginSource.xmlFragment)
     const plugins = this.#withCollabPlugins(prosePlugins)
 
     this.#flushEditor(plugins)

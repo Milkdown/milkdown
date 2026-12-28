@@ -37,6 +37,49 @@ async function setup() {
 @CollabService
 @CollabServiceOptions
 
+@docToMarkdown
+@markdownToFragment
+
+## Markdown on a server
+
+`docToMarkdown` and `markdownToFragment` convert between a shared document and markdown. They need no view and no DOM, so they also work on a server:
+
+```typescript
+import { Editor } from '@milkdown/kit/core'
+import { commonmark } from '@milkdown/kit/preset/commonmark'
+import { gfm } from '@milkdown/kit/preset/gfm'
+import { docToMarkdown } from '@milkdown/plugin-collab'
+
+const editor = await Editor.make()
+  .enableView(false)
+  .use(commonmark)
+  .use(gfm)
+  .create()
+
+// For example in `onStoreDocument` of a Hocuspocus server.
+const markdown = editor.action(docToMarkdown(document))
+```
+
+- **The shared document is the only source of the content.** The markdown is an export. Do not write the markdown back to the shared document each time that it loads: each peer that does this adds its own copy of the content. Use `markdownToFragment` to make a document for the first time, or to overwrite a document on purpose.
+- **Use the same schema on the server and in the editors.** With a smaller schema, the shared document does not change, but the markdown is not complete. It does not have the nodes that the schema does not know. It also does not have the text around a mark that the schema does not know.
+
+A Crepe editor has the schema of the `commonmark` and `gfm` presets, and these features add more:
+
+| Feature                    | Nodes         | Plugins                                                                                                                                  |
+| -------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `CrepeFeature.ImageBlock`  | `image-block` | `imageBlockComponent` of `@milkdown/kit/component/image-block`                                                                           |
+| `CrepeFeature.Latex`       | `math_inline` | Not exported. Without them, a server does not export inline math, and it exports a math block as a code block with the language `LaTeX`. |
+| `CrepeFeature.Frontmatter` | `frontmatter` | `frontmatter` of `@milkdown/kit/plugin/frontmatter`                                                                                      |
+| `CrepeFeature.Mdx`         | `mdx_*`       | `mdx` of `@milkdown/kit/plugin/mdx`                                                                                                      |
+
+## Schema of the editors
+
+All editors of a document must have the same schema. When `y-prosemirror` reads a node or a mark that the schema of the editor does not have, it deletes this content from the shared document, for all peers.
+
+So `connect` looks for such content first. When there is some, it throws a `collabSchemaMismatch` error with the names, and does not connect. `applyTemplate` and a `bindDoc` to another document do the same check. The check does not see content that arrives after the connect.
+
+The check also does not look at attributes. `gfm` keeps the state of a task in an attribute of the list item. An editor with only `commonmark` connects to a document with tasks, and an edit of a task then deletes its state.
+
 ## Transaction origin
 
 While the service is connected, each transaction that comes from Yjs has an origin in its `transactionOriginMeta`:
