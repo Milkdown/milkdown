@@ -104,6 +104,8 @@ The core module for milkdown.
 ## Transaction Origin
 
 @transactionOriginMeta
+@remoteOrigin
+@historyOrigin
 
 ## Commands
 
