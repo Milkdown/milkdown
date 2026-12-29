@@ -345,15 +345,15 @@ describe('fuzz with no frontmatter plugin, against the parent commit', () => {
   })
 })
 
-// A loose list becomes a tight list with fewer items, after a paragraph
-// that changes. The run rejects a unit, accepts a unit before it in the
+// A loose task list becomes a tight list with fewer items and other
+// checked items, after a paragraph that changes. The run rejects a unit, accepts a unit before it in the
 // doc, and then accepts all. The accept moves the rejected range, so the
 // checks of accept all must see it at its new place.
 describe('fuzz: a partial accept all keeps each reject', () => {
   const WORDS = ['nuq', 'raq', 'siq', 'zeq', 'boq', 'vaq', 'muq', 'teq']
 
   it('keeps the words of a reject', async () => {
-    const setup: Setup = { frontmatter: false }
+    const setup: Setup = { frontmatter: false, gfm: true }
     let partial = 0
     for (let seed = 1; seed <= 150; seed++) {
       const next = random(seed * 31)
@@ -362,9 +362,10 @@ describe('fuzz: a partial accept all keeps each reject', () => {
         { length: 2 + Math.floor(next() * 3) },
         () => `${word()} ${word()}`
       )
-      const original = `alpha\n\n${items.map((item, i) => `${i + 1}. ${item}`).join('\n\n')}\n`
+      const task = (item: string) => `- [${next() < 0.5 ? 'x' : ' '}] ${item}`
+      const original = `alpha\n\n${items.map(task).join('\n\n')}\n`
       const left = items.filter((_, i) => i === 0 || next() < 0.5)
-      const target = `alpha ${word()} ${word()}\n\n${left.map((item, i) => `${i + 1}. ${item}`).join('\n')}\n`
+      const target = `alpha ${word()} ${word()}\n\n${left.map(task).join('\n')}\n`
       const label = `seed ${seed}: ${JSON.stringify([original, target])}`
       const editor = await pool.load(original, setup)
       expect(call(editor, startDiffReviewCmd.key, target)).toBe(true)

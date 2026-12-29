@@ -467,28 +467,36 @@ describe('a rejected insert', () => {
 describe('accept all', () => {
   it('keeps a reject that is before an accept in the doc', async () => {
     const editor = await review(
-      'alpha\n\n1. nuq\n\n2. raq siq\n\n3. zeq boq\n',
-      'alpha beta gamma delta epsilon zeta eta theta\n\n1. nuq\n2. zeq boq\n',
-      { frontmatter: false }
+      'alpha\n\n- [ ] nuq\n\n- [ ] raq siq\n\n- [ ] zeq boq\n',
+      'alpha beta gamma delta epsilon zeta eta theta\n\n- [ ] nuq\n- [x] zeq boq\n',
+      { frontmatter: false, gfm: true }
     )
     // Keep `raq siq`, and accept the change of the list spread.
-    const kept = { fromA: 16, toA: 27, fromB: 56, toB: 56 }
+    const kept = { fromA: 15, toA: 27, fromB: 55, toB: 56 }
     expect(call(editor, rejectDiffRangeCmd.key, kept)).toBe(true)
     const spread = { fromA: 7, toA: 8, fromB: 47, toB: 48 }
     expect(call(editor, acceptDiffRangeCmd.key, spread)).toBe(true)
-    expect(unitsOf(editor).map(keyOf)).toEqual([
-      '6-6/6-46',
-      '17-20/57-60',
-      '21-24/61-64',
-    ])
-    // Only the change of `alpha` can apply. The others would undo the
-    // reject, so the review stays open with them.
+    expect(unitsOf(editor).map(keyOf)).toEqual(['6-6/6-46', '21-23/61-63'])
+    // Only the change of `alpha` can apply. The other would undo the
+    // reject, so the review stays open with it.
     expect(call(editor, acceptAllDiffsCmd.key)).toBe(true)
     expect(markdownOf(editor)).toContain('raq siq')
     expect(markdownOf(editor)).toContain('alpha beta gamma')
-    expect(unitsOf(editor)).toHaveLength(2)
+    expect(unitsOf(editor)).toHaveLength(1)
     // Accept all can do nothing more.
     expect(call(editor, acceptAllDiffsCmd.key)).toBe(false)
+  })
+
+  it('has no change for an item that only gets another number', async () => {
+    const editor = await review(
+      '1. nuq\n2. raq siq\n3. zeq boq\n',
+      '1. nuq\n2. zeq boq\n',
+      { frontmatter: false }
+    )
+    expect(unitsOf(editor)).toHaveLength(1)
+    expect(call(editor, rejectDiffRangeCmd.key, unitsOf(editor)[0])).toBe(true)
+    expect(diffStateOf(editor)).toBeNull()
+    expect(markdownOf(editor)).toBe('1. nuq\n2. raq siq\n3. zeq boq\n')
   })
 
   it('applies the units that can apply, and skips the others', async () => {

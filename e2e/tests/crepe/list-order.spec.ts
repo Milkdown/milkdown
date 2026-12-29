@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { getMarkdown, setMarkdown, waitNextFrame } from '../misc'
 
-test('normalizes a moved ordered item without changing preceding content', async ({
+test('makes an ordered item a bullet item when it moves to a bullet list', async ({
   page,
 }) => {
   await page.goto('/crepe/')
@@ -38,16 +38,11 @@ test('normalizes a moved ordered item without changing preceding content', async
 
   expect(errors).toEqual([])
   await expect(editor.locator('h3')).toHaveText('Heading stays small')
-  await expect(editor.locator('ol')).toHaveCount(2)
-  await expect(editor.locator('.label.ordered')).toHaveText([
-    '1.',
-    '1.',
-    '2.',
-    '3.',
-  ])
+  await expect(editor.locator('.label.ordered')).toHaveText(['1.'])
+  await expect(editor.locator('.label.bullet')).toHaveCount(3)
   expect(await getMarkdown(page)).toBe(
     '### Heading stays small\n\nIntroduction stays unchanged.\n\n' +
-      '1. First item\n\n1) Second item\n\n2) Bullet one\n\n3) Bullet two\n'
+      '1. First item\n\n* Second item\n* Bullet one\n* Bullet two\n'
   )
 })
 

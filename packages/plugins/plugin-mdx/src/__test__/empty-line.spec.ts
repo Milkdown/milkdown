@@ -42,9 +42,7 @@ const bullets = (spread: boolean, ...items: Json[][]): Json => ({
 const ordered = (spread: boolean, ...items: Json[][]): Json => ({
   type: 'ordered_list',
   attrs: { spread },
-  content: items.map((content, index) =>
-    item({ spread, label: `${index + 1}.`, listType: 'ordered' }, content)
-  ),
+  content: items.map((content) => item({ spread }, content)),
 })
 const tasks = (spread: boolean, ...items: Json[][]): Json => ({
   type: 'bullet_list',

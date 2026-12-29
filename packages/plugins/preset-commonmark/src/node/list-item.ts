@@ -23,18 +23,13 @@ withMeta(listItemAttr, {
 })
 
 /// Schema for list item node.
+///
+/// The number of an item in an ordered list is not in the node: see
+/// `syncListOrderPlugin`.
 export const listItemSchema = $nodeSchema('list_item', (ctx) => ({
   group: 'listItem',
   content: 'paragraph block*',
   attrs: {
-    label: {
-      default: '•',
-      validate: 'string',
-    },
-    listType: {
-      default: 'bullet',
-      validate: 'string',
-    },
     spread: {
       default: true,
       validate: 'boolean',
@@ -48,8 +43,6 @@ export const listItemSchema = $nodeSchema('list_item', (ctx) => ({
         if (!(dom instanceof HTMLElement)) throw expectDomTypeError(dom)
 
         return {
-          label: dom.dataset.label,
-          listType: dom.dataset.listType,
           spread: dom.dataset.spread === 'true',
         }
       },
@@ -59,8 +52,6 @@ export const listItemSchema = $nodeSchema('list_item', (ctx) => ({
     'li',
     {
       ...ctx.get(listItemAttr.key)(node),
-      'data-label': node.attrs.label,
-      'data-list-type': node.attrs.listType,
       'data-spread': node.attrs.spread,
     },
     0,
@@ -68,10 +59,8 @@ export const listItemSchema = $nodeSchema('list_item', (ctx) => ({
   parseMarkdown: {
     match: ({ type }) => type === 'listItem',
     runner: (state, node, type) => {
-      const label = node.label != null ? `${node.label}.` : '•'
-      const listType = node.label != null ? 'ordered' : 'bullet'
       const spread = node.spread ?? true
-      state.openNode(type, { label, listType, spread })
+      state.openNode(type, { spread })
       state.next(node.children)
       state.closeNode()
     },

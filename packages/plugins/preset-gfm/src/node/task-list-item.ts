@@ -27,8 +27,6 @@ export const extendListItemSchemaForTask = listItemSchema.extendSchema(
               if (!(dom instanceof HTMLElement)) throw expectDomTypeError(dom)
 
               return {
-                label: dom.dataset.label,
-                listType: dom.dataset.listType,
                 spread: dom.dataset.spread === 'true',
                 checked: dom.dataset.checked
                   ? dom.dataset.checked === 'true'
@@ -46,8 +44,6 @@ export const extendListItemSchemaForTask = listItemSchema.extendSchema(
             'li',
             {
               'data-item-type': 'task',
-              'data-label': node.attrs.label,
-              'data-list-type': node.attrs.listType,
               'data-spread': node.attrs.spread,
               'data-checked': node.attrs.checked,
             },
@@ -62,12 +58,10 @@ export const extendListItemSchemaForTask = listItemSchema.extendSchema(
               return
             }
 
-            const label = node.label != null ? `${node.label}.` : '•'
-            const checked = node.checked != null ? Boolean(node.checked) : null
-            const listType = node.label != null ? 'ordered' : 'bullet'
+            const checked = Boolean(node.checked)
             const spread = node.spread ?? true
 
-            state.openNode(type, { label, listType, spread, checked })
+            state.openNode(type, { spread, checked })
             state.next(node.children)
             state.closeNode()
           },
@@ -80,14 +74,10 @@ export const extendListItemSchemaForTask = listItemSchema.extendSchema(
               return
             }
 
-            const label = node.attrs.label
-            const listType = node.attrs.listType
             const spread = node.attrs.spread
             const checked = node.attrs.checked
 
             state.openNode('listItem', undefined, {
-              label,
-              listType,
               spread,
               checked,
             })

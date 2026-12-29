@@ -2,12 +2,14 @@ import type { Editor } from '@milkdown/core'
 import type { XmlElement, XmlText } from 'yjs'
 
 import { trailing } from '@milkdown/plugin-trailing'
+import { getListItemLabels } from '@milkdown/preset-commonmark'
 import { gfm } from '@milkdown/preset-gfm'
 import { TextSelection } from '@milkdown/prose/state'
 import { expect, it, onTestFinished } from 'vitest'
 import { redo, undo } from 'y-prosemirror'
 import { applyUpdate, Doc, encodeStateAsUpdate } from 'yjs'
 
+import { docToMarkdown } from '..'
 import {
   createAwareness,
   createEditor,
@@ -124,7 +126,7 @@ it('gives the peers the trailing node that a local change adds, one time', async
     expect(typesOf(editor)).toEqual(['paragraph', 'code_block', 'paragraph'])
 })
 
-it('repairs list labels of concurrent inserts at the next local change', async () => {
+it('numbers the items of concurrent inserts right after the merge', async () => {
   const { a, b, offline, online } = await createPeers(
     '1. one\n2. two\n3. three'
   )
@@ -139,28 +141,31 @@ it('repairs list labels of concurrent inserts at the next local change', async (
     view.dispatch(view.state.tr.insert(pos + item.nodeSize, item))
   }
   online()
-  // Each merged change is remote for one of the peers, so nothing repairs it.
   for (const { editor } of [a, b])
-    expect(attrsOf(editor, 'list_item', 'label')).toEqual([
-      '1.',
-      '2.',
-      '3.',
-      '3.',
-      '4.',
-    ])
-
-  // The plugin also runs when the selection changes. The labels are the
-  // same in each peer, so it does no harm when both peers repair them.
-  for (const { editor } of [a, b]) {
-    touch(editor)
-    expect(attrsOf(editor, 'list_item', 'label')).toEqual([
+    expect([...getListItemLabels(viewOf(editor).state).values()]).toEqual([
       '1.',
       '2.',
       '3.',
       '4.',
       '5.',
     ])
-  }
+})
+
+it('connects to a shared document that still has the label of an item', async () => {
+  const { doc, editor } = await createPeer()
+  serviceOf(editor).applyTemplate('1. one\n2. two')
+  const list = doc.getXmlFragment('prosemirror').get(0) as XmlElement
+  list.toArray().forEach((item, index) => {
+    const element = item as XmlElement
+    element.setAttribute('label', `${index + 1}.`)
+    element.setAttribute('listType', 'ordered')
+  })
+
+  serviceOf(editor).connect()
+  const view = viewOf(editor)
+  view.dispatch(view.state.tr.insertText('!', 3))
+  expect(editor.action(docToMarkdown(doc))).toBe('1. !one\n2. two\n')
+  expect([...getListItemLabels(view.state).values()]).toEqual(['1.', '2.'])
 })
 
 it('repairs the alignment of a concurrent row at the next local change of the table', async () => {

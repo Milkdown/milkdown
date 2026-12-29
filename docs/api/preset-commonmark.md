@@ -315,6 +315,8 @@ the plugin is checked by the compiler.
 @getHeadingIds
 
 @syncListOrderPlugin
+@getListItemLabels
+@getListItemLabel
 
 @hardbreakClearMarkPlugin
 
@@ -327,7 +329,6 @@ the plugin is checked by the compiler.
 # Remark Plugins
 
 @remarkInlineLinkPlugin
-@remarkAddOrderInListPlugin
 @remarkLineBreak
 @remarkMarker
 @RemarkMarkerOptions

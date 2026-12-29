@@ -56,11 +56,8 @@ function applyItemAttrs(
 /// - Items of another kind are turned into the kind. They stay where they
 ///   are, so a nested list stays nested.
 ///
-/// When the command wraps blocks or turns items into the kind, it writes
-/// the attributes of the items itself, and needs no plugin to complete
-/// them afterwards. Items that it lifts keep their attributes, as with
-/// `liftListItem`: a nested item that lands in a list of another kind is
-/// not adjusted.
+/// Items that the command lifts keep their attributes, as with
+/// `liftListItem`.
 export function toggleList(itemType: NodeType, kind: ListKind): Command {
   return (state, dispatch) => {
     const { $from, $to } = state.selection
@@ -119,26 +116,17 @@ export function toggleList(itemType: NodeType, kind: ListKind): Command {
   }
 }
 
-// The attributes of a list item that say where the item is, not what kind
-// of item it is.
-const PLACE_ATTRS = ['label', 'listType', 'spread']
-
 // A plain item has no attribute that makes it another kind of item, such
 // as the `checked` of a task.
 function isPlainItem(item: Node) {
   const defaults = item.type.create().attrs
   return Object.keys(defaults).every(
-    (name) => PLACE_ATTRS.includes(name) || item.attrs[name] === defaults[name]
+    (name) => name === 'spread' || item.attrs[name] === defaults[name]
   )
 }
 
-function plainItemAttrs(item: Node, listType: string, label: string): Attrs {
-  return {
-    ...item.type.create().attrs,
-    spread: item.attrs.spread,
-    listType,
-    label,
-  }
+function plainItemAttrs(item: Node): Attrs {
+  return { ...item.type.create().attrs, spread: item.attrs.spread }
 }
 
 /// A command that toggles a bullet list on the selected blocks.
@@ -154,7 +142,7 @@ export const toggleBulletListCommand = $command(
       listType: bulletListSchema.type(ctx),
       convertList: true,
       isKind: isPlainItem,
-      itemAttrs: (item) => plainItemAttrs(item, 'bullet', '•'),
+      itemAttrs: plainItemAttrs,
     })
 )
 
@@ -176,12 +164,7 @@ export const toggleOrderedListCommand = $command(
       listType: orderedListSchema.type(ctx),
       convertList: true,
       isKind: isPlainItem,
-      itemAttrs: (item, index, list) =>
-        plainItemAttrs(
-          item,
-          'ordered',
-          `${Number(list.attrs.order ?? 1) + index}.`
-        ),
+      itemAttrs: plainItemAttrs,
     })
 )
 

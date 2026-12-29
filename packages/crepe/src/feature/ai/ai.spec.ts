@@ -1101,7 +1101,7 @@ describe('AI diff review of a list with a code block', () => {
 describe('AI diff actions accept all button', () => {
   test('is disabled when accept all can apply no change', async () => {
     const crepe = new Crepe({
-      defaultValue: 'alpha\n\n1. nuq\n\n2. raq siq\n\n3. zeq boq\n',
+      defaultValue: 'alpha\n\n- [ ] nuq\n\n- [ ] raq siq\n\n- [ ] zeq boq\n',
       features: { [CrepeFeature.AI]: true },
       featureConfigs: {
         [CrepeFeature.AI]: {
@@ -1120,7 +1120,7 @@ describe('AI diff actions accept all button', () => {
         ctx.set(aiSessionCtx.key, { ...session, diffOwnedByAI: true })
         commands.call(
           startDiffReviewCmd.key,
-          'alpha beta gamma delta epsilon zeta eta theta\n\n1. nuq\n2. zeq boq\n'
+          'alpha beta gamma delta epsilon zeta eta theta\n\n- [ ] nuq\n- [x] zeq boq\n'
         )
       })
       const host = view.dom.closest('.milkdown') ?? document.body
@@ -1131,9 +1131,9 @@ describe('AI diff actions accept all button', () => {
       // Keep `raq siq`, and accept the change of the list spread. The
       // rest of the list would undo the reject.
       commands.call(rejectDiffRangeCmd.key, {
-        fromA: 16,
+        fromA: 15,
         toA: 27,
-        fromB: 56,
+        fromB: 55,
         toB: 56,
       })
       commands.call(acceptDiffRangeCmd.key, {

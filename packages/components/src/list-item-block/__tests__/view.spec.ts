@@ -5,6 +5,7 @@ import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import { listItemBlockComponent } from '..'
 
@@ -181,27 +182,47 @@ describe('listItemBlockView selection restore', () => {
     expect(view.state.selection.head).toBe(end)
   })
 
-  it('renumbers a dropped item without overriding a later pointer selection', async () => {
-    const { view } = await createEditor('1. one')
+  it('renumbers the items around a dropped item in the same update', async () => {
+    const { view } = await createEditor('1. one\n2. two')
     runFrame()
+    const labels = () =>
+      Array.from(
+        view.dom.querySelectorAll('.label'),
+        (element) => element.textContent
+      )
+    expect(labels()).toEqual(['1.', '2.'])
+
     const { schema, doc } = view.state
     const item = schema.nodes.list_item!.create(
-      { label: '9.', listType: 'ordered' },
-      schema.nodes.paragraph!.create(null, schema.text('two'))
+      null,
+      schema.nodes.paragraph!.create(null, schema.text('new'))
     )
-    const list = doc.firstChild!
-    const pos = 1 + list.content.size
-    const drop = view.state.tr.insert(pos, item).setMeta('uiEvent', 'drop')
-    drop.setSelection(NodeSelection.create(drop.doc, pos))
-    view.dispatch(drop)
-    const clicked = TextSelection.atStart(view.state.doc)
-    view.dispatch(view.state.tr.setSelection(clicked).setMeta('pointer', true))
+    const pos = 1 + doc.firstChild!.firstChild!.nodeSize
+    const last = view.dom.querySelectorAll('.milkdown-list-item-block')[1]
+    view.dispatch(view.state.tr.insert(pos, item).setMeta('uiEvent', 'drop'))
+    await nextTick()
 
-    expect(view.state.doc.nodeAt(pos)?.attrs.label).toBe('9.')
+    expect(labels()).toEqual(['1.', '2.', '3.'])
+    // The view of the item after it stays.
+    expect(view.dom.querySelectorAll('.milkdown-list-item-block')[2]).toBe(last)
+  })
+
+  it('shows a bullet for an ordered item that moves to a bullet list', async () => {
+    const { view } = await createEditor('* one\n* two\n\ntext\n\n1. three')
     runFrame()
+    const { doc, tr } = view.state
+    const from = doc.content.size - doc.lastChild!.nodeSize
+    const item = doc.lastChild!.firstChild!
+    tr.delete(from, doc.content.size)
+    tr.insert(1 + doc.firstChild!.firstChild!.nodeSize, item)
+    view.dispatch(tr)
+    await nextTick()
 
-    expect(view.state.doc.nodeAt(pos)?.attrs.label).toBe('2.')
-    expect(view.state.selection.eq(clicked)).toBe(true)
+    const labels = Array.from(
+      view.dom.querySelectorAll('.label'),
+      (element) => element.textContent
+    )
+    expect(labels).toEqual(['⦿', '⦿', '⦿'])
   })
 
   it('keeps a node selection that it captured at mount', async () => {

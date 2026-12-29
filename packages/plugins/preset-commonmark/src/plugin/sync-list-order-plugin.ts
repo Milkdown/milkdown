@@ -1,121 +1,100 @@
 import type { Node } from '@milkdown/prose/model'
-import type { EditorState, Transaction } from '@milkdown/prose/state'
+import type { EditorState } from '@milkdown/prose/state'
 
-import { isSyncedChain } from '@milkdown/core'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
+import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__'
-import { bulletListSchema } from '../node'
-import { listItemSchema } from '../node/list-item'
 import { orderedListSchema } from '../node/ordered-list'
 
-/// This plugin keeps the label of a list item current in an ordered
-/// list. It does not act on a remote change, or on
-/// an undo of a collaboration binding.
+interface ListOrderState {
+  labels: ReadonlyMap<number, string>
+  decorations: DecorationSet
+}
+
+const listOrderPluginKey = new PluginKey<ListOrderState>(
+  'MILKDOWN_KEEP_LIST_ORDER'
+)
+
+/// Get the label of each item of an ordered list, such as `2.`. The key is
+/// the position of the item. An item of a bullet list is not in the map.
+///
+/// The labels come from `syncListOrderPlugin`. Without that plugin, the map
+/// is empty.
+export function getListItemLabels(
+  state: EditorState
+): ReadonlyMap<number, string> {
+  return listOrderPluginKey.getState(state)?.labels ?? new Map()
+}
+
+/// Get the label of a list item from the decorations that its node view
+/// gets. It returns `undefined` for an item of a bullet list.
+///
+/// ProseMirror updates a node view when its decorations change. Thus a node
+/// view that reads the label here also shows the new label when only an
+/// item before it changes.
+export function getListItemLabel(
+  decorations: readonly Decoration[]
+): string | undefined {
+  return decorations.find((deco) => deco.spec.listItemLabel != null)?.spec
+    .listItemLabel
+}
+
+/// This plugin gives each item of an ordered list its label. The element of
+/// the item gets the attributes `data-label` and `data-list-type`.
+///
+/// The label is a decoration. It is not in the document, so it makes no
+/// transaction, and a peer in collaboration does not get it. The HTML of
+/// `getHTML` and of the clipboard also does not have it. Use
+/// `getListItemLabels` to read the labels.
 export const syncListOrderPlugin = $prose((ctx) => {
-  const syncOrderLabel = (
-    transactions: readonly Transaction[],
-    _oldState: EditorState,
-    newState: EditorState
-  ) => {
-    // Skip if composing or not editable
-    if (
-      !newState.selection ||
-      transactions.some(
-        (tr) =>
-          tr.getMeta('addToHistory') === false ||
-          !tr.isGeneric ||
-          isSyncedChain(tr)
-      )
-    )
-      return null
+  // `previous` is the set of the last document, mapped to `doc`. Only the
+  // decorations that change are made again.
+  const compute = (doc: Node, previous: DecorationSet): ListOrderState => {
+    const type = orderedListSchema.type(ctx)
+    const labels = new Map<number, string>()
+    const old = new Map(previous.find().map((deco) => [deco.from, deco]))
+    const added: Decoration[] = []
 
-    const orderedListType = orderedListSchema.type(ctx)
-    const bulletListType = bulletListSchema.type(ctx)
-    const listItemType = listItemSchema.type(ctx)
+    doc.descendants((node, pos, parent, index) => {
+      if (parent?.type === type) {
+        const label = `${(parent.attrs.order ?? 1) + index}.`
+        labels.set(pos, label)
 
-    const handleNodeItem = (
-      attrs: Record<string, any>,
-      index: number,
-      order: number = 1
-    ): boolean => {
-      let changed = false
-      const expectedLabel = `${index + order}.`
-      if (attrs.label !== expectedLabel) {
-        attrs.label = expectedLabel
-        changed = true
-      }
-
-      return changed
-    }
-
-    let tr = newState.tr
-    let needDispatch = false
-
-    newState.doc.descendants(
-      (node: Node, pos: number, parent: Node | null, index: number) => {
-        if (node.type === bulletListType) {
-          const base = node.maybeChild(0)
-          if (
-            base?.type === listItemType &&
-            base.attrs.listType === 'ordered'
-          ) {
-            needDispatch = true
-            tr.setNodeMarkup(pos, orderedListType, { spread: true })
-
-            node.descendants(
-              (
-                child: Node,
-                childOffset: number,
-                _parent: Node | null,
-                index: number
-              ) => {
-                if (child.type === listItemType) {
-                  const attrs = { ...child.attrs }
-                  const changed = handleNodeItem(attrs, index)
-                  if (changed || attrs.listType !== 'ordered') {
-                    attrs.listType = 'ordered'
-                    tr = tr.setNodeMarkup(
-                      pos + 1 + childOffset,
-                      undefined,
-                      attrs
-                    )
-                  }
-                }
-                return false
-              }
+        const to = pos + node.nodeSize
+        const deco = old.get(pos)
+        if (deco?.to === to && deco.spec.listItemLabel === label)
+          old.delete(pos)
+        else
+          added.push(
+            Decoration.node(
+              pos,
+              to,
+              { 'data-label': label, 'data-list-type': 'ordered' },
+              { listItemLabel: label }
             )
-          }
-        } else if (
-          node.type === listItemType &&
-          parent?.type === orderedListType
-        ) {
-          const attrs = { ...node.attrs }
-          let changed = false
-          if (attrs.listType !== 'ordered') {
-            attrs.listType = 'ordered'
-            changed = true
-          }
-
-          const base = parent?.maybeChild(0)
-          if (base)
-            changed = handleNodeItem(attrs, index, parent?.attrs.order ?? 1)
-
-          if (changed) {
-            tr = tr.setNodeMarkup(pos, undefined, attrs)
-            needDispatch = true
-          }
-        }
+          )
       }
-    )
+      return !node.isTextblock
+    })
 
-    return needDispatch ? tr.setMeta('addToHistory', false) : null
+    const decorations = previous.remove([...old.values()]).add(doc, added)
+    return { labels, decorations }
   }
 
-  return new Plugin({
-    key: new PluginKey('MILKDOWN_KEEP_LIST_ORDER'),
-    appendTransaction: syncOrderLabel,
+  return new Plugin<ListOrderState>({
+    key: listOrderPluginKey,
+    state: {
+      init: (_, { doc }) => compute(doc, DecorationSet.empty),
+      apply: (tr, value) =>
+        tr.docChanged
+          ? compute(tr.doc, value.decorations.map(tr.mapping, tr.doc))
+          : value,
+    },
+    props: {
+      decorations: (state) => listOrderPluginKey.getState(state)?.decorations,
+    },
   })
 })
 
