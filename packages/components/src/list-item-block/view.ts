@@ -1,8 +1,12 @@
 import type { Node, NodeType } from '@milkdown/prose/model'
 import type { Selection } from '@milkdown/prose/state'
-import type { EditorView, NodeViewConstructor } from '@milkdown/prose/view'
+import type {
+  Decoration,
+  EditorView,
+  NodeViewConstructor,
+} from '@milkdown/prose/view'
 
-import { listItemSchema } from '@milkdown/preset-commonmark'
+import { getListItemLabel, listItemSchema } from '@milkdown/preset-commonmark'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose, $view } from '@milkdown/utils'
 import { computed, createApp, ref, watchEffect } from 'vue'
@@ -62,10 +66,7 @@ function scheduleRestore(
       const keepPointerSelection =
         last !== state.selection &&
         pointerSelectionKey.getState(state) === state.selection
-      // The list order plugin needs a generic transaction to normalize a drop.
-      const tr = state.tr
-      if (!keepPointerSelection) tr.setSelection(last)
-      view.dispatch(tr)
+      if (!keepPointerSelection) view.dispatch(state.tr.setSelection(last))
     })
   }
   // All captures in the map share one document. A capture from a newer
@@ -121,7 +122,7 @@ export const listItemBlockView = $view(
   listItemSchema.node,
   (ctx): NodeViewConstructor => {
     const getDepth = createDepthLookup(listItemSchema.type(ctx))
-    return (initialNode, view, getPos) => {
+    return (initialNode, view, getPos, initialDecorations) => {
       const dom = document.createElement('div')
       dom.className = 'milkdown-list-item-block'
 
@@ -129,10 +130,18 @@ export const listItemBlockView = $view(
       contentDOM.setAttribute('data-content-dom', 'true')
       contentDOM.classList.add('content-dom')
 
-      const label = ref(initialNode.attrs.label)
+      const label = ref('')
       const checked = ref(initialNode.attrs.checked)
-      const listType = ref(initialNode.attrs.listType)
+      const listType = ref('')
       const readonly = ref(!view.editable)
+      // The place of the item gives the label and the type, so they are not
+      // in the node.
+      const bindLabel = (decorations: readonly Decoration[]) => {
+        const orderedLabel = getListItemLabel(decorations)
+        listType.value = orderedLabel == null ? 'bullet' : 'ordered'
+        label.value = orderedLabel ?? '•'
+      }
+      bindLabel(initialDecorations)
       const config = ctx.get(listItemBlockConfig.key)
       const selected = ref(false)
       // Computed on first read and then cached, because most renderers never
@@ -187,19 +196,19 @@ export const listItemBlockView = $view(
       })
       app.mount(dom)
       const bindAttrs = (node: Node) => {
-        listType.value = node.attrs.listType
-        label.value = node.attrs.label
         checked.value = node.attrs.checked
         readonly.value = !view.editable
       }
 
-      bindAttrs(initialNode)
       let node = initialNode
       return {
         dom,
         contentDOM,
-        update: (updatedNode) => {
+        update: (updatedNode, decorations) => {
           if (updatedNode.type !== initialNode.type) return false
+
+          // The label can change while the node stays the same.
+          bindLabel(decorations)
 
           if (
             updatedNode.sameMarkup(node) &&

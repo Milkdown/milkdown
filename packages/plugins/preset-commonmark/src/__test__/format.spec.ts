@@ -14,8 +14,6 @@ import {
   getCommonmarkFormat,
   removeLinkCommand,
   setLinkCommand,
-  commonmark,
-  syncListOrderPlugin,
   toggleBlockquoteCommand,
   toggleBulletListCommand,
   toggleInlineCodeCommand,
@@ -245,22 +243,6 @@ describe('toggle list commands', () => {
       call(editor, toggleOrderedListCommand.key)
       expect(markdownOf(editor)).toBe('- a\n  1. b\n  2. c\n')
     }))
-
-  it('should write the labels without the sync plugin', () =>
-    withEditor(
-      'a\n\nb\n',
-      (editor) => {
-        select(editor, 'a', 'b')
-        call(editor, toggleOrderedListCommand.key)
-        const labels: string[] = []
-        viewOf(editor).state.doc.descendants((node) => {
-          if (node.type.name === 'list_item')
-            labels.push(`${node.attrs.listType} ${node.attrs.label}`)
-        })
-        expect(labels).toEqual(['ordered 1.', 'ordered 2.'])
-      },
-      commonmark.filter((plugin) => plugin !== syncListOrderPlugin)
-    ))
 
   it('should not apply where a list cannot be', () =>
     withEditor('```\ncode\n```\n', (editor) => {

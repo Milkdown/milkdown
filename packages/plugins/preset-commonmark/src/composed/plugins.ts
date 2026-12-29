@@ -8,7 +8,6 @@ import {
   hardbreakFilterPlugin,
   headingBreakPlugin,
   inlineNodesCursorPlugin,
-  remarkAddOrderInListPlugin,
   remarkHtmlTransformer,
   remarkInlineLinkPlugin,
   remarkLineBreak,
@@ -23,7 +22,6 @@ import {
 /// nodes in `schema` stand for.
 export const remarkPlugins: readonly MilkdownPlugin[] = [
   blockContainerTypes,
-  remarkAddOrderInListPlugin,
   remarkInlineLinkPlugin,
   remarkLineBreak,
   remarkHtmlTransformer,
@@ -35,20 +33,14 @@ export const remarkPlugins: readonly MilkdownPlugin[] = [
 /// change how the editor behaves, and markdown reads and writes the same
 /// without them.
 ///
-/// Four of them change the document on their own, after a change of the
+/// Three of them change the document on their own, after a change of the
 /// user or when the editor is created: `codeLineEndPlugin`,
-/// `hardbreakClearMarkPlugin`, `headingBreakPlugin` and
-/// `syncListOrderPlugin`. Leave them out when every change to the
-/// document has to come from the user:
+/// `hardbreakClearMarkPlugin` and `headingBreakPlugin`. Leave them out
+/// when every change to the document has to come from the user:
 ///
 /// ```typescript
 /// const quiet = new Set<MilkdownPlugin>(
-///   [
-///     codeLineEndPlugin,
-///     hardbreakClearMarkPlugin,
-///     headingBreakPlugin,
-///     syncListOrderPlugin,
-///   ].flat()
+///   [codeLineEndPlugin, hardbreakClearMarkPlugin, headingBreakPlugin].flat()
 /// )
 /// editor.use(prosePlugins.filter((plugin) => !quiet.has(plugin)))
 /// ```

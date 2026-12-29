@@ -1,5 +1,8 @@
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
-import { splitListItemCommand } from '@milkdown/preset-commonmark'
+import {
+  getListItemLabels,
+  splitListItemCommand,
+} from '@milkdown/preset-commonmark'
 import { TextSelection } from '@milkdown/prose/state'
 import { getMarkdown } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
@@ -25,6 +28,7 @@ function splitAtEndOf(markdown: string, text: string, times: number) {
       const { $from } = view.state.selection
       return {
         attrs: $from.node(-1).attrs,
+        label: getListItemLabels(view.state).get($from.before(-1)),
         depth: $from.depth,
         markdown: getMarkdown()(ctx),
       }
@@ -46,13 +50,12 @@ describe('split an empty nested task item (#2499)', () => {
   })
 
   it('should keep the ordered label when the empty item moves out', async () => {
-    const { attrs, markdown } = await splitAtEndOf(
+    const { label, markdown } = await splitAtEndOf(
       '1. outer\n   1. inner\n',
       'inner',
       2
     )
-    expect(attrs.listType).toBe('ordered')
-    expect(attrs.label).toBe('2.')
+    expect(label).toBe('2.')
     expect(markdown).toBe('1. outer\n   1. inner\n2. <br />\n')
   })
 })

@@ -117,15 +117,15 @@ function type(editor: Editor, text: string) {
   return pos
 }
 
-/// Change the label of the first list item, as a plugin can do. The
-/// markdown does not have the label of a bullet list.
-function changeLabel(editor: Editor) {
+/// Change the `spread` of the first list item, as a plugin can do. The
+/// markdown is the same, because the item has only one block.
+function changeSpread(editor: Editor) {
   const view = viewOf(editor)
   let pos = -1
   view.state.doc.descendants((node, at) => {
     if (pos < 0 && node.type.name === 'list_item') pos = at
   })
-  view.dispatch(view.state.tr.setNodeAttribute(pos, 'label', 'changed'))
+  view.dispatch(view.state.tr.setNodeAttribute(pos, 'spread', true))
 }
 
 describe('preserveSourceCtx', () => {
@@ -162,7 +162,7 @@ describe('preserveSourceCtx', () => {
     it('ignores a change that is not in the markdown', async () => {
       const markdown = 'Title\n=====\n\n- a\n'
       await withEditor(markdown, (editor) => {
-        changeLabel(editor)
+        changeSpread(editor)
         const { state } = viewOf(editor)
         expect(markdownSourceKey.getState(state)?.current?.doc).not.toBe(
           state.doc
@@ -208,7 +208,7 @@ describe('preserveSourceCtx', () => {
       await withEditor('Title\n=====\n\n- a\n', (editor) => {
         // The document is then not the parsed one, and has to be compared
         // with it.
-        changeLabel(editor)
+        changeSpread(editor)
         editor.action(getMarkdown())
         const writes = countWrites(editor, () => {
           expect(editor.action(getMarkdown())).toBe('Title\n=====\n\n- a\n')

@@ -93,7 +93,7 @@ export function followRemoteChange(
     const next = place && replaceRange(baseDoc, place, newDoc, c)
     if (next) baseDoc = next
     // The base doc does not have the nodes that a flush split off, so it
-    // also does not need their attributes, such as a new label in a list.
+    // also does not need their attributes, such as the alignment of a cell.
     else if (!changesOnlyAttrs(oldDoc, newDoc, c)) return null
   }
   return { ...state, ...range, baseDoc, baseEndPos }
@@ -121,7 +121,8 @@ function changeOf(
 /// have them, or has them more than one time.
 ///
 /// One update of a peer can have both changes: a change of the peer, and a
-/// change that a plugin appended to it, such as new labels in a list.
+/// change that a plugin appended to it, such as a new alignment of the
+/// cells in a table.
 function splitAroundRange(
   oldDoc: Node,
   newDoc: Node,
