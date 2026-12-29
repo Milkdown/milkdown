@@ -12,8 +12,8 @@ import { streamingConfig } from '../streaming-config'
 /// Mirrors the shape `@milkdown/crepe`'s latex feature adds to the schema:
 /// `math_inline` is an inline atom holding its LaTeX source in a `value`
 /// attribute, so it contributes no text of its own to the document.
-/// `emoji` mirrors `@milkdown/plugin-emoji`'s node id; `link` stands in
-/// for the standard link mark so parsed content can carry marks.
+/// `link` stands in for the standard link mark so parsed content can
+/// carry marks.
 const richSchema = new Schema({
   nodes: {
     doc: { content: 'block+' },
@@ -24,12 +24,6 @@ const richSchema = new Schema({
       atom: true,
       attrs: { value: { default: '' } },
     },
-    emoji: {
-      group: 'inline',
-      inline: true,
-      atom: true,
-      attrs: { shortcode: { default: '' } },
-    },
     text: { group: 'inline' },
   },
   marks: {
@@ -37,7 +31,7 @@ const richSchema = new Schema({
   },
 })
 
-/// A schema without math/emoji nodes: the schema-gated token patterns
+/// A schema without a math node: the schema-gated token pattern
 /// must not fire against it.
 const plainSchema = new Schema({
   nodes: {
@@ -75,7 +69,7 @@ function richParser(markdown: string): Node {
     if (match[1] != null) {
       content.push(richSchema.node('math_inline', { value: match[1] }))
     } else if (match[2] != null) {
-      content.push(richSchema.node('emoji', { shortcode: match[2] }))
+      content.push(richSchema.text(match[2] === 'tada' ? '🎉' : match[0]))
     } else {
       content.push(
         richSchema.text(match[3] || 'link', [
@@ -280,21 +274,14 @@ describe('fast-path gate coverage for remark-plugin syntax', () => {
     expect(doc.textContent).toBe('start AT&T rocks')
   })
 
-  it('parses emoji shortcodes only when the schema has an emoji node', () => {
+  it('routes emoji shortcodes to the parser', () => {
     const { doc } = flush(' nice :tada: work')
-    let shortcode = ''
-    doc.descendants((node) => {
-      if (node.type.name === 'emoji') shortcode = node.attrs.shortcode
-    })
-    expect(shortcode).toBe('tada')
+    expect(doc.textContent).toBe('start nice 🎉 work')
+  })
 
-    const parser = vi.fn(throwingParser)
-    const { doc: plainDoc } = flush(' nice :tada: work', {
-      schema: plainSchema,
-      parser,
-    })
-    expect(parser).not.toHaveBeenCalled()
-    expect(plainDoc.textContent).toBe('start nice :tada: work')
+  it('keeps a shortcode that the parser does not know', () => {
+    const { doc } = flush(' at 10:30:45 or :nope: now')
+    expect(doc.textContent).toBe('start at 10:30:45 or :nope: now')
   })
 })
 

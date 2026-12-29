@@ -187,15 +187,18 @@ function applyPlainText(
 ///   `www.a.com`, `a@b.com`) have no bracket or angle bracket, so they need
 ///   their own triggers
 /// - `&` + entity start character references (`&amp;`, `&#35;`)
+/// - `:shortcode:` emoji of `@milkdown/plugin-emoji`. That plugin adds no
+///   node to the schema, so the test is unconditional. A parser without the
+///   plugin returns the shortcode as literal text
 ///
 /// The set covers the syntax that a remark plugin adds, not only CommonMark and
 /// GFM. A missing pattern makes the fast path return the raw string, so the
 /// construct streams in as literal text and never reaches the parser. Some
 /// plugin syntax carries trigger characters that are too common in prose for an
-/// unconditional test, such as inline math and an emoji shortcode. Those run
-/// only when the schema has the matching node. See `hasInlineMarkdownSyntax`.
+/// unconditional test, such as inline math. Those run only when the schema has
+/// the matching node. See `hasInlineMarkdownSyntax`.
 const INLINE_MARKDOWN_TOKENS =
-  /[*_~`[\\<]|https?:\/\/|www\.|[\w.+-]@\w|&[a-zA-Z#]/
+  /[*_~`[\\<]|https?:\/\/|www\.|[\w.+-]@\w|&[a-zA-Z#]|:[\w+-]+:/
 
 /// `remark-math` inline span, for schemas with a `math_inline` node
 /// (`@milkdown/crepe`'s latex feature). Deliberately stricter than
@@ -208,10 +211,6 @@ const INLINE_MARKDOWN_TOKENS =
 /// mid-stream, while `$a^2 + b^2 = c^2$` reaches the parser.
 const INLINE_MATH_SPAN = /\$(?!\s)(?:[^$\n]*[^\s$])?\$(?!\d)/
 
-/// `:shortcode:` for schemas with an `emoji` node
-/// (`@milkdown/plugin-emoji`).
-const EMOJI_SHORTCODE = /:[\w+-]+:/
-
 /// Decide whether a line can contain inline markdown syntax and needs
 /// the full parser. Base tokens always run. A schema-gated pattern runs
 /// only when the schema has the matching node. An editor without that
@@ -222,7 +221,6 @@ function hasInlineMarkdownSyntax(
 ): boolean {
   if (INLINE_MARKDOWN_TOKENS.test(text)) return true
   if (schema.nodes.math_inline && INLINE_MATH_SPAN.test(text)) return true
-  if (schema.nodes.emoji && EMOJI_SHORTCODE.test(text)) return true
   return false
 }
 

@@ -39,15 +39,11 @@
   "dependencies": {
     "@milkdown/core": "workspace:*",
     "@milkdown/ctx": "workspace:*",
-    "@milkdown/exception": "workspace:*",
     "@milkdown/prose": "workspace:*",
     "@milkdown/transformer": "workspace:*",
     "@milkdown/utils": "workspace:*",
-    "dompurify": "^3.2.5",
-    "emoji-regex": "^11.0.0",
     "node-emoji": "^2.1.3",
-    "remark-emoji": "^5.0.0",
-    "twemoji": "^14.0.2"
+    "remark-emoji": "^5.0.0"
   },
   "devDependencies": {
     "@milkdown/preset-commonmark": "workspace:*"
