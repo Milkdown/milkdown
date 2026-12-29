@@ -1385,8 +1385,8 @@ importers:
         specifier: workspace:*
         version: link:../exception
       prosemirror-changeset:
-        specifier: ^2.3.1
-        version: 2.5.0
+        specifier: ^2.5.1
+        version: 2.5.1
       prosemirror-commands:
         specifier: ^1.7.1
         version: 1.7.3
@@ -5881,8 +5881,8 @@ packages:
   property-information@7.2.0:
     resolution: {integrity: sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg==}
 
-  prosemirror-changeset@2.5.0:
-    resolution: {integrity: sha512-CdYVroZq6MKkq7levKkGFIfOkU8ZnpOXyX1oUjkTJhbmWM11ikkhFqdKlwZ1rJa8e3FSTHrP9wFUGLTeCdjMew==}
+  prosemirror-changeset@2.5.1:
+    resolution: {integrity: sha512-QsFXLikkQypTLW06j62tH8Yzukw7CbSZJ17CnEuz/9zMDFlCB/riQcXXBHqS6P/ApQ9n91kNcbqd0zjAQFHEkg==}
 
   prosemirror-commands@1.7.3:
     resolution: {integrity: sha512-0qasJJL5b8qa12ofih8FNsEHHGND83CxKHTYqnkyBB0jZXyeoZCnknJW/TjSs9Tv3l5aHWTnCaPeYI8BdpCIJQ==}
@@ -10985,7 +10985,7 @@ snapshots:
 
   property-information@7.2.0: {}
 
-  prosemirror-changeset@2.5.0:
+  prosemirror-changeset@2.5.1:
     dependencies:
       prosemirror-transform: 1.13.1
 

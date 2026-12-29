@@ -797,3 +797,20 @@ test.describe('frontmatter', () => {
     expect(await getMarkdown(page)).toBe(`${after}\n`)
   })
 })
+
+test('a change does not stop in the middle of a word', async ({ page }) => {
+  await applyDiff(
+    page,
+    'The cost of copying the data exceeds the gain.',
+    'Copying the data costs more than the gain.'
+  )
+
+  await expect(page.locator('.milkdown-diff-removed')).toHaveText([
+    'The cost of copying',
+    'exceeds',
+  ])
+  await expect(page.locator('.milkdown-diff-added')).toHaveText([
+    'Copying',
+    'costs more than',
+  ])
+})

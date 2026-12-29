@@ -71,6 +71,8 @@ editor.action((ctx) => {
 })
 ```
 
+A change in the text of a block covers whole words. The browser finds the words with `Intl.Segmenter`, so this also works for languages with no spaces between words, such as Japanese. A replacement of one character, and a change that only adds or only deletes letters, stay as they are.
+
 ## Accepting and Rejecting Changes
 
 Users can click the Accept/Reject buttons on each change in the UI. You can also control this programmatically:
@@ -140,7 +142,7 @@ Known limits:
 
 - A deletion that overlaps a rejected range is rejected as a whole, also the part outside the range.
 - When a later diff joins a pending deletion to a rejected change, the joined change is larger, so it is another change and it stays pending. Its accept would undo the reject, so each accept command returns `false` for it. It can only be rejected.
-- Content that a reject kept can also come back as new changes that replace it. For example, `1. nuq\n\n2. raq siq\n\n3. zeq boq` becomes `1. nuq\n2. zeq boq`. Reject the deletion of item 2, and accept the change of the list spread. The next diff then replaces `ra` with `ze` and `si` with `bo`. Their accepts would undo the reject, so they return `false`. The user must reject them.
+- Content that a reject kept can also come back as new changes that replace it. For example, `1. nuq\n\n2. raq siq\n\n3. zeq boq` becomes `1. nuq\n2. zeq boq`. Reject the deletion of item 2, and accept the change of the list spread. The next diff then replaces `raq` with `zeq` and `siq` with `boq`. Their accepts would undo the reject, so they return `false`. The user must reject them.
 - Repeated content: when the new doc has the same content more than once, the diff after an accept can match an accepted copy to the place of a rejected copy, and show the rejected copy as a new change. For example, the new doc adds the same block twice. Reject the first one, accept the other one, then accept all: the doc can get the rejected copy.
 - Accept all can leave a filler block, such as an empty paragraph, when its last replace needs one.
 
