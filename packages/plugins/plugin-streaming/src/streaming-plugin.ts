@@ -149,26 +149,33 @@ function followSelection(
           : end.b
       const old = findMatches(before, oldLimit)
       const next = findMatches(doc, nextLimit)
-      const contextRanks = (contexts: ResolvedPos[]) => {
-        const ranks = new Map<ResolvedPos, number>()
-        contexts.forEach((context, index) => {
-          ranks.set(
-            context,
-            contexts
-              .slice(0, index)
-              .filter((peer) => sameContext(context, peer)).length
-          )
-        })
-        return ranks
-      }
-      const oldRanks = contextRanks(old.contexts)
-      const nextRanks = contextRanks(next.contexts)
       let targetShift = 0
       for (const change of computeDocDiff(before, doc)) {
         if (change.fromA >= from) break
         if (change.toA > from) return null
         targetShift = change.toB - change.toA
       }
+      const otherTargets = (positions: ResolvedPos[]) =>
+        positions.filter((pos) => !sameContext($from, pos))
+      const oldOthers = otherTargets(old.targets)
+      const newOthers = otherTargets(next.targets)
+      const contextRanks = (contexts: ResolvedPos[]) => {
+        const ranks = new Map<ResolvedPos, number>()
+        const groups: { context: ResolvedPos; count: number }[] = []
+        for (const context of contexts) {
+          const group = groups.find((candidate) =>
+            sameContext(candidate.context, context)
+          )
+          if (group) ranks.set(context, group.count++)
+          else {
+            groups.push({ context, count: 1 })
+            ranks.set(context, 0)
+          }
+        }
+        return ranks
+      }
+      const oldRanks = contextRanks(old.contexts)
+      const nextRanks = contextRanks(next.contexts)
       const sameContainer = (a: ResolvedPos, b: ResolvedPos) => {
         if (!sameContext(a, b)) return false
         const nextTarget = from + targetShift
@@ -180,10 +187,6 @@ function followSelection(
           a.node(a.depth - 1).eq(b.node(b.depth - 1))
         return sameRank || sameContainerNode
       }
-      const otherTargets = (positions: ResolvedPos[]) =>
-        positions.filter((pos) => !sameContext($from, pos))
-      const oldOthers = otherTargets(old.targets)
-      const newOthers = otherTargets(next.targets)
       if (!target.isTextblock) {
         if (end.a >= from && end.a < to && end.b > 0 && end.b < to) return null
         if (!old.targets.length || !next.targets.length) return null
@@ -196,15 +199,16 @@ function followSelection(
       // An edited paragraph in a surviving container is not a competing
       // target. A removed or unwrapped container has no matching context and
       // must still invalidate the stream instead of redirecting it.
-      if (
-        oldOthers.some(
-          (oldOther) =>
-            !next.contexts.some((nextContext) =>
-              sameContainer(oldOther, nextContext)
-            )
+      const claimedContainers = new Set<ResolvedPos>()
+      for (const oldOther of oldOthers) {
+        const matches = next.contexts.filter((nextContext) =>
+          sameContainer(oldOther, nextContext)
         )
-      )
-        return null
+        const match = matches[0]
+        if (matches.length !== 1 || !match || claimedContainers.has(match))
+          return null
+        claimedContainers.add(match)
+      }
     }
     shift = 0
     for (const change of computeDocDiff(before, doc)) {
