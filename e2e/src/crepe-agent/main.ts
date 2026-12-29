@@ -8,7 +8,6 @@ import {
   agentConfig,
   createAgentSession,
   formatReviewResult,
-  proseHistoryAdapter,
   toolResultText,
 } from '@milkdown/plugin-agent'
 import { callCommand } from '@milkdown/utils'
@@ -26,11 +25,6 @@ setup(async () => {
     root: '#app',
     features: {
       [CrepeFeature.AI]: true,
-    },
-    featureConfigs: {
-      // `history` has an effect only in the direct mode: each write of
-      // the agent is one undo step.
-      [CrepeFeature.AI]: { agent: { history: proseHistoryAdapter } },
     },
   })
   globalThis.__crepe__ = crepe

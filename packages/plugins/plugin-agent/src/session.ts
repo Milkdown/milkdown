@@ -1,6 +1,12 @@
 import type { Ctx } from '@milkdown/ctx'
+import type { Transaction } from '@milkdown/prose/state'
 
-import { editorViewCtx, serializerCtx } from '@milkdown/core'
+import {
+  editorViewCtx,
+  serializerCtx,
+  editorHistoryCtx,
+  transactionOriginMeta,
+} from '@milkdown/core'
 import { agentSessionActive } from '@milkdown/exception'
 import { createNodeSignature } from '@milkdown/prose'
 import { $ctx } from '@milkdown/utils'
@@ -159,12 +165,23 @@ export function openSession(
       // a call waits has an effect at once.
       if (!context.writable()) return false
       const before = view.state.doc
+      if (tr.getMeta(transactionOriginMeta) == null)
+        tr.setMeta(transactionOriginMeta, 'agent')
+      // Each change of the agent is one undo step, in the history that is
+      // in effect now. A group of that history is not used here: it would
+      // end the group of other code also when the editor refuses the write.
+      const closeStep = (tr: Transaction) =>
+        ctx.get(editorHistoryCtx)?.closeGroup(tr)
+      const beginWrite = () =>
+        (history ? history.beginWrite?.(tr) : closeStep(tr)) ?? tr
       const endWrite = () => {
-        const end = history?.endWrite?.(view.state)
+        const end = history
+          ? history.endWrite?.(view.state)
+          : closeStep(view.state.tr)
         if (end) view.dispatch(end)
       }
       try {
-        view.dispatch(history?.beginWrite?.(tr) ?? tr)
+        view.dispatch(beginWrite())
       } catch (error) {
         // A plugin view can throw after the editor set the new state.
         // Then end the write all the same, so that the next change of

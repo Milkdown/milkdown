@@ -1,5 +1,6 @@
 import type { NodeViewConstructor } from '@milkdown/prose/view'
 
+import { editorHistoryCtx } from '@milkdown/core'
 import { codeBlockSchema } from '@milkdown/preset-commonmark'
 import { $view } from '@milkdown/utils'
 
@@ -27,6 +28,7 @@ export const codeBlockView = $view(
         getPos,
         languageLoader,
         configSlice.get(),
+        () => ctx.get(editorHistoryCtx),
         (watcher) => configSlice.on(watcher)
       )
   }

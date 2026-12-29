@@ -7,7 +7,6 @@ import { editorViewCtx } from '@milkdown/kit/core'
 import {
   createAgentSession,
   formatReviewResult,
-  proseHistoryAdapter,
   resolveBlockRef,
 } from '@milkdown/kit/plugin/agent'
 
@@ -155,9 +154,6 @@ export function setupAgent({ args, style, theme, dark }: AgentSetupConfig) {
       features: { [Crepe.Feature.AI]: true },
       featureConfigs: {
         [Crepe.Feature.CodeMirror]: { theme },
-        // `history` has an effect only in the direct mode: each write of
-        // the agent is one undo step.
-        [Crepe.Feature.AI]: { agent: { history: proseHistoryAdapter } },
       },
     })
     injectMarkdown(agentDocument, markdownContainer)

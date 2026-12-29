@@ -18,11 +18,11 @@ export interface AgentConfig {
   /// `replace_blocks` and `insert_blocks`. The default is 20000. A
   /// session reads this value when you create it.
   maxWriteChars?: number
-  /// The adapter to the undo history of the editor. A session calls it
-  /// for each change of the agent, so that each change is one undo
-  /// step. Without an adapter, the history of the editor groups the
-  /// changes of the agent as it groups all other transactions. Use
-  /// `proseHistoryAdapter` with `@milkdown/plugin-history`. A session
+  /// An adapter to an undo history that is not in `editorHistoryCtx` of
+  /// `@milkdown/core`. By default, a session uses `editorHistoryCtx`, so
+  /// each change of the agent is one undo step, also with the history of
+  /// `@milkdown/plugin-collab`. A session calls the adapter for each
+  /// change of the agent, and then does not use `editorHistoryCtx`. A session
   /// reads this value when you create it. A session in the `'review'`
   /// mode does not use it, because its changes do not go to the editor.
   history?: AgentHistory
@@ -278,8 +278,9 @@ export interface AgentToolRunContext {
   /// case, as the write tools of this package do.
   ///
   /// In the `'direct'` mode, the session dispatches the transaction to
-  /// the editor, with the calls of `agentConfig.history` around it. Thus
-  /// the change is one undo step. When the editor is read-only at the
+  /// the editor. The change is one undo step in the history of the
+  /// editor, or the session calls `agentConfig.history` around it. The
+  /// origin of the transaction is `'agent'`, unless it already has one. When the editor is read-only at the
   /// time of the call, `dispatch` returns `false` and does not dispatch.
   ///
   /// In the `'review'` mode, the change does not go to the editor. It
@@ -395,12 +396,10 @@ export interface AgentToolsBuilder {
 /// a side effect of `beginWrite`, such as `stopCapturing` of Yjs, also
 /// happens for a change that the editor does not apply.
 ///
-/// For `prosemirror-history`, `beginWrite` closes the history on the
-/// transaction of the change, and `endWrite` returns a transaction that
-/// only closes the history. See `proseHistoryAdapter`. For the undo
-/// manager of Yjs, call `undoManager.stopCapturing()` in each method,
-/// return the transaction from `beginWrite` and nothing from
-/// `endWrite`.
+/// You need an adapter only for a history that is not in
+/// `editorHistoryCtx`. For example, for an undo manager of Yjs, call
+/// `undoManager.stopCapturing()` in each method, return the transaction
+/// from `beginWrite` and nothing from `endWrite`.
 export interface AgentHistory {
   /// Prepare the transaction of a change of the agent, so that the
   /// change does not join the undo step of an earlier change. Return the

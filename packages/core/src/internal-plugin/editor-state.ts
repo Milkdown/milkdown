@@ -12,6 +12,7 @@ import { EditorState, Plugin, PluginKey } from '@milkdown/prose/state'
 import { parsedSourcesCtx, withMeta } from '../__internal__'
 import { editorStateCtx, inputRulesCtx, prosePluginsCtx } from './atoms'
 import { CommandsReady } from './commands'
+import { editorHistoryCtx } from './editor-history'
 import { keymapCtx, KeymapReady } from './keymap'
 import {
   createMarkdownSourcePlugin,
@@ -78,6 +79,7 @@ export const editorState: MilkdownPlugin = (ctx) => {
     .inject(defaultValueCtx, '')
     .inject(editorStateCtx, {} as EditorState)
     .inject(editorStateOptionsCtx, (x) => x)
+    .inject(editorHistoryCtx, null)
     .inject(editorStateTimerCtx, [
       ParserReady,
       SerializerReady,
@@ -146,6 +148,7 @@ export const editorState: MilkdownPlugin = (ctx) => {
         .remove(defaultValueCtx)
         .remove(editorStateCtx)
         .remove(editorStateOptionsCtx)
+        .remove(editorHistoryCtx)
         .remove(editorStateTimerCtx)
         .clearTimer(EditorStateReady)
     }

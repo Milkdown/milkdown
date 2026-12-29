@@ -8,14 +8,13 @@ import {
   codeBlockConfig,
   moveIntoCodeWithArrowKey,
 } from '@milkdown/kit/component/code-block'
-import { commandsCtx } from '@milkdown/kit/core'
+import { commandsCtx, editorHistoryCtx } from '@milkdown/kit/core'
 import {
   findFrontmatterIssues,
   frontmatterSchema,
   remarkFrontmatterPlugin,
   setFrontmatterCommand,
 } from '@milkdown/kit/plugin/frontmatter'
-import { closeHistory } from '@milkdown/kit/prose/history'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
@@ -245,6 +244,7 @@ export function frontmatterView(
                         configSlice.on(({ extensions }) =>
                           onChange(extensions)
                         ),
+                      getHistory: () => ctx.get(editorHistoryCtx),
                       loadLanguage,
                       label: texts.label,
                       fenceOffsets,
@@ -258,8 +258,9 @@ export function frontmatterView(
                   .get(setFrontmatterCommand.key)
                 // Each change of the table is a step of its own in the
                 // history.
+                const history = ctx.get(editorHistoryCtx)
                 return command({ value })(view.state, (tr) =>
-                  view.dispatch(closeHistory(tr))
+                  view.dispatch(history?.closeGroup(tr) ?? tr)
                 )
               },
             })
