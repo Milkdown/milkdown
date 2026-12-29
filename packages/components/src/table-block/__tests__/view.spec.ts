@@ -261,6 +261,38 @@ describe('table block cell click', () => {
     expect(view.state.selection.eq(newer)).toBe(true)
   })
 
+  it('keeps the caret that a key moves inside the clicked cell', async () => {
+    const view = await createEditor()
+    clickCell(view, 'Alice')
+
+    // The frame is late: the key arrives and moves the caret before it.
+    view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }))
+    setCaret(view, findText(view, 'Alice') + 'Alice'.length)
+    const caret = view.state.selection
+
+    runFrame()
+
+    expect(view.state.selection.eq(caret)).toBe(true)
+
+    // The key must not have an effect on the next click.
+    clickCell(view, 'Bob')
+    runFrame()
+    expectCellSelected(view, 'Bob')
+  })
+
+  it.each(['Control', 'Shift', 'AltGraph', 'CapsLock'])(
+    'selects the clicked cell while the modifier key %s is held',
+    async (key) => {
+      const view = await createEditor()
+      clickCell(view, 'Alice')
+
+      view.dom.dispatchEvent(new KeyboardEvent('keydown', { key }))
+      runFrame()
+
+      expectCellSelected(view, 'Alice')
+    }
+  )
+
   it('skips the deferred click selection when the document changed', async () => {
     const view = await createEditor()
     const before = view.state.selection

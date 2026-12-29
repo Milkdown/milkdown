@@ -21,6 +21,10 @@ import { tableBlockConfig } from '../config'
 import { TableBlock } from './component'
 import { registerTableBlockTools } from './tools'
 
+// Whether a press of the key alone does not move the caret.
+const isModifierKey = (key: string) =>
+  ['Alt', 'AltGraph', 'CapsLock', 'Control', 'Meta', 'Shift'].includes(key)
+
 export class TableNodeView implements NodeView {
   dom: HTMLElement
   contentDOM: HTMLElement
@@ -109,8 +113,20 @@ export class TableNodeView implements NodeView {
     // The dispatch is deferred so it lands after the caret the browser places
     // for this click, which sits inside the clicked cell. Any other change
     // since the click is newer, so keep it. A changed document also makes
-    // `selection` stale, so skip it too.
+    // `selection` stale, so skip it too. A key can move the caret inside the
+    // clicked cell before the dispatch, which looks the same as the caret of
+    // the click, so watch for the key itself.
+    let keyPressed = false
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A held modifier key repeats, but it does not move the caret.
+      if (!isModifierKey(event.key)) keyPressed = true
+    }
+    view.dom.addEventListener('keydown', onKeyDown, true)
+
     const select = () => {
+      view.dom.removeEventListener('keydown', onKeyDown, true)
+      if (keyPressed) return
+
       const current = view.state
       if (current.doc !== state.doc) return
 
