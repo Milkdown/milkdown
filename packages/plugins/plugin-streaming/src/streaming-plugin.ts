@@ -149,6 +149,20 @@ function followSelection(
           : end.b
       const old = findMatches(before, oldLimit)
       const next = findMatches(doc, nextLimit)
+      const contextRanks = (contexts: ResolvedPos[]) => {
+        const ranks = new Map<ResolvedPos, number>()
+        contexts.forEach((context, index) => {
+          ranks.set(
+            context,
+            contexts
+              .slice(0, index)
+              .filter((peer) => sameContext(context, peer)).length
+          )
+        })
+        return ranks
+      }
+      const oldRanks = contextRanks(old.contexts)
+      const nextRanks = contextRanks(next.contexts)
       let targetShift = 0
       for (const change of computeDocDiff(before, doc)) {
         if (change.fromA >= from) break
@@ -159,10 +173,12 @@ function followSelection(
         if (!sameContext(a, b)) return false
         const nextTarget = from + targetShift
         if (a.pos < $from.pos !== b.pos < nextTarget) return false
-        const rank = (pos: ResolvedPos, peers: ResolvedPos[]) =>
-          peers.filter((peer) => sameContext(pos, peer) && peer.pos < pos.pos)
-            .length
-        return rank(a, old.contexts) === rank(b, next.contexts)
+        const sameRank = oldRanks.get(a) === nextRanks.get(b)
+        const sameContainerNode =
+          a.depth > 0 &&
+          b.depth > 0 &&
+          a.node(a.depth - 1).eq(b.node(b.depth - 1))
+        return sameRank || sameContainerNode
       }
       const otherTargets = (positions: ResolvedPos[]) =>
         positions.filter((pos) => !sameContext($from, pos))

@@ -373,6 +373,15 @@ describe('a remote change before diff review', () => {
     expect(markdownOf(editor)).toBe('new\n\nB\n\n> old\n')
   })
 
+  it('keeps a surviving quote when an earlier quote is deleted', async () => {
+    const { editor, sync } = await start('A\n\n> keep\n\n> old\n\nold\n\nB', 19)
+    sync('Alpha\n\n> old\n\nold\n\nBeta')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(true)
+    expect(call(editor, endStreamingCmd.key)).toBe(true)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nnew\n\nBeta\n')
+  })
+
   it.each([[11, 'Alpha\n\nold\n\nBeta']] as const)(
     'rejects a surviving duplicate that can have changed containers (%i)',
     async (from, after) => {
