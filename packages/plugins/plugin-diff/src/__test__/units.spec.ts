@@ -478,8 +478,8 @@ describe('accept all', () => {
     expect(call(editor, acceptDiffRangeCmd.key, spread)).toBe(true)
     expect(unitsOf(editor).map(keyOf)).toEqual([
       '6-6/6-46',
-      '17-19/57-59',
-      '21-23/61-63',
+      '17-20/57-60',
+      '21-24/61-64',
     ])
     // Only the change of `alpha` can apply. The others would undo the
     // reject, so the review stays open with them.

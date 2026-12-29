@@ -23,6 +23,7 @@ import {
   settleTrailingPlaceholder,
   trailingEmptyBlockStart,
 } from './__internal__/trailing-placeholder'
+import { expandToWholeWords } from './__internal__/whole-words'
 import { withMeta } from './__internal__/with-meta'
 import { diffConfig } from './diff-config'
 import { groupDiffUnits } from './units'
@@ -39,7 +40,11 @@ function computeChanges(
   newDoc: Node,
   options?: ComputeDocDiffOptions
 ) {
-  return settleTrailingPlaceholder(doc, computeDocDiff(doc, newDoc, options))
+  const changes = computeDocDiff(doc, newDoc, options)
+  return settleTrailingPlaceholder(
+    doc,
+    expandToWholeWords(doc, newDoc, changes)
+  )
 }
 
 function recomputeChanges(
@@ -89,7 +94,7 @@ function withUnits(doc: Node, state: DiffState): DiffState {
 ///   reject, so each accept command returns `false` for it. It can only
 ///   be rejected. See `undoesReject`.
 /// - Known limit: content that a reject kept can also come back as new
-///   changes that replace it, such as the replace of `ra` with `ze` in
+///   changes that replace it, such as the replace of `raq` with `zeq` in
 ///   a list item. Their accepts return `false`, and the user must
 ///   reject them.
 /// - Known limit: when newDoc has the same content more than once, the
