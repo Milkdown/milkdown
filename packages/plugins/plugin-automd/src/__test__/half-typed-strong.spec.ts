@@ -103,6 +103,23 @@ describe('a strong mark typed one character at a time', () => {
     await editor.destroy()
   })
 
+  it.each([
+    ['in the middle', 'text', ' **bold *em* bold**', 'text **bold *em* bold**'],
+    // The serializer writes `_` for an emphasis at the end of a strong mark.
+    ['at the end', 'text', ' **bold *em***', 'text **bold _em_**'],
+  ])('around an emphasis %s', async (_name, start, typed, markdown) => {
+    const { editor, view } = await createEditor(start)
+
+    type(view, typed)
+
+    const em = view.dom.querySelector('em')
+    expect(em?.textContent).toBe('em')
+    expect(em?.closest('strong') ?? em?.querySelector('strong')).not.toBeNull()
+    expect(editor.ctx.get(serializerCtx)(view.state.doc)).toBe(`${markdown}\n`)
+
+    await editor.destroy()
+  })
+
   it('after an inline node that holds text', async () => {
     const { editor, view } = await createEditor('<Tag>x</Tag>', mdx)
 
