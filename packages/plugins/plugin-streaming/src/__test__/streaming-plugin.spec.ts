@@ -30,7 +30,8 @@ function createStreamingState(buffer = ''): StreamingState {
   return {
     id: null,
     buffer,
-    originalDoc: doc(p(text('original'))),
+    baseDoc: doc(p(text('original'))),
+    baseEndPos: null,
     active: true,
     lastApplyTime: Date.now(),
     insertPos: null,
@@ -45,16 +46,16 @@ describe('streaming state transitions', () => {
   })
 
   it('initializes on start action', () => {
-    const originalDoc = doc(p(text('hello')))
+    const baseDoc = doc(p(text('hello')))
     const state = applyStreamingAction(null, {
       type: 'start',
-      originalDoc,
+      baseDoc,
       lastApplyTime: Date.now(),
     })
     expect(state).not.toBeNull()
     expect(state!.active).toBe(true)
     expect(state!.buffer).toBe('')
-    expect(state!.originalDoc).toBe(originalDoc)
+    expect(state!.baseDoc).toBe(baseDoc)
     expect(state!.id).toBeNull()
   })
 
@@ -62,7 +63,7 @@ describe('streaming state transitions', () => {
     let state = applyStreamingAction(null, {
       type: 'start',
       id: 'a',
-      originalDoc: doc(p(text('hello'))),
+      baseDoc: doc(p(text('hello'))),
       lastApplyTime: Date.now(),
     })
     expect(state!.id).toBe('a')
@@ -114,7 +115,7 @@ describe('streaming state transitions', () => {
     const newDoc = doc(p(text('new start')))
     state = applyStreamingAction(state, {
       type: 'start',
-      originalDoc: newDoc,
+      baseDoc: newDoc,
       lastApplyTime: Date.now(),
     })
     expect(state).not.toBeNull()
@@ -125,10 +126,10 @@ describe('streaming state transitions', () => {
 
 describe('insert-at-cursor state transitions', () => {
   it('sets insertPos on start with insertPos', () => {
-    const originalDoc = doc(p(text('hello')))
+    const baseDoc = doc(p(text('hello')))
     const state = applyStreamingAction(null, {
       type: 'start',
-      originalDoc,
+      baseDoc,
       insertPos: 5,
       lastApplyTime: Date.now(),
     })
@@ -138,10 +139,10 @@ describe('insert-at-cursor state transitions', () => {
   })
 
   it('has null insertPos for normal start', () => {
-    const originalDoc = doc(p(text('hello')))
+    const baseDoc = doc(p(text('hello')))
     const state = applyStreamingAction(null, {
       type: 'start',
-      originalDoc,
+      baseDoc,
       lastApplyTime: Date.now(),
     })
     expect(state!.insertPos).toBeNull()
@@ -151,7 +152,7 @@ describe('insert-at-cursor state transitions', () => {
   it('updates insertEndPos on apply', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello'))),
+      baseDoc: doc(p(text('hello'))),
       insertPos: 3,
       lastApplyTime: Date.now(),
     })
@@ -166,7 +167,7 @@ describe('insert-at-cursor state transitions', () => {
   it('preserves insertEndPos when apply has no insertEndPos', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello'))),
+      baseDoc: doc(p(text('hello'))),
       insertPos: 3,
       lastApplyTime: Date.now(),
     })
@@ -180,7 +181,7 @@ describe('insert-at-cursor state transitions', () => {
   it('accumulates tokens in insert mode same as normal', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello'))),
+      baseDoc: doc(p(text('hello'))),
       insertPos: 5,
       lastApplyTime: Date.now(),
     })
@@ -192,7 +193,7 @@ describe('insert-at-cursor state transitions', () => {
   it('returns null on end in insert mode', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello'))),
+      baseDoc: doc(p(text('hello'))),
       insertPos: 5,
       lastApplyTime: Date.now(),
     })
@@ -204,7 +205,7 @@ describe('insert-at-cursor state transitions', () => {
   it('returns null on abort in insert mode', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello'))),
+      baseDoc: doc(p(text('hello'))),
       insertPos: 5,
       lastApplyTime: Date.now(),
     })
@@ -215,10 +216,10 @@ describe('insert-at-cursor state transitions', () => {
 
 describe('replace-selection state transitions', () => {
   it('sets different insertPos and insertEndPos on start', () => {
-    const originalDoc = doc(p(text('hello world')))
+    const baseDoc = doc(p(text('hello world')))
     const state = applyStreamingAction(null, {
       type: 'start',
-      originalDoc,
+      baseDoc,
       insertPos: 2,
       insertEndPos: 8,
       lastApplyTime: Date.now(),
@@ -232,7 +233,7 @@ describe('replace-selection state transitions', () => {
   it('updates insertEndPos on apply while preserving insertPos', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello world'))),
+      baseDoc: doc(p(text('hello world'))),
       insertPos: 2,
       insertEndPos: 8,
       lastApplyTime: Date.now(),
@@ -257,7 +258,7 @@ describe('replace-selection state transitions', () => {
   it('returns null on end', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello world'))),
+      baseDoc: doc(p(text('hello world'))),
       insertPos: 2,
       insertEndPos: 8,
       lastApplyTime: Date.now(),
@@ -269,7 +270,7 @@ describe('replace-selection state transitions', () => {
   it('returns null on abort', () => {
     let state: StreamingState | null = applyStreamingAction(null, {
       type: 'start',
-      originalDoc: doc(p(text('hello world'))),
+      baseDoc: doc(p(text('hello world'))),
       insertPos: 2,
       insertEndPos: 8,
       lastApplyTime: Date.now(),

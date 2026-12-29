@@ -1,0 +1,467 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+
+import {
+  commandsCtx,
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+  prosePluginsCtx,
+  transactionOriginMeta,
+} from '@milkdown/core'
+import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
+import { commonmark } from '@milkdown/preset-commonmark'
+import { Plugin, TextSelection } from '@milkdown/prose/state'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Awareness } from 'y-protocols/awareness'
+import { applyUpdate, Doc, encodeStateAsUpdate } from 'yjs'
+
+import {
+  abortStreamingCmd,
+  endStreamingCmd,
+  pushChunkCmd,
+  startStreamingCmd,
+  streaming,
+  streamingConfig,
+  streamingPluginKey,
+} from '..'
+
+// Two editors with a real `y-prosemirror` binding. Each update of one doc
+// goes to the other doc at once.
+
+const cleanups: (() => unknown)[] = []
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+})
+
+interface Peer {
+  editor: Editor
+  ydoc: Doc
+  /// The reasons that `onInterrupted` got.
+  reasons: string[]
+}
+
+async function createPeer(
+  plugins: MilkdownPlugin[] = [],
+  throttleMs = 0
+): Promise<Peer> {
+  const ydoc = new Doc()
+  const reasons: string[] = []
+  const editor = Editor.make().config((ctx) => {
+    ctx.set(defaultValueCtx, '')
+    ctx.update(streamingConfig.key, (prev) => ({
+      ...prev,
+      throttleMs,
+      scrollFollow: false,
+      onInterrupted: (reason) => reasons.push(reason),
+    }))
+  })
+  editor.use(commonmark).use(plugins).use(collab).use(streaming)
+  await editor.create()
+  const awareness = new Awareness(ydoc)
+  cleanups.push(async () => {
+    await editor.destroy()
+    awareness.destroy()
+    ydoc.destroy()
+  })
+  editor.ctx.get(collabServiceCtx).bindDoc(ydoc).setAwareness(awareness)
+  return { editor, ydoc, reasons }
+}
+
+/// Two peers that share `markdown`. Peer A runs the stream.
+async function createPeers(
+  markdown: string,
+  ...options: Parameters<typeof createPeer>
+) {
+  const a = await createPeer(...options)
+  const b = await createPeer()
+  a.editor.ctx.get(collabServiceCtx).applyTemplate(markdown).connect()
+  b.editor.ctx.get(collabServiceCtx).connect()
+  const link = (from: Doc, to: Doc) => {
+    const send = (update: Uint8Array, origin: unknown) => {
+      if (origin !== link) applyUpdate(to, update, link)
+    }
+    applyUpdate(to, encodeStateAsUpdate(from), link)
+    from.on('update', send)
+  }
+  link(a.ydoc, b.ydoc)
+  link(b.ydoc, a.ydoc)
+  expectBoth([a, b], blocksOf(a))
+  return { a, b }
+}
+
+const viewOf = ({ editor }: Peer) => editor.ctx.get(editorViewCtx)
+const call = ({ editor }: Peer, key: any, payload?: unknown): boolean =>
+  editor.ctx.get(commandsCtx).call(key, payload)
+const sessionOf = (peer: Peer) =>
+  streamingPluginKey.getState(viewOf(peer).state)
+
+/// The text of each top-level block.
+function blocksOf(peer: Peer) {
+  const blocks: string[] = []
+  viewOf(peer).state.doc.forEach((node) => blocks.push(node.textContent))
+  return blocks
+}
+
+/// Expect the blocks in both editors, now and after each editor writes its
+/// doc to the shared doc again.
+function expectBoth(peers: Peer[], blocks: string[]) {
+  for (const peer of peers) expect(blocksOf(peer)).toEqual(blocks)
+  for (const peer of peers) {
+    const view = viewOf(peer)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    )
+  }
+  for (const peer of peers) {
+    expect(blocksOf(peer)).toEqual(blocks)
+    viewOf(peer).state.doc.check()
+  }
+}
+
+/// The position of `needle` in the doc, or its end.
+function find(peer: Peer, needle: string, end = false) {
+  let result = -1
+  viewOf(peer).state.doc.descendants((node, pos) => {
+    const index = node.text?.indexOf(needle) ?? -1
+    if (result < 0 && index >= 0)
+      result = pos + index + (end ? needle.length : 0)
+  })
+  expect(result).toBeGreaterThanOrEqual(0)
+  return result
+}
+
+function type(peer: Peer, pos: number, text: string) {
+  const view = viewOf(peer)
+  view.dispatch(view.state.tr.insertText(text, pos))
+}
+
+/// Start a stream in peer A that replaces the text `needle`.
+function startOver(peer: Peer, needle: string) {
+  const view = viewOf(peer)
+  view.dispatch(
+    view.state.tr.setSelection(
+      TextSelection.create(
+        view.state.doc,
+        find(peer, needle),
+        find(peer, needle, true)
+      )
+    )
+  )
+  expect(call(peer, startStreamingCmd.key, { insertAt: 'selection' })).toBe(
+    true
+  )
+}
+
+/// Start a stream in peer A at `pos`.
+function startAt(peer: Peer, pos: number) {
+  expect(call(peer, startStreamingCmd.key, { insertAt: pos })).toBe(true)
+}
+
+const start = 'one\n\ntwo old end\n\nthree'
+
+describe('a direct stream with y-prosemirror', () => {
+  it('shows the content to the peer while it streams', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    expect(blocksOf(b)).toEqual(['one', 'two new end', 'three'])
+    call(a, pushChunkCmd.key, 'er')
+    expect(blocksOf(b)).toEqual(['one', 'two newer end', 'three'])
+  })
+
+  it('names the origin of its transactions', async () => {
+    const { a } = await createPeers(start)
+    const origins: unknown[] = []
+    const view = viewOf(a)
+    view.setProps({
+      dispatchTransaction: (tr) => {
+        if (tr.docChanged) origins.push(tr.getMeta(transactionOriginMeta))
+        view.updateState(view.state.apply(tr))
+      },
+    })
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    call(a, abortStreamingCmd.key)
+    expect(origins).toEqual(['streaming', 'streaming'])
+  })
+
+  it.each([
+    ['another block before the range', 'one', 'one!', ['one!', '#', 'three']],
+    [
+      'another block after the range',
+      'three',
+      'three!',
+      ['one', '#', 'three!'],
+    ],
+  ])('keeps an edit of the peer in %s', async (_, needle, __, expected) => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    type(b, find(b, needle, true), '!')
+    call(a, pushChunkCmd.key, 'er')
+    const blocks = (text: string) =>
+      expected.map((block) => (block === '#' ? text : block))
+    expectBoth([a, b], blocks('two newer end'))
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], blocks('two old end'))
+    expect(a.reasons).toEqual([])
+  })
+
+  it('keeps edits of the peer in the same block, on both sides and at the edges', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    type(b, find(b, 'two'), 'A')
+    type(b, find(b, 'end', true), 'B')
+    type(b, find(b, 'new'), 'C')
+    type(b, find(b, 'new', true), 'D')
+    call(a, pushChunkCmd.key, 'er')
+    expectBoth([a, b], ['one', 'Atwo CnewerD endB', 'three'])
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], ['one', 'Atwo ColdD endB', 'three'])
+  })
+
+  it('keeps edits around a stream of blocks that split a paragraph', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new\n\n# Title\n\ntext')
+    const during = blocksOf(a)
+    expect(during).toHaveLength(6)
+    expect(blocksOf(b)).toEqual(during)
+    type(b, find(b, 'two'), 'A')
+    type(b, find(b, 'end', true), 'B')
+    type(b, find(b, 'one'), 'C')
+    type(b, find(b, 'three', true), 'D')
+    call(a, pushChunkCmd.key, ' more')
+    expectBoth(
+      [a, b],
+      ['Cone', 'Atwo new', 'Title', 'text more', ' endB', 'threeD']
+    )
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], ['Cone', 'Atwo old endB', 'threeD'])
+  })
+
+  it('keeps a new block that the peer adds before and after the range', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    const view = viewOf(b)
+    const block = (text: string) =>
+      view.state.schema.nodes.paragraph!.create(
+        null,
+        view.state.schema.text(text)
+      )
+    view.dispatch(view.state.tr.insert(find(b, 'two') - 1, block('two')))
+    view.dispatch(view.state.tr.insert(find(b, 'three') - 1, block('three')))
+    call(a, pushChunkCmd.key, 'er')
+    const blocks = (text: string) => ['one', 'two', text, 'three', 'three']
+    expectBoth([a, b], blocks('two newer end'))
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], blocks('two old end'))
+  })
+
+  it('writes over an edit of the peer in the range', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    type(b, find(b, 'new') + 1, '!')
+    expectBoth([a, b], ['one', 'two n!ew end', 'three'])
+    call(a, pushChunkCmd.key, 'er')
+    expectBoth([a, b], ['one', 'two newer end', 'three'])
+    expect(a.reasons).toEqual([])
+  })
+
+  it('keeps an edit of the peer in the range on an abort before the first chunk', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    type(b, find(b, 'old') + 1, '!')
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], ['one', 'two o!ld end', 'three'])
+  })
+
+  it('ends when the peer deletes across an edge of the range', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    const view = viewOf(b)
+    view.dispatch(view.state.tr.delete(find(b, 'o new'), find(b, 'ew')))
+    expect(sessionOf(a)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+    expect(call(a, pushChunkCmd.key, 'er')).toBe(false)
+    expect(call(a, endStreamingCmd.key)).toBe(false)
+    expectBoth([a, b], ['one', 'twew end', 'three'])
+
+    // The editor is not locked any more.
+    type(a, find(a, 'one'), 'X')
+    expectBoth([a, b], ['Xone', 'twew end', 'three'])
+  })
+
+  it('sends a flush to the peer when a chunk waits during a remote change', async () => {
+    vi.useFakeTimers()
+    cleanups.push(() => vi.useRealTimers())
+    const { a, b } = await createPeers(start, [], 60)
+    startOver(a, 'old')
+    vi.advanceTimersByTime(40)
+    call(a, pushChunkCmd.key, 'new')
+    // Date is after the end of the throttle, and its timer did not run yet.
+    vi.setSystemTime(Date.now() + 30)
+    type(b, find(b, 'one', true), '!')
+    vi.advanceTimersByTime(60)
+    const blocks = ['one!', 'two new end', 'three']
+    for (const peer of [a, b]) expect(blocksOf(peer)).toEqual(blocks)
+
+    type(b, find(b, 'one!', true), '?')
+    expect(a.reasons).toEqual([])
+    expect(blocksOf(a)).toEqual(['one!?', 'two new end', 'three'])
+  })
+
+  it('goes on when one update of the peer changes blocks on both sides', async () => {
+    // The stream splits the list. The first edit of the peer then also
+    // gives the items after the stream their new labels.
+    const markdown = 'head\n\n1. aa\n2. bb\n3. cc\n\ntail'
+    const { a, b } = await createPeers(markdown)
+    startAt(a, find(a, 'bb', true))
+    call(a, pushChunkCmd.key, ' x\n\npara')
+    type(b, find(b, 'head'), 'P')
+    expect(a.reasons).toEqual([])
+    call(a, pushChunkCmd.key, ' more')
+    expectBoth([a, b], ['Phead', 'aabb x', 'para more', 'cc', 'tail'])
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], ['Phead', 'aabbcc', 'tail'])
+  })
+
+  it('keeps the place of an edit after a range that joined two blocks', async () => {
+    const { a, b } = await createPeers(
+      '- li one\n- li two\n\ntail text\n\nlast'
+    )
+    const view = viewOf(a)
+    const [from, to] = [find(a, 'two'), find(a, 'text')]
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to))
+    )
+    call(a, startStreamingCmd.key, { insertAt: 'selection' })
+    call(a, pushChunkCmd.key, 'new ')
+    expect(blocksOf(a)).toEqual(['li oneli new text', 'last'])
+    type(b, find(b, 'text', true), 'P')
+    type(b, find(b, 'text') + 2, 'Q')
+    type(b, find(b, 'last'), 'R')
+    call(a, pushChunkCmd.key, 'er ')
+    expectBoth([a, b], ['li oneli new er teQxtP', 'Rlast'])
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], ['li oneli two', 'tail teQxtP', 'Rlast'])
+  })
+
+  it('keeps an edit next to the range that repeats its content', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    type(b, find(b, 'new'), 'n')
+    call(a, pushChunkCmd.key, 'er')
+    expectBoth([a, b], ['one', 'two nnewer end', 'three'])
+    call(a, abortStreamingCmd.key)
+    expectBoth([a, b], ['one', 'two nold end', 'three'])
+  })
+
+  it('tells the host about the end when another plugin dispatches first', async () => {
+    const dispatching: MilkdownPlugin = (ctx) => () => {
+      const plugin = new Plugin({
+        view: () => ({
+          update: (view, prev) => {
+            if (!view.state.doc.eq(prev.doc))
+              view.dispatch(view.state.tr.setMeta('other', true))
+          },
+        }),
+      })
+      ctx.update(prosePluginsCtx, (plugins) => [plugin, ...plugins])
+    }
+    const { a, b } = await createPeers(start, [dispatching])
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    const view = viewOf(b)
+    view.dispatch(view.state.tr.delete(find(b, 'o new'), find(b, 'ew')))
+    expect(sessionOf(a)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+  })
+
+  it('rejects a local edit', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    type(a, find(a, 'one'), 'X')
+    expectBoth([a, b], ['one', 'two new end', 'three'])
+  })
+
+  it('streams over the full document', async () => {
+    const { a, b } = await createPeers(start)
+    call(a, startStreamingCmd.key)
+    call(a, pushChunkCmd.key, 'one\n\nnew')
+    type(b, find(b, 'one'), 'X')
+    call(a, pushChunkCmd.key, 'er')
+    call(a, endStreamingCmd.key)
+    expect(blocksOf(a)).toEqual(['one', 'newer'])
+    expectBoth([a, b], ['one', 'newer'])
+  })
+})
+
+describe('random edits of the peer during a direct stream', () => {
+  const documents = [
+    'one\n\ntwo old end\n\nthree',
+    '# aa\n\n- bb\n- cc\n  - dd\n\nee ff\n\n> gg\n>\n> hh',
+    '1. aa\n2. bb\n3. cc\n\nsame\n\nsame\n\n```\ncode\n```\n\nsame',
+  ]
+  const chunks = ['x', ' y', '\n\nz', ' w\n\n# T', '\n\n- i', '\n- j', '!']
+
+  it.each([1, 2, 3, 4])(
+    'keeps each edit outside the range (seed %i)',
+    async (seed) => {
+      let state = seed * 7919
+      const next = (max: number) => {
+        state = (state * 48271) % 2147483647
+        return state % max
+      }
+      for (let round = 0; round < 25; round++) {
+        const { a, b } = await createPeers(documents[next(documents.length)]!)
+        const view = viewOf(a)
+        const before = view.state.doc.textContent
+        const size = view.state.doc.content.size
+        const point = () =>
+          TextSelection.near(view.state.doc.resolve(next(size + 1))).head
+        const [from, to] = [point(), point()].sort((x, y) => x - y)
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(view.state.doc, from!, to)
+          )
+        )
+        call(a, startStreamingCmd.key, { insertAt: 'selection' })
+
+        let lost = 0
+        for (let step = 0; step < 6; step++) {
+          call(a, pushChunkCmd.key, chunks[next(chunks.length)]!)
+          const { doc } = viewOf(b).state
+          const pos = TextSelection.near(
+            doc.resolve(next(doc.content.size))
+          ).head
+          const session = sessionOf(a)!
+          // The edits of the peer are characters that no document has.
+          const edit = String.fromCharCode(0x4e00 + step)
+          if (session.insertPos! < pos && pos < session.insertEndPos!) lost++
+          type(b, pos, edit)
+          expect(viewOf(a).state.doc.toJSON()).toEqual(
+            viewOf(b).state.doc.toJSON()
+          )
+          if (a.reasons.length) break
+        }
+        call(a, abortStreamingCmd.key)
+        viewOf(a).state.doc.check()
+        expect(viewOf(a).state.doc.toJSON()).toEqual(
+          viewOf(b).state.doc.toJSON()
+        )
+        if (a.reasons.length) continue
+        const after = view.state.doc.textContent
+        expect(after.replace(/[\u4e00-\u4e09]/g, '')).toBe(before)
+        expect(after.length - before.length).toBe(6 - lost)
+      }
+    }
+  )
+})

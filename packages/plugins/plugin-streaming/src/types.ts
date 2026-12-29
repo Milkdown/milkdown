@@ -7,15 +7,22 @@ export interface StreamingState {
   id: string | null
   /// The full accumulated markdown buffer.
   buffer: string
-  /// Snapshot of the editor doc before streaming started.
-  originalDoc: Node
+  /// The document without the content of the session. It is the document
+  /// at the start of the session, with the remote changes outside the
+  /// range of the session after that. An abort goes back to it.
+  baseDoc: Node
+  /// The end of the original content of the range in `baseDoc` (null =
+  /// replace-whole-doc mode).
+  baseEndPos: number | null
   /// Whether streaming is actively receiving tokens.
   active: boolean
   /// Timestamp of last apply cycle (for throttle tracking).
   lastApplyTime: number
-  /// Insert position in the original doc (null = replace-whole-doc mode).
+  /// The start of the range of the session in the current doc (null =
+  /// replace-whole-doc mode). A remote change moves it.
   insertPos: number | null
-  /// End position of inserted content after last flush (for tracking).
+  /// The end of the range of the session in the current doc. A flush and
+  /// a remote change move it.
   insertEndPos: number | null
 }
 
@@ -52,7 +59,15 @@ export interface StreamingConfig {
   /// Custom resolver for determining how streamed content is inserted
   /// based on cursor position. When not set, uses `defaultInsertStrategy`.
   insertStrategy?: InsertStrategyResolver
+  /// Called when a remote change ends the session, because the change
+  /// crosses an edge of the range of the session. The content that is
+  /// already in the document stays. The session is not active any more.
+  onInterrupted?: (reason: StreamingInterruptReason) => void
 }
+
+/// Why a session ended with no command. `'conflict'`: a remote change
+/// crossed an edge of the range of the session.
+export type StreamingInterruptReason = 'conflict'
 
 /// Options for starting a streaming session.
 export interface StartStreamingOptions {
@@ -101,8 +116,9 @@ export interface AbortStreamingOptions {
   /// The id of the session to abort. When set, the command does nothing
   /// unless the active session has this id.
   id?: string
-  /// If true, keep the partial content. If false, restore the original
-  /// doc. Defaults to false.
+  /// If true, keep the partial content. If false, put the content that
+  /// the range of the session had at the start back. Remote changes
+  /// outside the range stay. Defaults to false.
   keep?: boolean
 }
 
@@ -111,7 +127,7 @@ export type StreamingAction =
   | {
       type: 'start'
       id?: string
-      originalDoc: Node
+      baseDoc: Node
       insertPos?: number
       insertEndPos?: number
       lastApplyTime: number

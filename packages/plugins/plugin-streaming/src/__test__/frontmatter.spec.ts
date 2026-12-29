@@ -605,7 +605,8 @@ describe('a stream with no frontmatter', () => {
       performFlush(custom, state.tr, {
         id: null,
         buffer: 'b\n\nc',
-        originalDoc: state.doc,
+        baseDoc: state.doc,
+        baseEndPos: null,
         active: true,
         lastApplyTime: 0,
         insertPos: end,
@@ -627,7 +628,8 @@ describe('a stream with no frontmatter', () => {
       const { tr, newDoc } = performFlush(ctx, state.tr, {
         id: null,
         buffer: to,
-        originalDoc: state.doc,
+        baseDoc: state.doc,
+        baseEndPos: null,
         active: true,
         lastApplyTime: 0,
         insertPos: null,

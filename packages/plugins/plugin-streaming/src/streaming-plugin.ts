@@ -1,15 +1,23 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { DiffAction } from '@milkdown/plugin-diff'
+import type { EditorState } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
+import { remoteOrigin, transactionOriginMeta } from '@milkdown/core'
 import { diffPluginKey } from '@milkdown/plugin-diff'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
-import type { StreamingAction, StreamingConfig, StreamingState } from './types'
+import type {
+  StreamingAction,
+  StreamingConfig,
+  StreamingInterruptReason,
+  StreamingState,
+} from './types'
 
 import { withMeta } from './__internal__/with-meta'
 import { performFlush } from './flush'
+import { followRemoteChange } from './remote'
 import { streamingConfig } from './streaming-config'
 
 /// The plugin key for accessing streaming state.
@@ -30,11 +38,12 @@ export function applyStreamingAction(
       return {
         id: action.id ?? null,
         buffer: '',
-        originalDoc: action.originalDoc,
+        baseDoc: action.baseDoc,
         active: true,
         lastApplyTime: action.lastApplyTime,
         insertPos: action.insertPos ?? null,
         insertEndPos: action.insertEndPos ?? action.insertPos ?? null,
+        baseEndPos: action.insertEndPos ?? action.insertPos ?? null,
       }
 
     case 'push': {
@@ -63,15 +72,29 @@ export function applyStreamingAction(
 /// The ProseMirror plugin that manages streaming state and the flush loop.
 export const streamingPlugin = $prose((ctx) => {
   const config = ctx.get(streamingConfig.key)
+  // The states in which a remote change ended the session.
+  const interruptions = new WeakMap<EditorState, StreamingInterruptReason>()
 
   return new Plugin<StreamingState | null>({
     key: streamingPluginKey,
     state: {
       init: () => null,
-      apply(tr, value) {
+      apply(tr, value, oldState, newState) {
         const action = tr.getMeta(streamingPluginKey) as
           | StreamingAction
           | undefined
+        if (value && !action && tr.docChanged) {
+          const next = followRemoteChange(value, oldState.doc, newState.doc)
+          if (!next) interruptions.set(newState, 'conflict')
+          return next
+        }
+        // Another transaction can follow before the view of this plugin
+        // sees the state, so each later state keeps the reason. The view
+        // reports it only when it sees the session end.
+        if (!value) {
+          const reason = interruptions.get(oldState)
+          if (reason) interruptions.set(newState, reason)
+        }
         return applyStreamingAction(value, action)
       },
     },
@@ -82,8 +105,10 @@ export const streamingPlugin = $prose((ctx) => {
       // Allow streaming plugin's own transactions
       if (tr.getMeta(streamingPluginKey)) return true
 
-      // Block user edits during streaming
-      if (tr.docChanged) return false
+      // Block user edits during streaming. A remote change goes through,
+      // because the shared document already has it.
+      if (tr.docChanged)
+        return tr.getMeta(transactionOriginMeta) === remoteOrigin
 
       // Block the start of a diff review during streaming. The diff
       // plugin would then block the transaction that ends the stream,
@@ -96,7 +121,16 @@ export const streamingPlugin = $prose((ctx) => {
       return true
     },
     view() {
-      return createFlushController(ctx, config)
+      const controller = createFlushController(ctx, config)
+      return {
+        ...controller,
+        update(view, prevState) {
+          controller.update(view, prevState)
+          if (!streamingPluginKey.getState(prevState)?.active) return
+          const reason = interruptions.get(view.state)
+          if (reason) config.onInterrupted?.(reason)
+        },
+      }
     },
   })
 })
@@ -130,24 +164,29 @@ function createFlushController(ctx: Ctx, config: StreamingConfig) {
     // Skip dispatch when flush produced no document changes
     if (!tr.docChanged && result.insertEndPos == null) return
 
-    tr = tr.setMeta(streamingPluginKey, {
-      type: 'apply',
-      lastApplyTime: Date.now(),
-      insertEndPos: result.insertEndPos,
-    } satisfies StreamingAction)
+    tr = tr
+      .setMeta(streamingPluginKey, {
+        type: 'apply',
+        lastApplyTime: Date.now(),
+        insertEndPos: result.insertEndPos,
+      } satisfies StreamingAction)
+      .setMeta(transactionOriginMeta, 'streaming')
 
     if (config.scrollFollow) tr = tr.scrollIntoView()
 
     view.dispatch(tr)
   }
 
-  function scheduleTrailingFlush() {
-    if (trailingTimer != null) clearTimeout(trailingTimer)
-    trailingTimer = setTimeout(flush, config.throttleMs)
+  function scheduleTrailingFlush(delay: number) {
+    if (trailingTimer != null) return
+    trailingTimer = setTimeout(() => {
+      trailingTimer = null
+      flush()
+    }, delay)
   }
 
   return {
-    update(updatedView: EditorView) {
+    update(updatedView: EditorView, prevState: EditorState) {
       view = updatedView
 
       const state = streamingPluginKey.getState(updatedView.state)
@@ -163,12 +202,14 @@ function createFlushController(ctx: Ctx, config: StreamingConfig) {
 
       // Check if buffer has grown since last flush
       if (state.buffer.length !== lastKnownBufferLen) {
-        const elapsed = Date.now() - state.lastApplyTime
-        if (elapsed >= config.throttleMs) {
-          flush()
-        } else {
-          scheduleTrailingFlush()
-        }
+        const wait = state.lastApplyTime + config.throttleMs - Date.now()
+        // Flush at once only for a new chunk. A collaboration binding does
+        // not send a change that a view update makes while the binding
+        // applies a remote change.
+        const pushed =
+          streamingPluginKey.getState(prevState)?.buffer !== state.buffer
+        if (pushed && wait <= 0) flush()
+        else scheduleTrailingFlush(Math.max(wait, 0))
       }
     },
     destroy() {

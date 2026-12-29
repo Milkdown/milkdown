@@ -141,7 +141,7 @@ editor.config((ctx) => {
 ## Aborting
 
 ```typescript
-// Abort and restore original document
+// Abort and put the original content back
 editor.action((ctx) => {
   ctx.get(commandsCtx).call(abortStreamingCmd.key, { keep: false })
 })
@@ -151,6 +151,39 @@ editor.action((ctx) => {
   ctx.get(commandsCtx).call(abortStreamingCmd.key, { keep: true })
 })
 ```
+
+An abort with `keep: false` puts back the content that the range of the stream had when the stream started. The range is the insert point or the selection, or the full document when `insertAt` is not set.
+
+## Collaboration
+
+A stream locks the local edits of the editor. It does not lock remote changes: a transaction whose `transactionOriginMeta` is `remoteOrigin`. `@milkdown/plugin-collab` sets this origin, so a stream in a collaborative editor needs no configuration. The peers see the content while it streams.
+
+What a remote change does depends on its place:
+
+| Place of the change                        | Result                                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Before or after the range, or at its edges | The range moves, and the stream goes on. An abort keeps the change.                |
+| In the range                               | The stream goes on. The next flush writes over the change.                         |
+| Across an edge of the range                | The stream ends and keeps its content. `onInterrupted` gets the reason `conflict`. |
+
+One update can have edits both before and after the range. The stream goes on when the top-level blocks that have the range do not change in that update. Else it counts as a change across an edge.
+
+A stream of blocks can split a block. A change of the structure right after the range, such as a new block between the content and the rest of the split block, also ends the stream with `conflict`. The change and the content stay. A change of only the attributes of the rest, such as the level of a heading, does not end the stream. An abort joins the two parts again, so it drops this change.
+
+Use `insertAt` in a collaborative editor. A stream with no `insertAt` owns the full document, so it writes over the edits of all peers.
+
+```typescript
+import { streamingConfig } from '@milkdown/kit/plugin/streaming'
+
+editor.config((ctx) => {
+  ctx.update(streamingConfig.key, (prev) => ({
+    ...prev,
+    onInterrupted: (reason) => console.warn('Stream interrupted', reason),
+  }))
+})
+```
+
+The transactions of a stream that change the document have the origin `'streaming'`.
 
 ## Session Id
 
@@ -247,6 +280,7 @@ editor.config((ctx) => {
 ## Types
 
 @StreamingState
+@StreamingInterruptReason
 @StreamingConfig
 @StartStreamingOptions
 @PushChunkOptions
