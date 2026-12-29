@@ -29,6 +29,18 @@ function textblockOf(
   }
 }
 
+/// Whether the text between the changes has the same length in both docs,
+/// from the start to the end of the textblock, and no changes overlap.
+function isAligned(block: TextblockRange, changes: readonly Change[]): boolean {
+  let { startA: posA, startB: posB } = block
+  for (const { fromA, toA, fromB, toB } of changes) {
+    if (fromA < posA || fromA - posA !== fromB - posB) return false
+    posA = toA
+    posB = toB
+  }
+  return block.endA >= posA && block.endA - posA === block.endB - posB
+}
+
 /// Expand the changes in the text of a block to whole words. The diff
 /// compares characters, so a change can start or stop in the middle of a
 /// word, which is hard to read in a review.
@@ -38,6 +50,11 @@ function textblockOf(
 /// or reject these on their own, and `groupDiffUnits` decides which of
 /// them go together. So only the changes that are inside the same
 /// textblock in both docs go through it, one textblock at a time.
+///
+/// `simplifyChanges` can expand a change over a deletion next to it, and
+/// the two then overlap. The changes of that textblock stay as the diff
+/// gives them. It also reads only 30 characters around the changes, so a
+/// longer word can still be split.
 export function expandToWholeWords(
   doc: Node,
   newDoc: Node,
@@ -69,7 +86,8 @@ export function expandToWholeWords(
       (prev && (prev.toA > startA || prev.toB > startB)) ||
       (next && (next.fromA < endA || next.fromB < endB))
     const group = changes.slice(i, end)
-    result.push(...(crossed ? group : simplifyChanges(group, newDoc)))
+    const expanded = crossed ? group : simplifyChanges(group, newDoc)
+    result.push(...(isAligned(block, expanded) ? expanded : group))
     i = end
   }
   return result

@@ -86,6 +86,20 @@ describe('the changes of a review cover whole words', () => {
     )
   })
 
+  it('does not make changes that overlap', async () => {
+    // `simplifyChanges` expands the last change over the deletion before
+    // it.
+    const { editor } = await review("aa  a 'a-\u65e5", "b' aa  a'aba'a-c\u65e5")
+    const { changes, newDoc } = diffStateOf(editor)!
+    changes.slice(1).forEach((change, i) => {
+      expect(change.fromA).toBeGreaterThanOrEqual(changes[i]!.toA)
+      expect(change.fromB).toBeGreaterThanOrEqual(changes[i]!.toB)
+    })
+    while (diffStateOf(editor))
+      expect(call(editor, acceptDiffChunkCmd.key, 0)).toBe(true)
+    expect(docOf(editor).textContent).toBe(newDoc.textContent)
+  })
+
   it('accepts one word and rejects another one', async () => {
     const { editor } = await review(
       'The cost of copying the data exceeds the gain.',
