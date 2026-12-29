@@ -199,15 +199,18 @@ function followSelection(
       // An edited paragraph in a surviving container is not a competing
       // target. A removed or unwrapped container has no matching context and
       // must still invalidate the stream instead of redirecting it.
-      const claimedContainers = new Set<ResolvedPos>()
+      const availableContainers = new Set(next.contexts)
       for (const oldOther of oldOthers) {
-        const matches = next.contexts.filter((nextContext) =>
+        const matches = [...availableContainers].filter((nextContext) =>
           sameContainer(oldOther, nextContext)
         )
-        const match = matches[0]
-        if (matches.length !== 1 || !match || claimedContainers.has(match))
-          return null
-        claimedContainers.add(match)
+        const ranked = matches.filter(
+          (match) => oldRanks.get(oldOther) === nextRanks.get(match)
+        )
+        const candidates = ranked.length ? ranked : matches
+        const match = candidates[0]
+        if (candidates.length !== 1 || !match) return null
+        availableContainers.delete(match)
       }
     }
     shift = 0

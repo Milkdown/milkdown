@@ -385,12 +385,21 @@ describe('a remote change before diff review', () => {
   it('rejects multiple deleted quotes claiming one survivor', async () => {
     const { editor, sync } = await start(
       'A\n\n> keep\n\n> old\n\n> old\n\nold\n\nB',
-      25
+      26
     )
     sync('Alpha\n\n> old\n\nold\n\nBeta')
     call(editor, pushChunkCmd.key, 'new')
     expect(call(editor, endStreamingCmd.key)).toBe(false)
     expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nold\n\nBeta\n')
+  })
+
+  it('keeps unchanged repeated quotes around the target', async () => {
+    const { editor, sync } = await start('A\n\n> old\n\n> old\n\nold\n\nB', 18)
+    sync('Alpha\n\n> old\n\n> old\n\nold\n\nBeta')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(true)
+    expect(call(editor, endStreamingCmd.key)).toBe(true)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\n> old\n\nnew\n\nBeta\n')
   })
 
   it.each([[11, 'Alpha\n\nold\n\nBeta']] as const)(
