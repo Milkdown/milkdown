@@ -145,9 +145,9 @@ describe('a diff review during a direct stream', () => {
     )
     call(editor, pushChunkCmd.key, 'B')
     const before = stateOf(editor)
-    call(editor, startDiffReviewCmd.key, 'Other\n')
+    expect(call(editor, startDiffReviewCmd.key, 'Other\n')).toBe(false)
     const other = editor.ctx.get(parserCtx)('Other\n')
-    call(editor, startDiffReviewFromDocCmd.key, other)
+    expect(call(editor, startDiffReviewFromDocCmd.key, other)).toBe(false)
     expect(stateOf(editor)).toBe(before)
     expect(diffStateOf(editor)).toBeFalsy()
     expect(streamOf(editor)?.active).toBe(true)
@@ -220,7 +220,7 @@ describe('a review stream', () => {
       [clearDiffReviewCmd.key],
       [startDiffReviewCmd.key, 'Other'],
     ] as const)
-      call(editor, key, payload)
+      expect(call(editor, key, payload)).toBe(false)
     view.dispatch(view.state.tr.insertText('X', 1))
     expect(diffStateOf(editor)).toBe(review)
     expect(view.state.doc).toBe(doc)
