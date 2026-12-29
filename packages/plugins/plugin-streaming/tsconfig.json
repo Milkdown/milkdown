@@ -15,6 +15,7 @@
     { "path": "../../utils" },
     { "path": "../plugin-collab" },
     { "path": "../plugin-frontmatter" },
+    { "path": "../plugin-history" },
     { "path": "../preset-commonmark" }
   ]
 }

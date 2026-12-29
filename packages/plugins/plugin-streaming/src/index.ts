@@ -1,5 +1,6 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
+import { streamingHistoryGroup } from './history'
 import {
   abortStreamingCmd,
   endStreamingCmd,
@@ -12,11 +13,8 @@ import { streamingPlugin } from './streaming-plugin'
 export * from './types'
 export { defaultInsertStrategy } from './flush'
 export { streamingConfig } from './streaming-config'
-export {
-  applyStreamingAction,
-  streamingPlugin,
-  streamingPluginKey,
-} from './streaming-plugin'
+export { streamingPluginKey } from './plugin-key'
+export { applyStreamingAction, streamingPlugin } from './streaming-plugin'
 export {
   abortStreamingCmd,
   endStreamingCmd,
@@ -27,6 +25,7 @@ export {
 /// The milkdown streaming plugin.
 export const streaming: MilkdownPlugin[] = [
   streamingConfig,
+  streamingHistoryGroup,
   streamingPlugin,
   startStreamingCmd,
   pushChunkCmd,

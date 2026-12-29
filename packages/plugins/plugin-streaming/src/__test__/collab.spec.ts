@@ -4,12 +4,19 @@ import {
   commandsCtx,
   defaultValueCtx,
   Editor,
+  editorHistoryCtx,
   editorViewCtx,
   prosePluginsCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
 import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
-import { acceptAllDiffsCmd, diff, diffPluginKey } from '@milkdown/plugin-diff'
+import {
+  acceptAllDiffsCmd,
+  clearDiffReviewCmd,
+  diff,
+  diffPluginKey,
+} from '@milkdown/plugin-diff'
+import { history } from '@milkdown/plugin-history'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { Plugin, TextSelection } from '@milkdown/prose/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -392,6 +399,126 @@ describe('a direct stream with y-prosemirror', () => {
     expect(a.reasons).toEqual(['conflict'])
   })
 
+  it.each([true, false])(
+    'is one undo step, also when it is slow, and blocks undo while it runs (collab: %s)',
+    async (connected) => {
+      vi.useFakeTimers()
+      cleanups.push(() => vi.useRealTimers())
+      const { a, b } = await createPeers(start, history)
+      if (!connected) a.editor.ctx.get(collabServiceCtx).disconnect()
+      const run = (name: 'undo' | 'redo') => {
+        const { state, dispatch } = viewOf(a)
+        return a.editor.ctx.get(editorHistoryCtx)![name](state, dispatch)
+      }
+      type(a, find(a, 'old'), 'very ')
+      startOver(a, 'old')
+      for (const chunk of ['new', 'er', '\n\n# Title', ' text']) {
+        call(a, pushChunkCmd.key, chunk)
+        vi.advanceTimersByTime(700)
+        expect(run('undo')).toBe(true)
+      }
+      const during = ['one', 'two very newer', 'Title text', ' end', 'three']
+      expect(blocksOf(a)).toEqual(during)
+      if (connected) expect(blocksOf(b)).toEqual(during)
+      call(a, endStreamingCmd.key)
+      type(a, find(a, 'one'), 'X')
+
+      expect(run('undo')).toBe(true)
+      expect(blocksOf(a)).toEqual(during)
+      expect(run('undo')).toBe(true)
+      expect(blocksOf(a)).toEqual(['one', 'two very old end', 'three'])
+      expect(run('undo')).toBe(true)
+      expect(blocksOf(a)).toEqual(['one', 'two old end', 'three'])
+      expect(run('undo')).toBe(false)
+      expect(run('redo')).toBe(true)
+      expect(run('redo')).toBe(true)
+      expect(blocksOf(a)).toEqual(during)
+      if (connected) expect(blocksOf(b)).toEqual(during)
+    }
+  )
+
+  /// Undo in peer A until nothing is left. The blocks of `shown` after each
+  /// undo. A history with a lock always returns `true`, so there is a limit.
+  function undoAll(a: Peer, shown = a) {
+    const undone: string[][] = []
+    const undo = () => {
+      const { state, dispatch } = viewOf(a)
+      return a.editor.ctx.get(editorHistoryCtx)!.undo(state, dispatch)
+    }
+    while (undo()) {
+      undone.push(blocksOf(shown))
+      if (undone.length > 20) throw new Error('The undo does not end')
+    }
+    return undone
+  }
+
+  it('makes an undo step of its own for a stream right after a conflict', async () => {
+    const { a, b } = await createPeers(start, history)
+    let restarted = false
+    a.editor.ctx.get(streamingConfig.key).onInterrupted = () => {
+      startOver(a, 'three')
+      call(a, pushChunkCmd.key, 'second')
+      restarted = true
+    }
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    const view = viewOf(b)
+    view.dispatch(view.state.tr.delete(find(b, 'o new'), find(b, 'ew')))
+    expect(restarted).toBe(true)
+    call(a, endStreamingCmd.key)
+    expect(blocksOf(a)).toEqual(['one', 'twew end', 'second'])
+    expect(undoAll(a)[0]).toEqual(['one', 'twew end', 'three'])
+  })
+
+  it('stays one undo step after a disconnect in the stream', async () => {
+    vi.useFakeTimers()
+    cleanups.push(() => vi.useRealTimers())
+    const { a } = await createPeers(start, history)
+    startOver(a, 'old')
+    call(a, pushChunkCmd.key, 'new')
+    a.editor.ctx.get(collabServiceCtx).disconnect()
+    for (const chunk of ['er', ' and', ' more']) {
+      vi.advanceTimersByTime(700)
+      call(a, pushChunkCmd.key, chunk)
+    }
+    const { state, dispatch } = viewOf(a)
+    // The lock is still there.
+    expect(a.editor.ctx.get(editorHistoryCtx)!.undo(state, dispatch)).toBe(true)
+    expect(blocksOf(a)[1]).toBe('two newer and more end')
+    call(a, endStreamingCmd.key)
+    // The new history does not have the steps from before the disconnect.
+    expect(undoAll(a)).toEqual([['one', 'two new end', 'three']])
+  })
+
+  it.each([
+    ['end', endStreamingCmd.key, undefined, 'two newer end'],
+    ['abort with keep', abortStreamingCmd.key, { keep: true }, 'two newer end'],
+    ['abort', abortStreamingCmd.key, undefined, 'two old end'],
+  ])(
+    'has its last change in its undo step: %s',
+    async (_, key, payload, after) => {
+      vi.useFakeTimers()
+      cleanups.push(() => vi.useRealTimers())
+      const { a, b } = await createPeers(start, history, 100)
+      startOver(a, 'old')
+      vi.advanceTimersByTime(100)
+      call(a, pushChunkCmd.key, 'new')
+      // This chunk still waits when the stream ends.
+      call(a, pushChunkCmd.key, 'er')
+      // A reconnect in the stream does not split the step.
+      const awareness = new Awareness(a.ydoc)
+      cleanups.push(() => awareness.destroy())
+      a.editor.ctx.get(collabServiceCtx).setAwareness(awareness)
+      call(a, key, payload)
+      type(a, find(a, 'one'), 'X')
+
+      expect(undoAll(a, b)).toEqual([
+        ['one', after, 'three'],
+        ['one', 'two old end', 'three'],
+      ])
+    }
+  )
+
   it('rejects a local edit', async () => {
     const { a, b } = await createPeers(start)
     startOver(a, 'old')
@@ -492,6 +619,23 @@ describe('a review stream with y-prosemirror', () => {
 
     expect(call(a, acceptAllDiffsCmd.key)).toBe(true)
     expectBoth([a, b], ['one', 'two newer end', 'three'])
+  })
+
+  it('gives the original history back after the stream and the review', async () => {
+    const { a } = await createPeers(start)
+    const historyNow = () => a.editor.ctx.get(editorHistoryCtx)
+    const original = historyNow()
+    for (const accept of [true, false]) {
+      startOver(a, 'e', review)
+      const guard = historyNow()
+      expect(guard).not.toBe(original)
+      for (let i = 0; i < 5; i++) call(a, pushChunkCmd.key, 'x')
+      expect(historyNow()).toBe(guard)
+      call(a, endStreamingCmd.key)
+      expect(historyNow()).toBe(guard)
+      call(a, accept ? acceptAllDiffsCmd.key : clearDiffReviewCmd.key)
+      expect(historyNow()).toBe(original)
+    }
   })
 
   it('keeps edits of the peer in other blocks while it streams', async () => {

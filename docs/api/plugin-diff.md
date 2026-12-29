@@ -169,7 +169,9 @@ Units returned by `getPendingUnits` capture `diffState.version`. Include that ve
 
 The version does not make an index safe. An index names a place in the list of `getPendingChanges`, and a reject removes an item from that list without a change of the version. So, after a reject, a kept index can name a different change. For a delayed accept or reject of one change, such as after a confirmation dialog, keep the unit from `getPendingUnits` and pass it to `acceptDiffRangeCmd` or `rejectDiffRangeCmd`. For a delayed bulk command, check the version before dispatch.
 
-During a review, also with no collaboration, the plugin intercepts undo and redo shortcuts. Disable direct Yjs undo and redo controls while `diffPluginKey.getState(view.state)?.active` is true. Yjs changes the shared document before the editor can filter the transaction. The lock rejects such an undo, but the next remote change can bring it into the editor and end the review.
+During a review, undo and redo do nothing. The plugin puts a lock on the history in `editorHistoryCtx` of `@milkdown/kit/core`. The undo keys, `undoCommand` and `redoCommand`, the code blocks and the panels of Crepe all use this history. Use it for your own undo buttons too. A direct call of the `undo` of `y-prosemirror` has no lock: it changes the shared document first. The review rejects this change, but the next remote change can bring it into the editor and end the review.
+
+Each accept is one undo step.
 
 Keep snapshot previews and live reviews mutually exclusive. A historical snapshot that y-prosemirror renders also has the remote origin. Disable snapshot rendering during review and return to the live document before starting a review.
 

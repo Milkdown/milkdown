@@ -1,11 +1,12 @@
+import type { HistoryLock } from '@milkdown/core'
 import type { ComputeDocDiffOptions } from '@milkdown/prose'
 import type { Change } from '@milkdown/prose/changeset'
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 import type { Mapping } from '@milkdown/prose/transform'
 
+import { createHistoryLock } from '@milkdown/core'
 import { computeDocDiff } from '@milkdown/prose'
-import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 
@@ -29,10 +30,6 @@ import { groupDiffUnits } from './units'
 
 /// The plugin key for accessing diff state.
 export const diffPluginKey = new PluginKey<DiffState | null>('MILKDOWN_DIFF')
-
-function reviewing(state: EditorState) {
-  return !!diffPluginKey.getState(state)?.active
-}
 
 function computeChanges(
   doc: Node,
@@ -263,10 +260,18 @@ function reject(
 
 /// The ProseMirror plugin that manages diff state.
 export const diffPlugin = $prose((ctx) =>
-  createDiffPlugin(ctx.get(diffConfig.key))
+  createDiffPlugin(
+    ctx.get(diffConfig.key),
+    createHistoryLock(ctx, (state) => !!diffPluginKey.getState(state)?.active)
+  )
 )
 
-export function createDiffPlugin(config: DiffConfig) {
+/// Make the ProseMirror plugin. `historyLock` blocks undo and redo while a
+/// review is active.
+export function createDiffPlugin(
+  config: DiffConfig,
+  historyLock?: HistoryLock
+) {
   let version = 0
   const interruptions = new WeakMap<
     EditorState,
@@ -288,24 +293,18 @@ export function createDiffPlugin(config: DiffConfig) {
 
   return new Plugin<DiffState | null>({
     key: diffPluginKey,
-    props: config.isRemoteTransaction
-      ? {
-          // The collab keymap runs after this plugin. Once Yjs has changed,
-          // filtering its synchronization transaction would be too late.
-          handleKeyDown: keydownHandler({
-            'Mod-z': reviewing,
-            'Mod-y': reviewing,
-            'Mod-Shift-z': reviewing,
-          }),
-        }
-      : {},
-    view: () => ({
-      update(view, prev) {
-        if (!diffPluginKey.getState(prev)) return
-        const reason = interruptions.get(view.state)
-        if (reason) config.onReviewInvalidated?.(reason)
-      },
-    }),
+    view: (editorView) => {
+      historyLock?.update(editorView.state)
+      return {
+        update(view, prev) {
+          historyLock?.update(view.state)
+          if (!diffPluginKey.getState(prev)) return
+          const reason = interruptions.get(view.state)
+          if (reason) config.onReviewInvalidated?.(reason)
+        },
+        destroy: () => historyLock?.destroy(),
+      }
+    },
     state: {
       init: () => null,
       apply(tr, value, oldEditorState, newEditorState) {

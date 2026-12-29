@@ -1,3 +1,4 @@
+import type { Ctx } from '@milkdown/ctx'
 import type {
   Command,
   EditorState,
@@ -12,9 +13,9 @@ export interface HistoryGroup {
   /// Prepare a transaction of the group. Dispatch the result.
   add: (tr: Transaction) => Transaction
   /// End the group, so that the next change starts a new undo step. When
-  /// it returns a transaction, dispatch it. That transaction does not
-  /// change the document. Call it also when the editor did not apply the
-  /// changes of the group. You can then drop the transaction.
+  /// it returns a transaction, dispatch it, also when the editor did not
+  /// apply the changes of the group: it can end the step of a group before
+  /// this one. That transaction does not change the document.
   end: (state: EditorState) => Transaction | null
 }
 
@@ -64,3 +65,88 @@ export const editorHistoryCtx = createSlice<EditorHistory | null>(
   null,
   'editorHistory'
 )
+
+/// @internal
+/// The locks of the undo history of one editor. All locks share one guard in
+/// `editorHistoryCtx`, so two locks at the same time do not wrap each other.
+export class HistoryLocks {
+  readonly #active = new Set<(state: EditorState) => boolean>()
+  /// The history of each guard, and the guard of each history. A history
+  /// always gets the same guard, so a plugin can compare the value of
+  /// `editorHistoryCtx` to know whether the history changed.
+  readonly #guarded = new WeakMap<EditorHistory, EditorHistory>()
+  readonly #guards = new WeakMap<EditorHistory, EditorHistory>()
+
+  /// Add or remove a lock, then set or remove the guard.
+  set(
+    ctx: Ctx,
+    isLocked: (state: EditorState) => boolean,
+    active: boolean
+  ): void {
+    if (active) this.#active.add(isLocked)
+    else this.#active.delete(isLocked)
+
+    const history = ctx.get(editorHistoryCtx)
+    if (!history) return
+    const original = this.#guarded.get(history)
+    if (this.#active.size > 0 && !original)
+      ctx.set(editorHistoryCtx, this.#guard(history))
+    else if (this.#active.size === 0 && original)
+      ctx.set(editorHistoryCtx, original)
+  }
+
+  #guard(history: EditorHistory): EditorHistory {
+    const known = this.#guards.get(history)
+    if (known) return known
+    // A plugin that keeps the guard can put it back when no lock is active,
+    // so each command looks at the state.
+    const guardOf =
+      (command: Command): Command =>
+      (state, dispatch, view) =>
+        [...this.#active].some((isLocked) => isLocked(state)) ||
+        command(state, dispatch, view)
+    const guard = {
+      ...history,
+      undo: guardOf(history.undo),
+      redo: guardOf(history.redo),
+    }
+    this.#guarded.set(guard, history)
+    this.#guards.set(history, guard)
+    return guard
+  }
+}
+
+/// @internal
+export const historyLocksCtx = createSlice(new HistoryLocks(), 'historyLocks')
+
+/// A lock of the undo history. See `createHistoryLock`.
+export interface HistoryLock {
+  /// Set or remove the lock for the state. Call it when a plugin view is
+  /// made, and in its `update`. ProseMirror makes each view again when the
+  /// plugins change.
+  update: (state: EditorState) => void
+  /// Remove the lock. Call it in `destroy` of a plugin view.
+  destroy: () => void
+}
+
+/// Make a lock of the undo history, for a plugin that rejects changes of the
+/// user for some time. While `isLocked` is `true` for the state, undo and
+/// redo do nothing and return `true`.
+///
+/// A `filterTransaction` cannot do this for a collaboration binding. The
+/// undo of a binding changes the shared document first, so a plugin that
+/// then rejects the transaction gives an editor that is not the same as the
+/// shared document.
+export function createHistoryLock(
+  ctx: Ctx,
+  isLocked: (state: EditorState) => boolean
+): HistoryLock {
+  return {
+    update: (state) =>
+      ctx.get(historyLocksCtx).set(ctx, isLocked, isLocked(state)),
+    destroy: () => {
+      if (ctx.isInjected(historyLocksCtx) && ctx.isInjected(editorHistoryCtx))
+        ctx.get(historyLocksCtx).set(ctx, isLocked, false)
+    },
+  }
+}

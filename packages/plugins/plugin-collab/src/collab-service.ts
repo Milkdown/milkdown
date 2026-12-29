@@ -1,13 +1,14 @@
-import type { DefaultValue } from '@milkdown/core'
+import type { DefaultValue, EditorHistory } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
-import type { EditorState, Transaction } from '@milkdown/prose/state'
+import type { Command, EditorState, Transaction } from '@milkdown/prose/state'
 import type { Awareness } from 'y-protocols/awareness'
 import type { Doc, UndoManager, XmlFragment } from 'yjs'
 
 import {
   editorViewCtx,
   getDoc,
+  editorHistoryCtx,
   historyOrigin,
   parserCtx,
   prosePluginsCtx,
@@ -23,8 +24,6 @@ import {
 import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import {
-  redo,
-  undo,
   yCursorPlugin,
   yCursorPluginKey,
   yXmlFragmentToProseMirrorRootNode,
@@ -35,6 +34,7 @@ import {
 } from 'y-prosemirror'
 
 import { fillFragment, unknownNamesIn } from './shared-doc'
+import { createYjsHistory } from './yjs-history'
 
 // The option types below come from the types of `y-prosemirror`.
 // Do not copy the fields here. Then new options of the library are
@@ -82,6 +82,11 @@ export const CollabKeymapPluginKey = new PluginKey('MILKDOWN_COLLAB_KEYMAP')
 
 /// @internal
 export const CollabOriginPluginKey = new PluginKey('MILKDOWN_COLLAB_ORIGIN')
+
+const historyInputs: Partial<Record<string, 'undo' | 'redo'>> = {
+  historyUndo: 'undo',
+  historyRedo: 'redo',
+}
 
 const collabPluginKeys = [
   CollabOriginPluginKey,
@@ -198,6 +203,13 @@ export class CollabService {
     yUndoOpts: yUndoOpts | undefined
   } | null = null
   /// @internal
+  /// The history that the collab history took the place of, and its
+  /// ProseMirror plugins with their index in the plugins of the editor.
+  #replacedHistory: {
+    history: EditorHistory | null
+    plugins: { plugin: Plugin; index: number }[]
+  } | null = null
+  /// @internal
   /// The undo manager that the reconnect in progress keeps.
   /// The undo plugin view does not destroy this manager.
   #keptUndoManager: UndoManager | null = null
@@ -298,6 +310,14 @@ export class CollabService {
   }
 
   /// @internal
+  /// The keys of this service are for an editor with no history keymap. They
+  /// use the history that is in effect, which can have a lock.
+  #historyCommand(name: 'undo' | 'redo'): Command {
+    return (state, dispatch, view) =>
+      this.#ctx?.get(editorHistoryCtx)?.[name](state, dispatch, view) ?? false
+  }
+
+  /// @internal
   #createPlugins(undoManager: UndoManager | null): Plugin[] {
     if (!this.#xmlFragment) throw missingYjsDoc()
     const { ySyncOpts } = this.#options
@@ -310,10 +330,21 @@ export class CollabService {
         key: CollabKeymapPluginKey,
         props: {
           handleKeyDown: keydownHandler({
-            'Mod-z': undo,
-            'Mod-y': redo,
-            'Mod-Shift-z': redo,
+            'Mod-z': this.#historyCommand('undo'),
+            'Mod-y': this.#historyCommand('redo'),
+            'Mod-Shift-z': this.#historyCommand('redo'),
           }),
+          handleDOMEvents: {
+            // The undo of a menu of the browser. Else the browser changes
+            // the DOM, and the editor takes that as typed text.
+            beforeinput: (view, event) => {
+              const name = historyInputs[event.inputType]
+              if (!name || !view.editable) return false
+              event.preventDefault()
+              this.#historyCommand(name)(view.state, view.dispatch, view)
+              return true
+            },
+          },
         },
       }),
     ]
@@ -339,6 +370,49 @@ export class CollabService {
       ...plugins,
       ...this.#createPlugins(undoManager),
     ]
+  }
+
+  /// @internal
+  /// Remove the listeners of the binding and of the undo manager from the
+  /// shared document. An undo manager of the user stays.
+  #releaseBinding() {
+    const { state } = this.#ctx!.get(editorViewCtx)
+    ySyncPluginKey.getState(state)?.binding?.destroy()
+    const undoManager = yUndoPluginKey.getState(state)?.undoManager
+    if (undoManager !== this.#options.yUndoOpts?.undoManager)
+      undoManager?.destroy()
+  }
+
+  /// @internal
+  /// Put the Yjs history in the place of the history of the editor. Return
+  /// the plugins without the ones of the old history. The old history cannot
+  /// undo a change after a remote change replaced the document, but it would
+  /// still take the undo key.
+  #takeHistory(plugins: Plugin[]): Plugin[] {
+    const ctx = this.#ctx!
+    const history = ctx.get(editorHistoryCtx)
+    const removed = plugins
+      .map((plugin, index) => ({ plugin, index }))
+      .filter(({ plugin }) => history?.plugins?.includes(plugin))
+    this.#replacedHistory = { history, plugins: removed }
+    ctx.set(
+      editorHistoryCtx,
+      createYjsHistory(() => ctx.get(editorViewCtx).state)
+    )
+    return plugins.filter((plugin) => !history?.plugins?.includes(plugin))
+  }
+
+  /// @internal
+  /// Put the old history back. Return the plugins with the ones of the old
+  /// history at their old index.
+  #giveBackHistory(plugins: Plugin[]): Plugin[] {
+    if (!this.#replacedHistory) return plugins
+    const { history, plugins: removed } = this.#replacedHistory
+    this.#replacedHistory = null
+    this.#ctx!.set(editorHistoryCtx, history)
+    const result = [...plugins]
+    for (const { plugin, index } of removed) result.splice(index, 0, plugin)
+    return result
   }
 
   /// @internal
@@ -530,6 +604,7 @@ export class CollabService {
   /// Connect the service.
   /// If the service is already connected, it does nothing.
   /// It always returns the service, so you can chain calls.
+  /// While the service is connected, the undo manager of Yjs is the history in `editorHistoryCtx`, and the editor does not have the plugins of the history before it.
   /// It throws a `collabSchemaMismatch` error and does not connect when the
   /// shared document has a node or a mark that the schema of the editor does
   /// not have. A connect would delete this content for all peers.
@@ -537,12 +612,21 @@ export class CollabService {
     if (!this.#ctx) throw ctxNotBind()
     if (this.#connected) return this
 
-    const prosePlugins = this.#ctx.get(prosePluginsCtx)
     const pluginSource = this.#requestedSource()
     this.#checkSchema(pluginSource.xmlFragment)
-    const plugins = this.#withCollabPlugins(prosePlugins)
 
-    this.#flushEditor(plugins)
+    const prosePlugins = this.#takeHistory(this.#ctx.get(prosePluginsCtx))
+    try {
+      this.#flushEditor(this.#withCollabPlugins(prosePlugins))
+    } catch (error) {
+      // For example, a listener of the host threw when it got the content
+      // of the shared document. ProseMirror then did not make all plugin
+      // views, and does not know the one that failed. So release the
+      // binding here, and go back to no connection.
+      this.#releaseBinding()
+      this.#flushEditor(this.#giveBackHistory(prosePlugins))
+      throw error
+    }
     this.#pluginSource = pluginSource
     this.#connected = true
 
@@ -550,14 +634,15 @@ export class CollabService {
   }
 
   /// Disconnect the service.
+  /// The history that was there before the connect comes back, with no undo steps.
   disconnect() {
     if (!this.#ctx) throw ctxNotBind()
     if (!this.#connected) return this
 
     const plugins = this.#withoutCollabPlugins(this.#ctx.get(prosePluginsCtx))
 
-    this.#flushEditor(plugins)
     this.#connected = false
+    this.#flushEditor(this.#giveBackHistory(plugins))
 
     return this
   }

@@ -98,6 +98,21 @@ const isRemote = tr.getMeta(transactionOriginMeta) === remoteOrigin
 
 `filterTransaction` of a plugin gets a transaction that another plugin appended before ProseMirror sets its `appendedTransaction` meta. So a filter cannot see that such a transaction follows a remote change.
 
+## Undo history
+
+While the service is connected, the undo manager of Yjs is the history in `editorHistoryCtx` of `@milkdown/kit/core`. It undoes only the changes of this editor. The keys and the commands of `@milkdown/plugin-history` use it with no configuration. The service also removes the ProseMirror plugin of `@milkdown/plugin-history`, which cannot undo after a remote change. A disconnect puts it back, with no undo steps.
+
+```typescript
+import { editorHistoryCtx, editorViewCtx } from '@milkdown/kit/core'
+
+editor.action((ctx) => {
+  const { state, dispatch } = ctx.get(editorViewCtx)
+  ctx.get(editorHistoryCtx)?.undo(state, dispatch)
+})
+```
+
+Use `editorHistoryCtx`, or `undoCommand` and `redoCommand`, and not the `undo` and `redo` of `y-prosemirror`. A diff review and a stream lock only `editorHistoryCtx`.
+
 ## Repairs of the document
 
 Some plugins repair the document after each change, for example the plugin that keeps an empty paragraph at the end. They do not act on a change that the shared document already has, because each peer would then add the same repair. The peer that makes a change also repairs it.

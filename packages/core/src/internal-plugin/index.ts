@@ -1,7 +1,8 @@
 export * from './atoms'
 export * from './commands'
 export * from './config'
-export * from './editor-history'
+export type { EditorHistory, HistoryGroup, HistoryLock } from './editor-history'
+export { createHistoryLock, editorHistoryCtx } from './editor-history'
 export * from './editor-state'
 export {
   editorView,
