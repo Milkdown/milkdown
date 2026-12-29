@@ -23,14 +23,6 @@ input:focus {
   box-shadow: none;
 }
 
-span[data-type='emoji'] {
-  @apply inline-block;
-}
-
-span[data-type='emoji'] .emoji {
-  @apply w-4;
-}
-
 .markdown-container {
   border: 1px solid #ccc;
   min-height: 100px;
