@@ -17,11 +17,7 @@ import type { $Mark, $Node } from '.'
 import { addTimer } from './utils'
 
 /// @internal
-export type $View<
-  T extends $Node | $Mark,
-  V extends NodeViewConstructor | MarkViewConstructor,
-> = MilkdownPlugin & {
-  view: V
+export type $View<T extends $Node | $Mark> = MilkdownPlugin & {
   type: T
 }
 
@@ -41,12 +37,11 @@ export type GetConstructor<T extends $Node | $Mark> = T extends $Node
 ///   [node/mark view constructor](https://prosemirror.net/docs/ref/#view.NodeView).
 ///
 /// Additional property:
-/// - `view`: The view created.
 /// - `type`: The node/mark plugin that needs to add a view.
 export function $view<
   T extends $Node | $Mark,
   V extends NodeViewConstructor | MarkViewConstructor = GetConstructor<T>,
->(type: T, view: (ctx: Ctx) => V): $View<T, V> {
+>(type: T, view: (ctx: Ctx) => V): $View<T> {
   const plugin: MilkdownPlugin = (ctx) => async () => {
     await ctx.wait(SchemaReady)
     const v = view(ctx)
@@ -60,8 +55,6 @@ export function $view<
         ...ps,
         [type.id, v] as [string, MarkViewConstructor],
       ])
-    ;(<$View<T, V>>plugin).view = v
-    ;(<$View<T, V>>plugin).type = type
 
     return () => {
       if (type.type(ctx) instanceof NodeType)
@@ -70,22 +63,24 @@ export function $view<
     }
   }
 
-  return <$View<T, V>>plugin
+  // The type is known before the plugin runs.
+  ;(<$View<T>>plugin).type = type
+
+  return <$View<T>>plugin
 }
 
 /// The async version for `$view`. You can use `await` in the factory when
 /// creating the view.
 ///
 /// Additional property:
-/// - `view`: The view created.
 /// - `type`: The node/mark plugin that needs to add a view.
 /// - `timer`: The timer which will be resolved when the view is ready.
 export function $viewAsync<
   T extends $Node | $Mark,
   V extends NodeViewConstructor | MarkViewConstructor = GetConstructor<T>,
 >(type: T, view: (ctx: Ctx) => Promise<V>, timerName?: string) {
-  return addTimer<$View<T, V>>(
-    async (ctx, plugin) => {
+  const plugin = addTimer<$View<T>>(
+    async (ctx) => {
       await ctx.wait(SchemaReady)
       const v = await view(ctx)
       if (type.type(ctx) instanceof NodeType)
@@ -99,9 +94,6 @@ export function $viewAsync<
           [type.id, v] as [string, MarkViewConstructor],
         ])
 
-      plugin.view = v
-      plugin.type = type
-
       return () => {
         if (type.type(ctx) instanceof NodeType)
           ctx.update(nodeViewCtx, (ps) => ps.filter((x) => x[0] !== type.id))
@@ -111,4 +103,7 @@ export function $viewAsync<
     editorViewTimerCtx,
     timerName
   )
+  // The type is known before the plugin runs.
+  plugin.type = type
+  return plugin
 }

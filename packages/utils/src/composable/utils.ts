@@ -37,28 +37,24 @@ export function addTimer<
   T extends MilkdownPlugin,
   PluginWithTimer extends T = WithTimer<T>,
 >(
-  runner: (
-    ctx: Ctx,
-    plugin: PluginWithTimer,
-    done: () => void
-  ) => Promise<void | Cleanup>,
+  runner: (ctx: Ctx, done: () => void) => Promise<void | Cleanup>,
   injectTo: SliceType<TimerType[], string>,
   timerName?: string
 ): PluginWithTimer {
   const timer = createTimer(timerName || nanoid())
-  let doneCalled = false
 
   const plugin: MilkdownPlugin = (ctx) => {
     ctx.record(timer)
     ctx.update(injectTo, (x) => x.concat(timer))
 
     return async () => {
+      let doneCalled = false
       const done = () => {
         ctx.done(timer)
         doneCalled = true
       }
 
-      const cleanup = await runner(ctx, <PluginWithTimer>plugin, done)
+      const cleanup = await runner(ctx, done)
 
       if (!doneCalled) ctx.done(timer)
 

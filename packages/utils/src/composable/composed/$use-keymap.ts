@@ -2,7 +2,7 @@ import type { Ctx, SliceType } from '@milkdown/ctx'
 import type { Command } from '@milkdown/prose/state'
 
 import type { $Ctx } from '../$ctx'
-import type { $Shortcut, Keymap } from '../$shortcut'
+import type { $Shortcut } from '../$shortcut'
 
 import { $ctx } from '../$ctx'
 import { $shortcut } from '../$shortcut'
@@ -32,7 +32,6 @@ export type $UserKeymap<N extends string, Key extends string> = [
   $Shortcut,
 ] & {
   key: SliceType<KeymapConfig<Key>, `${N}Keymap`>
-  keymap: Keymap
   ctx: $Ctx<KeymapConfig<Key>, `${N}Keymap`>
   shortcuts: $Shortcut
 }
@@ -85,7 +84,6 @@ export function $useKeymap<N extends string, Key extends string>(
   result.ctx = keymapDef
   result.shortcuts = shortcuts
   result.key = keymapDef.key
-  result.keymap = shortcuts.keymap
 
   return result
 }

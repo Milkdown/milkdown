@@ -31,16 +31,18 @@ withMeta(blockSpec, {
   displayName: 'Ctx<blockSpec>',
 })
 
+/// @internal
+export const blockPluginKey = new PluginKey('MILKDOWN_BLOCK')
+
 /// The block prosemirror plugin.
 export const blockPlugin = $prose((ctx) => {
-  const milkdownPluginBlockKey = new PluginKey('MILKDOWN_BLOCK')
   const getService = ctx.get(blockService.key)
   const service = getService()
   ctx.set(blockServiceInstance.key, service)
   const spec = ctx.get(blockSpec.key)
 
   return new Plugin({
-    key: milkdownPluginBlockKey,
+    key: blockPluginKey,
     ...spec,
     props: {
       ...spec.props,
