@@ -676,6 +676,9 @@ importers:
       '@milkdown/plugin-clipboard':
         specifier: workspace:*
         version: link:../plugins/plugin-clipboard
+      '@milkdown/plugin-collab':
+        specifier: workspace:*
+        version: link:../plugins/plugin-collab
       '@milkdown/plugin-cursor':
         specifier: workspace:*
         version: link:../plugins/plugin-cursor
@@ -727,6 +730,16 @@ importers:
       '@milkdown/utils':
         specifier: workspace:*
         version: link:../utils
+    devDependencies:
+      y-prosemirror:
+        specifier: ^1.3.7
+        version: 1.3.7(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-view@1.45.0)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
+      y-protocols:
+        specifier: ^1.0.7
+        version: 1.0.7(yjs@13.6.33)
+      yjs:
+        specifier: ^13.6.33
+        version: 13.6.33
 
   packages/plugins/plugin-agent:
     dependencies:

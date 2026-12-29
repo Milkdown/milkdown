@@ -60,5 +60,16 @@
     "y-prosemirror": "^1.2.12",
     "y-protocols": "^1.0.5",
     "yjs": "^13.5.50"
+  },
+  "peerDependenciesMeta": {
+    "y-prosemirror": {
+      "optional": true
+    },
+    "y-protocols": {
+      "optional": true
+    },
+    "yjs": {
+      "optional": true
+    }
   }
 }
