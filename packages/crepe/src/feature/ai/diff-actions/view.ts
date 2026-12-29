@@ -8,6 +8,7 @@ import {
   clearDiffReviewCmd,
   diffPluginKey,
 } from '@milkdown/kit/plugin/diff'
+import { streamingPluginKey } from '@milkdown/kit/plugin/streaming'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import DOMPurify from 'dompurify'
 
@@ -228,7 +229,7 @@ export class DiffActionsPanelView implements PluginView {
       record = {
         owner: isAgentReview(this.ctx)
           ? 'agent'
-          : session.diffOwnedByAI
+          : session.diffOwnedByAI || session.streamOwnedByAI
             ? 'ai'
             : null,
         start: diffStarts(state),
@@ -260,14 +261,17 @@ export class DiffActionsPanelView implements PluginView {
       // form.
       const session = this.ctx.get(aiSessionCtx.key)
       const docUntouched = !!record && view.state.doc.eq(record.doc)
+      // A review that still streams takes no action.
+      const streaming = !!streamingPluginKey.getState(state)?.active
+      this.#rejectBtn.disabled = streaming
       this.#retryBtn.disabled =
-        !session.lastInstruction || !docUntouched || !view.editable
+        streaming || !session.lastInstruction || !docUntouched || !view.editable
       // A dry run, with no dispatch, tells if accept all can apply a
       // change. When it cannot, the button is disabled.
       const canAcceptAll = this.ctx
         .get(commandsCtx)
         .get(acceptAllDiffsCmd.key)()(view.state)
-      this.#acceptBtn.disabled = !canAcceptAll || !view.editable
+      this.#acceptBtn.disabled = streaming || !canAcceptAll || !view.editable
     }
   }
 

@@ -1,7 +1,10 @@
+import type { Ctx } from '@milkdown/ctx'
+import type { DiffAction } from '@milkdown/plugin-diff'
 import type { ContentMatch, Node } from '@milkdown/prose/model'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 
-import { commandsCtx, transactionOriginMeta } from '@milkdown/core'
-import { startDiffReviewFromDocCmd } from '@milkdown/plugin-diff'
+import { transactionOriginMeta } from '@milkdown/core'
+import { diffPluginKey } from '@milkdown/plugin-diff'
 import { $command } from '@milkdown/utils'
 
 import type {
@@ -16,6 +19,7 @@ import type {
 import { withMeta } from './__internal__/with-meta'
 import { performFlush } from './flush'
 import { restoreBaseDoc } from './remote'
+import { reviewTarget, startReview } from './review'
 import { streamingConfig } from './streaming-config'
 import { streamingPluginKey } from './streaming-plugin'
 
@@ -65,12 +69,27 @@ function isSameSession(session: StreamingState, id: string | undefined) {
 
 /// Start a streaming session. The command captures the current doc and
 /// locks local editing. Remote changes go on. Pass `{ insertAt: 'cursor' }` or `{ insertAt: <pos> }`
-/// for insert-at-cursor mode. Pass `{ id }` to name the session, so the
+/// for insert-at-cursor mode. Pass `{ mode: 'review' }` to show the content
+/// as a diff review and not change the document. The command returns
+/// `false` while a diff review is active. Pass `{ id }` to name the session, so the
 /// other commands can refuse a call that is for a different session.
-export const startStreamingCmd = $command('StartStreaming', () => {
+export const startStreamingCmd = $command('StartStreaming', (ctx) => {
   return (options?: StartStreamingOptions) => (state, dispatch) => {
     const existing = streamingPluginKey.getState(state)
     if (existing?.active) return false
+
+    const mode = options?.mode ?? ctx.get(streamingConfig.key).mode
+    if (mode === 'review') {
+      if (!diffPluginKey.get(state)) {
+        console.warn(
+          '[milkdown/streaming] The review mode needs @milkdown/plugin-diff.'
+        )
+        return false
+      }
+    }
+    // The lock of the review rejects a direct stream, and a review stream
+    // would take the place of the review.
+    if (diffPluginKey.getState(state)?.active) return false
 
     if (dispatch) {
       let insertPos: number | undefined
@@ -131,6 +150,7 @@ export const startStreamingCmd = $command('StartStreaming', () => {
       const tr = state.tr.setMeta(streamingPluginKey, {
         type: 'start',
         id: options?.id,
+        mode,
         baseDoc: state.doc,
         insertPos,
         insertEndPos,
@@ -176,45 +196,43 @@ withMeta(pushChunkCmd, {
   group: 'Streaming',
 })
 
-/// End the streaming session. Performs a final flush and optionally
-/// hands off to diff review mode.
+/// The transaction that shows the content of a review session, or that
+/// removes it.
+function finishReview(
+  ctx: Ctx,
+  state: EditorState,
+  session: StreamingState,
+  keep: boolean
+): Transaction {
+  const target = keep ? reviewTarget(ctx, state, session) : null
+  if (target) return startReview(state.tr, target)
+  if (keep || !diffPluginKey.getState(state)?.active) return state.tr
+  return state.tr.setMeta(diffPluginKey, {
+    type: 'clear',
+  } satisfies DiffAction)
+}
+
+/// End the streaming session. It performs a final flush. In the
+/// `'review'` mode, the diff review of the content stays, and the user can
+/// now accept or reject its changes.
 export const endStreamingCmd = $command('EndStreaming', (ctx) => {
   return (options?: EndStreamingOptions) => (state, dispatch) => {
-    const streamingState = streamingPluginKey.getState(state)
-    if (!streamingState?.active) return false
-    if (!isSameSession(streamingState, options?.id)) return false
+    const session = streamingPluginKey.getState(state)
+    if (!session?.active) return false
+    if (!isSameSession(session, options?.id)) return false
 
     if (dispatch) {
-      const config = ctx.get(streamingConfig.key)
-      const diffReview = options?.diffReview ?? config.diffReviewOnEnd
-
-      const result = performFlush(ctx, state.tr, streamingState)
-      let tr = result.tr
-
-      tr = tr
-        .setMeta(streamingPluginKey, { type: 'end' } satisfies StreamingAction)
-        .setMeta(transactionOriginMeta, 'streaming')
-
-      // Diff review handoff: restore the base doc, then start diff review.
-      if (diffReview && result.newDoc) {
-        const finalDoc = tr.doc
-
-        dispatch(restoreBaseDoc(tr, streamingState.baseDoc))
-
-        // Start diff review via public command (separate transaction).
-        // Always use startDiffReviewFromDocCmd to avoid the serialize→parse
-        // round-trip which can produce heading ID mismatches and other
-        // attribute differences.
-        try {
-          const commands = ctx.get(commandsCtx)
-          commands.call(startDiffReviewFromDocCmd.key, finalDoc)
-        } catch (e) {
-          console.warn('[milkdown/streaming] diff review handoff skipped:', e)
-        }
-        return true
-      }
-
-      dispatch(tr)
+      const tr =
+        session.mode === 'review'
+          ? finishReview(ctx, state, session, true)
+          : performFlush(ctx, state.tr, session).tr
+      dispatch(
+        tr
+          .setMeta(streamingPluginKey, {
+            type: 'end',
+          } satisfies StreamingAction)
+          .setMeta(transactionOriginMeta, 'streaming')
+      )
     }
     return true
   }
@@ -226,32 +244,30 @@ withMeta(endStreamingCmd, {
 })
 
 /// Abort the streaming session. Keep the partial content, or put the
-/// original content of the range back.
+/// original content of the range back. In the `'review'` mode, keep a diff
+/// review of the partial content, or remove the review.
 export const abortStreamingCmd = $command('AbortStreaming', (ctx) => {
   return (options?: AbortStreamingOptions) => (state, dispatch) => {
-    const streamingState = streamingPluginKey.getState(state)
-    if (!streamingState?.active) return false
-    if (!isSameSession(streamingState, options?.id)) return false
+    const session = streamingPluginKey.getState(state)
+    if (!session?.active) return false
+    if (!isSameSession(session, options?.id)) return false
 
     if (dispatch) {
       const keep = options?.keep ?? false
-      let tr = state.tr
+      let tr: Transaction
+      if (session.mode === 'review')
+        tr = finishReview(ctx, state, session, keep)
+      // A final flush applies the latest tokens of the buffer.
+      else if (keep) tr = performFlush(ctx, state.tr, session).tr
+      else tr = restoreBaseDoc(state.tr, session.baseDoc)
 
-      if (keep) {
-        // Final flush to ensure latest buffered tokens are applied
-        const result = performFlush(ctx, tr, streamingState)
-        tr = result.tr
-      } else {
-        tr = restoreBaseDoc(tr, streamingState.baseDoc)
-      }
-
-      tr = tr
-        .setMeta(streamingPluginKey, {
-          type: 'abort',
-        } satisfies StreamingAction)
-        .setMeta(transactionOriginMeta, 'streaming')
-
-      dispatch(tr)
+      dispatch(
+        tr
+          .setMeta(streamingPluginKey, {
+            type: 'abort',
+          } satisfies StreamingAction)
+          .setMeta(transactionOriginMeta, 'streaming')
+      )
     }
     return true
   }

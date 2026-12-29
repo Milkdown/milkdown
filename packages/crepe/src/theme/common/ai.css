@@ -259,6 +259,8 @@
   gap: 8px;
   padding: 4px 6px 4px 12px;
   margin: 4px 0;
+  /* The pill scrolls into view. Keep it above the diff actions panel. */
+  scroll-margin-bottom: 88px;
   border-radius: 999px;
   border: 1px solid
     color-mix(in srgb, var(--crepe-color-primary) 20%, transparent);
@@ -267,6 +269,12 @@
   white-space: nowrap;
   user-select: none;
   font-family: var(--crepe-font-default);
+}
+
+/* The changes of a review take no action while it still streams. */
+.milkdown .milkdown-ai-streaming-review .milkdown-diff-controls,
+.milkdown .milkdown-ai-streaming-review .milkdown-diff-controls-block {
+  display: none;
 }
 
 .milkdown .milkdown-ai-streaming-spinner {

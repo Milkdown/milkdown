@@ -575,9 +575,18 @@ describe('the agent session during streaming', () => {
       expect(streamingPluginKey.getState(view.state)?.active).toBe(true)
       expect(indicator()?.dataset.show).toBe('false')
 
+      // Before the first output, no review is active.
       button(indicator(), 'milkdown-ai-agent-pending-btn-review')!.click()
       expect(diffPluginKey.getState(view.state)?.active).toBeFalsy()
       expect(session.commit()).toEqual({ status: 'locked' })
+
+      await vi.waitFor(() =>
+        expect(diffPluginKey.getState(view.state)?.active).toBe(true)
+      )
+      const review = diffPluginKey.getState(view.state)
+      button(indicator(), 'milkdown-ai-agent-pending-btn-review')!.click()
+      expect(session.commit()).toEqual({ status: 'busy' })
+      expect(diffPluginKey.getState(view.state)).toBe(review)
       expect(session.pending).toHaveLength(1)
       expect(session.reviewing).toBe(false)
 

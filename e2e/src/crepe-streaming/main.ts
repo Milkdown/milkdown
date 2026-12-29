@@ -20,11 +20,12 @@ setup(async () => {
 
   globalThis.__startStreaming__ = (options?: {
     insertAt?: 'cursor' | 'selection' | number
+    mode?: 'direct' | 'review'
   }) => crepe.editor.action(callCommand('StartStreaming', options))
   globalThis.__pushChunk__ = (token: string) =>
     crepe.editor.action(callCommand('PushChunk', token))
-  globalThis.__endStreaming__ = (options?: { diffReview?: boolean }) =>
-    crepe.editor.action(callCommand('EndStreaming', options))
+  globalThis.__endStreaming__ = () =>
+    crepe.editor.action(callCommand('EndStreaming'))
   globalThis.__abortStreaming__ = (options?: { keep?: boolean }) =>
     crepe.editor.action(callCommand('AbortStreaming', options))
 

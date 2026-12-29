@@ -183,7 +183,7 @@ describe('replace mode: a stream that starts with a frontmatter', () => {
       const expected = await loaded(markdown, setup)
       const editor = await createEditor('', setup)
       push(editor, characters(markdown), { checkEachStep: true })
-      call(editor, endStreamingCmd.key, { diffReview: false })
+      call(editor, endStreamingCmd.key)
       expect(markdownOf(editor)).toBe(expected)
       await editor.destroy()
     })
@@ -194,7 +194,7 @@ describe('replace mode: a stream that starts with a frontmatter', () => {
         const expected = await loaded(markdown, setup)
         const editor = await createEditor('', setup)
         push(editor, chunksOf(markdown, seed), { checkEachStep: true })
-        call(editor, endStreamingCmd.key, { diffReview: false })
+        call(editor, endStreamingCmd.key)
         expect(markdownOf(editor)).toBe(expected)
         await editor.destroy()
       }
@@ -204,9 +204,9 @@ describe('replace mode: a stream that starts with a frontmatter', () => {
       const original = 'Old text\n'
       const expected = await loaded(markdown, setup)
       const editor = await createEditor(original, setup)
-      push(editor, chunksOf(markdown, 3), { checkEachStep: true })
-      call(editor, endStreamingCmd.key, { diffReview: true })
-      // The review starts on the original document.
+      push(editor, chunksOf(markdown, 3), { start: { mode: 'review' } })
+      call(editor, endStreamingCmd.key)
+      // The stream does not change the document.
       expect(markdownOf(editor)).toBe(original)
       expect(diffPluginKey.getState(viewOf(editor).state)).toBeTruthy()
       expect(call(editor, acceptAllDiffsCmd.key)).toBe(true)
@@ -243,7 +243,7 @@ describe('replace mode: a stream that starts with a frontmatter', () => {
     push(editor, ['---\ntitle: a\n', `---\n\n${body}`, '\n'], {
       checkEachStep: true,
     })
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     expect(markdownOf(editor)).toBe(expected)
     await editor.destroy()
   })
@@ -258,7 +258,7 @@ describe('replace mode: a stream that starts with a frontmatter', () => {
       checkEachStep: true,
     })
     push(editor, [markdown.slice(40)], { checkEachStep: true, started: true })
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     expect(markdownOf(editor)).toBe(expected)
     await editor.destroy()
   })
@@ -283,7 +283,7 @@ describe('replace mode: a document that has a frontmatter', () => {
     ]) {
       const editor = await createEditor(old)
       push(editor, chunks, { checkEachStep: true })
-      call(editor, endStreamingCmd.key, { diffReview: false })
+      call(editor, endStreamingCmd.key)
       expect(markdownOf(editor)).toBe(expected)
       await editor.destroy()
     }
@@ -314,7 +314,7 @@ describe('insert mode: a buffer that starts with fences', () => {
         const matter = hasMatter ? doc.firstChild!.nodeSize : 0
         const at = matter + doc.child(hasMatter ? 1 : 0).nodeSize
         push(editor, chunks, { start: { insertAt: at } })
-        call(editor, endStreamingCmd.key, { diffReview: false })
+        call(editor, endStreamingCmd.key)
         expect(markdownOf(editor)).toBe(expected)
         // The fences make a thematic break and a setext heading, as in
         // the loaded document. No frontmatter goes to the middle.
@@ -340,7 +340,7 @@ describe('insert mode: a buffer that starts with fences', () => {
     ]) {
       const editor = await createEditor('')
       push(editor, chunks, { start: { insertAt: 'cursor' } })
-      call(editor, endStreamingCmd.key, { diffReview: false })
+      call(editor, endStreamingCmd.key)
       expect(markdownOf(editor)).toBe(expected)
       // No empty block stays after the stream.
       expect(viewOf(editor).state.doc.toString()).toBe(
@@ -354,7 +354,7 @@ describe('insert mode: a buffer that starts with fences', () => {
     const expected = await loaded(`${buffer}\nbefore\n`)
     const editor = await createEditor('before\n')
     push(editor, chunksOf(buffer, 9), { start: { insertAt: 0 } })
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     expect(markdownOf(editor)).toBe(expected)
     await editor.destroy()
   })
@@ -365,7 +365,7 @@ describe('insert mode: a buffer that starts with fences', () => {
     const view = viewOf(editor)
     view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
     push(editor, chunksOf(buffer, 13), { start: { insertAt: 'selection' } })
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     expect(markdownOf(editor)).toBe(expected)
     await editor.destroy()
   })
@@ -381,7 +381,7 @@ describe('insert mode: a buffer that starts with fences', () => {
     push(editor, characters(`!\n${buffer}`), {
       start: { insertAt: 'cursor' },
     })
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     expect(viewOf(editor).state.doc.toString()).toBe(
       'doc(frontmatter("old: 1"), paragraph("before!"), hr, heading("title: a"), paragraph("More"), paragraph("after"))'
     )
@@ -395,7 +395,7 @@ describe('insert mode: a buffer that starts with fences', () => {
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 5))
     )
     push(editor, chunksOf(buffer, 17), { start: { insertAt: 'cursor' } })
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     expect(viewOf(editor).state.doc.textContent).toBe(`code${buffer}`)
     await editor.destroy()
   })
@@ -421,7 +421,7 @@ describe('insert mode: at the start of a document', () => {
     const expected = await loaded(`${head}${buffer}\nbefore\n`)
     const editor = await createEditor(`${head}before\n`)
     push(editor, characters(buffer), { start: { insertAt: 0 } })
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     expect(markdownOf(editor)).toBe(expected)
     expect(viewOf(editor).state.doc.toString()).toBe(doc)
     await editor.destroy()
@@ -434,7 +434,7 @@ describe('insert mode: at the start of a document', () => {
       const expected = await loaded('Hello world\n\nbefore\n', setup)
       const editor = await createEditor('before\n', setup)
       push(editor, characters('Hello world\n'), { start: { insertAt: 0 } })
-      call(editor, endStreamingCmd.key, { diffReview: false })
+      call(editor, endStreamingCmd.key)
       expect(markdownOf(editor)).toBe(expected)
       expect(viewOf(editor).state.doc.toString()).toBe(
         'doc(paragraph("Hello world"), paragraph("before"))'
@@ -455,7 +455,7 @@ describe('the history', () => {
     const view = viewOf(editor)
     const original = view.state.doc
     push(editor, characters(markdown))
-    call(editor, endStreamingCmd.key, { diffReview: false })
+    call(editor, endStreamingCmd.key)
     let steps = 0
     while (!view.state.doc.eq(original) && undo(view.state, view.dispatch))
       steps++
@@ -499,7 +499,7 @@ describe('a stream with no frontmatter', () => {
       ]) {
         const editor = await createEditor('Old\n\nText\n', setup)
         push(editor, chunks, { checkEachStep: true })
-        call(editor, endStreamingCmd.key, { diffReview: false })
+        call(editor, endStreamingCmd.key)
         expect(markdownOf(editor)).toBe(expected)
         await editor.destroy()
       }
@@ -604,6 +604,7 @@ describe('a stream with no frontmatter', () => {
     const flush = () =>
       performFlush(custom, state.tr, {
         id: null,
+        mode: 'direct',
         buffer: 'b\n\nc',
         baseDoc: state.doc,
         baseEndPos: null,
@@ -627,6 +628,7 @@ describe('a stream with no frontmatter', () => {
       const state = EditorState.create({ doc: parse(from) })
       const { tr, newDoc } = performFlush(ctx, state.tr, {
         id: null,
+        mode: 'direct',
         buffer: to,
         baseDoc: state.doc,
         baseEndPos: null,

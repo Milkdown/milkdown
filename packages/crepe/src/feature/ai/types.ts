@@ -1,7 +1,10 @@
 import type { Ctx } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
 import type { AgentConfig } from '@milkdown/kit/plugin/agent'
-import type { StreamingConfig } from '@milkdown/kit/plugin/streaming'
+import type {
+  StreamingConfig,
+  StreamingMode,
+} from '@milkdown/kit/plugin/streaming'
 
 import type { AISuggestionsBuilder } from './instruction-tooltip/suggestions'
 
@@ -16,8 +19,9 @@ export type {
 /// - `'user'`: `abortAICmd` aborted it, for example with Esc or from host
 ///   code.
 /// - `'readonly'`: the editor became read-only while the session ran.
-/// - `'stream'`: host code ended the stream of the session, for example
-///   with `endStreamingCmd`, while the provider still ran.
+/// - `'stream'`: something else ended the stream of the session while the
+///   provider still ran: host code, for example with `endStreamingCmd`, or
+///   a remote change that conflicts with the output.
 export type AIAbortReason = 'user' | 'readonly' | 'stream'
 
 export interface AIPromptContext {
@@ -130,16 +134,20 @@ export interface AIFeatureConfig {
   /// Defaults to serializing the document (+ selection if any) as markdown.
   buildContext?: (ctx: Ctx, instruction: string) => AIPromptContext
 
-  /// Whether to enter diff review after streaming completes. Default true.
-  diffReviewOnEnd?: boolean
+  /// How `runAICmd` changes the document. Default `'review'`.
+  ///
+  /// - `'review'`: the output does not change the document. It shows as
+  ///   changes that the user can accept or reject after the output is
+  ///   complete.
+  /// - `'direct'`: the output goes into the document while it streams.
+  mode?: StreamingMode
 
   /// Pass-through config for the diff plugin.
   diff?: AIDiffConfig
 
   /// Pass-through config for the streaming plugin. This type excludes
-  /// `diffReviewOnEnd`, because `AIFeatureConfig.diffReviewOnEnd`
-  /// controls it at the AI layer.
-  streaming?: Partial<Omit<StreamingConfig, 'diffReviewOnEnd'>>
+  /// `mode`, because `AIFeatureConfig.mode` controls it at the AI layer.
+  streaming?: Partial<Omit<StreamingConfig, 'mode'>>
 
   /// Called when an error occurs during AI processing.
   /// Receives a `MilkdownError` with code `aiProviderError` or
@@ -238,7 +246,7 @@ export interface AIFeatureConfig {
   streamingIndicator?: AIStreamingIndicatorConfig
 
   /// Customize the floating diff actions panel (Retry / Reject all /
-  /// Accept all) that appears once streaming hands off to diff review.
+  /// Accept all) of the diff review of the output.
   diffActions?: AIDiffActionsConfig
 
   /// Pass-through config for the agent plugin (`agentConfig` of

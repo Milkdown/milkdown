@@ -2,7 +2,12 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { EditorState } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
-import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
+import {
+  commandsCtx,
+  editorViewCtx,
+  remoteOrigin,
+  transactionOriginMeta,
+} from '@milkdown/kit/core'
 import {
   acceptAllDiffsCmd,
   acceptDiffChunkCmd,
@@ -104,7 +109,7 @@ describe('AI streaming inline markdown', () => {
           provider: async function* () {
             yield '**bold** and [a](https://example.com).\n\nSecond block.'
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -140,7 +145,7 @@ describe('AI streaming inline markdown', () => {
           provider: async function* () {
             yield '**bold** and [a](https://example.com)'
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -171,7 +176,7 @@ describe('AI streaming inline markdown', () => {
           provider: async function* () {
             yield '# **bold**'
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -201,7 +206,7 @@ describe('AI streaming inline markdown', () => {
           provider: async function* () {
             yield ' **bold**'
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -238,7 +243,7 @@ describe('AI streaming inline markdown', () => {
           provider: async function* () {
             yield 'The formula $a^2 + b^2 = c^2$ holds.'
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -274,7 +279,7 @@ describe('AI streaming inline markdown', () => {
           provider: async function* () {
             yield 'It costs $5 and I paid $10.'
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -312,7 +317,7 @@ describe('AI streaming inline markdown', () => {
           provider: async function* () {
             yield 'replaced inline.\n\nNew block.'
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -416,7 +421,7 @@ describe('AI onError', () => {
             throw new Error('network failure')
           },
           onError,
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -451,7 +456,7 @@ describe('AI onError', () => {
             throw new Error('context build failed')
           },
           onError,
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -485,7 +490,7 @@ describe('AI prompt context selection', () => {
       defaultValue: '**bold** and *italic* text',
       features: { [CrepeFeature.AI]: true },
       featureConfigs: {
-        [CrepeFeature.AI]: { provider, diffReviewOnEnd: false },
+        [CrepeFeature.AI]: { provider, mode: 'direct' },
       },
     })
     await crepe.create()
@@ -616,6 +621,240 @@ describe('AI session retry metadata', () => {
   })
 })
 
+describe('AI review mode', () => {
+  /// An editor with a provider that waits after each chunk for `next`.
+  async function setup(config: Partial<AIFeatureConfig> = {}) {
+    let release: () => void = () => {}
+    const provider: AIProvider = async function* () {
+      for (const chunk of ['new', 'er']) {
+        yield chunk
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+      }
+    }
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const crepe = new Crepe({
+      root,
+      defaultValue: 'one\n\ntwo old end',
+      features: { [CrepeFeature.AI]: true },
+      featureConfigs: {
+        [CrepeFeature.AI]: {
+          provider,
+          streaming: { throttleMs: 0 },
+          ...config,
+        },
+      },
+    })
+    await crepe.create()
+    onTestFinished(async () => {
+      await crepe.destroy()
+      root.remove()
+    })
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 10, 13))
+    )
+    crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    await flushStream()
+    const button = (name: string) =>
+      root.querySelector<HTMLButtonElement>(
+        `.milkdown-ai-diff-actions-btn-${name}`
+      )!
+    return {
+      crepe,
+      view,
+      button,
+      panel: root.querySelector<HTMLElement>('.milkdown-ai-diff-actions')!,
+      session: () => crepe.editor.ctx.get(aiSessionCtx.key),
+      target: () => diffPluginKey.getState(view.state)?.newDoc.textContent,
+      next: async () => {
+        release()
+        await flushStream()
+      },
+    }
+  }
+
+  const buttons = ['accept', 'reject', 'retry']
+
+  test('shows a review that takes no action before the stream ends', async () => {
+    const { crepe, view, button, panel, target, next } = await setup()
+    const { doc } = view.state
+    expect(target()).toBe('onetwo new end')
+    expect(view.state.selection.empty).toBe(true)
+    expect(panel.dataset.show).toBe('true')
+    expect(panel.dataset.owner).toBe('ai')
+    expect(buttons.map((name) => button(name).disabled)).toEqual([
+      true,
+      true,
+      true,
+    ])
+    const streamingClass = 'milkdown-ai-streaming-review'
+    expect(view.dom.classList.contains(streamingClass)).toBe(true)
+    expect(dispatchKeyDown(view, 'Enter', { metaKey: true })).toBe(true)
+    expect(view.state.doc).toBe(doc)
+
+    await next()
+    expect(target()).toBe('onetwo newer end')
+    await next()
+    expect(streamingPluginKey.getState(view.state)).toBeNull()
+    expect(panel.dataset.owner).toBe('ai')
+    expect(buttons.map((name) => button(name).disabled)).toEqual([
+      false,
+      false,
+      false,
+    ])
+    expect(view.dom.classList.contains(streamingClass)).toBe(false)
+    expect(view.state.doc).toBe(doc)
+    button('accept').click()
+    expect(crepe.getMarkdown()).toBe('one\n\ntwo newer end\n')
+  })
+
+  test('shows the indicator after the output', async () => {
+    const provider: AIProvider = async function* () {
+      yield 'new\n\n# Title'
+      await new Promise(() => {})
+    }
+    const { view } = await setup({ provider })
+    const indicator = view.dom.querySelector('.milkdown-ai-streaming-indicator')
+    const added = Array.from(
+      view.dom.querySelectorAll('.milkdown-diff-added-block')
+    )
+    expect(added.length).toBeGreaterThan(0)
+    for (const widget of added)
+      expect(
+        widget.compareDocumentPosition(indicator!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+  })
+
+  test('keeps an AI-owned review of the partial output on Escape', async () => {
+    const { view, button, panel, target } = await setup()
+    const { doc } = view.state
+    expect(dispatchKeyDown(view, 'Escape')).toBe(true)
+    expect(streamingPluginKey.getState(view.state)).toBeNull()
+    expect(target()).toBe('onetwo new end')
+    expect(panel.dataset.owner).toBe('ai')
+    expect(button('accept').disabled).toBe(false)
+    expect(view.state.doc).toBe(doc)
+  })
+
+  test('keeps an AI-owned review when host code ends the stream', async () => {
+    const { crepe, button, panel, target } = await setup()
+    crepe.editor.action(callCommand(endStreamingCmd.key))
+    expect(target()).toBe('onetwo new end')
+    expect(panel.dataset.owner).toBe('ai')
+    expect(button('accept').disabled).toBe(false)
+  })
+
+  test('leaves no review and no owner on an abort', async () => {
+    const { crepe, panel, session, target } = await setup()
+    crepe.editor.action(callCommand(abortAICmd.key))
+    expect(target()).toBeUndefined()
+    expect(panel.dataset.show).toBe('false')
+    expect(session().diffOwnedByAI).toBe(false)
+  })
+
+  test('Retry selects the text again after a remote change moved it', async () => {
+    const { view, button, session, next } = await setup()
+    view.dispatch(
+      view.state.tr
+        .insertText('XYZ', 1)
+        .setMeta(transactionOriginMeta, remoteOrigin)
+    )
+    await next()
+    await next()
+    expect([session().lastFrom, session().lastTo]).toEqual([13, 16])
+    expect(view.state.doc.textBetween(13, 16)).toBe('old')
+    expect(button('retry').disabled).toBe(false)
+    button('retry').click()
+    const stream = streamingPluginKey.getState(view.state)!
+    expect([stream.insertPos, stream.insertEndPos]).toEqual([13, 16])
+  })
+
+  test('shows the indicator for a review stream over the full document', async () => {
+    const { crepe, view } = await setup()
+    crepe.editor.action(callCommand(abortAICmd.key))
+    const run = (key: any, payload?: unknown) =>
+      crepe.editor.action(callCommand(key, payload))
+    const indicator = () =>
+      view.dom.querySelector('.milkdown-ai-streaming-indicator')
+    run(startStreamingCmd.key, { mode: 'review' })
+    run(pushChunkCmd.key, 'one\n\nnew')
+    expect(indicator()).not.toBeNull()
+    run(endStreamingCmd.key)
+    expect(indicator()).toBeNull()
+  })
+
+  /// Throw in the first view update for which `when` is true.
+  function throwOnce(crepe: Crepe, when: (state: EditorState) => boolean) {
+    const view = crepe.editor.ctx.get(editorViewCtx)
+    let armed = true
+    const plugin = new Plugin({
+      view: () => ({
+        update: ({ state }) => {
+          if (!armed || !when(state)) return
+          armed = false
+          throw new Error('A plugin view failed')
+        },
+      }),
+    })
+    view.updateState(
+      view.state.reconfigure({ plugins: [...view.state.plugins, plugin] })
+    )
+  }
+
+  test('leaves no review when the end of the stream throws after it applied', async () => {
+    const onError = vi.fn()
+    const { crepe, target, next, session } = await setup({ onError })
+    throwOnce(crepe, (state) => !streamingPluginKey.getState(state)?.active)
+    await next()
+    await next()
+    expect(onError).toHaveBeenCalledOnce()
+    expect(target()).toBeUndefined()
+    expect(session().diffOwnedByAI).toBe(false)
+    expect(
+      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'again' }))
+    ).toBe(true)
+  })
+
+  test('leaves no stream when the start throws after the stream started', async () => {
+    const onError = vi.fn()
+    const { crepe, view, session } = await setup({ onError })
+    crepe.editor.action(callCommand(abortAICmd.key))
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 10, 13))
+    )
+    throwOnce(
+      crepe,
+      (state) =>
+        !!streamingPluginKey.getState(state)?.active && state.selection.empty
+    )
+    expect(
+      crepe.editor.action(callCommand(runAICmd.key, { instruction: 'go' }))
+    ).toBe(false)
+    expect(onError).toHaveBeenCalledOnce()
+    expect(streamingPluginKey.getState(view.state)).toBeNull()
+    expect(session().abortController).toBeNull()
+  })
+
+  test('stops the provider when a remote change conflicts', async () => {
+    const onAbort = vi.fn()
+    const { view, panel, session } = await setup({ onAbort })
+    view.dispatch(
+      view.state.tr
+        .insertText('!', 11)
+        .setMeta(transactionOriginMeta, remoteOrigin)
+    )
+    await flushStream()
+    expect(onAbort).toHaveBeenCalledExactlyOnceWith('stream')
+    expect(session().abortController).toBeNull()
+    expect(panel.dataset.show).toBe('false')
+    expect(view.state.doc.textContent).toBe('onetwo o!ld end')
+  })
+})
+
 describe('AI keybindings', () => {
   test('Mod-Enter accepts all changes for an AI-owned diff review', async () => {
     const crepe = new Crepe({
@@ -691,7 +930,7 @@ describe('AI keybindings', () => {
             await new Promise(() => {})
             yield ''
           },
-          diffReviewOnEnd: false,
+          mode: 'direct',
         },
       },
     })
@@ -1265,7 +1504,7 @@ describe('AI in a read-only editor', () => {
 
   async function makeCrepe(
     provider: AIProvider,
-    extra: { diffReviewOnEnd?: boolean } = {}
+    extra: { mode?: 'direct' | 'review' } = {}
   ) {
     const crepe = new Crepe({
       defaultValue: 'hello world',
@@ -1283,7 +1522,7 @@ describe('AI in a read-only editor', () => {
 
   test('runAICmd and its dry run refuse, and work again when editable', async () => {
     const provider = makeProvider()
-    const crepe = await makeCrepe(provider, { diffReviewOnEnd: false })
+    const crepe = await makeCrepe(provider, { mode: 'direct' })
     try {
       const view = crepe.editor.ctx.get(editorViewCtx)
       const canRun = () =>
@@ -1465,11 +1704,7 @@ describe('AI in a read-only editor', () => {
 
       crepe.editor.action(callCommand(pushChunkCmd.key, 'streamed'))
       await flushStream()
-      expect(
-        crepe.editor.action(
-          callCommand(endStreamingCmd.key, { diffReview: false })
-        )
-      ).toBe(true)
+      expect(crepe.editor.action(callCommand(endStreamingCmd.key))).toBe(true)
       expect(streamingPluginKey.getState(view.state)?.active).toBeFalsy()
       expect(crepe.getMarkdown()).toContain('streamed')
     } finally {
@@ -1597,7 +1832,7 @@ describe('AI onAbort', () => {
       const { session, streaming } = stateOf(crepe!)
       seen.push({ reason, session, streaming })
     })
-    crepe = await makeCrepe({ onAbort })
+    crepe = await makeCrepe({ onAbort, mode: 'direct' })
     try {
       await startSession(crepe)
       expect(
@@ -1663,16 +1898,14 @@ describe('AI onAbort', () => {
       yield ''
     }
     const onAbort = vi.fn()
-    const crepe = await makeCrepe({ onAbort }, provider)
+    const crepe = await makeCrepe({ onAbort, mode: 'direct' }, provider)
     try {
       await startSession(crepe)
       // Host code ends the AI stream while the provider still runs, and
       // starts its own stream.
       crepe.editor.action((ctx) => {
         const commands = ctx.get(commandsCtx)
-        expect(commands.call(endStreamingCmd.key, { diffReview: false })).toBe(
-          true
-        )
+        expect(commands.call(endStreamingCmd.key)).toBe(true)
         expect(
           commands.call(startStreamingCmd.key, { insertAt: 'cursor' })
         ).toBe(true)
@@ -1689,11 +1922,7 @@ describe('AI onAbort', () => {
       expect(stateOf(crepe).streaming).toBe(true)
 
       // The host stream goes on, and its output stays.
-      expect(
-        crepe.editor.action(
-          callCommand(endStreamingCmd.key, { diffReview: false })
-        )
-      ).toBe(true)
+      expect(crepe.editor.action(callCommand(endStreamingCmd.key))).toBe(true)
       expect(crepe.getMarkdown()).toContain('partial')
       expect(crepe.getMarkdown()).toContain('host')
     } finally {
@@ -1712,12 +1941,12 @@ describe('AI onAbort', () => {
       yield 'late'
     }
     const onAbort = vi.fn()
-    const crepe = await makeCrepe({ onAbort }, provider)
+    const crepe = await makeCrepe({ onAbort, mode: 'direct' }, provider)
     try {
       await startSession(crepe)
       crepe.editor.action((ctx) => {
         const commands = ctx.get(commandsCtx)
-        commands.call(endStreamingCmd.key, { diffReview: false })
+        commands.call(endStreamingCmd.key)
         commands.call(startStreamingCmd.key, { insertAt: 'cursor' })
       })
       release()
@@ -1725,9 +1954,7 @@ describe('AI onAbort', () => {
       // The provider is done, and the host stream goes on.
       expect(stateOf(crepe).session).toBeNull()
       expect(stateOf(crepe).streaming).toBe(true)
-      crepe.editor.action(
-        callCommand(endStreamingCmd.key, { diffReview: false })
-      )
+      crepe.editor.action(callCommand(endStreamingCmd.key))
       expect(crepe.getMarkdown()).toContain('partial')
       expect(crepe.getMarkdown()).not.toContain('late')
       expect(onAbort).toHaveBeenCalledTimes(1)
@@ -2001,7 +2228,7 @@ describe('AI onAbort', () => {
                   return
                 nested = false
                 const commands = ctx.get(commandsCtx)
-                commands.call(endStreamingCmd.key, { diffReview: false })
+                commands.call(endStreamingCmd.key)
                 nested = commands.call(runAICmd.key, { instruction: 'nested' })
               },
             }),
@@ -2064,7 +2291,7 @@ describe('AI onAbort', () => {
     }
     const onError = vi.fn()
     const crepe = await makeCrepeWithPlugin(
-      { onError, diffReviewOnEnd: false },
+      { onError, mode: 'direct' },
       provider,
       () =>
         new Plugin({
@@ -2135,9 +2362,7 @@ describe('AI onAbort', () => {
     crepe = await makeCrepe({ onAbort }, provider)
     try {
       await startSession(crepe)
-      crepe.editor.action(
-        callCommand(endStreamingCmd.key, { diffReview: true })
-      )
+      crepe.editor.action(callCommand(endStreamingCmd.key))
       await flushStream()
       const view = crepe.editor.ctx.get(editorViewCtx)
       // The review of the host is open, so no new run starts.
@@ -2168,9 +2393,7 @@ describe('AI onAbort', () => {
     const crepe = await makeCrepe({ onAbort }, provider)
     try {
       await startSession(crepe)
-      crepe.editor.action(
-        callCommand(endStreamingCmd.key, { diffReview: false })
-      )
+      crepe.editor.action(callCommand(endStreamingCmd.key))
       release()
       await flushStream()
       expect(signal?.aborted).toBe(true)
@@ -2265,7 +2488,7 @@ describe('AI onAbort', () => {
       if (was || !streamingPluginKey.getState(view.state)?.active) return
       replaced = true
       const commands = ctx.get(commandsCtx)
-      commands.call(endStreamingCmd.key, { diffReview: false })
+      commands.call(endStreamingCmd.key)
       commands.call(startStreamingCmd.key, { insertAt: 'cursor' })
     })
     try {

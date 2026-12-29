@@ -1606,6 +1606,13 @@ with the AI output. The provider receives the selected text in
 `AIPromptContext.selection` for context-aware generation. When the
 selection is empty, content is inserted at the cursor position.
 
+By default (`mode: 'review'`), the output does not change the document. It
+shows as changes from the first token, in the style of the diff review. The
+user can accept or reject them after the output is complete. In a
+collaborative editor, the peers see only the changes that the user accepts.
+With `mode: 'direct'`, the output goes into the document while it streams,
+with no review, and the peers see it at once.
+
 In a read-only editor (`view.editable` is `false`, for example after
 `crepe.setReadonly(true)`), the AI flow does not change the document.
 `runAICmd` returns `false`, also in a dry run, and does not call the
@@ -1628,8 +1635,9 @@ these reasons:
 - `'user'`: `abortAICmd` aborted the session. <kbd>Esc</kbd> during a
   session calls `abortAICmd`, and host code can call it too.
 - `'readonly'`: the editor became read-only while the session ran.
-- `'stream'`: host code ended the stream of the session, for example with
-  `endStreamingCmd`, while the provider still ran.
+- `'stream'`: something else ended the stream of the session while the
+  provider still ran: host code, for example with `endStreamingCmd`, or a
+  change of a peer that conflicts with the output.
 
 The call comes after the abort is complete: the session is cleared, the
 stream of the session is not active, and the document is restored or
@@ -1669,7 +1677,7 @@ const crepe = new Crepe({
       provider: async function* (context, signal) {
         // Yield markdown tokens from your LLM
       },
-      diffReviewOnEnd: true,
+      mode: 'review', // or 'direct'
       diff: { acceptLabel: 'Yes', rejectLabel: 'No' },
       streaming: { throttleMs: 150 },
       onError: (error) => {
@@ -1710,7 +1718,8 @@ feature wires up four UI surfaces:
    insertion point with a spinner, the active-form label (e.g. _Improving
    writing…_), and an _Esc to cancel_ hint.
 4. **Diff actions panel** — a floating panel pinned to the bottom of the
-   editor while diff review is active for an AI-owned session. Provides
+   editor while diff review is active for an AI-owned session. Its buttons
+   are disabled while the output still streams. Provides
    _Retry_ (re-run the same prompt on the original range), _Reject all_,
    and _Accept all_ buttons. _Accept all_ is also bound to <kbd>Mod</kbd>+<kbd>Enter</kbd>.
    The panel also shows for the review of an agent session, without
@@ -1839,7 +1848,8 @@ crepe.editor.action(
 )
 
 // Abort the in-flight session. `keep: true` preserves the partial
-// streamed output; `keep: false` (default) discards it.
+// streamed output, in the review mode as a review; `keep: false`
+// (default) discards it.
 crepe.editor.action(callCommand(abortAICmd.key, { keep: true }))
 ```
 
@@ -2078,8 +2088,9 @@ during the review of the session, the new review takes its place: the
 panel hides, and the session emits `review` with `end: 'interrupted'`.
 
 A diff review cannot start while a stream is active, for example while
-`runAICmd` runs. Then `session.commit()` returns `locked` and keeps the
-pending changes, and the indicator is hidden until the stream ends.
+`runAICmd` runs. Then `session.commit()` returns `busy` when the stream
+shows a review, or else `locked`, and keeps the pending changes. The
+indicator is hidden until the stream ends.
 
 The configuration:
 

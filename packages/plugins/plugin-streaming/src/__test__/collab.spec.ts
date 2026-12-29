@@ -9,11 +9,14 @@ import {
   transactionOriginMeta,
 } from '@milkdown/core'
 import { collab, collabServiceCtx } from '@milkdown/plugin-collab'
+import { acceptAllDiffsCmd, diff, diffPluginKey } from '@milkdown/plugin-diff'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { Plugin, TextSelection } from '@milkdown/prose/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Awareness } from 'y-protocols/awareness'
 import { applyUpdate, Doc, encodeStateAsUpdate } from 'yjs'
+
+import type { StartStreamingOptions } from '..'
 
 import {
   abortStreamingCmd,
@@ -56,7 +59,7 @@ async function createPeer(
       onInterrupted: (reason) => reasons.push(reason),
     }))
   })
-  editor.use(commonmark).use(plugins).use(collab).use(streaming)
+  editor.use(commonmark).use(plugins).use(collab).use(diff).use(streaming)
   await editor.create()
   const awareness = new Awareness(ydoc)
   cleanups.push(async () => {
@@ -136,21 +139,26 @@ function type(peer: Peer, pos: number, text: string) {
   view.dispatch(view.state.tr.insertText(text, pos))
 }
 
-/// Start a stream in peer A that replaces the text `needle`.
-function startOver(peer: Peer, needle: string) {
+/// Start a stream in peer A that replaces the text `needle`, which can
+/// have several blocks.
+function startOver(
+  peer: Peer,
+  needle: string,
+  options: StartStreamingOptions = {}
+) {
   const view = viewOf(peer)
   view.dispatch(
     view.state.tr.setSelection(
       TextSelection.create(
         view.state.doc,
-        find(peer, needle),
-        find(peer, needle, true)
+        find(peer, needle.split('\n\n')[0]!),
+        find(peer, needle.split('\n\n').at(-1)!, true)
       )
     )
   )
-  expect(call(peer, startStreamingCmd.key, { insertAt: 'selection' })).toBe(
-    true
-  )
+  expect(
+    call(peer, startStreamingCmd.key, { insertAt: 'selection', ...options })
+  ).toBe(true)
 }
 
 /// Start a stream in peer A at `pos`.
@@ -464,4 +472,104 @@ describe('random edits of the peer during a direct stream', () => {
       }
     }
   )
+})
+
+describe('a review stream with y-prosemirror', () => {
+  const review = { mode: 'review' } as const
+  const reviewOf = (peer: Peer) => diffPluginKey.getState(viewOf(peer).state)
+
+  it('shows nothing to the peer until the user accepts', async () => {
+    const { a, b } = await createPeers(start)
+    let updates = 0
+    b.ydoc.on('update', () => updates++)
+    startOver(a, 'old', review)
+    call(a, pushChunkCmd.key, 'new')
+    call(a, pushChunkCmd.key, 'er')
+    call(a, endStreamingCmd.key)
+    expect(reviewOf(a)?.active).toBe(true)
+    expectBoth([a, b], ['one', 'two old end', 'three'])
+    expect(updates).toBe(0)
+
+    expect(call(a, acceptAllDiffsCmd.key)).toBe(true)
+    expectBoth([a, b], ['one', 'two newer end', 'three'])
+  })
+
+  it('keeps edits of the peer in other blocks while it streams', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old', review)
+    type(b, find(b, 'one'), 'X')
+    call(a, pushChunkCmd.key, 'new')
+    type(b, find(b, 'three', true), 'Y')
+    type(b, find(b, 'one', true), 'Z')
+    call(a, pushChunkCmd.key, 'er\n\n# Title')
+    call(a, endStreamingCmd.key)
+    expectBoth([a, b], ['XoneZ', 'two old end', 'threeY'])
+    expect(call(a, acceptAllDiffsCmd.key)).toBe(true)
+    expectBoth([a, b], ['XoneZ', 'two newer', 'Title', ' end', 'threeY'])
+    expect(a.reasons).toEqual([])
+  })
+
+  it('keeps edits of the peer on an abort', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old', review)
+    call(a, pushChunkCmd.key, 'new')
+    type(b, find(b, 'one'), 'X')
+    call(a, abortStreamingCmd.key)
+    expect(reviewOf(a)).toBeNull()
+    expectBoth([a, b], ['Xone', 'two old end', 'three'])
+  })
+
+  it.each(['old', 'end'])(
+    'ends the review and the stream when the peer edits "%s" in the block of the change',
+    async (needle) => {
+      const { a, b } = await createPeers(start)
+      startOver(a, 'old', review)
+      call(a, pushChunkCmd.key, 'new')
+      type(b, find(b, needle) + 1, '!')
+      expect(reviewOf(a)).toBeNull()
+      expect(sessionOf(a)).toBeNull()
+      expect(a.reasons).toEqual(['conflict'])
+      expect(call(a, pushChunkCmd.key, 'er')).toBe(false)
+      const text = 'two old end'
+      const at = text.indexOf(needle) + 1
+      expectBoth(
+        [a, b],
+        ['one', `${text.slice(0, at)}!${text.slice(at)}`, 'three']
+      )
+    }
+  )
+
+  it('ends the review when the peer edits a block that the content keeps', async () => {
+    // The content is not complete. An accept would delete `three`.
+    const { a, b } = await createPeers('one\n\ntwo bad\n\nthree')
+    startOver(a, 'one\n\ntwo bad\n\nthree', review)
+    call(a, pushChunkCmd.key, 'one\n\ntwo good')
+    expect(reviewOf(a)?.active).toBe(true)
+    type(b, find(b, 'one', true) - 1, '!')
+    expect(sessionOf(a)).toBeNull()
+    expect(reviewOf(a)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+    expectBoth([a, b], ['on!e', 'two bad', 'three'])
+    type(a, find(a, 'three'), 'X')
+    expectBoth([a, b], ['on!e', 'two bad', 'Xthree'])
+  })
+
+  it('ends a stream over the full document when the peer edits it', async () => {
+    const { a, b } = await createPeers('one\n\ntwo')
+    call(a, startStreamingCmd.key, review)
+    call(a, pushChunkCmd.key, 'one\n\nnew')
+    type(b, find(b, 'two', true), ' by B')
+    expect(sessionOf(a)).toBeNull()
+    expect(reviewOf(a)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+    expectBoth([a, b], ['one', 'two by B'])
+  })
+
+  it('ends when the peer edits the range before the first chunk', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old', review)
+    type(b, find(b, 'old') + 1, '!')
+    expect(sessionOf(a)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+  })
 })

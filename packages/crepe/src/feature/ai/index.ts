@@ -121,14 +121,11 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
         ...prev,
         ...streamingCfg,
         ignoreAttrs: streamingCfg.ignoreAttrs ?? crepeIgnoreAttrs(),
-        // `diffReviewOnEnd` reaches the streaming plugin, so an
-        // `endStreamingCmd` call outside `runAICmd` respects it too. An
-        // override happens only on an explicit user value. Otherwise the
-        // streaming plugin keeps its own default, which a test and a
-        // manual streaming session both rely on.
-        ...(config?.diffReviewOnEnd !== undefined
-          ? { diffReviewOnEnd: config.diffReviewOnEnd }
-          : {}),
+        // `mode` reaches the streaming plugin, so a stream outside
+        // `runAICmd` respects it too. An override happens only on an
+        // explicit user value. Otherwise the streaming plugin keeps its
+        // own default, which a manual streaming session relies on.
+        ...(config?.mode !== undefined ? { mode: config.mode } : {}),
       }))
     })
     .use(streaming)
@@ -154,7 +151,7 @@ export const ai: DefineFeature<AIFeatureConfig> = (editor, config) => {
         ...(config?.buildContext !== undefined
           ? { buildContext: config.buildContext }
           : {}),
-        diffReviewOnEnd: config?.diffReviewOnEnd ?? prev.diffReviewOnEnd,
+        mode: config?.mode ?? prev.mode,
         ...(config?.onError !== undefined ? { onError: config.onError } : {}),
         ...(config?.onAbort !== undefined ? { onAbort: config.onAbort } : {}),
         ...(config?.aiIcon !== undefined ? { aiIcon: config.aiIcon } : {}),

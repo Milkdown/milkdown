@@ -849,7 +849,7 @@ test.describe('read-only editor', () => {
     await page.evaluate(() => window.__crepe__.setReadonly(true))
     await simulateStream(page, ['Streamed'], { insertAt: 'cursor' })
     await waitForFlush(page, 'Streamed')
-    await page.evaluate(() => window.__endStreaming__({ diffReview: false }))
+    await page.evaluate(() => window.__endStreaming__())
     expect(await getMarkdown(page)).toContain('Streamed')
   })
 
@@ -864,7 +864,7 @@ test.describe('read-only editor', () => {
       )
       ctx.set('aiProviderConfig', {
         ...config,
-        diffReviewOnEnd: false,
+        mode: 'direct',
         provider: async function* () {
           yield 'Generated'
         },

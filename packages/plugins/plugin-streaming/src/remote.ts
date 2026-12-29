@@ -22,12 +22,13 @@ interface Change {
 /// - A change before or after the range moves the range. An insert at an
 ///   edge is outside the range, so the next flush does not replace it.
 /// - A change inside the range changes the size of the range. The next
-///   flush writes the content of the session over it.
+///   flush writes the content of the session over it. In the review mode,
+///   such a change is a conflict.
 /// - A change across an edge of the range is a conflict. So is a change of
 ///   the structure right after the range, when the base doc does not have
 ///   that structure.
 /// - A session with no range owns the full document, so each change is
-///   inside its range.
+///   inside its range. In the review mode, each change is a conflict.
 ///
 /// A binding replaces the full document for each remote change, so the
 /// mapping of the transaction has no use. The function compares the docs.
@@ -38,8 +39,12 @@ export function followRemoteChange(
 ): StreamingState | null {
   // No flush changed the doc yet, so the range has the original content.
   // An abort must then keep each change of a peer, also in the range.
-  if (state.insertPos == null)
+  if (state.insertPos == null) {
+    // The proposal of a review session replaces the full document. It does
+    // not have the change, so an accept would remove it.
+    if (state.mode === 'review' && !oldDoc.eq(newDoc)) return null
     return state.baseDoc === oldDoc ? { ...state, baseDoc: newDoc } : state
+  }
 
   const from = state.insertPos
   const to = state.insertEndPos ?? from
@@ -52,6 +57,9 @@ export function followRemoteChange(
       change.start === change.end &&
       (change.start === from || change.start === to)
     if (!atEdge) {
+      // The content of a review session is a proposal for the range as it
+      // was, so it does not fit a changed range.
+      if (state.mode === 'review') return null
       const insertEndPos = to + change.newEnd - change.end
       return state.baseDoc === oldDoc
         ? { ...state, insertEndPos, baseDoc: newDoc, baseEndPos: insertEndPos }

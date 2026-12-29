@@ -1,5 +1,6 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx'
 import type { MilkdownError } from '@milkdown/kit/exception'
+import type { StreamingMode } from '@milkdown/kit/plugin/streaming'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { createSlice } from '@milkdown/kit/ctx'
@@ -12,6 +13,7 @@ import {
   startStreamingCmd,
   streamingPluginKey,
 } from '@milkdown/kit/plugin/streaming'
+import { Selection } from '@milkdown/kit/prose/state'
 import { $command, $ctx, type $Ctx } from '@milkdown/kit/utils'
 
 import type {
@@ -23,6 +25,7 @@ import type {
 
 import { withMeta } from '../../utils'
 import { defaultBuildContext } from './context'
+import { currentDiffOwner } from './diff-actions/owner'
 
 // ---------------------------------------------------------------------------
 // Context slices
@@ -36,7 +39,7 @@ import { defaultBuildContext } from './context'
 export interface AIProviderConfigValue {
   provider: AIProvider | undefined
   buildContext: ((ctx: Ctx, instruction: string) => AIPromptContext) | undefined
-  diffReviewOnEnd: boolean
+  mode: StreamingMode
   onError: (error: MilkdownError) => void
   onAbort: ((reason: AIAbortReason) => void) | undefined
   aiIcon: string | undefined
@@ -50,7 +53,7 @@ export const aiProviderConfig = $ctx<AIProviderConfigValue, 'aiProviderConfig'>(
   {
     provider: undefined,
     buildContext: undefined,
-    diffReviewOnEnd: true,
+    mode: 'review',
     onError: (error: MilkdownError) => {
       console.error(`[milkdown/ai] [${error.code}]`, error)
     },
@@ -96,6 +99,7 @@ interface AISession {
   lastLabel: string | undefined
   lastFrom: number
   lastTo: number
+  streamStart: number | null
   diffOwnedByAI: boolean
 }
 
@@ -108,6 +112,7 @@ const aiSessionSlice = createSlice<AISession, 'aiSession'>(
     lastLabel: undefined,
     lastFrom: -1,
     lastTo: -1,
+    streamStart: null,
     diffOwnedByAI: false,
   },
   'aiSession'
@@ -117,10 +122,13 @@ const aiSessionSlice = createSlice<AISession, 'aiSession'>(
 /// session (null/empty when idle). `label` is shown in the streaming
 /// indicator. `lastInstruction`, `lastLabel`, `lastFrom`, `lastTo` are
 /// kept after the session ends so the diff-actions Retry button can
-/// re-run the same prompt on the same text range. `diffOwnedByAI` is
-/// turned on right before `endStreamingCmd` activates diff review, and
-/// turned off when the diff panel sees the review start, where it takes
-/// the owner of the review, or the diff close. A diff review
+/// re-run the same prompt on the same text range. `streamStart` is the
+/// start of the range of the stream at its start, to move `lastFrom` and
+/// `lastTo` when a remote change moved the range. `diffOwnedByAI` is
+/// turned on right before the end of a review stream, and turned off when
+/// the diff panel sees the review of that end, where it takes the owner
+/// of the review, or the diff close. While the stream runs,
+/// `streamOwnedByAI` tells the panel the owner. A diff review
 /// that `startDiffReviewCmd` starts by hand then inherits no Retry
 /// affordance from the previous AI session. `streamOwnedByAI` is turned
 /// on when the session starts its stream, and turned off when that
@@ -166,6 +174,40 @@ function emitAIAbort(ctx: Ctx, reason: AIAbortReason): void {
   }
 }
 
+/// Prepare the session for the diff review that stays when its stream
+/// stops. The diff panel reads the owner in the update of the same
+/// transaction, so call this before the dispatch. It does nothing in the
+/// `'direct'` mode, which has no review.
+function handOffReview(ctx: Ctx): void {
+  const stream = streamingPluginKey.getState(ctx.get(editorViewCtx).state)
+  if (!stream?.active || stream.mode !== 'review') return
+  const session = ctx.get(aiSessionCtx.key)
+  // A remote change can move the range while the stream runs. Retry must
+  // select the text at its new place. The start of the stream can be next
+  // to the selection, so move both ends by the same distance.
+  const shift =
+    stream.insertPos == null || session.streamStart == null
+      ? 0
+      : stream.insertPos - session.streamStart
+  ctx.set(aiSessionCtx.key, {
+    ...session,
+    diffOwnedByAI: true,
+    lastFrom: session.lastFrom + shift,
+    lastTo: session.lastTo + shift,
+    streamStart: stream.insertPos,
+  })
+}
+
+/// Give up the review of the session when no review started. The panel
+/// clears the flag when a review starts or ends. Else the next diff review
+/// that is started by hand would count as AI-owned.
+function dropReviewWithoutDiff(ctx: Ctx): void {
+  if (diffPluginKey.getState(ctx.get(editorViewCtx).state)?.active) return
+  const session = ctx.get(aiSessionCtx.key)
+  if (session.diffOwnedByAI)
+    ctx.set(aiSessionCtx.key, { ...session, diffOwnedByAI: false })
+}
+
 /// Abort the stream of the AI session. Call `abortStreamingCmd` only
 /// while the streaming plugin stays active and the stream belongs to the
 /// AI session. The stream can finish or fail before the abort, and host
@@ -178,7 +220,10 @@ function abortOwnedStream(
   if (!ownsStream) return
   const { state } = ctx.get(editorViewCtx)
   if (!streamingPluginKey.getState(state)?.active) return
+  // The review of the partial output stays, and it is of the AI session.
+  if (options?.keep) handOffReview(ctx)
   ctx.get(commandsCtx).call(abortStreamingCmd.key, options)
+  dropReviewWithoutDiff(ctx)
 }
 
 /// Abort the running AI session: clear the session, abort the stream of
@@ -219,8 +264,8 @@ export function abortAIForReadonly(ctx: Ctx): boolean {
 /// Record that the stream of the AI session stopped. The streaming
 /// indicator calls this when the streaming plugin becomes inactive. The
 /// session clears itself before it ends or aborts its own stream, so a
-/// session that still owns the stream here lost it to host code. That
-/// session ends: the provider gets the abort signal, so that it stops
+/// session that still owns the stream here lost it to host code, or to a
+/// remote change that conflicts with the stream. That session ends: the provider gets the abort signal, so that it stops
 /// its request, and then `onAbort` gets `'stream'`. The session is
 /// cleared at once, so that an abort listener that calls `abortAICmd`
 /// finds no session.
@@ -235,9 +280,15 @@ export function releaseAIStream(ctx: Ctx): void {
     return
   }
   clearActiveSession(ctx)
-  // The command of the host that ended the stream can still run, for
-  // example `endStreamingCmd` before its diff handoff. Signal after that
-  // command, so that an abort listener or `onAbort` that calls
+  // The review of the output can stay, for example after `endStreamingCmd`.
+  // It is still the review of the AI session.
+  if (diffPluginKey.getState(ctx.get(editorViewCtx).state)?.active)
+    ctx.set(aiSessionCtx.key, {
+      ...ctx.get(aiSessionCtx.key),
+      diffOwnedByAI: true,
+    })
+  // The command of the host that ended the stream can still run. Signal
+  // after that command, so that an abort listener or `onAbort` that calls
   // `runAICmd` sees the review and does not start a run that the review
   // then blocks. Do nothing after a destroy, when the slices are gone.
   queueMicrotask(() => {
@@ -331,22 +382,9 @@ async function runProvider(
     }
     if (abortController.signal.aborted) return
     if (!ownsActiveStream(ctx, abortController)) return releaseProvider()
-    // Streaming is complete, so hand off to diff review when the config
-    // asks for it. The ownership flag flips before the dispatch, so the
-    // diff-actions panel reads `true` in the update cycle of the same
-    // transaction. The flag reverts when no review starts. A rejected
-    // dispatch does this, for example when host code already ended the
-    // streaming session. An output with no change also does this,
-    // because plugin-diff does not start an empty review. Otherwise the
-    // next diff review started by hand would count as AI-owned.
-    // `clearActiveSession` keeps `diffOwnedByAI` on purpose, because the
-    // panel clears it on the true to false edge of the diff, and that
-    // edge never fires when no review starts.
-    const config = ctx.get(aiProviderConfig.key)
-    if (config.diffReviewOnEnd) {
-      const cur = ctx.get(aiSessionCtx.key)
-      ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: true })
-    }
+    // Streaming is complete. In the review mode, the user can now act on
+    // the review.
+    handOffReview(ctx)
     // The run is complete, so clear the session before the end dispatch.
     // The editor can become read-only in that dispatch, for example with
     // an `editable` prop that reads the diff state. The read-only hook
@@ -354,25 +392,23 @@ async function runProvider(
     // The final flush of `endStreamingCmd` can throw before the dispatch,
     // for example in a custom `insertStrategy`. The stream is then still
     // the stream of this session, so abort it and report the error here.
-    const { state: endState } = ctx.get(editorViewCtx)
-    const stream = streamingPluginKey.getState(endState)
-    const reviewBefore = !!diffPluginKey.getState(endState)?.active
+    const stream = streamingPluginKey.getState(ctx.get(editorViewCtx).state)
     clearActiveSession(ctx)
     // Abort the stream while it is still the stream of this run, and
     // report the error. The host gets the error also when the stream
     // abort throws.
-    // `endStreamingCmd` starts the diff review also when a filter rejects
-    // its end transaction. The diff plugin then blocks the rollback, so
-    // clear that review first.
     const failEnd = (failure: MilkdownError) => {
       try {
-        const { state: before } = ctx.get(editorViewCtx)
-        if (!reviewBefore && diffPluginKey.getState(before)?.active) {
-          commands.call(clearDiffReviewCmd.key)
-        }
         const { state: current } = ctx.get(editorViewCtx)
         if (streamingPluginKey.getState(current) === stream) {
           commands.call(abortStreamingCmd.key, { keep: false })
+        } else if (
+          ctx.get(aiSessionCtx.key).diffOwnedByAI ||
+          currentDiffOwner(ctx, current)?.owner === 'ai'
+        ) {
+          // The end applied, and a plugin view threw after it. The review
+          // of this run would block the next run.
+          commands.call(clearDiffReviewCmd.key)
         }
       } finally {
         const cur = ctx.get(aiSessionCtx.key)
@@ -380,11 +416,8 @@ async function runProvider(
         emitAIError(ctx, failure)
       }
     }
-    let dispatched: boolean
     try {
-      dispatched = commands.call(endStreamingCmd.key, {
-        diffReview: config.diffReviewOnEnd,
-      })
+      commands.call(endStreamingCmd.key)
     } catch (error) {
       failEnd(aiProviderError(error))
       return
@@ -396,13 +429,7 @@ async function runProvider(
       failEnd(aiProviderError(new Error('The end of the stream was rejected')))
       return
     }
-    const reviewStarted =
-      dispatched &&
-      !!diffPluginKey.getState(ctx.get(editorViewCtx).state)?.active
-    if (config.diffReviewOnEnd && !reviewStarted) {
-      const cur = ctx.get(aiSessionCtx.key)
-      ctx.set(aiSessionCtx.key, { ...cur, diffOwnedByAI: false })
-    }
+    dropReviewWithoutDiff(ctx)
   } catch (error) {
     if (abortController.signal.aborted) return
     failSession(ctx, abortController, aiProviderError(error))
@@ -422,6 +449,10 @@ async function runProvider(
 /// Start an AI session: capture context, start streaming, and call the
 /// provider asynchronously. The command returns synchronously; the
 /// provider runs in the background.
+///
+/// By default the output does not change the document. It shows as changes
+/// that the user can accept or reject after the output is complete. See
+/// `AIFeatureConfig.mode`.
 ///
 /// When the user has a text selection, the streamed output replaces the
 /// selected text. The provider also receives the selected text in
@@ -476,8 +507,9 @@ export const runAICmd = $command('RunAI', (ctx) => {
       lastLabel: options.label,
       lastFrom: from,
       lastTo: to,
-      // Reset every run; only the success path that hands off to diff
-      // review flips it back on.
+      streamStart: null,
+      // Reset every run. Only a stream that leaves a review flips it back
+      // on.
       diffOwnedByAI: false,
       // On before the start dispatch, so that the streaming indicator
       // turns it off when a host callback ends the stream in that
@@ -491,7 +523,9 @@ export const runAICmd = $command('RunAI', (ctx) => {
     const insertAt = state.selection.empty
       ? ('cursor' as const)
       : ('selection' as const)
-    if (!commands.call(startStreamingCmd.key, { insertAt })) {
+    if (
+      !commands.call(startStreamingCmd.key, { insertAt, mode: config.mode })
+    ) {
       clearActiveSession(ctx)
       return false
     }
@@ -502,14 +536,17 @@ export const runAICmd = $command('RunAI', (ctx) => {
     // `startStreamingCmd` then still returns true with no active stream.
     const started = ctx.get(aiSessionCtx.key)
     if (started.abortController) return false
-    const streamActive = !!streamingPluginKey.getState(
-      ctx.get(editorViewCtx).state
-    )?.active
+    const stream = streamingPluginKey.getState(ctx.get(editorViewCtx).state)
+    const streamActive = !!stream?.active
     if (!started.streamOwnedByAI || !streamActive) {
       clearActiveSession(ctx)
       return false
     }
-    ctx.set(aiSessionCtx.key, { ...started, abortController })
+    ctx.set(aiSessionCtx.key, {
+      ...started,
+      abortController,
+      streamStart: stream?.insertPos ?? null,
+    })
     if (!ctx.get(editorViewCtx).editable) {
       abortAIForReadonly(ctx)
       return false
@@ -538,6 +575,22 @@ export const runAICmd = $command('RunAI', (ctx) => {
     // then cleared this session, so the provider must not get the prompt
     // context.
     if (!isActiveSession(ctx, abortController)) return false
+
+    // A review stream keeps the selected text in the document. Clear the
+    // selection, so that the toolbar of the selection does not cover the
+    // output. The stream keeps its own range.
+    const view = ctx.get(editorViewCtx)
+    if (stream?.mode === 'review' && !view.state.selection.empty) {
+      const { $to } = view.state.selection
+      try {
+        view.dispatch(view.state.tr.setSelection(Selection.near($to, -1)))
+      } catch (error) {
+        // A plugin view of the host can throw. The stream must not stay.
+        failSession(ctx, abortController, aiProviderError(error))
+        return false
+      }
+      if (!isActiveSession(ctx, abortController)) return false
+    }
 
     // Fire and forget: the provider pushes chunks asynchronously.
     // `startStreamingCmd` already dispatched its own transaction, so a

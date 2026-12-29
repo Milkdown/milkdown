@@ -67,9 +67,10 @@ declare global {
 
   var __startStreaming__: (options?: {
     insertAt?: 'cursor' | 'selection' | number
+    mode?: 'direct' | 'review'
   }) => boolean
   var __pushChunk__: (token: string) => boolean
-  var __endStreaming__: (options?: { diffReview?: boolean }) => boolean
+  var __endStreaming__: () => boolean
   var __abortStreaming__: (options?: { keep?: boolean }) => boolean
 
   var __agentSession__: AgentSession | undefined
