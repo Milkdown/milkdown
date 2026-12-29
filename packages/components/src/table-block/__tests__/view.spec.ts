@@ -280,15 +280,18 @@ describe('table block cell click', () => {
     expectCellSelected(view, 'Bob')
   })
 
-  it('selects the clicked cell while a modifier key is held', async () => {
-    const view = await createEditor()
-    clickCell(view, 'Alice')
+  it.each(['Control', 'Shift', 'AltGraph', 'CapsLock'])(
+    'selects the clicked cell while the modifier key %s is held',
+    async (key) => {
+      const view = await createEditor()
+      clickCell(view, 'Alice')
 
-    view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }))
-    runFrame()
+      view.dom.dispatchEvent(new KeyboardEvent('keydown', { key }))
+      runFrame()
 
-    expectCellSelected(view, 'Alice')
-  })
+      expectCellSelected(view, 'Alice')
+    }
+  )
 
   it('skips the deferred click selection when the document changed', async () => {
     const view = await createEditor()

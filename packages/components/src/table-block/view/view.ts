@@ -21,7 +21,9 @@ import { tableBlockConfig } from '../config'
 import { TableBlock } from './component'
 import { registerTableBlockTools } from './tools'
 
-const MODIFIER_KEYS = new Set(['Alt', 'Control', 'Meta', 'Shift'])
+// Whether a press of the key alone does not move the caret.
+const isModifierKey = (key: string) =>
+  ['Alt', 'AltGraph', 'CapsLock', 'Control', 'Meta', 'Shift'].includes(key)
 
 export class TableNodeView implements NodeView {
   dom: HTMLElement
@@ -117,7 +119,7 @@ export class TableNodeView implements NodeView {
     let keyPressed = false
     const onKeyDown = (event: KeyboardEvent) => {
       // A held modifier key repeats, but it does not move the caret.
-      if (!MODIFIER_KEYS.has(event.key)) keyPressed = true
+      if (!isModifierKey(event.key)) keyPressed = true
     }
     view.dom.addEventListener('keydown', onKeyDown, true)
 

@@ -331,7 +331,12 @@ test('a key pressed before the cell is selected keeps the cell text', async ({
   page,
 }) => {
   await setMarkdown(page, '| a | b |\n| - | - |\n| c | d |')
-  const cell = page.locator('.milkdown td').first()
+  const cells = page.locator('.milkdown td')
+  const cell = cells.first()
+  // Give the editor the focus first. The focus also needs a frame.
+  await cells.last().click()
+  await expect(page.locator('.editor')).toBeFocused()
+  await waitNextFrame(page)
 
   // Hold the frame callbacks, as a busy main thread does.
   const frames = await page.evaluateHandle(() => {
