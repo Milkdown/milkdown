@@ -1,6 +1,6 @@
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
-import type { Transaction } from '@milkdown/prose/state'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 import type { Transform } from '@milkdown/prose/transform'
 
 import { editorHistoryCtx, parserCtx } from '@milkdown/core'
@@ -222,6 +222,29 @@ function newUndoStep(ctx: Ctx, tr: Transaction): Transaction {
   return ctx.get(editorHistoryCtx)?.closeGroup(tr) ?? tr
 }
 
+/// Whether the transaction filters of all plugins let `tr` through. A
+/// plugin can block the actions of a review, as the streaming plugin does
+/// during a stream. The state then drops the transaction. A command must
+/// return `false` for an action that the state drops.
+const passesFilters = (state: EditorState, tr: Transaction) =>
+  state.plugins.every(
+    (plugin) => plugin.spec.filterTransaction?.call(plugin, tr, state) ?? true
+  )
+
+/// Dispatch `tr`, which has the action of a command. Return `false` and
+/// dispatch nothing when a plugin blocks the transaction. `prepare`
+/// changes the transaction only when the command dispatches it.
+function send(
+  state: EditorState,
+  dispatch: ((tr: Transaction) => void) | undefined,
+  tr: Transaction,
+  prepare: (tr: Transaction) => Transaction = (tr) => tr
+): boolean {
+  if (!passesFilters(state, tr)) return false
+  dispatch?.(prepare(tr))
+  return true
+}
+
 /// Start a diff review with modified markdown.
 export const startDiffReviewCmd = $command('StartDiffReview', (ctx) => {
   return (modifiedMarkdown?: string) => (state, dispatch) => {
@@ -231,14 +254,11 @@ export const startDiffReviewCmd = $command('StartDiffReview', (ctx) => {
     const newDoc = parser(modifiedMarkdown)
     if (!newDoc) return false
 
-    if (dispatch) {
-      const tr = state.tr.setMeta(diffPluginKey, {
-        type: 'start',
-        newDoc,
-      } satisfies DiffAction)
-      dispatch(tr)
-    }
-    return true
+    const tr = state.tr.setMeta(diffPluginKey, {
+      type: 'start',
+      newDoc,
+    } satisfies DiffAction)
+    return send(state, dispatch, tr)
   }
 })
 
@@ -256,14 +276,11 @@ export const startDiffReviewFromDocCmd = $command(
       if (!newDoc) return false
       if (newDoc.type !== state.doc.type) return false
 
-      if (dispatch) {
-        const tr = state.tr.setMeta(diffPluginKey, {
-          type: 'start',
-          newDoc,
-        } satisfies DiffAction)
-        dispatch(tr)
-      }
-      return true
+      const tr = state.tr.setMeta(diffPluginKey, {
+        type: 'start',
+        newDoc,
+      } satisfies DiffAction)
+      return send(state, dispatch, tr)
     }
   }
 )
@@ -300,22 +317,18 @@ export const acceptDiffChunkCmd = $command('AcceptDiffChunk', (ctx) => {
     )
     if (!unit || !fits(state.doc, diffState, unit)) return false
 
-    if (dispatch) {
-      // The replace runs in two phases. It changes the doc, which
-      // triggers a recompute in the `apply()` of the plugin. The
-      // 'accept' meta then does nothing, because the accepted change
-      // leaves the recomputed diff on its own.
-      const newContent = diffState.newDoc.slice(unit.fromB, unit.toB)
-      let tr = state.tr.replace(unit.fromA, unit.toA, newContent)
-
-      tr = tr.setMeta(diffPluginKey, {
+    // The replace runs in two phases. It changes the doc, which
+    // triggers a recompute in the `apply()` of the plugin. The
+    // 'accept' meta then does nothing, because the accepted change
+    // leaves the recomputed diff on its own.
+    const newContent = diffState.newDoc.slice(unit.fromB, unit.toB)
+    const tr = state.tr
+      .replace(unit.fromA, unit.toA, newContent)
+      .setMeta(diffPluginKey, {
         type: 'accept',
         changeIndex,
       } satisfies DiffAction)
-
-      dispatch(newUndoStep(ctx, tr))
-    }
-    return true
+    return send(state, dispatch, tr, (tr) => newUndoStep(ctx, tr))
   }
 })
 
@@ -340,21 +353,18 @@ export const rejectDiffChunkCmd = $command('RejectDiffChunk', () => {
     const change = pending[changeIndex]
     if (!change) return false
 
-    if (dispatch) {
-      // Send the ranges instead of the index, because pending indices
-      // shift as changes are rejected. A deletion has an empty range of
-      // newDoc, so its range of the current doc tells it from another
-      // deletion at the same place.
-      const tr = state.tr.setMeta(diffPluginKey, {
-        type: 'reject',
-        fromA: change.fromA,
-        toA: change.toA,
-        fromB: change.fromB,
-        toB: change.toB,
-      } satisfies DiffAction)
-      dispatch(tr)
-    }
-    return true
+    // Send the ranges instead of the index, because pending indices
+    // shift as changes are rejected. A deletion has an empty range of
+    // newDoc, so its range of the current doc tells it from another
+    // deletion at the same place.
+    const tr = state.tr.setMeta(diffPluginKey, {
+      type: 'reject',
+      fromA: change.fromA,
+      toA: change.toA,
+      fromB: change.fromB,
+      toB: change.toB,
+    } satisfies DiffAction)
+    return send(state, dispatch, tr)
   }
 })
 
@@ -388,18 +398,14 @@ export const acceptDiffRangeCmd = $command('AcceptDiffRange', (ctx) => {
     const range = acceptableRange(diffState, state.doc, input)
     if (!range) return false
 
-    if (dispatch) {
-      const newContent = diffState.newDoc.slice(range.fromB, range.toB)
-      let tr = state.tr.replace(range.fromA, range.toA, newContent)
-
-      tr = tr.setMeta(diffPluginKey, {
+    const newContent = diffState.newDoc.slice(range.fromB, range.toB)
+    const tr = state.tr
+      .replace(range.fromA, range.toA, newContent)
+      .setMeta(diffPluginKey, {
         type: 'acceptRange',
         range,
       } satisfies DiffAction)
-
-      dispatch(newUndoStep(ctx, tr))
-    }
-    return true
+    return send(state, dispatch, tr, (tr) => newUndoStep(ctx, tr))
   }
 })
 
@@ -422,14 +428,11 @@ export const rejectDiffRangeCmd = $command('RejectDiffRange', () => {
     )
       return false
 
-    if (dispatch) {
-      const tr = state.tr.setMeta(diffPluginKey, {
-        type: 'rejectRange',
-        range,
-      } satisfies DiffAction)
-      dispatch(tr)
-    }
-    return true
+    const tr = state.tr.setMeta(diffPluginKey, {
+      type: 'rejectRange',
+      range,
+    } satisfies DiffAction)
+    return send(state, dispatch, tr)
   }
 })
 
@@ -465,16 +468,12 @@ export const acceptAllDiffsCmd = $command('AcceptAllDiffs', (ctx) => {
       if (!tr.docChanged) return false
     }
 
-    if (dispatch) {
-      // With changes that are left, the plugin computes the diff again
-      // and keeps the review open.
-      const action: DiffAction =
-        left === 0
-          ? { type: 'acceptAll' }
-          : { type: 'acceptAll', partial: true }
-      dispatch(newUndoStep(ctx, tr.setMeta(diffPluginKey, action)))
-    }
-    return true
+    // With changes that are left, the plugin computes the diff again
+    // and keeps the review open.
+    const action: DiffAction =
+      left === 0 ? { type: 'acceptAll' } : { type: 'acceptAll', partial: true }
+    tr.setMeta(diffPluginKey, action)
+    return send(state, dispatch, tr, (tr) => newUndoStep(ctx, tr))
   }
 })
 
@@ -489,13 +488,10 @@ export const clearDiffReviewCmd = $command('ClearDiffReview', () => {
     const diffState = diffPluginKey.getState(state)
     if (!diffState) return false
 
-    if (dispatch) {
-      const tr = state.tr.setMeta(diffPluginKey, {
-        type: 'clear',
-      } satisfies DiffAction)
-      dispatch(tr)
-    }
-    return true
+    const tr = state.tr.setMeta(diffPluginKey, {
+      type: 'clear',
+    } satisfies DiffAction)
+    return send(state, dispatch, tr)
   }
 })
 
