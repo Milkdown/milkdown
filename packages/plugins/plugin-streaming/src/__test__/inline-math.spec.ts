@@ -286,7 +286,12 @@ describe('fast-path gate coverage for remark-plugin syntax', () => {
   })
 
   it('routes a shortcode of digits or after a word to the parser', () => {
-    for (const buffer of [' score :100:', ' nice:tada:', ' :+1:']) {
+    for (const buffer of [
+      ' score :100:',
+      ' nice:100:',
+      ' nice:tada:',
+      ' :+1:',
+    ]) {
       const parser = vi.fn(richParser)
       flush(buffer, { parser })
       expect(parser, buffer).toHaveBeenCalled()
