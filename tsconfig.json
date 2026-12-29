@@ -23,7 +23,6 @@
     { "path": "./packages/plugins/plugin-emoji" },
     { "path": "./packages/plugins/plugin-highlight" },
     { "path": "./packages/plugins/plugin-history" },
-    { "path": "./packages/plugins/plugin-prism" },
     { "path": "./packages/plugins/plugin-upload" },
     { "path": "./packages/plugins/preset-gfm" },
     { "path": "./packages/plugins/plugin-collab" },

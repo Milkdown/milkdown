@@ -1059,7 +1059,7 @@ importers:
         version: link:../../utils
       prosemirror-highlight:
         specifier: ^0.18.2
-        version: 0.18.2(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.8.2)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.1)(prosemirror-view@1.45.0)(refractor@5.0.0)(sugar-high@2.9.0)
+        version: 0.18.2(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.8.2)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.1)(prosemirror-view@1.45.0)(sugar-high@2.9.0)
     devDependencies:
       '@milkdown/preset-commonmark':
         specifier: workspace:*
@@ -1147,31 +1147,6 @@ importers:
       '@milkdown/preset-gfm':
         specifier: workspace:*
         version: link:../preset-gfm
-
-  packages/plugins/plugin-prism:
-    dependencies:
-      '@milkdown/ctx':
-        specifier: workspace:*
-        version: link:../../ctx
-      '@milkdown/prose':
-        specifier: workspace:*
-        version: link:../../prose
-      '@milkdown/utils':
-        specifier: workspace:*
-        version: link:../../utils
-      '@types/hast':
-        specifier: ^3.0.4
-        version: 3.0.5
-      refractor:
-        specifier: ^5.0.0
-        version: 5.0.0
-    devDependencies:
-      '@milkdown/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@milkdown/preset-commonmark':
-        specifier: workspace:*
-        version: link:../preset-commonmark
 
   packages/plugins/plugin-slash:
     dependencies:
@@ -4146,9 +4121,6 @@ packages:
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
-  '@types/prismjs@1.26.6':
-    resolution: {integrity: sha512-vqlvI7qlMvcCBbVe0AKAb4f97//Hy0EBTaiW8AalRnG/xAN5zOiWWyrNqNXeq8+KAuvRewjCVY1+IPxk4RdNYw==}
-
   '@types/react-dom@19.3.0':
     resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
     peerDependencies:
@@ -5039,17 +5011,11 @@ packages:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
     engines: {node: '>=8'}
 
-  hast-util-parse-selector@4.0.0:
-    resolution: {integrity: sha512-wkQCkSYoOGCRKERFWcxMVMOcYE2K1AaNLU8DXS9arxnLOUEWbOXKXiJUNzEpqZ3JOKpnha3jkFrumEjVliDe7A==}
-
   hast-util-to-html@9.0.7:
     resolution: {integrity: sha512-HYNDA3qdnzUPitY/LcQm1nWs8z0cWFNH1Nz09jdI/tXifAqF7h3+jrLl4S/b9Mi4VSjn0Dsn54ctuTV6zhBthA==}
 
   hast-util-whitespace@3.0.0:
     resolution: {integrity: sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw==}
-
-  hastscript@9.0.3:
-    resolution: {integrity: sha512-1ALZXSmCGmW3h8AMz4R4+QKSKFi7sNgXLVwmwB8FYVtl1CwQ3WDkSAEY/d5tp1g/vbQgq2s1WlHgfO3jbw1TsA==}
 
   highlight.js@10.7.3:
     resolution: {integrity: sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A==}
@@ -6024,9 +5990,6 @@ packages:
   redent@3.0.0:
     resolution: {integrity: sha512-6tDA8g98We0zd0GvVeMT9arEOnTw9qM03L9cJXaCjrip1OO764RDBLBfrB4cwzNGDj5OA5ioymC9GkizgWJDUg==}
     engines: {node: '>=8'}
-
-  refractor@5.0.0:
-    resolution: {integrity: sha512-QXOrHQF5jOpjjLfiNk5GFnWhRXvxjUVnlFxkeDmewR5sXkr3iM46Zo+CnRR8B+MDVqkULW4EcLVcRBNOPXHosw==}
 
   regex-recursion@6.0.2:
     resolution: {integrity: sha512-0YCaSCq2VRIebiaUviZNs0cBz1kg5kVS2UKUfNIx8YVs1cN3AV7NTctO5FOKBA+UT2BPJIWZauYHPqJODG50cg==}
@@ -8911,8 +8874,6 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
-  '@types/prismjs@1.26.6': {}
-
   '@types/react-dom@19.3.0(@types/react@19.3.4)':
     dependencies:
       '@types/react': 19.3.4
@@ -9737,10 +9698,6 @@ snapshots:
 
   has-flag@4.0.0: {}
 
-  hast-util-parse-selector@4.0.0:
-    dependencies:
-      '@types/hast': 3.0.5
-
   hast-util-to-html@9.0.7:
     dependencies:
       '@types/hast': 3.0.5
@@ -9758,14 +9715,6 @@ snapshots:
   hast-util-whitespace@3.0.0:
     dependencies:
       '@types/hast': 3.0.5
-
-  hastscript@9.0.3:
-    dependencies:
-      '@types/hast': 3.0.5
-      comma-separated-tokens: 2.0.3
-      hast-util-parse-selector: 4.0.0
-      property-information: 7.2.0
-      space-separated-tokens: 2.0.2
 
   highlight.js@10.7.3: {}
 
@@ -11015,7 +10964,7 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-view: 1.45.0
 
-  prosemirror-highlight@0.18.2(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.8.2)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.1)(prosemirror-view@1.45.0)(refractor@5.0.0)(sugar-high@2.9.0):
+  prosemirror-highlight@0.18.2(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.8.2)(@types/hast@3.0.5)(prosemirror-model@1.26.0)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.1)(prosemirror-view@1.45.0)(sugar-high@2.9.0):
     optionalDependencies:
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
@@ -11025,7 +10974,6 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.1
       prosemirror-view: 1.45.0
-      refractor: 5.0.0
       sugar-high: 2.9.0
 
   prosemirror-history@1.5.3:
@@ -11122,13 +11070,6 @@ snapshots:
     dependencies:
       indent-string: 4.0.0
       strip-indent: 3.0.0
-
-  refractor@5.0.0:
-    dependencies:
-      '@types/hast': 3.0.5
-      '@types/prismjs': 1.26.6
-      hastscript: 9.0.3
-      parse-entities: 4.0.2
 
   regex-recursion@6.0.2:
     dependencies:

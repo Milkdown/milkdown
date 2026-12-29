@@ -51,3 +51,46 @@ Editor.make()
   .use(highlight)
   .create()
 ```
+
+## Migrate from plugin-prism
+
+Milkdown 8.0 removes `@milkdown/plugin-prism`.
+Use this plugin with the refractor parser as an alternative.
+
+Install the packages:
+
+```bash
+npm install @milkdown/plugin-highlight refractor
+```
+
+Then replace `prism` with `highlight`:
+
+```typescript
+import { highlight, highlightPluginConfig } from '@milkdown/plugin-highlight'
+import { createParser } from '@milkdown/plugin-highlight/refractor'
+import { refractor } from 'refractor'
+
+const parse = createParser(refractor)
+
+Editor.make()
+  .config((ctx) => {
+    ctx.set(highlightPluginConfig.key, {
+      // Refractor throws an error if it does not know the language.
+      parser: (options) =>
+        options.language && refractor.registered(options.language)
+          ? parse(options)
+          : [],
+    })
+  })
+  .use(commonmark)
+  .use(highlight)
+  .create()
+```
+
+If you used `configureRefractor` of `prismConfig`, register the languages on `refractor` before you create the editor.
+
+The class names are the same, so you can keep your prism theme.
+But the refractor parser adds a class only for the outermost token.
+For example, an HTML tag gets one `token tag` class, and its attributes do not get their own classes.
+If you need full detail for nested tokens, use the shiki parser.
+Shiki has its own themes and does not use the prism classes.
