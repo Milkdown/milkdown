@@ -189,7 +189,9 @@ function applyPlainText(
 /// - `&` + entity start character references (`&amp;`, `&#35;`)
 /// - `:shortcode:` emoji of `@milkdown/plugin-emoji`. That plugin adds no
 ///   node to the schema, so the test is unconditional. A parser without the
-///   plugin returns the shortcode as literal text
+///   plugin returns the shortcode as literal text. A shortcode of digits, such
+///   as `:100:`, must not follow a word character. A time such as `10:30:45`
+///   thus keeps the fast path
 ///
 /// The set covers the syntax that a remark plugin adds, not only CommonMark and
 /// GFM. A missing pattern makes the fast path return the raw string, so the
@@ -198,7 +200,7 @@ function applyPlainText(
 /// unconditional test, such as inline math. Those run only when the schema has
 /// the matching node. See `hasInlineMarkdownSyntax`.
 const INLINE_MARKDOWN_TOKENS =
-  /[*_~`[\\<]|https?:\/\/|www\.|[\w.+-]@\w|&[a-zA-Z#]|:[\w+-]+:/
+  /[*_~`[\\<]|https?:\/\/|www\.|[\w.+-]@\w|&[a-zA-Z#]|:(?!\d+:)[\w+-]+:|(?<!\w):\d+:/
 
 /// `remark-math` inline span, for schemas with a `math_inline` node
 /// (`@milkdown/crepe`'s latex feature). Deliberately stricter than

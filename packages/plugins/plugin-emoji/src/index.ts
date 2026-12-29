@@ -34,7 +34,8 @@ export const insertEmojiInputRule = $inputRule(
         const emoji = get(match[0])
         if (!emoji) return null
 
-        // `insertText` keeps the marks at the start of the shortcode.
+        // `insertText` uses the stored marks. If there are none, it uses the
+        // marks at the start of the shortcode.
         return state.tr.insertText(emoji, start, end).scrollIntoView()
       },
       // The parser does not replace a shortcode in inline code either.

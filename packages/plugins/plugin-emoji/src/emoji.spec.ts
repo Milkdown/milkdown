@@ -6,7 +6,7 @@ import {
 } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { TextSelection } from '@milkdown/prose/state'
-import { expect, test } from 'vitest'
+import { expect, onTestFinished, test } from 'vitest'
 
 import { emoji } from '.'
 
@@ -18,6 +18,9 @@ async function createEditor(markdown: string) {
     .use(commonmark)
     .use(emoji)
   await editor.create()
+  onTestFinished(async () => {
+    await editor.destroy()
+  })
   const view = editor.ctx.get(editorViewCtx)
   const toMarkdown = () => editor.ctx.get(serializerCtx)(view.state.doc)
   return { view, toMarkdown }

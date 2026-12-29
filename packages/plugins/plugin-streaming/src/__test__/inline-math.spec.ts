@@ -279,6 +279,20 @@ describe('fast-path gate coverage for remark-plugin syntax', () => {
     expect(doc.textContent).toBe('start nice 🎉 work')
   })
 
+  it('does not read a time as a shortcode', () => {
+    const { doc } = flush(' $5 and I paid $10 at 10:30:45')
+    expect(mathValues(doc)).toEqual([])
+    expect(doc.textContent).toBe('start $5 and I paid $10 at 10:30:45')
+  })
+
+  it('routes a shortcode of digits or after a word to the parser', () => {
+    for (const buffer of [' score :100:', ' nice:tada:', ' :+1:']) {
+      const parser = vi.fn(richParser)
+      flush(buffer, { parser })
+      expect(parser, buffer).toHaveBeenCalled()
+    }
+  })
+
   it('keeps a shortcode that the parser does not know', () => {
     const { doc } = flush(' at 10:30:45 or :nope: now')
     expect(doc.textContent).toBe('start at 10:30:45 or :nope: now')
