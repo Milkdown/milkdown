@@ -6,7 +6,7 @@ import type { TableRect } from '@milkdown/prose/tables'
 import { tableCellSchema, tableRowSchema } from '../schema'
 
 /// @internal
-export function addRowWithAlignment(
+export function addRow(
   ctx: Ctx,
   tr: Transaction,
   { map, tableStart, table }: TableRect,
@@ -20,12 +20,7 @@ export function addRowWithAlignment(
 
   const cells = Array(map.width)
     .fill(0)
-    .map((_, col) => {
-      const headerCol = table.nodeAt(map.map[col] as number)
-      return tableCellSchema
-        .type(ctx)
-        .createAndFill({ alignment: headerCol?.attrs.alignment }) as Node
-    })
+    .map(() => tableCellSchema.type(ctx).createAndFill() as Node)
 
   tr.insert(rowPos, tableRowSchema.type(ctx).create(null, cells))
   return tr

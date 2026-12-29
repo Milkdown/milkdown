@@ -16,11 +16,9 @@ export const remarkPlugins: readonly MilkdownPlugin[] = [remarkGFMPlugin].flat()
 /// The ProseMirror plugins of the preset. They change how the editor
 /// behaves, and markdown reads and writes the same without them.
 ///
-/// `keepTableAlignPlugin` and `tableEditingPlugin` change the document on
-/// their own, after a change of the user: the first keeps the alignment
-/// of a column the same in every row, and the second repairs a table with
-/// rows of different lengths. Leave them out when every change to the
-/// document has to come from the user.
+/// `tableEditingPlugin` changes the document on its own, after a change of
+/// the user: it repairs a table with rows of different lengths. Leave it
+/// out when every change to the document has to come from the user.
 export const prosePlugins: readonly MilkdownPlugin[] = [
   keepTableAlignPlugin,
   autoInsertSpanPlugin,

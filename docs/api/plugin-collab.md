@@ -149,6 +149,6 @@ Use `editorHistoryCtx`, or `undoCommand` and `redoCommand`, and not the `undo` a
 
 Some plugins repair the document after each change, for example the plugin that keeps an empty paragraph at the end. They do not act on a change that the shared document already has, because each peer would then add the same repair. The peer that makes a change also repairs it.
 
-So content that no editor made, and content that two peers changed at the same time, stays as it is until a later local change. Each plugin looks only at what that change touches: the line ends of a code block need a change in this block, and the alignment of a table needs a change in this table. For example, a template that ends in a code block has no empty paragraph after it. Put the empty paragraph in the template if you need it.
+So content that no editor made, and content that two peers changed at the same time, stays as it is until a later local change. Each plugin looks only at what that change touches: for example, the line ends of a code block need a change in this block. A template that ends in a code block has no empty paragraph after it. Put the empty paragraph in the template if you need it.
 
 Use `isSyncedChain` of `@milkdown/kit/core` to follow the same rule in your plugin.

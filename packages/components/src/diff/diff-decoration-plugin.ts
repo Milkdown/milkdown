@@ -12,7 +12,7 @@ import {
   getPendingUnits,
   rejectDiffRangeCmd,
 } from '@milkdown/plugin-diff'
-import { DOMSerializer } from '@milkdown/prose/model'
+import { createDOMSerializer } from '@milkdown/prose'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
@@ -413,7 +413,7 @@ function createInsertedWidget(
   dom.contentEditable = 'false'
   if (isBlockLevel) dom.classList.add(`${CLASS_PREFIX}-added-block`)
 
-  const serializer = DOMSerializer.fromSchema(newDoc.type.schema)
+  const serializer = createDOMSerializer(newDoc.type.schema)
 
   // A range aligned to complete top-level blocks serializes node by
   // node. This keeps the HTML structure of a complex node such as a
