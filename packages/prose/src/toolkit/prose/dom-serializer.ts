@@ -42,8 +42,11 @@ class FinishDOMSerializer extends DOMSerializer {
           null,
           node.attrs
         )
-        if (contentDOM)
+        if (contentDOM) {
+          if (node.isLeaf)
+            throw new RangeError('Content hole not allowed in a leaf node spec')
           this.serializeFragment(node.content, options, contentDOM)
+        }
         finishDOM(dom as HTMLElement, node)
         // Without a `contentDOM`, the serializer does not add the content
         // again.

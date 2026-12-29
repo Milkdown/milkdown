@@ -191,21 +191,27 @@ it('shows the alignment of the column in a concurrent row', async () => {
   }
 })
 
-it('loads a shared document whose body cells have an alignment', async () => {
-  const { a, b } = await createPeers('| h |\n| :-: |\n| x |\n\ntext')
-  // A document of version 7 has the alignment in each cell.
-  const table = a.doc.getXmlFragment('prosemirror').get(0) as XmlElement
+it('connects to a shared document whose body cells have an alignment', async () => {
+  const { doc, editor } = await createPeer()
+  serviceOf(editor).applyTemplate('| h |\n| :-: |\n| x |\n\ntext')
+  // A document of version 7 has the alignment in each cell. Here it is not
+  // the one of the header cell, which must win.
+  const table = doc.getXmlFragment('prosemirror').get(0) as XmlElement
   const cell = (table.get(1) as XmlElement).get(0) as XmlElement
-  cell.setAttribute('alignment', 'center')
+  cell.setAttribute('alignment', 'right')
 
-  for (const { editor } of [a, b]) {
-    touch(editor)
-    expect(typesOf(editor)).toEqual(['table', 'paragraph'])
-    expect(viewOf(editor).state.doc.textContent).toBe('hxtext')
-    expect(viewOf(editor).dom.querySelector('td')!.style.textAlign).toBe(
-      'center'
-    )
-  }
+  serviceOf(editor).connect()
+  const view = viewOf(editor)
+  view.dispatch(
+    view.state.tr.insertText('!', posOf(editor, 'table_cell', 'x') + 2)
+  )
+  expect(view.state.doc.textContent).toBe('h!xtext')
+  const cells = view.dom.querySelectorAll<HTMLElement>('th, td')
+  expect(Array.from(cells).map((cell) => cell.style.textAlign)).toEqual([
+    'center',
+    'center',
+  ])
+  expect(editor.action(docToMarkdown(doc))).toMatch(/\| :-+: \|/)
 })
 
 it('keeps the redo after an undo of the first edit of a document that needs a repair', async () => {

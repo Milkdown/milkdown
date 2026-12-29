@@ -78,3 +78,16 @@ it('refuses an array from the attributes as a DOM spec', () => {
     /cross site scripting/
   )
 })
+
+it('refuses a content hole in a leaf node', () => {
+  const invalid = new Schema({
+    nodes: {
+      doc: { content: 'leaf' },
+      leaf: { toDOM: () => ['div', 0], finishDOM: () => {} },
+      text: {},
+    },
+  })
+  expect(() =>
+    createDOMSerializer(invalid).serializeNode(invalid.node('leaf'))
+  ).toThrow(/leaf node/)
+})
