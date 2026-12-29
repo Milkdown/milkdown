@@ -62,23 +62,22 @@ function isHalfTypedStrong(prevNode: Node, nextNode: Node, tr: Transaction) {
   const marker = typed.text?.at(-1)
   if (marker !== '*' && marker !== '_') return false
 
-  // `textBetween` gives the text of a child, also of an inline node, in
-  // sequence. Thus `start` is the index of each child in `before`.
+  // Build the text before the cursor in one pass. `textBetween` starts again
+  // from the first child on each call, so do not call it for each child.
+  // `textContent` also gives the text of an inline node.
   const offset = $from.parentOffset
-  const before = prevNode.textBetween(0, offset)
-  let start = 0
+  let before = ''
   let opening = -1
   prevNode.forEach((child, pos) => {
     if (pos >= offset) return
-    const text = prevNode.textBetween(
-      pos,
-      Math.min(pos + child.nodeSize, offset)
-    )
+    const text = child.isText
+      ? (child.text ?? '').slice(0, offset - pos)
+      : child.textContent
     if (canHoldMarker(child)) {
       const pair = text.lastIndexOf(marker + marker)
-      if (pair >= 0) opening = start + pair
+      if (pair >= 0) opening = before.length + pair
     }
-    start += text.length
+    before += text
   })
   if (opening < 0) return false
 
