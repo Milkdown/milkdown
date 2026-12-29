@@ -1,84 +1,102 @@
 import type { Node } from '@milkdown/prose/model'
-import type { Transaction } from '@milkdown/prose/state'
 
-import { isSyncedChain } from '@milkdown/core'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
+import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
 
 import { withMeta } from '../__internal__'
+import { getColumnAligns } from '../node/table/utils/column-align'
 
-const pluginKey = new PluginKey('MILKDOWN_KEEP_TABLE_ALIGN_PLUGIN')
+const pluginKey = new PluginKey<DecorationSet>(
+  'MILKDOWN_KEEP_TABLE_ALIGN_PLUGIN'
+)
 
-function getChildIndex(node: Node, parent: Node) {
-  let index = 0
-  parent.forEach((child, _offset, i) => {
-    if (child === node) index = i
+/// The paste rule makes the first row the header row when a pasted table has
+/// no header cells. A body cell does not store the alignment, so the cells of
+/// this row must be header cells before the parser reads them. A spreadsheet
+/// writes such tables.
+function keepAlignOfFirstRow(html: string) {
+  if (!/<table/i.test(html) || !/text-align/i.test(html)) return html
+
+  const { body } = new DOMParser().parseFromString(html, 'text/html')
+  let changed = false
+  body.querySelectorAll('table').forEach((table) => {
+    const [first, second] = table.rows
+    if (!first || !second || table.querySelector('th, tr[data-is-header]'))
+      return
+
+    const cells = Array.from(first.cells)
+    if (!cells.some((cell) => cell.style.textAlign)) return
+
+    for (const cell of cells) {
+      const header = document.createElement('th')
+      for (const { name, value } of Array.from(cell.attributes))
+        header.setAttribute(name, value)
+      header.append(...Array.from(cell.childNodes))
+      cell.replaceWith(header)
+    }
+    changed = true
   })
-  return index
+  return changed ? body.innerHTML : html
 }
 
-// The span that differs between the two docs, in `next` coordinates, or `null`
-// when they are value-identical. Both scans compare children by reference
-// before looking inside them.
-function changedRange(prev: Node, next: Node) {
-  const from = prev.content.findDiffStart(next.content)
-  if (from == null) return null
-
-  const diff = prev.content.findDiffEnd(next.content)
-  if (!diff) return null
-
-  // Repeated content ("aa" -> "aaa") lets the end scan overrun the start.
-  return { from, to: Math.max(diff.b, from) }
-}
-
-/// This plugin gives each table cell the alignment of the header cell of
-/// its column. It does not act on a remote change, or on
-/// an undo of a collaboration binding.
+/// This plugin shows each table cell with the alignment of the header cell of
+/// its column. It also keeps the alignment of a pasted table that has no
+/// header cells.
+///
+/// The alignment of a body cell is a decoration. It is not in the document,
+/// so it makes no transaction, and a peer in collaboration does not get it.
 export const keepTableAlignPlugin = $prose(() => {
-  return new Plugin({
-    key: pluginKey,
-    appendTransaction: (trs, oldState, state) => {
-      if (oldState.doc === state.doc || trs.some(isSyncedChain)) return
+  // `previous` is the set of the last document, mapped to `doc`. Only the
+  // decorations that change are made again.
+  const compute = (doc: Node, previous: DecorationSet) => {
+    const old = new Map(previous.find().map((deco) => [deco.from, deco]))
+    const added: Decoration[] = []
 
-      const range = changedRange(oldState.doc, state.doc)
-      if (!range) return
+    doc.descendants((table, tablePos) => {
+      if (table.type.name !== 'table') return !table.isTextblock
 
-      let tr: Transaction | undefined
-      const check = (node: Node, pos: number) => {
-        if (node.type.name !== 'table_cell') return
+      const aligns = getColumnAligns(table)
+      if (!aligns.some(Boolean)) return false
 
-        const $pos = state.doc.resolve(pos)
-        const tableRow = $pos.node($pos.depth)
-        const table = $pos.node($pos.depth - 1)
-        const tableHeaderRow = table.firstChild
-        // TODO: add a header row when the table has none.
-        if (!tableHeaderRow) return
+      table.forEach((row, rowOffset, rowIndex) => {
+        if (rowIndex === 0) return
+        row.forEach((cell, cellOffset, index) => {
+          const align = aligns[index]
+          if (!align) return
 
-        const index = getChildIndex(node, tableRow)
-        const headerCell = tableHeaderRow.maybeChild(index)
-        if (!headerCell) return
-        const align = headerCell.attrs.alignment
-        const currentAlign = node.attrs.alignment
-        if (align === currentAlign) return
-
-        // Creating `tr` any earlier appends an empty transaction to every
-        // document change.
-        if (!tr) tr = state.tr
-        tr.setNodeMarkup(pos, undefined, { ...node.attrs, alignment: align })
-      }
-
-      // `nodesBetween` reports the range's ancestors, so an edit deep inside a
-      // cell still reaches its table. Each table it finds is checked in full,
-      // because a header cell reaches body cells outside the range.
-      state.doc.nodesBetween(range.from, range.to, (node, pos) => {
-        if (node.type.name !== 'table') return true
-
-        state.doc.nodesBetween(pos, pos + node.nodeSize, check)
-        // Tables do not nest.
-        return false
+          const from = tablePos + 1 + rowOffset + 1 + cellOffset
+          const to = from + cell.nodeSize
+          const deco = old.get(from)
+          if (deco?.to === to && deco.spec.align === align) old.delete(from)
+          else
+            added.push(
+              Decoration.node(
+                from,
+                to,
+                { style: `text-align: ${align}` },
+                { align }
+              )
+            )
+        })
       })
+      // Tables do not nest.
+      return false
+    })
 
-      return tr
+    return previous.remove([...old.values()]).add(doc, added)
+  }
+
+  return new Plugin<DecorationSet>({
+    key: pluginKey,
+    state: {
+      init: (_, { doc }) => compute(doc, DecorationSet.empty),
+      apply: (tr, value) =>
+        tr.docChanged ? compute(tr.doc, value.map(tr.mapping, tr.doc)) : value,
+    },
+    props: {
+      decorations: (state) => pluginKey.getState(state),
+      transformPastedHTML: keepAlignOfFirstRow,
     },
   })
 })

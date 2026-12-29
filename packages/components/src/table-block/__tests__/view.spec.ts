@@ -396,10 +396,14 @@ describe('table block buttons and accessibility', () => {
     alignRight.dispatchEvent(
       new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })
     )
-    const table = view.state.doc.child(0)
-    for (let row = 0; row < table.childCount; row++)
-      expect(table.child(row).child(0).attrs.alignment).toBe('right')
-    expect(table.child(1).child(1).attrs.alignment).not.toBe('right')
+    const rows = Array.from(view.dom.querySelectorAll('tr')).filter(
+      (row) => row.querySelector('p') && row.closest('.content-dom')
+    )
+    expect(rows).toHaveLength(view.state.doc.child(0).childCount)
+    for (const row of rows) {
+      expect(row.cells[0]!.style.textAlign).toBe('right')
+      expect(row.cells[1]!.style.textAlign).not.toBe('right')
+    }
   })
 
   it('does nothing when the selection is in another table', async () => {
@@ -422,9 +426,7 @@ describe('table block buttons and accessibility', () => {
     )
     view.state.doc.forEach((table) => {
       if (table.type.name !== 'table') return
-      table.forEach((row) =>
-        expect(row.child(0).attrs.alignment).not.toBe('right')
-      )
+      expect(table.child(0).child(0).attrs.alignment).not.toBe('right')
     })
   })
 })

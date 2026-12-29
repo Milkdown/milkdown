@@ -1,3 +1,4 @@
+export * from './dom-serializer'
 export * from './helper'
 export * from './mark'
 export * from './node'

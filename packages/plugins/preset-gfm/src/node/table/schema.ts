@@ -6,6 +6,7 @@ import { tableNodes } from '@milkdown/prose/tables'
 import { $nodeSchema } from '@milkdown/utils'
 
 import { withMeta } from '../../__internal__'
+import { alignBodyCells } from './utils/column-align'
 
 /// A cell holds exactly one paragraph. See `cellContent` below. An mdast
 /// tableCell holds phrasing content directly. Serializing the inline
@@ -28,13 +29,22 @@ function serializeCellContent(state: SerializerState, node: Node) {
   state.next(trimTrailingBreaks(paragraph.content))
 }
 
+const tableOptions = { tableGroup: 'block', cellContent: 'paragraph' }
+
+/// The alignment belongs to a column, so only the header cell stores it. A
+/// body cell has no `alignment`: `keepTableAlignPlugin` shows it in the
+/// editor, and `finishDOM` of the table writes it to the HTML.
+const { table_cell: originalCellSchema } = tableNodes({
+  ...tableOptions,
+  cellAttributes: {},
+})
+
 const originalSchema = tableNodes({
-  tableGroup: 'block',
-  cellContent: 'paragraph',
+  ...tableOptions,
   cellAttributes: {
     // A column of a GFM table can have no alignment (`| --- |`), and its
-    // cells then have a `null` alignment. Such a cell gets no inline style, so
-    // the style sheet of the host decides how it looks.
+    // header cell then has a `null` alignment. Such a cell gets no inline style,
+    // so the style sheet of the host decides how it looks.
     alignment: {
       default: 'left',
       getFromDOM: (dom) => dom.style.textAlign || 'left',
@@ -72,14 +82,15 @@ export const tableSchema = $nodeSchema('table', () => ({
   ...originalSchema.table,
   content: 'table_header_row table_row+',
   disableDropCursor: true,
+  finishDOM: alignBodyCells,
   parseMarkdown: {
     match: (node) => node.type === 'table',
     runner: (state, node, type) => {
       const align = node.align as (string | null)[]
       const children = (node.children as MarkdownNode[]).map((x, i) => ({
         ...x,
-        align,
         isHeader: i === 0,
+        ...(i === 0 && { align }),
       }))
       state.openNode(type)
       state.next(children)
@@ -181,13 +192,8 @@ export const tableRowSchema = $nodeSchema('table_row', () => ({
   parseMarkdown: {
     match: (node) => node.type === 'tableRow',
     runner: (state, node, type) => {
-      const align = node.align as (string | null)[]
-      const children = (node.children as MarkdownNode[]).map((x, i) => ({
-        ...x,
-        align: align[i],
-      }))
       state.openNode(type)
-      state.next(children)
+      state.next(node.children)
       state.closeNode()
     },
   },
@@ -218,15 +224,14 @@ withMeta(tableRowSchema.ctx, {
 
 /// Schema for table cell node.
 export const tableCellSchema = $nodeSchema('table_cell', () => ({
-  ...originalSchema.table_cell,
+  ...originalCellSchema,
   disableDropCursor: true,
-  parseDOM: withoutSpan(originalSchema.table_cell.parseDOM),
+  parseDOM: withoutSpan(originalCellSchema.parseDOM),
   parseMarkdown: {
     match: (node) => node.type === 'tableCell' && !node.isHeader,
     runner: (state, node, type) => {
-      const align = node.align as string
       state
-        .openNode(type, { alignment: align })
+        .openNode(type)
         .openNode(state.schema.nodes.paragraph as NodeType)
         .next(node.children)
         .closeNode()

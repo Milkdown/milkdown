@@ -11,8 +11,6 @@ import {
   goToNextCell,
   isInTable,
   selectedRect,
-  setCellAttr,
-  moveTableRow,
   moveTableColumn,
 } from '@milkdown/prose/tables'
 import { $command } from '@milkdown/utils'
@@ -20,8 +18,9 @@ import { $command } from '@milkdown/utils'
 import { withMeta } from '../../__internal__'
 import { tableSchema } from './schema'
 import {
-  addRowWithAlignment,
+  addRow,
   createTable,
+  moveRowKeepAlign,
   selectCol,
   selectRow,
   selectTable,
@@ -106,11 +105,13 @@ withMeta(insertTableCommand, {
 
 /// A command for moving a row in a table.
 /// You should specify the `from` and `to` index.
+/// The alignment of each column stays the same, also when another row
+/// becomes the header row.
 export const moveRowCommand = $command(
   'MoveRow',
   () =>
     ({ from, to, pos }: { from?: number; to?: number; pos?: number } = {}) =>
-      moveTableRow({
+      moveRowKeepAlign({
         from: from ?? 0,
         to: to ?? 0,
         pos,
@@ -253,7 +254,7 @@ export const addRowBeforeCommand = $command(
     if (!isInTable(state)) return false
     const rect = selectedRect(state)
     if (rect.top === 0) return false
-    dispatch?.(addRowWithAlignment(ctx, state.tr, rect, rect.top))
+    dispatch?.(addRow(ctx, state.tr, rect, rect.top))
     return true
   }
 )
@@ -270,7 +271,7 @@ export const addRowAfterCommand = $command(
     if (!isInTable(state)) return false
     if (dispatch) {
       const rect = selectedRect(state)
-      dispatch(addRowWithAlignment(ctx, state.tr, rect, rect.bottom))
+      dispatch(addRow(ctx, state.tr, rect, rect.bottom))
     }
     return true
   }
@@ -281,18 +282,30 @@ withMeta(addRowAfterCommand, {
   group: 'Table',
 })
 
-/// A command for setting alignment property for selected cells.
+/// A command for setting the alignment of the columns of the selected cells.
 /// You can specify the alignment as `left`, `center`, or `right`.
 /// It's `left` by default.
+/// The header cell of a column holds the alignment of the column, so the
+/// selection can be in any row.
 export const setAlignCommand = $command<
   'left' | 'center' | 'right',
   'SetAlign'
->(
-  'SetAlign',
-  () =>
-    (alignment = 'left') =>
-      setCellAttr('alignment', alignment)
-)
+>('SetAlign', () => (alignment = 'left') => (state, dispatch) => {
+  if (!isInTable(state)) return false
+
+  const { left, right, tableStart, table } = selectedRect(state)
+  const { tr } = state
+  // The header row is the first row, so its start is `tableStart`.
+  table.firstChild?.forEach((cell, offset, index) => {
+    if (index < left || index >= right) return
+    if (cell.attrs.alignment === alignment) return
+    tr.setNodeAttribute(tableStart + 1 + offset, 'alignment', alignment)
+  })
+  if (!tr.docChanged) return false
+
+  dispatch?.(tr)
+  return true
+})
 
 withMeta(setAlignCommand, {
   displayName: 'Command<setAlignCommand>',
