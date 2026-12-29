@@ -60,3 +60,21 @@ it('makes every node with the document of the options', () => {
     vi.unstubAllGlobals()
   }
 })
+
+it('refuses an array from the attributes as a DOM spec', () => {
+  const unsafe = new Schema({
+    nodes: {
+      doc: { content: 'box' },
+      box: {
+        attrs: { label: { default: '' } },
+        toDOM: (node) => ['div', node.attrs.label],
+        finishDOM: () => {},
+      },
+      text: {},
+    },
+  })
+  const box = unsafe.node('box', { label: ['img', { onerror: 'alert(1)' }] })
+  expect(() => createDOMSerializer(unsafe).serializeNode(box)).toThrow(
+    /cross site scripting/
+  )
+})
