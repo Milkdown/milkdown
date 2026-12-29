@@ -99,10 +99,10 @@ function followSelection(
   ) {
     let oldMatches = 0
     let newMatches = 0
-    before.descendants((node) => {
+    before.nodesBetween(0, from + target.nodeSize, (node) => {
       if (node.eq(target)) oldMatches++
     })
-    doc.descendants((node) => {
+    doc.nodesBetween(0, target.nodeSize, (node) => {
       if (node.eq(target)) newMatches++
     })
     if (oldMatches !== 1 || newMatches !== 1) return null
@@ -158,7 +158,11 @@ function followSelection(
       const sameContainer = (a: ResolvedPos, b: ResolvedPos) => {
         if (!sameContext(a, b)) return false
         const nextTarget = from + targetShift
-        return a.pos < $from.pos === b.pos < nextTarget
+        if (a.pos < $from.pos !== b.pos < nextTarget) return false
+        const rank = (pos: ResolvedPos, peers: ResolvedPos[]) =>
+          peers.filter((peer) => sameContext(pos, peer) && peer.pos < pos.pos)
+            .length
+        return rank(a, old.contexts) === rank(b, next.contexts)
       }
       const otherTargets = (positions: ResolvedPos[]) =>
         positions.filter((pos) => !sameContext($from, pos))
@@ -166,7 +170,6 @@ function followSelection(
       const newOthers = otherTargets(next.targets)
       if (!target.isTextblock) {
         if (end.a >= from && end.a < to && end.b > 0 && end.b < to) return null
-        if (old.targets.length > 1 || next.targets.length > 1) return null
         if (!old.targets.length || !next.targets.length) return null
       }
       if (

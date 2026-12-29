@@ -343,6 +343,36 @@ describe('a remote change before diff review', () => {
     expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nnew\n\nB\n')
   })
 
+  it('rejects a deleted target when another quote remains on the same side', async () => {
+    const { editor, sync } = await start(
+      'A\n\n> keep\n\n> old\n\nold\n\n1234567890',
+      19
+    )
+    sync('Alpha\n\n> keep\n\nold\n\nB')
+    call(editor, pushChunkCmd.key, 'new')
+    expect(call(editor, endStreamingCmd.key)).toBe(false)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> keep\n\nold\n\nB\n')
+  })
+
+  it('keeps a block target with an unchanged duplicate after it', async () => {
+    const editor = await createEditor('A\n\n> old\n\nB\n\n> old', true)
+    const view = editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(NodeSelection.create(view.state.doc, 3))
+    )
+    call(editor, startStreamingCmd.key, { insertAt: 'selection' })
+    call(editor, pushChunkCmd.key, 'new')
+    const doc = editor.ctx.get(parserCtx)('> old\n\nB\n\n> old')
+    view.dispatch(
+      view.state.tr
+        .replaceWith(0, view.state.doc.content.size, doc.content)
+        .setMeta('remote', true)
+    )
+    expect(call(editor, endStreamingCmd.key)).toBe(true)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('new\n\nB\n\n> old\n')
+  })
+
   it.each([[11, 'Alpha\n\nold\n\nBeta']] as const)(
     'rejects a surviving duplicate that can have changed containers (%i)',
     async (from, after) => {
