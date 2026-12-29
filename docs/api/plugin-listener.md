@@ -51,6 +51,31 @@ Editor.make().config((ctx) => {
 editor.action((ctx) => ctx.get(listenerCtx).flush())
 ```
 
+## Collaboration
+
+With `@milkdown/plugin-collab`, the listeners also get the changes of the peers. Each editor of the document reports the same change, so a listener that saves the markdown saves it one time for each peer. Save the document on the server, see [Markdown on a server](./plugin-collab.md#markdown-on-a-server), or skip the changes of the peers:
+
+```typescript
+import { remoteOrigin } from '@milkdown/kit/core'
+
+listener.markdownUpdated((ctx, markdown, prevMarkdown, { origins }) => {
+  if (origins.every((origin) => origin === remoteOrigin)) return
+  save(markdown)
+})
+```
+
+| Change                                                                   | Reported | Origin             |
+| ------------------------------------------------------------------------ | -------- | ------------------ |
+| A change of this editor                                                  | Yes      | Its origin, if any |
+| A change of a peer                                                       | Yes      | `remoteOrigin`     |
+| The content that a connect, a reconnect or a snapshot puts in the editor | Yes      | `remoteOrigin`     |
+| An undo or a redo of this editor, with a collaboration binding           | Yes      | `historyOrigin`    |
+| A transaction with `addToHistory` set to `false`, with an origin         | Yes      | Its origin         |
+| A transaction with `addToHistory` set to `false`, with no origin         | No       |                    |
+
+- **Skip the reports that have only `remoteOrigin` when you save.** A connect to a shared document that is not synced yet puts an empty document in the editor. The listeners then get an empty markdown, and a listener that saves it overwrites the stored document.
+- **Do not change the document from a report of a remote change when `debounce` is `0`.** The listener then runs while the binding applies the change, and the binding does not send what the listener changes.
+
 ## Plugin
 
 @key

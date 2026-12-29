@@ -95,9 +95,10 @@ const supersededEvent = 'milkdown-set-markdown-superseded'
 /// for a composition to end, or could not be parsed.
 ///
 /// `@milkdown/plugin-listener` does not report a transaction that has
-/// `addToHistory` set to `false`, nor one that a plugin appends to it.
-/// With `addToHistory: false` no `updated` or `markdownUpdated` listener
-/// is called for this change. To get the
+/// `addToHistory` set to `false` and no origin, nor one that a plugin
+/// appends to it. With `addToHistory: false` and no `origin`, no `updated`
+/// or `markdownUpdated` listener is called for this change, unless a plugin
+/// appends a transaction that names an origin itself. To get the
 /// report and still tell your own changes apart, set an `origin` and read
 /// it from the info that the listeners get.
 ///

@@ -10,6 +10,7 @@ import {
   documentSerializerCtx,
   markdownSourceKey,
   prosePluginsCtx,
+  remoteOrigin,
   transactionOriginMeta,
 } from '@milkdown/core'
 import { createSlice } from '@milkdown/ctx'
@@ -20,7 +21,8 @@ import { debounce } from 'lodash-es'
 export interface UpdateInfo {
   /// The origins of the reported transactions, each once, in the order they
   /// first appeared. `undefined` stands for a transaction without an origin.
-  /// The origin of a transaction is its `transactionOriginMeta`.
+  /// The origin of a transaction is its `transactionOriginMeta`, such as
+  /// `remoteOrigin` for a change of a peer in collaboration.
   ///
   /// A transaction that a plugin appends, with `appendTransaction`,
   /// counts for the origin of the transaction that set the chain off,
@@ -151,10 +153,17 @@ export class ListenerManager {
   /// [UpdateInfo](#interface-updateinfo).
   ///
   /// Changes are collected and reported together after
-  /// `listenerConfigCtx.debounce` milliseconds without a change. A
-  /// transaction with `addToHistory` set to `false` is not reported, and
-  /// neither is one that a plugin appends to it: the history leaves both
-  /// out in the same way.
+  /// `listenerConfigCtx.debounce` milliseconds without a change. A remote
+  /// change does not make a change of this editor wait longer. A
+  /// transaction with `addToHistory` set to `false` and no origin is not
+  /// reported, and neither is one that a plugin appends to it: the history
+  /// leaves both out in the same way. With an origin it is reported.
+  ///
+  /// In collaboration, the changes of the peers have the origin
+  /// `remoteOrigin`, and the undo and redo of this editor have
+  /// `historyOrigin`. Each peer reports the same change. To save a
+  /// document one time, save it on the server, or skip the reports that
+  /// have only `remoteOrigin`.
   ///
   /// Every listener is called, also when one before it throws. The first
   /// error is thrown again after the last listener has run.
@@ -393,10 +402,23 @@ export const listener: MilkdownPlugin = (ctx) => {
     // With no wait the report is delivered from the `update` of the plugin
     // view below. `state.apply` is too early: the state is still being
     // built there, and a listener may dispatch.
-    const debouncedHandler = wait > 0 ? debounce(report, wait) : null
+    let isWaiting = false
+    const debounced = debounce(() => {
+      isWaiting = false
+      report()
+    }, wait)
+    const schedule = () => {
+      if (wait <= 0) return
+      isWaiting = true
+      debounced()
+    }
+    const cancel = () => {
+      isWaiting = false
+      debounced.cancel()
+    }
 
     const flush = () => {
-      debouncedHandler?.cancel()
+      cancel()
       report()
     }
     listener.flusher = flush
@@ -447,6 +469,9 @@ export const listener: MilkdownPlugin = (ctx) => {
         // reconfigured, for example when the whole state is replaced.
         // Like the other events, `stateUpdated` does not report that.
         reportedState = editorView.state
+        // The view before also cancelled the wait. A change that waits
+        // still belongs to this state, else `init` dropped it.
+        if (latestTr) schedule()
         return {
           update: (view) => {
             // A listener that throws must not keep the report back.
@@ -461,14 +486,14 @@ export const listener: MilkdownPlugin = (ctx) => {
               // state with one that this plugin is not a part of. What
               // waits is then for nobody.
               const active = !view.isDestroyed && key.get(view.state) === plugin
-              if (!debouncedHandler && active) report()
+              if (wait <= 0 && active) report()
             } catch (error) {
               errors.push(error)
             }
             if (errors.length > 0) throw errors[0]
           },
           destroy: () => {
-            debouncedHandler?.cancel()
+            cancel()
             // A round that still runs must not go on for a state that
             // this plugin is no longer a part of.
             reportedState = null
@@ -523,12 +548,18 @@ export const listener: MilkdownPlugin = (ctx) => {
             | Transaction
             | undefined
 
-          // What stays out of the history is not reported. As in the
-          // history, that goes for what a plugin appends to it as well.
-          if (
-            !(tr.docChanged || tr.storedMarksSet) ||
+          const origin = (tr.getMeta(transactionOriginMeta) ??
+            root?.getMeta(transactionOriginMeta)) as string | undefined
+          // What stays out of the history is a silent change, unless it
+          // names its origin, as the changes of a collaboration binding do.
+          // As in the history, that goes for what a plugin appends to it
+          // as well.
+          const unrecorded =
             tr.getMeta('addToHistory') === false ||
             root?.getMeta('addToHistory') === false
+          if (
+            !(tr.docChanged || tr.storedMarksSet) ||
+            (unrecorded && origin == null)
           )
             return
 
@@ -537,10 +568,12 @@ export const listener: MilkdownPlugin = (ctx) => {
           if (!latestTr) prevState = oldState
           latestTr = tr
           latestState = newState
-          const origin = (tr.getMeta(transactionOriginMeta) ??
-            root?.getMeta(transactionOriginMeta)) as string | undefined
+          // A peer that types must not hold back the report of a change
+          // of this editor. The remote change goes into that report.
+          const waitsForLocal =
+            isWaiting && origins.some((o) => o !== remoteOrigin)
           if (!origins.includes(origin)) origins.push(origin)
-          debouncedHandler?.()
+          if (origin !== remoteOrigin || !waitsForLocal) schedule()
         },
       },
     })
