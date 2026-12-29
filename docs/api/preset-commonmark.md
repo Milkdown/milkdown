@@ -312,6 +312,7 @@ the plugin is checked by the compiler.
 @hardbreakFilterNodes
 
 @syncHeadingIdPlugin
+@getHeadingIds
 
 @syncListOrderPlugin
 

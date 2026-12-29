@@ -47,18 +47,14 @@ withMeta(headingAttr, {
   group: 'Heading',
 })
 
-/// Schema for heading node.
+/// Schema for heading node. The id of a heading is not an attribute of the
+/// node: see `syncHeadingIdPlugin`.
 export const headingSchema = $nodeSchema('heading', (ctx) => {
-  const getId = ctx.get(headingIdGenerator.key)
   return {
     content: 'inline*',
     group: 'block',
     defining: true,
     attrs: {
-      id: {
-        default: '',
-        validate: 'string',
-      },
       level: {
         default: 1,
         validate: 'number',
@@ -69,18 +65,11 @@ export const headingSchema = $nodeSchema('heading', (ctx) => {
       getAttrs: (node) => {
         if (!(node instanceof HTMLElement)) throw expectDomTypeError(node)
 
-        return { level: x, id: node.id }
+        return { level: x }
       },
     })),
     toDOM: (node) => {
-      return [
-        `h${node.attrs.level}`,
-        {
-          ...ctx.get(headingAttr.key)(node),
-          id: node.attrs.id || getId(node),
-        },
-        0,
-      ]
+      return [`h${node.attrs.level}`, ctx.get(headingAttr.key)(node), 0]
     },
     parseMarkdown: {
       match: ({ type }) => type === 'heading',

@@ -35,10 +35,8 @@ afterAll(async () => {
 
 const SETUP: Readonly<Setup> = Object.freeze({ gfm: true, frontmatter: false })
 
-/// Whether two docs are the same, with no regard to the ids of the
-/// headings. The editor sets them after each change.
-const same = (a: Node, b: Node) =>
-  computeDocDiff(a, b, { ignoreAttrs: { heading: ['id'] } }).length === 0
+/// Whether two docs are the same.
+const same = (a: Node, b: Node) => computeDocDiff(a, b).length === 0
 
 const BLOCKS: readonly string[] = Object.freeze([
   '# Title',

@@ -41,10 +41,8 @@ const CREPE_CUSTOM_BLOCK_TYPES = [
 ]
 
 /// Default attrs to ignore in Crepe's diff, streaming and agent features: the
-/// id of a heading, and the marker of a list, which is only how the list
-/// is written in markdown.
+/// marker of a list, which is only how the list is written in markdown.
 const CREPE_IGNORE_ATTRS: Record<string, string[]> = {
-  heading: ['id'],
   bullet_list: ['marker'],
   ordered_list: ['delimiter'],
 }

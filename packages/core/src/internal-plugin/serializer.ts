@@ -174,7 +174,7 @@ function createDocumentSerializer(
   // A document that serializes to the same text as the document of a
   // source has the content of the source. Comparing the documents would
   // not work: plugins change a document right after it loads, for example
-  // to give each heading an id.
+  // to add an empty paragraph at the end.
   const normalized = new WeakMap<MarkdownSource, Normalized>()
   const normalize = (serializer: Serializer, source: MarkdownSource) => {
     const cached = normalized.get(source)

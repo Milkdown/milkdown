@@ -698,14 +698,14 @@ describe('commit', () => {
   })
 
   it('drops pending changes that the diff does not show', async () => {
-    // The refs count the id of a heading, and the diff does not.
-    const { session, call, view, reviewing } = await setup('# Title', {
+    // The refs count the marker of a list, and the diff does not.
+    const { session, call, view, reviewing } = await setup('- item', {
       ignoreAttrs: {},
     })
     const { tr } = view.state
-    view.dispatch(tr.setNodeAttribute(0, 'id', 'custom'))
+    view.dispatch(tr.setNodeAttribute(0, 'marker', '+'))
     await call('read_document', {})
-    await call('replace_blocks', { from: 'b1', markdown: '# Title' })
+    await call('replace_blocks', { from: 'b1', markdown: '- item' })
     expect(session.pending).toHaveLength(1)
     expect(session.commit()).toEqual({ status: 'empty' })
     expect(session.pending).toEqual([])

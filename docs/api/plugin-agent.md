@@ -518,15 +518,15 @@ Editor.make()
   .use(agent)
 ```
 
-| Field           | Default                                  | Description                                                                                     |
-| --------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `ignoreAttrs`   | the id of a heading, the marker of lists | Attrs that do not count as content. A change of only these attrs does not make a block stale.   |
-| `maxReadChars`  | `20000`                                  | The maximum number of characters that one read returns. The minimum is 100.                     |
-| `maxWriteChars` | `20000`                                  | The maximum number of characters that one write can write. A character is a Unicode code point. |
-| `history`       | none                                     | The adapter to the undo history. See [Undo](#undo).                                             |
-| `canUse`        | none                                     | The permission hook. See [Permission Hook](#permission-hook).                                   |
-| `checkWrite`    | none                                     | The write hook: refuses a change of the agent with a reason. See [Write Hook](#write-hook).     |
-| `buildTools`    | none                                     | Removes tools and adds tools of the host. See [Custom Tools](#custom-tools).                    |
+| Field           | Default             | Description                                                                                     |
+| --------------- | ------------------- | ----------------------------------------------------------------------------------------------- |
+| `ignoreAttrs`   | the marker of lists | Attrs that do not count as content. A change of only these attrs does not make a block stale.   |
+| `maxReadChars`  | `20000`             | The maximum number of characters that one read returns. The minimum is 100.                     |
+| `maxWriteChars` | `20000`             | The maximum number of characters that one write can write. A character is a Unicode code point. |
+| `history`       | none                | The adapter to the undo history. See [Undo](#undo).                                             |
+| `canUse`        | none                | The permission hook. See [Permission Hook](#permission-hook).                                   |
+| `checkWrite`    | none                | The write hook: refuses a change of the agent with a reason. See [Write Hook](#write-hook).     |
+| `buildTools`    | none                | Removes tools and adds tools of the host. See [Custom Tools](#custom-tools).                    |
 
 The block refs read `ignoreAttrs` when the editor starts. A session reads `ignoreAttrs`, the limits, `history` and `buildTools` when you create it, so a change of these fields affects the next session. A session reads `canUse` at each call, and `checkWrite` at each write. Set the fields in `Editor.make().config`, before `create`.
 
@@ -744,7 +744,7 @@ Editor.make()
   .use(agent)
 ```
 
-The rules compare the text of the blocks and the level of a heading. `after` has only the attrs that the Markdown parser gives. An attr that a plugin sets later is not set yet: for example, a plugin view sets the `id` of a heading after the change, so the `id` of a new heading in `after` is empty. In the review mode, no plugin of the editor runs on the working document. Thus compare the content of the blocks, or attrs that come from the Markdown, such as the level of a heading. Do not compare the `id` of a heading.
+The rules compare the text of the blocks and the level of a heading. `after` has only the attrs that the Markdown parser gives. An attr that a plugin sets later is not set yet. In the review mode, no plugin of the editor runs on the working document. Thus compare the content of the blocks, or attrs that come from the Markdown, such as the level of a heading.
 
 When the hook refuses a change, the document does not change, the refs, the ref counter and the read records of the agent do not change, the pending changes do not change and no `change` event comes, and the session does not call `history`. The result is a `refused` error. The message tells the model that the document did not change, that it must not try the same change again, and that it can make a different change. The reason of the host comes last. The session puts the reason on one line: it replaces each line break with a space. It cuts a reason after 1000 characters. For example:
 

@@ -117,6 +117,17 @@ function type(editor: Editor, text: string) {
   return pos
 }
 
+/// Change the label of the first list item, as a plugin can do. The
+/// markdown does not have the label of a bullet list.
+function changeLabel(editor: Editor) {
+  const view = viewOf(editor)
+  let pos = -1
+  view.state.doc.descendants((node, at) => {
+    if (pos < 0 && node.type.name === 'list_item') pos = at
+  })
+  view.dispatch(view.state.tr.setNodeAttribute(pos, 'label', 'changed'))
+}
+
 describe('preserveSourceCtx', () => {
   describe('a document that was not edited', () => {
     it.each(sources)('gives back %s', async (_name, markdown) => {
@@ -148,12 +159,11 @@ describe('preserveSourceCtx', () => {
       })
     })
 
-    it('ignores what plugins change on load', async () => {
+    it('ignores a change that is not in the markdown', async () => {
       const markdown = 'Title\n=====\n\n- a\n'
       await withEditor(markdown, (editor) => {
+        changeLabel(editor)
         const { state } = viewOf(editor)
-        // The heading got its id, so this is no longer the parsed document.
-        expect(state.doc.firstChild?.attrs.id).toBe('title')
         expect(markdownSourceKey.getState(state)?.current?.doc).not.toBe(
           state.doc
         )
@@ -195,9 +205,10 @@ describe('preserveSourceCtx', () => {
     }
 
     it('writes a document that was not edited once', async () => {
-      // The heading gets its id on load, so the document is not the
-      // parsed one and has to be compared with it.
       await withEditor('Title\n=====\n\n- a\n', (editor) => {
+        // The document is then not the parsed one, and has to be compared
+        // with it.
+        changeLabel(editor)
         editor.action(getMarkdown())
         const writes = countWrites(editor, () => {
           expect(editor.action(getMarkdown())).toBe('Title\n=====\n\n- a\n')

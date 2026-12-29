@@ -51,8 +51,8 @@ export const headingBreakPlugin = $prose(() => {
     key: new PluginKey('MILKDOWN_HEADING_BREAK'),
     appendTransaction: (trs, _oldState, newState) => {
       // An undo or a redo gives back an earlier document. A change without
-      // history, such as the new id of `syncHeadingIdPlugin` after an undo,
-      // is not a change of the user.
+      // history, such as a new list label after an undo, is not a change of
+      // the user.
       if (
         trs.some(
           (tr) =>

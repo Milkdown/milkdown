@@ -77,7 +77,6 @@ describe('the agent plugin in the AI feature', () => {
     try {
       const config = crepe.editor.ctx.get(agentConfig.key)
       expect(config.ignoreAttrs).toEqual({
-        heading: ['id'],
         bullet_list: ['marker'],
         ordered_list: ['delimiter'],
       })
@@ -88,7 +87,7 @@ describe('the agent plugin in the AI feature', () => {
   })
 
   test('takes the ignore attrs of the diff config, unless it has its own', async () => {
-    const diff = { ignoreAttrs: { heading: ['id'] } }
+    const diff = { ignoreAttrs: { heading: ['level'] } }
     const first = await setup('A', { diff })
     const second = await setup('A', {
       diff,
@@ -910,13 +909,13 @@ describe('the ignore attrs of two editors', () => {
       for (const name of ['agent', 'diff', 'streaming'] as const) {
         expect(a[name]).toEqual(b[name])
         expect(a[name]).not.toBe(b[name])
-        expect(a[name].heading).not.toBe(b[name].heading)
+        expect(a[name].bullet_list).not.toBe(b[name].bullet_list)
       }
       // The agent and the diff of one editor do not share them either.
       expect(a.agent).not.toBe(a.diff)
-      a.agent.heading!.push('changed')
-      expect(b.agent.heading).toEqual(['id'])
-      expect(a.diff.heading).toEqual(['id'])
+      a.agent.bullet_list!.push('changed')
+      expect(b.agent.bullet_list).toEqual(['marker'])
+      expect(a.diff.bullet_list).toEqual(['marker'])
     } finally {
       await first.crepe.destroy()
       await second.crepe.destroy()
@@ -924,7 +923,7 @@ describe('the ignore attrs of two editors', () => {
   })
 
   test('keep an explicit value of the config', async () => {
-    const ignoreAttrs = { heading: ['id'] }
+    const ignoreAttrs = { heading: ['level'] }
     const { crepe } = await setup('A', { agent: { ignoreAttrs } })
     try {
       expect(crepe.editor.ctx.get(agentConfig.key).ignoreAttrs).toBe(
