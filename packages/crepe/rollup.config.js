@@ -42,77 +42,35 @@ export default () => {
     esbuild({ target: 'es2018' }),
   ]
   return [
-    ...entry.flatMap((name) => {
-      return [
-        {
-          input: `./src/${name}.ts`,
-          output: {
-            dir: 'lib/esm',
-            format: 'esm',
-            sourcemap: true,
-          },
-          external,
-          plugins: jsPlugins,
-        },
-        {
-          input: `./src/${name}.ts`,
-          output: {
-            dir: 'lib/cjs',
-            format: 'cjs',
-            sourcemap: true,
-          },
-          external,
-          plugins: jsPlugins,
-        },
-      ]
-    }),
-    ...featureEntry.flatMap((name) => {
-      return [
-        {
-          input: `./src/feature/${name}/index.ts`,
-          output: {
-            dir: `lib/esm/feature/${name}`,
-            format: 'esm',
-            sourcemap: true,
-          },
-          external,
-          plugins: jsPlugins,
-        },
-        {
-          input: `./src/feature/${name}/index.ts`,
-          output: {
-            dir: `lib/cjs/feature/${name}`,
-            format: 'cjs',
-            sourcemap: true,
-          },
-          external,
-          plugins: jsPlugins,
-        },
-      ]
-    }),
-    ...llmProviderEntry.flatMap((name) => {
-      return [
-        {
-          input: `./src/llm-providers/${name}/index.ts`,
-          output: {
-            dir: `lib/esm/llm-providers/${name}`,
-            format: 'esm',
-            sourcemap: true,
-          },
-          external,
-          plugins: jsPlugins,
-        },
-        {
-          input: `./src/llm-providers/${name}/index.ts`,
-          output: {
-            dir: `lib/cjs/llm-providers/${name}`,
-            format: 'cjs',
-            sourcemap: true,
-          },
-          external,
-          plugins: jsPlugins,
-        },
-      ]
-    }),
+    ...entry.map((name) => ({
+      input: `./src/${name}.ts`,
+      output: {
+        dir: 'lib/esm',
+        format: 'esm',
+        sourcemap: true,
+      },
+      external,
+      plugins: jsPlugins,
+    })),
+    ...featureEntry.map((name) => ({
+      input: `./src/feature/${name}/index.ts`,
+      output: {
+        dir: `lib/esm/feature/${name}`,
+        format: 'esm',
+        sourcemap: true,
+      },
+      external,
+      plugins: jsPlugins,
+    })),
+    ...llmProviderEntry.map((name) => ({
+      input: `./src/llm-providers/${name}/index.ts`,
+      output: {
+        dir: `lib/esm/llm-providers/${name}`,
+        format: 'esm',
+        sourcemap: true,
+      },
+      external,
+      plugins: jsPlugins,
+    })),
   ]
 }
