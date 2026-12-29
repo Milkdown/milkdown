@@ -316,6 +316,33 @@ describe('a remote change before diff review', () => {
     expect(markdownOf(editor)).toBe('X\n\nA\n\n> old\n\nnew\n\nBeta\n')
   })
 
+  it('rejects a deleted duplicate block target when the diff ends at zero', async () => {
+    const editor = await createEditor('A\n\n> old\n\n> old\n\nB', true)
+    const view = editor.ctx.get(editorViewCtx)
+    view.dispatch(
+      view.state.tr.setSelection(NodeSelection.create(view.state.doc, 10))
+    )
+    call(editor, startStreamingCmd.key, { insertAt: 'selection' })
+    call(editor, pushChunkCmd.key, 'new')
+    const doc = editor.ctx.get(parserCtx)('> old\n\nB')
+    view.dispatch(
+      view.state.tr
+        .replaceWith(0, view.state.doc.content.size, doc.content)
+        .setMeta('remote', true)
+    )
+    expect(call(editor, endStreamingCmd.key)).toBe(false)
+    expect(markdownOf(editor)).toBe('> old\n\nB\n')
+  })
+
+  it('ignores trailing edits when following a surviving target', async () => {
+    const { editor, sync } = await start('A\n\n> old\n\nold\n\n1234567890', 11)
+    sync('Alpha\n\n> old\n\nold\n\nB')
+    expect(call(editor, pushChunkCmd.key, 'new')).toBe(true)
+    expect(call(editor, endStreamingCmd.key)).toBe(true)
+    call(editor, acceptAllDiffsCmd.key)
+    expect(markdownOf(editor)).toBe('Alpha\n\n> old\n\nnew\n\nB\n')
+  })
+
   it.each([[11, 'Alpha\n\nold\n\nBeta']] as const)(
     'rejects a surviving duplicate that can have changed containers (%i)',
     async (from, after) => {

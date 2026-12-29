@@ -95,6 +95,23 @@ function followSelection(
     !target.isTextblock &&
     end.a >= from &&
     end.a < to &&
+    end.b === 0
+  ) {
+    let oldMatches = 0
+    let newMatches = 0
+    before.descendants((node) => {
+      if (node.eq(target)) oldMatches++
+    })
+    doc.descendants((node) => {
+      if (node.eq(target)) newMatches++
+    })
+    if (oldMatches !== 1 || newMatches !== 1) return null
+  }
+  if (
+    target &&
+    !target.isTextblock &&
+    end.a >= from &&
+    end.a < to &&
     end.b > 0 &&
     end.b < to
   )
@@ -132,9 +149,15 @@ function followSelection(
           : end.b
       const old = findMatches(before, oldLimit)
       const next = findMatches(doc, nextLimit)
+      let targetShift = 0
+      for (const change of computeDocDiff(before, doc)) {
+        if (change.fromA >= from) break
+        if (change.toA > from) return null
+        targetShift = change.toB - change.toA
+      }
       const sameContainer = (a: ResolvedPos, b: ResolvedPos) => {
         if (!sameContext(a, b)) return false
-        const nextTarget = from + end.b - end.a
+        const nextTarget = from + targetShift
         return a.pos < $from.pos === b.pos < nextTarget
       }
       const otherTargets = (positions: ResolvedPos[]) =>
