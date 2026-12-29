@@ -4,7 +4,10 @@ import type { JSONRecord, Parser } from '@milkdown/transformer'
 
 import { createSlice, createTimer } from '@milkdown/ctx'
 import { docTypeError } from '@milkdown/exception'
-import { customInputRules as createInputRules } from '@milkdown/prose'
+import {
+  createDOMSerializer,
+  customInputRules as createInputRules,
+} from '@milkdown/prose'
 import { keymap as createKeymap } from '@milkdown/prose/keymap'
 import { DOMParser, Node } from '@milkdown/prose/model'
 import { EditorState, Plugin, PluginKey } from '@milkdown/prose/state'
@@ -128,11 +131,17 @@ export const editorState: MilkdownPlugin = (ctx) => {
       }),
       createInputRules({ rules }),
       createKeymap(km.build()),
-      // The editable area is a textbox of many lines: Enter inserts one.
-      // Last: prosemirror-view takes an attribute from the first prop that
-      // sets it, so any other plugin or `attributes` in the view options
-      // wins over this default, also after it is removed again.
-      new Plugin({ props: { attributes: { 'aria-multiline': 'true' } } }),
+      // The defaults of the view. Last: prosemirror-view takes an attribute,
+      // and the clipboard serializer, from the first prop that sets it, so
+      // any other plugin or the view options win over these defaults, also
+      // after they are removed again.
+      new Plugin({
+        props: {
+          // The editable area is a textbox of many lines: Enter inserts one.
+          attributes: { 'aria-multiline': 'true' },
+          clipboardSerializer: createDOMSerializer(schema),
+        },
+      }),
     ]
 
     ctx.set(prosePluginsCtx, plugins)

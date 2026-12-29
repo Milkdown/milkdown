@@ -1,10 +1,16 @@
 import '@testing-library/jest-dom/vitest'
-import { defaultValueCtx, Editor, editorViewCtx, rootCtx } from '@milkdown/core'
+import {
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+  rootCtx,
+  schemaCtx,
+} from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
-import { DOMParser } from '@milkdown/prose/model'
-import { TextSelection } from '@milkdown/prose/state'
+import { DOMParser, DOMSerializer } from '@milkdown/prose/model'
+import { AllSelection, Plugin, TextSelection } from '@milkdown/prose/state'
 import { CellSelection } from '@milkdown/prose/tables'
-import { callCommand, getHTML, getMarkdown } from '@milkdown/utils'
+import { $prose, callCommand, getHTML, getMarkdown } from '@milkdown/utils'
 import { expect, it } from 'vitest'
 
 import { addRowAfterCommand, gfm, moveRowCommand, setAlignCommand } from '..'
@@ -249,4 +255,33 @@ it('keeps the alignment of a pasted table that has no header cells', async () =>
   view(editor).dispatch(tr.replaceWith(0, tr.doc.content.size, doc.content))
   expect(rowsOf(editor)).toHaveLength(2)
   expect(columnAlignments(editor, 1)).toEqual(['right', 'right'])
+})
+
+// `createEditor` does not use the clipboard plugin.
+it('copies the alignment of the body cells', async () => {
+  const editor = await createEditor(ALIGNED)
+  const { dom } = view(editor).serializeForClipboard(
+    new AllSelection(view(editor).state.doc).content()
+  )
+  expect(
+    Array.from(dom.querySelectorAll('td')).map((cell) => cell.style.textAlign)
+  ).toEqual(['center', 'right', 'center', 'right'])
+})
+
+it('uses the clipboard serializer of a plugin before the default one', async () => {
+  let custom: DOMSerializer | undefined
+  const editor = Editor.make()
+    .config((ctx) => ctx.set(defaultValueCtx, ALIGNED))
+    .use(commonmark)
+    .use(gfm)
+    .use(
+      $prose((ctx) => {
+        custom = DOMSerializer.fromSchema(ctx.get(schemaCtx))
+        return new Plugin({ props: { clipboardSerializer: custom } })
+      })
+    )
+  await editor.create()
+  expect(custom).toBeDefined()
+  expect(view(editor).someProp('clipboardSerializer')).toBe(custom)
+  await editor.destroy()
 })

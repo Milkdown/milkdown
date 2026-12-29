@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import { Schema } from '../model'
 import { createDOMSerializer } from '../toolkit'
@@ -33,4 +33,30 @@ it('calls finishDOM after the content of the node is in the DOM', () => {
   expect((serializer.serializeNode(doc.child(0)) as Element).outerHTML).toBe(
     html
   )
+})
+
+it('makes every node with the document of the options', () => {
+  const doc = schema.node('doc', null, [
+    schema.node('list', null, [schema.node('item', null, schema.text('a'))]),
+  ])
+  const other = document.implementation.createHTMLDocument()
+  const serializer = createDOMSerializer(schema)
+
+  // Without a global document, as in Node.
+  vi.stubGlobal('document', undefined)
+  vi.stubGlobal('window', undefined)
+  try {
+    const list = serializer.serializeNode(doc.child(0), { document: other })
+    expect(list.ownerDocument).toBe(other)
+    expect(list.firstChild!.ownerDocument).toBe(other)
+    expect((list as Element).outerHTML).toBe(
+      '<ul data-count="1"><li>a</li></ul>'
+    )
+    const fragment = serializer.serializeFragment(doc.content, {
+      document: other,
+    })
+    expect(fragment.firstChild!.ownerDocument).toBe(other)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

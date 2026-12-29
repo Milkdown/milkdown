@@ -6,7 +6,7 @@ import {
   schemaCtx,
   serializerCtx,
 } from '@milkdown/core'
-import { createDOMSerializer, isTextOnlySlice } from '@milkdown/prose'
+import { isTextOnlySlice } from '@milkdown/prose'
 import {
   DOMParser,
   DOMSerializer,
@@ -209,7 +209,6 @@ export const clipboard = $prose((ctx) => {
           transformPasted(domParser.parseSlice(dom), false)
         )
       },
-      clipboardSerializer: createDOMSerializer(schema),
       clipboardTextSerializer: (slice) => {
         const serializer = ctx.get(serializerCtx)
         const isText = isPureText(slice.content.toJSON())
