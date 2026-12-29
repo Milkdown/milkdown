@@ -203,6 +203,13 @@ export function missingYjsDoc() {
   )
 }
 
+export function collabSchemaMismatch(names: readonly string[]) {
+  return new MilkdownError(
+    ErrorCode.collabSchemaMismatch,
+    `The shared document has nodes or marks that the schema of the editor does not have: ${names.join(', ')}. Use the same plugins in each editor of the document.`
+  )
+}
+
 function safeStringify(value: unknown): string {
   try {
     return stringify(value)

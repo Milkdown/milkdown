@@ -18,6 +18,7 @@ export enum ErrorCode {
   // collab plugin
   ctxNotBind = 'ctxNotBind',
   missingYjsDoc = 'missingYjsDoc',
+  collabSchemaMismatch = 'collabSchemaMismatch',
 
   // AI plugin
   aiProviderError = 'aiProviderError',

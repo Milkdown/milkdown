@@ -33,3 +33,4 @@ collab.meta = {
 }
 
 export * from './collab-service'
+export { docToMarkdown, markdownToFragment } from './shared-doc'
