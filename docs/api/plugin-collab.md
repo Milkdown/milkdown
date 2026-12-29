@@ -54,6 +54,8 @@ async function setup() {
 @docToMarkdown
 @markdownToFragment
 
+@readPeerPosition
+
 ## Markdown on a server
 
 `docToMarkdown` and `markdownToFragment` convert between a shared document and markdown. They need no view and no DOM, so they also work on a server:
@@ -111,6 +113,22 @@ const isRemote = tr.getMeta(transactionOriginMeta) === remoteOrigin
 ```
 
 `filterTransaction` of a plugin gets a transaction that another plugin appended before ProseMirror sets its `appendedTransaction` meta. So a filter cannot see that such a transaction follows a remote change.
+
+## AI in a shared document
+
+The table shows what the peers see while a user works with AI, and what the undo of this user does:
+
+| Feature                    | The shared document changes | The peers see              | Undo of the user       |
+| -------------------------- | --------------------------- | -------------------------- | ---------------------- |
+| Stream, `direct` mode      | At each flush               | The content while it grows | One step for a stream  |
+| Stream, `review` mode      | At each accept              | Only the accepted changes  | One step for an accept |
+| Agent, `direct` mode       | At each write               | The result of each write   | One step for a write   |
+| Agent, `review` mode       | At each accept              | Only the accepted changes  | One step for an accept |
+| Diff review, from any code | At each accept              | Only the accepted changes  | One step for an accept |
+
+The changes that a user reviews are decorations of the editor of this user. They are not in the shared document, and not in the awareness. `runAICmd` of Crepe uses the `review` mode by default.
+
+In the collab feature of Crepe, the peers also see which range a `direct` stream writes, with the name of the user. The stream writes over the edits of the peers in this range. The mark, and the cursors and selections of the peers, do not show in a code block of CodeMirror.
 
 ## Undo history
 

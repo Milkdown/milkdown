@@ -2167,6 +2167,59 @@ two entries' slice _objects_ are not the same instance.
 a closure over your API key in BYOK deployments. Read the field you need; don't
 log or serialize the whole object.
 
+#### Collab Feature
+
+Collaborative editing with [Yjs](https://yjs.dev/). It is not one of the flags of `CrepeFeature`, because it needs packages that other editors do not need. Install them first:
+
+```sh
+npm install yjs y-prosemirror y-protocols
+```
+
+Then add the feature before `create`:
+
+```typescript
+import { Crepe } from '@milkdown/crepe'
+import { collab } from '@milkdown/crepe/feature/collab'
+import '@milkdown/crepe/theme/common/style.css'
+import '@milkdown/crepe/theme/common/collab.css'
+import '@milkdown/crepe/theme/frame.css'
+import { collabServiceCtx } from '@milkdown/kit/plugin/collab'
+import { WebsocketProvider } from 'y-websocket'
+import { Doc } from 'yjs'
+
+const doc = new Doc()
+const provider = new WebsocketProvider('<YOUR_WS_HOST>', 'room', doc)
+
+const crepe = new Crepe({ root: '#editor' })
+crepe.addFeature(collab, {
+  fragment: doc.getXmlFragment('prosemirror'),
+  awareness: provider.awareness,
+  user: { name: 'Mirone', color: '#5e81ac' },
+})
+await crepe.create()
+
+// Fill a new document, when the provider has the content of the server.
+provider.once('sync', () => {
+  crepe.editor.action((ctx) => {
+    ctx.get(collabServiceCtx).applyTemplate('# New document')
+  })
+})
+```
+
+| Option      | Description                                                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `fragment`  | The fragment of the shared document that holds the content.                                                                        |
+| `awareness` | The awareness of the document. Without it, the editor does not show the cursors of the peers.                                      |
+| `user`      | The name and the color (`#rrggbb`) of the user. The feature writes them to the `user` field of the awareness.                      |
+| `options`   | Options of the collab service, such as `yUndoOpts`. See [CollabServiceOptions](./plugin-collab.md#interface-collabserviceoptions). |
+
+- The editor connects in `create`. The content of the shared document takes the place of `defaultValue`, and `defaultValue` does not go to the shared document.
+- Your app makes and destroys the document and the provider.
+- All editors of a document need the same features. `create` rejects with a `collabSchemaMismatch` error when the document has content that the features do not know. See [Schema of the editors](./plugin-collab.md#schema-of-the-editors).
+- Undo and redo act only on the changes of this editor.
+- Turn off `preserveSource`: the source of the markdown is not in the shared document.
+- The AI feature works with no configuration. See [AI in a shared document](./plugin-collab.md#ai-in-a-shared-document) for what the peers see.
+
 ## Usage
 
 ### Using Crepe Editor

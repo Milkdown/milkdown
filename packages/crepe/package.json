@@ -36,6 +36,9 @@
     "./feature/code-mirror": {
       "import": "./src/feature/code-mirror/index.ts"
     },
+    "./feature/collab": {
+      "import": "./src/feature/collab/index.ts"
+    },
     "./feature/cursor": {
       "import": "./src/feature/cursor/index.ts"
     },
@@ -114,6 +117,11 @@
         "types": "./lib/types/feature/code-mirror/index.d.ts",
         "import": "./lib/esm/feature/code-mirror/index.js",
         "require": "./lib/cjs/feature/code-mirror/index.js"
+      },
+      "./feature/collab": {
+        "types": "./lib/types/feature/collab/index.d.ts",
+        "import": "./lib/esm/feature/collab/index.js",
+        "require": "./lib/cjs/feature/collab/index.js"
       },
       "./feature/cursor": {
         "types": "./lib/types/feature/cursor/index.d.ts",
@@ -220,5 +228,26 @@
     "unist-util-visit": "^5.0.0",
     "vue": "^3.5.20",
     "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "y-prosemirror": "^1.3.7",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  },
+  "peerDependencies": {
+    "y-prosemirror": "^1.2.12",
+    "y-protocols": "^1.0.5",
+    "yjs": "^13.5.50"
+  },
+  "peerDependenciesMeta": {
+    "y-prosemirror": {
+      "optional": true
+    },
+    "y-protocols": {
+      "optional": true
+    },
+    "yjs": {
+      "optional": true
+    }
   }
 }
