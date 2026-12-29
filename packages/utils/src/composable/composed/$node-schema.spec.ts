@@ -53,7 +53,7 @@ test('create schema', async () => {
   editor.use(paragraphSchema)
   await editor.create()
 
-  expect(docSchema.node.schema.content).toEqual('block*')
+  expect(docSchema.type(editor.ctx).spec.content).toEqual('block*')
 })
 
 test('extend schema', async () => {
@@ -69,11 +69,11 @@ test('extend schema', async () => {
     .use(textSchema)
     .create()
 
-  expect(extended.node.schema.defining).toBe(true)
-  expect(docSchema.node.schema.defining).toBe(undefined)
+  expect(editor.ctx.get(extended.key)(editor.ctx).defining).toBe(true)
+  expect(editor.ctx.get(docSchema.key)(editor.ctx).defining).toBe(undefined)
 
   const schema = editor.ctx.get(schemaCtx)
-  expect(schema.nodes.doc?.spec).toEqual(extended.node.schema)
+  expect(schema.nodes.doc?.spec).toMatchObject({ defining: true })
   expect(Object.keys(schema.nodes)).toEqual(['doc', 'paragraph', 'text'])
 })
 
@@ -96,17 +96,17 @@ test('double extend schema', async () => {
     .use(textSchema)
     .create()
 
-  expect(extended2.node.schema.atom).toBe(true)
-  expect(extended2.node.schema.defining).toBe(true)
+  expect(editor.ctx.get(extended2.key)(editor.ctx).atom).toBe(true)
+  expect(editor.ctx.get(extended2.key)(editor.ctx).defining).toBe(true)
 
-  expect(extended.node.schema.atom).toBe(undefined)
-  expect(extended.node.schema.defining).toBe(true)
+  expect(editor.ctx.get(extended.key)(editor.ctx).atom).toBe(undefined)
+  expect(editor.ctx.get(extended.key)(editor.ctx).defining).toBe(true)
 
-  expect(docSchema.node.schema.atom).toBe(undefined)
-  expect(docSchema.node.schema.defining).toBe(undefined)
+  expect(editor.ctx.get(docSchema.key)(editor.ctx).atom).toBe(undefined)
+  expect(editor.ctx.get(docSchema.key)(editor.ctx).defining).toBe(undefined)
 
   const schema = editor.ctx.get(schemaCtx)
-  expect(schema.nodes.doc?.spec).toEqual(extended2.node.schema)
+  expect(schema.nodes.doc?.spec).toMatchObject({ atom: true, defining: true })
   expect(Object.keys(schema.nodes)).toEqual(['doc', 'paragraph', 'text'])
 })
 
@@ -229,13 +229,13 @@ test('should can register extended schema only', async () => {
     .use(textSchema)
     .create()
 
-  expect(extended2.node.schema.atom).toBe(true)
-  expect(extended2.node.schema.defining).toBe(true)
+  expect(editor.ctx.get(extended2.key)(editor.ctx).atom).toBe(true)
+  expect(editor.ctx.get(extended2.key)(editor.ctx).defining).toBe(true)
 
-  // An unregistered schema resolves to undefined.
-  expect(extended.node.schema).toBe(undefined)
+  // The factory of an unregistered schema is not in the ctx.
+  expect(() => editor.ctx.get(extended.key)).toThrow()
 
   const schema = editor.ctx.get(schemaCtx)
-  expect(schema.nodes.doc?.spec).toEqual(extended2.node.schema)
+  expect(schema.nodes.doc?.spec).toMatchObject({ atom: true, defining: true })
   expect(Object.keys(schema.nodes)).toEqual(['doc', 'paragraph', 'text'])
 })

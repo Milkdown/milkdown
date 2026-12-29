@@ -33,7 +33,6 @@ export type $NodeSchema<T extends string> = [
 /// - `type`: A function witch will return the type of the node schema.
 /// - `ctx`: The context of the node schema.
 /// - `node`: The node schema plugin.
-/// - `schema`: The node schema.
 /// - `key`: The key of slice which contains the node schema factory.
 /// - `extendSchema`: A function witch will return a plugin that can extend the
 ///   node schema.

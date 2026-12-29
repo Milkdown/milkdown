@@ -13,11 +13,6 @@ import { addTimer } from './utils'
 
 /// @internal
 export type $Command<T> = MilkdownPlugin & {
-  /// @deprecated Use `callCommand(command.key, payload)` from
-  /// `@milkdown/utils`. `run` cannot select an editor when more than one
-  /// editor uses this plugin. It will be removed in the next major version.
-  /// See https://github.com/Milkdown/milkdown/issues/2694.
-  run: (payload?: T) => boolean
   key: CmdKey<T>
 }
 
@@ -38,10 +33,6 @@ export type $Command<T> = MilkdownPlugin & {
 ///
 /// Additional property:
 /// - `key`: The key of the command.
-/// - `run`: Deprecated. The function to run the command. It is set when an
-///   editor loads the plugin. If more than one editor uses this plugin, it
-///   runs the command in the editor that loaded last. Use `callCommand` to
-///   run the command in a specified editor.
 ///
 /// You can use `callCommand` in `editor.action` to call the command.
 ///
@@ -64,8 +55,6 @@ export function $command<T, K extends string>(
     await ctx.wait(CommandsReady)
     const command = cmd(ctx)
     ctx.get(commandsCtx).create(cmdKey, command)
-    ;(<$Command<T>>plugin).run = (payload?: T) =>
-      ctx.get(commandsCtx).call(key, payload)
 
     return () => {
       ctx.get(commandsCtx).remove(cmdKey)
@@ -90,8 +79,6 @@ export function $command<T, K extends string>(
 ///
 /// Additional property:
 /// - `key`: The key of the command.
-/// - `run`: Deprecated. The function to run the command. It has the same
-///   behavior as `run` of `$command`.
 /// - `timer`: The timer which will be resolved when the command is ready.
 export function $commandAsync<T, K extends string>(
   key: K,
@@ -100,13 +87,12 @@ export function $commandAsync<T, K extends string>(
 ) {
   const cmdKey = createCmdKey<T>(key)
   const plugin = addTimer<$Command<T>>(
-    async (ctx, plugin) => {
+    async (ctx) => {
       // The timer of this plugin is in `commandsTimerCtx`, so `CommandsReady`
       // waits for it. Wait for the schema like the commands plugin does.
       await ctx.wait(SchemaReady)
       const command = await cmd(ctx)
       ctx.get(commandsCtx).create(cmdKey, command)
-      plugin.run = (payload?: T) => ctx.get(commandsCtx).call(key, payload)
       return () => {
         ctx.get(commandsCtx).remove(cmdKey)
       }

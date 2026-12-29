@@ -10,7 +10,6 @@ import { addTimer, upsertById } from './utils'
 /// @internal
 export type $Node = MilkdownPlugin & {
   id: string
-  schema: NodeSchema
   type: (ctx: Ctx) => NodeType
 }
 
@@ -19,7 +18,6 @@ export type $Node = MilkdownPlugin & {
 ///
 /// Additional property:
 /// - `id`: The id of the node.
-/// - `schema`: The node schema created.
 /// - `type`: A function that will return the
 ///   [prosemirror node type](https://prosemirror.net/docs/ref/#model.NodeType).
 export function $node(id: string, schema: (ctx: Ctx) => NodeSchema): $Node {
@@ -28,7 +26,6 @@ export function $node(id: string, schema: (ctx: Ctx) => NodeSchema): $Node {
     ctx.update(nodesCtx, (ns) =>
       upsertById(ns, id, [id, nodeSchema] as [string, NodeSchema])
     )
-    ;(<$Node>plugin).schema = nodeSchema
 
     return () => {
       ctx.update(nodesCtx, (ns) => ns.filter(([x]) => x !== id))
@@ -53,7 +50,6 @@ export function $node(id: string, schema: (ctx: Ctx) => NodeSchema): $Node {
 ///
 /// Additional property:
 /// - `id`: The id of the node.
-/// - `schema`: The node schema created.
 /// - `type`: A function that will return the
 ///   [prosemirror node type](https://prosemirror.net/docs/ref/#model.NodeType).
 /// - `timer`: The timer which will be resolved when the node schema is ready.
@@ -63,13 +59,12 @@ export function $nodeAsync(
   timerName?: string
 ) {
   const plugin = addTimer<$Node>(
-    async (ctx, plugin, done) => {
+    async (ctx, done) => {
       const nodeSchema = await schema(ctx)
       ctx.update(nodesCtx, (ns) =>
         upsertById(ns, id, [id, nodeSchema] as [string, NodeSchema])
       )
 
-      plugin.schema = nodeSchema
       done()
 
       return () => {

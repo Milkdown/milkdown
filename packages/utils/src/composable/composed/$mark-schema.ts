@@ -33,7 +33,6 @@ export type $MarkSchema<T extends string> = [
 /// - `type`: A function witch will return the type of the mark schema.
 /// - `ctx`: The context of the mark schema.
 /// - `mark`: The mark schema plugin.
-/// - `schema`: The mark schema.
 /// - `key`: The key of slice which contains the mark schema factory.
 /// - `extendSchema`: A function witch will return a plugin that can extend the
 ///   mark schema.

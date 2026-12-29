@@ -14,7 +14,9 @@ export type SlashPlugin<Id extends string, State = any> = [
   $Prose,
 ] & {
   key: SliceType<PluginSpec<State>, SlashPluginSpecId<Id>>
-  pluginKey: $Prose['key']
+  /// Get the key of the prosemirror plugin. All editors share this key.
+  /// It is not in effect if the spec sets its own `key`.
+  pluginKey: () => PluginKey
 }
 
 /// Create a slash plugin with a unique id.
@@ -23,16 +25,17 @@ export function slashFactory<Id extends string, State = any>(id: Id) {
     {},
     `${id}_SLASH_SPEC`
   )
+  const pluginKey = new PluginKey(`${id}_SLASH`)
   const slashPlugin = $prose((ctx) => {
     const spec = ctx.get(slashSpec.key)
     return new Plugin({
-      key: new PluginKey(`${id}_SLASH`),
+      key: pluginKey,
       ...spec,
     })
   })
   const result = [slashSpec, slashPlugin] as SlashPlugin<Id>
   result.key = slashSpec.key
-  result.pluginKey = slashPlugin.key
+  result.pluginKey = () => pluginKey
   slashSpec.meta = {
     package: '@milkdown/plugin-slash',
     displayName: `Ctx<slashSpec>|${id}`,

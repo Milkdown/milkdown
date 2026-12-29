@@ -1,5 +1,5 @@
 import type { SliceType } from '@milkdown/ctx'
-import type { PluginSpec } from '@milkdown/prose/state'
+import type { PluginKey, PluginSpec } from '@milkdown/prose/state'
 import type { $Ctx, $Prose } from '@milkdown/utils'
 
 import type { BlockConfig } from './block-config'
@@ -8,6 +8,7 @@ import type { BlockService } from './block-service'
 import { blockConfig } from './block-config'
 import {
   blockPlugin,
+  blockPluginKey,
   blockService,
   blockServiceInstance,
   blockSpec,
@@ -28,7 +29,9 @@ export type BlockPlugin = [
   $Prose,
 ] & {
   key: SliceType<PluginSpec<any>, 'blockSpec'>
-  pluginKey: $Prose['key']
+  /// Get the key of the prosemirror plugin. All editors share this key.
+  /// It is not in effect if the spec sets its own `key`.
+  pluginKey: () => PluginKey
 }
 
 /// All plugins exported by this package.
@@ -40,4 +43,4 @@ export const block = [
   blockPlugin,
 ] as BlockPlugin
 block.key = blockSpec.key
-block.pluginKey = blockPlugin.key
+block.pluginKey = () => blockPluginKey

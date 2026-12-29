@@ -4,8 +4,6 @@ import type { EditorView } from '@milkdown/prose/view'
 
 import { linkSchema } from '@milkdown/preset-commonmark'
 
-import { linkPreviewTooltip } from './tooltips'
-
 export function findMarkPosition(
   mark: Mark,
   node: Node,
@@ -48,9 +46,6 @@ export function shouldShowPreviewWhenHover(
     (mark) => mark.type === linkSchema.mark.type(ctx)
   )
   if (!mark) return
-
-  const key = linkPreviewTooltip.pluginKey()
-  if (!key) return
 
   return { show: true, pos, node, mark }
 }

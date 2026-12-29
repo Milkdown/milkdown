@@ -10,7 +10,6 @@ import { addTimer, upsertById } from './utils'
 /// @internal
 export type $Mark = MilkdownPlugin & {
   id: string
-  schema: MarkSchema
   type: (ctx: Ctx) => MarkType
 }
 
@@ -19,7 +18,6 @@ export type $Mark = MilkdownPlugin & {
 ///
 /// Additional property:
 /// - `id`: The id of the mark.
-/// - `schema`: The mark schema created.
 /// - `type`: A function that will return the
 ///   [prosemirror mark type](https://prosemirror.net/docs/ref/#model.MarkType).
 export function $mark(id: string, schema: (ctx: Ctx) => MarkSchema): $Mark {
@@ -28,7 +26,6 @@ export function $mark(id: string, schema: (ctx: Ctx) => MarkSchema): $Mark {
     ctx.update(marksCtx, (ns) =>
       upsertById(ns, id, [id, markSchema] as [string, MarkSchema])
     )
-    ;(<$Mark>plugin).schema = markSchema
 
     return () => {
       ctx.update(marksCtx, (ns) => ns.filter(([x]) => x !== id))
@@ -51,7 +48,6 @@ export function $mark(id: string, schema: (ctx: Ctx) => MarkSchema): $Mark {
 ///
 /// Additional property:
 /// - `id`: The id of the mark.
-/// - `schema`: The mark schema created.
 /// - `type`: A function that will return the
 ///   [prosemirror mark type](https://prosemirror.net/docs/ref/#model.MarkType).
 /// - `timer`: The timer which will be resolved when the mark schema is ready.
@@ -61,13 +57,12 @@ export function $markAsync(
   timerName?: string
 ) {
   const plugin = addTimer<$Mark>(
-    async (ctx, plugin, done) => {
+    async (ctx, done) => {
       const markSchema = await schema(ctx)
       ctx.update(marksCtx, (ns) =>
         upsertById(ns, id, [id, markSchema] as [string, MarkSchema])
       )
 
-      plugin.schema = markSchema
       done()
 
       return () => {

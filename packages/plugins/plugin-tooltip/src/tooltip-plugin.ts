@@ -14,7 +14,9 @@ export type TooltipPlugin<Id extends string, State = any> = [
   $Prose,
 ] & {
   key: SliceType<PluginSpec<State>, TooltipSpecId<Id>>
-  pluginKey: $Prose['key']
+  /// Get the key of the prosemirror plugin. All editors share this key.
+  /// It is not in effect if the spec sets its own `key`.
+  pluginKey: () => PluginKey
 }
 
 /// Create a tooltip plugin with a unique id.
@@ -23,16 +25,17 @@ export function tooltipFactory<Id extends string, State = any>(id: Id) {
     {},
     `${id}_TOOLTIP_SPEC`
   )
+  const pluginKey = new PluginKey(`${id}_TOOLTIP`)
   const tooltipPlugin = $prose((ctx) => {
     const spec = ctx.get(tooltipSpec.key)
     return new Plugin({
-      key: new PluginKey(`${id}_TOOLTIP`),
+      key: pluginKey,
       ...spec,
     })
   })
   const result = [tooltipSpec, tooltipPlugin] as TooltipPlugin<Id>
   result.key = tooltipSpec.key
-  result.pluginKey = tooltipPlugin.key
+  result.pluginKey = () => pluginKey
   tooltipSpec.meta = {
     package: '@milkdown/plugin-tooltip',
     displayName: `Ctx<tooltipSpec>|${id}`,
