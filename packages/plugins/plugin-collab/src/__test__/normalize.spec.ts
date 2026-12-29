@@ -84,14 +84,6 @@ function posOf(editor: Editor, name: string, text: string) {
   return result
 }
 
-function attrsOf(editor: Editor, name: string, attr: string) {
-  const values: unknown[] = []
-  viewOf(editor).state.doc.descendants((node) => {
-    if (node.type.name === name) values.push(node.attrs[attr])
-  })
-  return values
-}
-
 it('adds no trailing node after a remote change, and one after a local change', async () => {
   const { a, b } = await createPeers('text\n\n```\ncode\n```\n\nlast')
   const editors = [a.editor, b.editor]
