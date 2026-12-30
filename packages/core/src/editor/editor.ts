@@ -197,6 +197,9 @@ export class Editor {
           }
         })
       )
+      // The configs are done. The plugins that wait for a timer have their
+      // usual time from now on.
+      this.#clock.resume()
       if (failed) throw failed.reason
     })
     const internalPlugins = [
@@ -209,16 +212,24 @@ export class Editor {
       editorState,
       this.#enableView ? editorView : noEditorView,
       init(this),
-      configPlugin,
     ]
     this.#prepare(internalPlugins, this.#sysPluginStore)
+    // The clock is paused while the configs run, and it resumes when they
+    // end. A wait of a config must thus count at once. If not, a config
+    // that waits for a timer that is never done would never end.
+    this.#prepare([configPlugin], this.#sysPluginStore, true)
   }
 
   /// @internal
-  readonly #prepare = (plugins: MilkdownPlugin[], store: EditorPluginStore) => {
+  readonly #prepare = (
+    plugins: MilkdownPlugin[],
+    store: EditorPluginStore,
+    waitsNow = false
+  ) => {
     plugins.forEach((plugin) => {
       const ctx = this.#ctx.produce(
-        this.#enableInspector ? plugin.meta : undefined
+        this.#enableInspector ? plugin.meta : undefined,
+        waitsNow
       )
       const owner = {}
       let handler: CtxRunner
@@ -486,6 +497,11 @@ export class Editor {
       this.#setStatus(EditorStatus.OnCreate)
 
       try {
+        // A config is code of the user and can take as long as it needs,
+        // for example to load the document. The waits of the plugins start
+        // now, and their timeouts must not count that time. The clock
+        // resumes when the configs are done.
+        this.#clock.pause()
         this.#loadInternal(fail)
         this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
 
@@ -502,6 +518,9 @@ export class Editor {
       } catch (reason) {
         // A plugin can also fail when it is prepared.
         fail(reason)
+      } finally {
+        // When a plugin fails while it is prepared, the configs do not run.
+        this.#clock.resume()
       }
 
       if (failed) {

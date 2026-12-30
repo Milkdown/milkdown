@@ -16,12 +16,23 @@ export class Ctx {
   readonly #meta?: Meta
   /// @internal
   readonly #inspector?: Inspector
+  /// @internal
+  /// Whether the timeout of a wait of this ctx starts at once, also when
+  /// the clock is paused. See `Clock.pause`.
+  readonly #waitsNow: boolean
 
   /// Create a ctx object with container and clock.
-  constructor(container: Container, clock: Clock, meta?: Meta) {
+  constructor(
+    container: Container,
+    clock: Clock,
+    meta?: Meta,
+    /// @internal
+    waitsNow = false
+  ) {
     this.#container = container
     this.#clock = clock
     this.#meta = meta
+    this.#waitsNow = waitsNow
     if (meta) this.#inspector = new Inspector(container, clock, meta)
   }
 
@@ -38,9 +49,23 @@ export class Ctx {
   /// Produce a new ctx with metadata. The new ctx will link to the same
   /// container and clock with the current ctx. If the metadata is empty, it
   /// will return the current ctx.
-  readonly produce = (meta?: Meta) => {
-    if (meta && Object.keys(meta).length)
-      return new Ctx(this.#container, this.#clock, { ...meta })
+  readonly produce = (
+    meta?: Meta,
+    /// @internal
+    /// The new ctx is for the code that the clock is paused for. The
+    /// timeout of a wait of that code starts at once: the clock cannot
+    /// resume before that code ends. A ctx that is made from such a
+    /// ctx is for that code too, unless this parameter says otherwise.
+    waitsNow = this.#waitsNow
+  ) => {
+    const hasMeta = meta && Object.keys(meta).length > 0
+    if (hasMeta || waitsNow !== this.#waitsNow)
+      return new Ctx(
+        this.#container,
+        this.#clock,
+        hasMeta ? { ...meta } : undefined,
+        waitsNow
+      )
 
     return this
   }
@@ -76,7 +101,7 @@ export class Ctx {
 
   /// Add a timer into the ctx.
   readonly record = (timerType: TimerType) => {
-    this.#clock.claim(timerType.create(this.#clock.store))
+    this.#clock.claim(timerType.create(this.#clock.store, this.#clock))
     this.#inspector?.onRecord(timerType)
     return this
   }
@@ -131,7 +156,7 @@ export class Ctx {
 
   /// Start a timer from the ctx.
   readonly wait = (timer: TimerType) => {
-    const promise = this.timer(timer).start()
+    const promise = this.timer(timer).start(this.#waitsNow)
     this.#inspector?.onWait(timer, promise)
     return promise
   }
