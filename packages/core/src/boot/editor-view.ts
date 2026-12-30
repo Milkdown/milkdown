@@ -44,7 +44,9 @@ function refreshViews<T>(
   owned: Record<string, T>,
   registry: Record<string, T>
 ): Record<string, T> {
-  const next = { ...current }
+  // No prototype: a node can have a name like `toString`, and that is
+  // not a view of the host.
+  const next: Record<string, T> = Object.assign(Object.create(null), current)
   Object.entries(owned).forEach(([name, view]) => {
     if (next[name] === view) delete next[name]
   })
@@ -205,6 +207,10 @@ export const editorView: MilkdownPlugin = (ctx) => {
           nodeViews: Object.fromEntries(ctx.get(nodeViewCtx)),
           markViews: Object.fromEntries(ctx.get(markViewCtx)),
         }
+        const owned = fromRegistry
+        // Before `setProps`: the view has the new props also when a
+        // view throws while it is drawn.
+        fromRegistry = next
         view.setProps({
           // Always a new object. ProseMirror makes its views again only
           // when this object is not the one it had, also for a mark view.
@@ -212,7 +218,7 @@ export const editorView: MilkdownPlugin = (ctx) => {
             ? { ...view.props.nodeViews }
             : refreshViews(
                 view.props.nodeViews,
-                fromRegistry.nodeViews,
+                owned.nodeViews,
                 next.nodeViews
               ),
           ...(options.markViews
@@ -220,12 +226,11 @@ export const editorView: MilkdownPlugin = (ctx) => {
             : {
                 markViews: refreshViews(
                   view.props.markViews,
-                  fromRegistry.markViews,
+                  owned.markViews,
                   next.markViews
                 ),
               }),
         })
-        fromRegistry = next
       },
       () => view.isDestroyed
     )
