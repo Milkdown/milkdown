@@ -5,9 +5,10 @@ import type {
   RemarkParser,
 } from '@milkdown/transformer'
 
+import { registryClosed } from '@milkdown/exception'
 import { Schema } from '@milkdown/prose/model'
 
-import { withMeta } from '../__internal__'
+import { closeRegistry, withMeta } from '../__internal__'
 import { marksCtx, nodesCtx, remarkPluginsCtx } from '../registry'
 import { remarkCtx, schemaCtx } from '../service'
 import { InitReady, SchemaReady, schemaTimerCtx } from './timers'
@@ -34,6 +35,18 @@ export const schema: MilkdownPlugin = (ctx) => {
   return async () => {
     await ctx.waitTimers(schemaTimerCtx)
 
+    // The schema and the markdown processor are made one time. A node, a
+    // mark or a remark plugin that comes later cannot go into them, so the
+    // code that adds it gets an error.
+    const tooLate = (name: string) => {
+      throw registryClosed(name, 'schema', schemaTimerCtx.name)
+    }
+    const open = [
+      closeRegistry(ctx, remarkPluginsCtx, tooLate),
+      closeRegistry(ctx, nodesCtx, tooLate),
+      closeRegistry(ctx, marksCtx, tooLate),
+    ]
+
     const remark = ctx.get(remarkCtx)
     const remarkPlugins = ctx.get(remarkPluginsCtx)
 
@@ -57,6 +70,7 @@ export const schema: MilkdownPlugin = (ctx) => {
     ctx.done(SchemaReady)
 
     return () => {
+      open.forEach((fn) => fn())
       ctx
         .remove(schemaCtx)
         .remove(nodesCtx)

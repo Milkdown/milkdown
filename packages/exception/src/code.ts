@@ -6,6 +6,7 @@ export enum ErrorCode {
   contextNotFound = 'contextNotFound',
   sliceNotReady = 'sliceNotReady',
   sliceAlreadyInjected = 'sliceAlreadyInjected',
+  registryClosed = 'registryClosed',
   timerNotFound = 'timerNotFound',
   ctxCallOutOfScope = 'ctxCallOutOfScope',
   createNodeInParserFail = 'createNodeInParserFail',

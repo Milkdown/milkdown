@@ -3,7 +3,7 @@ import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { EditorView } from '@milkdown/prose/view'
 
-import { withMeta } from '../__internal__'
+import { batch, closeRegistry, withMeta } from '../__internal__'
 import { editorViewOptionsCtx, rootAttrsCtx, rootCtx } from '../config'
 import {
   leadingProsePluginsCtx,
@@ -171,9 +171,30 @@ export const editorView: MilkdownPlugin = (ctx) => {
     })
     prepareViewDom(view.dom)
     ctx.set(editorViewCtx, view)
+
+    // The registries of the view are read by now. A node view or a mark
+    // view that comes later goes into the view in the next microtask, one
+    // time for all the changes of that time. The view options of the
+    // user still win.
+    const apply = batch(
+      () =>
+        view.setProps({
+          nodeViews:
+            options.nodeViews ?? Object.fromEntries(ctx.get(nodeViewCtx)),
+          markViews:
+            options.markViews ?? Object.fromEntries(ctx.get(markViewCtx)),
+        }),
+      () => view.isDestroyed
+    )
+    const open = [
+      closeRegistry(ctx, nodeViewCtx, apply),
+      closeRegistry(ctx, markViewCtx, apply),
+    ]
+
     ctx.done(EditorViewReady)
 
     return () => {
+      open.forEach((fn) => fn())
       try {
         destroyView(view, pluginViews.areDestroyed)
       } finally {
