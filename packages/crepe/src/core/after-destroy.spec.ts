@@ -49,6 +49,23 @@ describe('a crepe editor between a destroy and the next create', () => {
     expect(mounted).toHaveBeenCalledTimes(1)
   })
 
+  test('takes a theme and a locale when the host removed their slices', async () => {
+    const crepe = createCrepe({ theme: 'nord' })
+    await crepe.create()
+    const { ctx } = crepe.editor
+    ctx.remove('CrepeThemeCtx')
+    ctx.remove('CrepeLocaleCtx')
+
+    expect(() => crepe.setTheme('nord-dark')).not.toThrow()
+    expect(() => crepe.setLocale({ 'format.bold': 'Strong' })).not.toThrow()
+
+    await crepe.destroy()
+    await crepe.create()
+    expect(useCrepeTheme(ctx)).toBe('nord-dark')
+    expect(useCrepeLocale(ctx)['format.bold']).toBe('Strong')
+    await crepe.destroy()
+  })
+
   test('can be created and destroyed again and again', async () => {
     const crepe = createCrepe()
     for (let i = 0; i < 3; i++) {

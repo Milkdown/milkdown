@@ -47,6 +47,10 @@ type EditorPluginStore = Map<
     ctx: Ctx | undefined
     handler: CtxRunner | undefined
     cleanup: ReturnType<CtxRunner>
+    /// The owner of what this preparation of the plugin added to the ctx.
+    /// Each preparation has its own, so that the release of an old one
+    /// does not remove what a new one added.
+    owner: object | undefined
   }
 >
 
@@ -151,9 +155,13 @@ export class Editor {
   readonly #configOwner = {}
 
   /// @internal
-  /// The owners that can have slices and timers in the ctx: each plugin
-  /// that was prepared, and the configs.
+  /// The owners that can have slices and timers in the ctx: each
+  /// preparation of a plugin, and the configs.
   readonly #owners = new Set<object>()
+
+  /// @internal
+  /// The removals of plugins that are running. None of them rejects.
+  readonly #removing = new Set<Promise<void>>()
 
   /// @internal
   /// Call `fn` with `owner` as the owner of each slice and each timer
@@ -212,8 +220,9 @@ export class Editor {
       const ctx = this.#ctx.produce(
         this.#enableInspector ? plugin.meta : undefined
       )
-      const handler = this.#own(plugin, () => plugin(ctx))
-      store.set(plugin, { ctx, handler, cleanup: undefined })
+      const owner = {}
+      const handler = this.#own(owner, () => plugin(ctx))
+      store.set(plugin, { ctx, handler, cleanup: undefined, owner })
     })
   }
 
@@ -231,6 +240,7 @@ export class Editor {
             ctx: undefined,
             handler: undefined,
             cleanup: undefined,
+            owner: undefined,
           })
 
         if (typeof cleanup === 'function') return cleanup()
@@ -246,10 +256,28 @@ export class Editor {
   /// Clean up the plugins and forget them. What a plugin left in the ctx
   /// goes away too, also when a cleanup fails.
   readonly #remove = async (plugins: MilkdownPlugin[]) => {
+    // Read before the cleanup, which forgets the records. A plugin that
+    // is used again while its cleanup runs gets a new owner, and that
+    // one is not released here.
+    const owners = new Set<object>()
+    plugins.forEach((plugin) => {
+      const owner = this.#usrPluginStore.get(plugin)?.owner
+      if (owner) owners.add(owner)
+    })
+    const removal = this.#cleanup(plugins, true).finally(() => {
+      this.#release(owners)
+    })
+    // A teardown waits for it, so that it does not release what the
+    // cleanup still reads.
+    const settled = removal.then(
+      () => undefined,
+      () => undefined
+    )
+    this.#removing.add(settled)
     try {
-      await this.#cleanup(plugins, true)
+      await removal
     } finally {
-      this.#release(new Set(plugins))
+      this.#removing.delete(settled)
     }
   }
 
@@ -278,12 +306,12 @@ export class Editor {
   /// @internal
   readonly #loadPluginInStore = (store: EditorPluginStore) => {
     return [...store.entries()].map(async ([key, loader]) => {
-      const { ctx, handler } = loader
+      const { handler } = loader
       if (!handler) return
 
       const cleanup = await handler()
 
-      store.set(key, { ctx, handler, cleanup })
+      store.set(key, { ...loader, cleanup })
     })
   }
 
@@ -358,6 +386,7 @@ export class Editor {
         ctx: undefined,
         handler: undefined,
         cleanup: undefined,
+        owner: undefined,
       })
     })
 
@@ -520,6 +549,10 @@ export class Editor {
     } catch (reason) {
       failed = { reason }
     }
+    // A removal that started before the teardown can still run its
+    // cleanups. They can read the ctx, so they end first. Their errors
+    // are for the ones that asked for the removals.
+    await Promise.all(this.#removing)
     // Also when the cleanup of a user plugin fails. The view and the
     // slices of the internal plugins must not outlive the editor. They go
     // last, since the cleanup of a user plugin can read them.

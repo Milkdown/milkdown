@@ -123,6 +123,96 @@ describe('slices and timers that a plugin leaves in the ctx', () => {
     await editor.destroy()
   })
 
+  it('keeps what a plugin injects when it is used again while its cleanup runs', async () => {
+    const leftCtx = createSlice(0, 'left')
+    let endCleanup = () => {}
+    const plugin: MilkdownPlugin = (ctx) => {
+      ctx.inject(leftCtx, 1)
+      return () => () =>
+        new Promise<void>((resolve) => {
+          endCleanup = resolve
+        })
+    }
+    const editor = await Editor.make().use(commonmark).use(plugin).create()
+
+    const removed = editor.remove(plugin)
+    await Promise.resolve()
+    editor.ctx.remove(leftCtx)
+    editor.use(plugin)
+    expect(editor.ctx.get(leftCtx)).toBe(1)
+
+    endCleanup()
+    await removed
+    // The slice is the one of the second preparation.
+    expect(editor.ctx.get(leftCtx)).toBe(1)
+    await editor.destroy()
+  })
+
+  it('lets a cleanup of a removal read its slice when a destroy starts', async () => {
+    const leftCtx = createSlice(0, 'left')
+    let endCleanup = () => {}
+    let read: number | undefined
+    const plugin: MilkdownPlugin = (ctx) => {
+      ctx.inject(leftCtx, 1)
+      return () => async () => {
+        await new Promise<void>((resolve) => {
+          endCleanup = resolve
+        })
+        read = ctx.get(leftCtx)
+      }
+    }
+    const editor = await Editor.make().use(commonmark).use(plugin).create()
+
+    const removed = editor.remove(plugin)
+    await Promise.resolve()
+    const destroyed = editor.destroy()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(editor.status).toBe(EditorStatus.OnDestroy)
+
+    endCleanup()
+    await removed
+    await destroyed
+    expect(read).toBe(1)
+    expect(editor.ctx.isInjected(leftCtx)).toBe(false)
+  })
+
+  it('inspects the plugins after a slice that one of them used is gone', async () => {
+    const leftCtx = createSlice(0, 'left')
+    const LeftReady = createTimer('LeftReady')
+    const plugin: MilkdownPlugin = (ctx) => {
+      ctx.inject(leftCtx, 1).record(LeftReady)
+      return () => {
+        ctx.done(LeftReady)
+      }
+    }
+    const reader: MilkdownPlugin = (ctx) => async () => {
+      await ctx.wait(LeftReady)
+      ctx.get(leftCtx)
+    }
+    reader.meta = { displayName: 'reader', package: 'test' }
+    const editor = await Editor.make()
+      .enableInspector()
+      .use(commonmark)
+      .use(plugin)
+      .use(reader)
+      .create()
+    const inspectReader = () =>
+      editor.inspect().find((x) => x.metadata.displayName === 'reader')
+    expect(inspectReader()?.consumedSlices.map((x) => x.name)).toContain('left')
+    expect(inspectReader()?.waitTimers.map((x) => x.name)).toContain(
+      'LeftReady'
+    )
+
+    await editor.remove(plugin)
+    expect(inspectReader()?.consumedSlices.map((x) => x.name)).not.toContain(
+      'left'
+    )
+    expect(inspectReader()?.waitTimers.map((x) => x.name)).not.toContain(
+      'LeftReady'
+    )
+    await editor.destroy()
+  })
+
   it('leaves nothing behind when a create fails', async () => {
     const leftCtx = createSlice(0, 'left')
     let fails = true

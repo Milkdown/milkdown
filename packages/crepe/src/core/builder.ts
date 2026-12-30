@@ -526,6 +526,9 @@ export class CrepeBuilder {
     // does a creation whose config has not run yet: the slice that is
     // there then is the one of the editor before it.
     if (!created && !(creating && this.#slicesInjected)) return this
+    // The slice can be gone, for example when the host removed it. The
+    // next creation then starts with the locale.
+    if (!ctx.isInjected(LocaleCtx)) return this
     ctx.set(LocaleCtx, this.#locale)
     if (created || this.#viewReady)
       this.#redrawNodeViews(ctx.get(editorViewCtx))
@@ -558,6 +561,8 @@ export class CrepeBuilder {
     // Without an editor, the next creation starts with the theme. So
     // does a creation whose config has not run yet, as in `setLocale`.
     if (!created && !(creating && this.#slicesInjected)) return this
+    // The slice can be gone, as in `setLocale`.
+    if (!ctx.isInjected(ThemeCtx)) return this
     // The container is made from the attributes once the view is made.
     if (ctx.isInjected(rootAttrsCtx))
       ctx.update(rootAttrsCtx, (attrs) => withThemeAttribute(attrs, name))
