@@ -178,22 +178,25 @@ export class Editor {
   /// Remove the slices and the timers that the owners did not remove.
   readonly #release = (owners: ReadonlySet<object>) => {
     // The owner did not remove these with its ctx, so no ctx told the
-    // recorder.
+    // recorder. The recorder is told after the removal: a listener must
+    // not find a slice that the event says is removed.
+    const removed: [id: number, type: 'remove' | 'clear', name: string][] = []
     if (this.#enableInspector) {
-      const tell = (
+      const find = (
         type: 'remove' | 'clear',
         item: { owner: object | undefined; type: { name: string } }
       ) => {
         if (!item.owner || !owners.has(item.owner)) return
         const id = this.#ownerIds.get(item.owner)
-        if (id !== undefined) this.#recorder.record(id, type, item.type.name)
+        if (id !== undefined) removed.push([id, type, item.type.name])
       }
-      this.#container.sliceMap.forEach((slice) => tell('remove', slice))
-      this.#clock.store.forEach((timer) => tell('clear', timer))
+      this.#container.sliceMap.forEach((slice) => find('remove', slice))
+      this.#clock.store.forEach((timer) => find('clear', timer))
     }
     this.#container.release(owners)
     this.#clock.release(owners)
     owners.forEach((owner) => this.#owners.delete(owner))
+    removed.forEach((event) => this.#recorder.record(...event))
   }
 
   /// @internal
@@ -811,8 +814,14 @@ export class Editor {
       ...this.#sysPluginStore.keys(),
       ...this.#usrPluginStore.keys(),
     ]
+    const slices = [...this.#container.sliceMap.values()]
+    const timers = [...this.#clock.store.values()]
     return this.#recorder.read(
-      plugins.map((plugin) => ({ id: this.#idOf(plugin), meta: plugin.meta }))
+      plugins.map((plugin) => ({ id: this.#idOf(plugin), meta: plugin.meta })),
+      {
+        slices: new Set(slices.map((slice) => slice.type.name)),
+        timers: new Map(timers.map((timer) => [timer.type.name, timer.status])),
+      }
     )
   }
 

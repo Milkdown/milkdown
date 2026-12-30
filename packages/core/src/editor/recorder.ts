@@ -55,7 +55,9 @@ export interface InspectedTimer {
   /// timer, or until a wait for it has no more time.
   status: TimerStatus
   /// When the timer was done, in milliseconds from the start of the
-  /// create. It is `null` for a timer that is not done.
+  /// create. It is `null` for a timer that is not done. It is also `null`
+  /// for a timer that was done without the ctx of a plugin: no event has
+  /// the time.
   doneAt: number | null
   /// The waits for the timer. `to` is `null` for a wait that did not end.
   waits: { plugin: number; from: number; to: number | null }[]
@@ -63,7 +65,8 @@ export interface InspectedTimer {
 
 /// What the plugins of an editor did with the ctx, from
 /// `editor.inspect()`. It has no value of a slice and no reference to the
-/// editor, so it can go through `JSON.stringify`.
+/// editor, so it can go through `JSON.stringify`. The metadata of a plugin
+/// is a shallow copy: what a plugin puts in `additional` is not copied.
 ///
 /// The plugins have the order in which the editor loads them: first the
 /// plugins of the editor itself, then the plugins that were used.
@@ -82,6 +85,15 @@ export interface Inspection {
   /// All the events, in the order of time. A slice or a timer that is no
   /// longer in the ctx is only here.
   events: InspectEvent[]
+}
+
+/// @internal
+/// The slices and the timers that are in the ctx of an editor now.
+export interface LiveCtx {
+  /// The names of the slices.
+  slices: ReadonlySet<string>
+  /// The status of each timer, by the name of the timer.
+  timers: ReadonlyMap<string, TimerStatus>
 }
 
 /// @internal
@@ -123,7 +135,15 @@ export class Recorder {
 
     const event = { at: this.#now(), plugin, type, name }
     this.#events.push(event)
-    this.#listeners.forEach((listener) => listener({ ...event }))
+    this.#listeners.forEach((listener) => {
+      // An error of a listener must not stop the ctx of a plugin, or the
+      // removal of the slices of a plugin.
+      try {
+        listener({ ...event })
+      } catch (error) {
+        console.error(error)
+      }
+    })
   }
 
   /// Make the observer for the ctx of a plugin.
@@ -142,7 +162,16 @@ export class Recorder {
   }
 
   /// Make an inspection for a list of plugins, from the events.
-  read = (plugins: readonly { id: number; meta?: Meta }[]): Inspection => {
+  ///
+  /// `live` has the slices and the timers that are in the ctx now. Code
+  /// that has no observer can change them: the ctx of `editor.action`,
+  /// or a timer that is done without a ctx. So the inspection has only
+  /// the slices and the timers of `live`, and a timer has its status
+  /// from `live` when no event told it.
+  read = (
+    plugins: readonly { id: number; meta?: Meta }[],
+    live: LiveCtx
+  ): Inspection => {
     const byPlugin = new Map<number, InspectedPlugin>(
       plugins.map(({ id, meta }) => [
         id,
@@ -212,6 +241,15 @@ export class Recorder {
           break
         }
       }
+    })
+
+    slices.forEach((_, name) => {
+      if (!live.slices.has(name)) slices.delete(name)
+    })
+    timers.forEach((timer, name) => {
+      const status = live.timers.get(name)
+      if (status === undefined) timers.delete(name)
+      else if (timer.status === 'pending') timer.status = status
     })
 
     slices.forEach(({ name, injectedBy }) => {

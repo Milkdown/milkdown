@@ -225,6 +225,79 @@ describe('the inspection of an editor', () => {
     await editor.destroy()
   })
 
+  it('follows a change that the ctx of an action makes', async () => {
+    const countCtx = createSlice(1, 'count')
+    const CountReady = createTimer('CountReady')
+    const owner = named((ctx) => {
+      ctx.inject(countCtx).record(CountReady)
+      return () => {}
+    }, 'Owner')
+    const editor = await Editor.make()
+      .enableInspector()
+      .use(commonmark)
+      .use(owner)
+      .create()
+    const timer = () =>
+      editor.inspect().timers.find((x) => x.name === 'CountReady')
+
+    expect(timer()).toMatchObject({ status: 'pending', doneAt: null })
+
+    // No plugin ends the timer, so no event has the time.
+    editor.action((ctx) => ctx.timer(CountReady).done())
+    expect(timer()).toMatchObject({ status: 'resolved', doneAt: null })
+
+    editor.action((ctx) => ctx.remove(countCtx).clearTimer(CountReady))
+    const inspection = editor.inspect()
+    expect(inspection.slices.map((x) => x.name)).not.toContain('count')
+    expect(timer()).toBeUndefined()
+    expect(
+      inspection.plugins.find((x) => x.meta?.displayName === 'Owner')
+    ).toMatchObject({ injected: [], recorded: [] })
+    expect(inspection.events.map((x) => x.name)).toContain('count')
+    await editor.destroy()
+  })
+
+  it('tells of a slice of a removed plugin after the slice is removed', async () => {
+    const countCtx = createSlice(1, 'count')
+    const owner = named((ctx) => {
+      ctx.inject(countCtx)
+      return () => {}
+    }, 'Owner')
+    const editor = await Editor.make()
+      .enableInspector()
+      .use(commonmark)
+      .use(owner)
+      .create()
+    const values: unknown[] = []
+    editor.onInspect((event) => {
+      if (event.type === 'remove' && event.name === 'count')
+        values.push(editor.inspectSlice('count'))
+    })
+
+    expect(editor.inspectSlice('count')).toBe(1)
+    await editor.remove(owner)
+
+    expect(values).toEqual([undefined])
+    await editor.destroy()
+  })
+
+  it('goes on when a listener throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const editor = Editor.make().enableInspector().use(commonmark)
+    const events: InspectEvent[] = []
+    editor.onInspect(() => {
+      throw new Error('a listener that fails')
+    })
+    editor.onInspect((event) => events.push(event))
+
+    await editor.create()
+
+    expect(events.length).toBeGreaterThan(0)
+    expect(events).toEqual(editor.inspect().events)
+    expect(error).toHaveBeenCalled()
+    await editor.destroy()
+  })
+
   it('is empty and warns without the inspector', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const editor = await Editor.make().use(commonmark).create()
