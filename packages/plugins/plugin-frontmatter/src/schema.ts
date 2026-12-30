@@ -155,5 +155,7 @@ export const frontmatterDoc: MilkdownPlugin = (ctx) => {
 
 withMeta(frontmatterDoc, {
   displayName: 'Ctx<frontmatterDoc>',
+  kind: 'Ctx',
+  target: 'frontmatterDoc',
   group: 'Frontmatter',
 })

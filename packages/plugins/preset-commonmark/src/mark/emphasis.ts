@@ -94,6 +94,8 @@ export const emphasisStarInputRule = $inputRule((ctx) => {
 
 withMeta(emphasisStarInputRule, {
   displayName: 'InputRule<emphasis>|Star',
+  target: 'emphasis',
+  label: 'Star',
   group: 'Emphasis',
 })
 
@@ -112,6 +114,8 @@ export const emphasisUnderscoreInputRule = $inputRule((ctx) => {
 
 withMeta(emphasisUnderscoreInputRule, {
   displayName: 'InputRule<emphasis>|Underscore',
+  target: 'emphasis',
+  label: 'Underscore',
   group: 'Emphasis',
 })
 

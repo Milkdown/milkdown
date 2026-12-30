@@ -8,6 +8,7 @@ import {
   type KeymapItem,
 } from '@milkdown/core'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer } from './utils'
 
 /// @internal
@@ -30,7 +31,7 @@ export function $shortcut(shortcut: (ctx: Ctx) => Keymap): $Shortcut {
     }
   }
 
-  return plugin
+  return setKind(plugin, PluginKind.Shortcut)
 }
 
 /// The async version for `$shortcut`. You can use `await` in the factory when
@@ -42,7 +43,7 @@ export function $shortcutAsync(
   shortcut: (ctx: Ctx) => Promise<Keymap>,
   timerName?: string
 ) {
-  return addTimer<$Shortcut>(
+  const plugin = addTimer<$Shortcut>(
     async (ctx) => {
       await ctx.wait(KeymapReady)
       const km = ctx.get(keymapCtx)
@@ -56,4 +57,6 @@ export function $shortcutAsync(
     editorStateTimerCtx,
     timerName
   )
+
+  return setKind(plugin, PluginKind.Shortcut)
 }

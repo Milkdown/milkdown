@@ -5,6 +5,7 @@ import type { NodeSchema } from '@milkdown/transformer'
 import { nodesCtx, schemaCtx, schemaTimerCtx } from '@milkdown/core'
 import { missingNodeInSchema } from '@milkdown/exception'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer, upsertById } from './utils'
 
 /// @internal
@@ -42,7 +43,7 @@ export function $node(id: string, schema: (ctx: Ctx) => NodeSchema): $Node {
     return nodeType
   }
 
-  return <$Node>plugin
+  return setKind(<$Node>plugin, PluginKind.NodeSchema, id)
 }
 
 /// The async version for `$node`. You can use `await` in the factory when
@@ -83,5 +84,5 @@ export function $nodeAsync(
     return nodeType
   }
 
-  return plugin
+  return setKind(plugin, PluginKind.NodeSchema, id)
 }

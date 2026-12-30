@@ -2,6 +2,8 @@ import type { MilkdownPlugin, SliceType } from '@milkdown/ctx'
 
 import { createSlice } from '@milkdown/ctx'
 
+import { PluginKind, setKind } from './kind'
+
 /// @internal
 export type $Ctx<T, N extends string> = MilkdownPlugin & {
   key: SliceType<T, N>
@@ -28,5 +30,5 @@ export function $ctx<T, N extends string>(value: T, name: N): $Ctx<T, N> {
 
   plugin.key = slice
 
-  return plugin
+  return setKind(plugin, PluginKind.Ctx, name)
 }

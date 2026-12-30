@@ -108,5 +108,7 @@ export const frontmatterInputRule: MilkdownPlugin = (ctx) => async () => {
 
 withMeta(frontmatterInputRule, {
   displayName: 'InputRule<frontmatterInputRule>',
+  kind: 'InputRule',
+  target: 'frontmatterInputRule',
   group: 'Frontmatter',
 })

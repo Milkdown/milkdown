@@ -315,5 +315,7 @@ export const mdxBlockContainer: MilkdownPlugin = (ctx) => async () => {
 
 withMeta(mdxBlockContainer, {
   displayName: 'Ctx<mdxBlockContainer>',
+  kind: 'Ctx',
+  target: 'mdxBlockContainer',
   group: 'Mdx',
 })

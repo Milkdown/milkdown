@@ -28,10 +28,10 @@
 ## Plugin Types
 
 @MilkdownPlugin
+@Meta
 
 ## Inspector
 
 @Inspector
 @Telemetry
-@Meta
 @TimerStatus

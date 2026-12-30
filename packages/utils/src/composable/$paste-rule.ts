@@ -7,6 +7,7 @@ import {
   type PasteRule,
 } from '@milkdown/core'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer } from './utils'
 
 /// @internal
@@ -25,7 +26,7 @@ export function $pasteRule(pasteRule: (ctx: Ctx) => PasteRule): $PasteRule {
     }
   }
 
-  return plugin
+  return setKind(plugin, PluginKind.PasteRule)
 }
 
 /// The async version for `$pasteRule`. You can use `await` in the factory when
@@ -37,7 +38,7 @@ export function $pasteRuleAsync(
   pasteRule: (ctx: Ctx) => Promise<PasteRule>,
   timerName?: string
 ) {
-  return addTimer<$PasteRule>(
+  const plugin = addTimer<$PasteRule>(
     async (ctx) => {
       await ctx.wait(SchemaReady)
       const pr = await pasteRule(ctx)
@@ -49,4 +50,6 @@ export function $pasteRuleAsync(
     pasteRulesTimerCtx,
     timerName
   )
+
+  return setKind(plugin, PluginKind.PasteRule)
 }

@@ -7,6 +7,7 @@ import {
   prosePluginsCtx,
 } from '@milkdown/core'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer } from './utils'
 
 /// @internal
@@ -37,7 +38,7 @@ export function $prose(prose: (ctx: Ctx) => Plugin): $Prose {
     }
   }
 
-  return plugin
+  return setKind(plugin, PluginKind.Prose)
 }
 
 /// The async version for `$prose`. You can use `await` in the factory when
@@ -49,7 +50,7 @@ export function $proseAsync(
   prose: (ctx: Ctx) => Promise<Plugin>,
   timerName?: string
 ) {
-  return addTimer<$Prose>(
+  const plugin = addTimer<$Prose>(
     async (ctx) => {
       await ctx.wait(SchemaReady)
       const prosePlugin = await prose(ctx)
@@ -62,4 +63,6 @@ export function $proseAsync(
     editorStateTimerCtx,
     timerName
   )
+
+  return setKind(plugin, PluginKind.Prose)
 }

@@ -29,6 +29,8 @@ export const tableBlockTools: MilkdownPlugin = (ctx) => {
 
 withMeta(tableBlockTools, {
   displayName: 'Ctx<tableBlockTools>',
+  kind: 'Ctx',
+  target: 'tableBlockTools',
   group: 'TableBlock',
 })
 

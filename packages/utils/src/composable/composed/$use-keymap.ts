@@ -6,6 +6,7 @@ import type { $Shortcut } from '../$shortcut'
 
 import { $ctx } from '../$ctx'
 import { $shortcut } from '../$shortcut'
+import { PluginKind, setKind } from '../kind'
 
 /// @internal
 export type KeymapConfig<K extends string> = Record<
@@ -52,7 +53,11 @@ export function $useKeymap<N extends string, Key extends string>(
     )
   ) as KeymapConfig<Key>
 
-  const keymapDef = $ctx<KeymapConfig<Key>, `${N}Keymap`>(key, `${name}Keymap`)
+  const keymapDef = setKind(
+    $ctx<KeymapConfig<Key>, `${N}Keymap`>(key, `${name}Keymap`),
+    PluginKind.KeymapCtx,
+    name
+  )
 
   const shortcuts = $shortcut((ctx) => {
     const keys = ctx.get(keymapDef.key)
@@ -79,6 +84,8 @@ export function $useKeymap<N extends string, Key extends string>(
 
     return Object.fromEntries(keymapTuple)
   })
+
+  setKind(shortcuts, PluginKind.Keymap, name)
 
   const result = [keymapDef, shortcuts] as $UserKeymap<N, Key>
   result.ctx = keymapDef

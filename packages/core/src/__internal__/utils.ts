@@ -5,6 +5,7 @@ export function withMeta<T extends MilkdownPlugin>(
   meta: Partial<Meta> & Pick<Meta, 'displayName'>
 ): T {
   plugin.meta = {
+    ...plugin.meta,
     package: '@milkdown/core',
     group: 'System',
     ...meta,

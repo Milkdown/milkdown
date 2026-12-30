@@ -1,8 +1,8 @@
 import { sliceAlreadyInjected } from '@milkdown/exception'
 
 import type { Container, Slice, SliceType } from '../context'
-import type { Meta } from '../inspector'
 import type { Clock, TimerType } from '../timer'
+import type { Meta } from './meta'
 
 import { Inspector } from '../inspector'
 

@@ -35,6 +35,7 @@ export const trailingConfig = $ctx<TrailingConfigOptions, 'trailingConfig'>(
 )
 
 trailingConfig.meta = {
+  ...trailingConfig.meta,
   package: '@milkdown/plugin-trailing',
   displayName: 'Ctx<trailingConfig>',
 }
@@ -92,6 +93,7 @@ export const trailingPlugin = $prose((ctx) => {
 })
 
 trailingPlugin.meta = {
+  ...trailingPlugin.meta,
   package: '@milkdown/plugin-trailing',
   displayName: 'Prose<trailing>',
 }

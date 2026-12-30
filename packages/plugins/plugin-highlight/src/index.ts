@@ -12,6 +12,7 @@ export const highlightPluginConfig = $ctx<
 >({} as HighlightPluginOptions, 'highlightPluginConfig')
 
 highlightPluginConfig.meta = {
+  ...highlightPluginConfig.meta,
   package: '@milkdown/plugin-highlight',
   displayName: 'Ctx<highlightPluginConfig>',
 }
@@ -28,6 +29,7 @@ export const highlightPlugin = $prose((ctx) => {
 })
 
 highlightPlugin.meta = {
+  ...highlightPlugin.meta,
   package: '@milkdown/plugin-highlight',
   displayName: 'Highlight Plugin',
 }

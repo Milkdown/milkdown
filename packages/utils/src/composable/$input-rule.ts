@@ -3,6 +3,7 @@ import type { InputRule } from '@milkdown/prose/inputrules'
 
 import { SchemaReady, editorStateTimerCtx, inputRulesCtx } from '@milkdown/core'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer } from './utils'
 
 /// @internal
@@ -21,7 +22,7 @@ export function $inputRule(inputRule: (ctx: Ctx) => InputRule): $InputRule {
     }
   }
 
-  return plugin
+  return setKind(plugin, PluginKind.InputRule)
 }
 
 /// The async version for `$inputRule`. You can use `await` in the factory when
@@ -33,7 +34,7 @@ export function $inputRuleAsync(
   inputRule: (ctx: Ctx) => Promise<InputRule>,
   timerName?: string
 ) {
-  return addTimer<$InputRule>(
+  const plugin = addTimer<$InputRule>(
     async (ctx) => {
       await ctx.wait(SchemaReady)
       const ir = await inputRule(ctx)
@@ -45,4 +46,6 @@ export function $inputRuleAsync(
     editorStateTimerCtx,
     timerName
   )
+
+  return setKind(plugin, PluginKind.InputRule)
 }

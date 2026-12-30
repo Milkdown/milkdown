@@ -54,6 +54,7 @@ export const indentConfig = $ctx<IndentConfigOptions, 'indentConfig'>(
 )
 
 indentConfig.meta = {
+  ...indentConfig.meta,
   package: '@milkdown/plugin-indent',
   displayName: 'Ctx<indentConfig>',
 }
@@ -75,6 +76,7 @@ export const indentPlugin = $shortcut((ctx) => ({
 }))
 
 indentPlugin.meta = {
+  ...indentPlugin.meta,
   package: '@milkdown/plugin-indent',
   displayName: 'Shortcut<indent>',
 }

@@ -120,6 +120,8 @@ export function mdxExpressionTooltip(
 
   withMeta(setup, {
     displayName: 'Config<mdxExpressionTooltip>',
+    kind: 'Config',
+    target: 'mdxExpressionTooltip',
     group: 'Mdx',
   })
   withMeta(tooltip[0], {

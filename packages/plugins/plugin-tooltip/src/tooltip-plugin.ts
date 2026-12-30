@@ -37,12 +37,17 @@ export function tooltipFactory<Id extends string, State = any>(id: Id) {
   result.key = tooltipSpec.key
   result.pluginKey = () => pluginKey
   tooltipSpec.meta = {
+    ...tooltipSpec.meta,
     package: '@milkdown/plugin-tooltip',
     displayName: `Ctx<tooltipSpec>|${id}`,
+    label: id,
   }
   tooltipPlugin.meta = {
+    ...tooltipPlugin.meta,
     package: '@milkdown/plugin-tooltip',
     displayName: `Prose<tooltip>|${id}`,
+    target: 'tooltip',
+    label: id,
   }
 
   return result

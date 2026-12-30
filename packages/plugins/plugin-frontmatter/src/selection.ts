@@ -77,5 +77,7 @@ export const frontmatterSelectionPlugin: MilkdownPlugin = (ctx) => {
 
 withMeta(frontmatterSelectionPlugin, {
   displayName: 'Ctx<frontmatterSelection>',
+  kind: 'Ctx',
+  target: 'frontmatterSelection',
   group: 'Frontmatter',
 })

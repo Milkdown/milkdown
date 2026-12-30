@@ -7,6 +7,7 @@ export * from './$prose'
 export * from './$shortcut'
 export * from './$view'
 export * from './$ctx'
+export * from './kind'
 
 export * from './composed'
 export * from './utils'
