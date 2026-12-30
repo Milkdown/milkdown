@@ -1,32 +1,16 @@
-import type { MilkdownPlugin, TimerType } from '@milkdown/ctx'
+import type { MilkdownPlugin } from '@milkdown/ctx'
 import type {
   MarkSchema,
   NodeSchema,
   RemarkParser,
 } from '@milkdown/transformer'
 
-import { createSlice, createTimer } from '@milkdown/ctx'
 import { Schema } from '@milkdown/prose/model'
 
 import { withMeta } from '../__internal__'
-import { remarkCtx, remarkPluginsCtx } from './atoms'
-import { InitReady } from './init'
-
-/// The timer which will be resolved when the schema plugin is ready.
-export const SchemaReady = createTimer('SchemaReady')
-
-/// A slice that holds the timers to wait for before the plugin
-/// runs. It defaults to `[InitReady]`.
-export const schemaTimerCtx = createSlice([] as TimerType[], 'schemaTimer')
-
-/// A slice which contains the schema.
-export const schemaCtx = createSlice({} as Schema, 'schema')
-
-/// A slice which stores the nodes spec.
-export const nodesCtx = createSlice([] as Array<[string, NodeSchema]>, 'nodes')
-
-/// A slice which stores the marks spec.
-export const marksCtx = createSlice([] as Array<[string, MarkSchema]>, 'marks')
+import { marksCtx, nodesCtx, remarkPluginsCtx } from '../registry'
+import { remarkCtx, schemaCtx } from '../service'
+import { InitReady, SchemaReady, schemaTimerCtx } from './timers'
 
 function extendPriority<T extends NodeSchema | MarkSchema>(x: T): T {
   return {

@@ -1,14 +1,10 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 
-import { createTimer } from '@milkdown/ctx'
-
 import { withMeta } from '../__internal__'
+import { ConfigReady } from './timers'
 
-/// @internal
+/// A config of the editor. See `Editor.config`.
 export type Config = (ctx: Ctx) => void | Promise<void>
-
-/// The timer which will be resolved when the config plugin is ready.
-export const ConfigReady = createTimer('ConfigReady')
 
 /// The config plugin.
 /// This plugin will load all user configs.

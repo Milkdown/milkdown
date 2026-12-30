@@ -1,12 +1,6 @@
 import type { Command } from '@milkdown/prose/state'
 
-import {
-  createSlice,
-  createTimer,
-  type Ctx,
-  type MilkdownPlugin,
-  type SliceType,
-} from '@milkdown/ctx'
+import { createSlice, type Ctx, type SliceType } from '@milkdown/ctx'
 import { ctxCallOutOfScope } from '@milkdown/exception'
 import {
   baseKeymap,
@@ -16,9 +10,6 @@ import {
   selectNodeBackward,
 } from '@milkdown/prose/commands'
 import { undoInputRule } from '@milkdown/prose/inputrules'
-
-import { withMeta } from '../__internal__'
-import { SchemaReady } from './schema'
 
 /// @internal
 export type KeymapItem = {
@@ -136,37 +127,3 @@ export class KeymapManager {
 
 /// A slice which stores the keymap manager.
 export const keymapCtx = createSlice(new KeymapManager(), 'keymap')
-
-/// A slice that holds the timers to wait for before the plugin
-/// runs. It defaults to `[SchemaReady]`.
-export const keymapTimerCtx = createSlice([SchemaReady], 'keymapTimer')
-
-/// The timer which will be resolved when the keymap plugin is ready.
-export const KeymapReady = createTimer('KeymapReady')
-
-/// The keymap plugin.
-/// This plugin will create a keymap manager.
-///
-/// This plugin waits for the schema plugin.
-export const keymap: MilkdownPlugin = (ctx) => {
-  const km = new KeymapManager()
-  km.setCtx(ctx)
-  ctx
-    .inject(keymapCtx, km)
-    .inject(keymapTimerCtx, [SchemaReady])
-    .record(KeymapReady)
-
-  return async () => {
-    await ctx.waitTimers(keymapTimerCtx)
-
-    ctx.done(KeymapReady)
-
-    return () => {
-      ctx.remove(keymapCtx).remove(keymapTimerCtx).clearTimer(KeymapReady)
-    }
-  }
-}
-
-withMeta(keymap, {
-  displayName: 'Keymap',
-})

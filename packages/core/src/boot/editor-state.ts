@@ -1,79 +1,40 @@
-import type { MilkdownPlugin, TimerType } from '@milkdown/ctx'
-import type { Schema } from '@milkdown/prose/model'
-import type { JSONRecord, Parser } from '@milkdown/transformer'
+import type { MilkdownPlugin } from '@milkdown/ctx'
 
-import { createSlice, createTimer } from '@milkdown/ctx'
-import { docTypeError } from '@milkdown/exception'
 import {
   createDOMSerializer,
   customInputRules as createInputRules,
 } from '@milkdown/prose'
 import { keymap as createKeymap } from '@milkdown/prose/keymap'
-import { DOMParser, Node } from '@milkdown/prose/model'
 import { EditorState, Plugin, PluginKey } from '@milkdown/prose/state'
 
 import { parsedSourcesCtx, withMeta } from '../__internal__'
-import { editorStateCtx, inputRulesCtx, prosePluginsCtx } from './atoms'
-import { CommandsReady } from './commands'
+import {
+  defaultValueCtx,
+  editorStateOptionsCtx,
+  preserveSourceCtx,
+} from '../config'
 import {
   editorHistoryCtx,
   HistoryLocks,
   historyLocksCtx,
-} from './editor-history'
-import { keymapCtx, KeymapReady } from './keymap'
+} from '../protocol/editor-history'
+import { createMarkdownSourcePlugin } from '../protocol/markdown-source'
+import { inputRulesCtx, prosePluginsCtx } from '../registry'
 import {
-  createMarkdownSourcePlugin,
-  preserveSourceCtx,
+  editorStateCtx,
+  getDoc,
+  keymapCtx,
+  schemaCtx,
   sourceParserCtx,
-} from './markdown-source'
-import { ParserReady } from './parser'
-import { schemaCtx } from './schema'
-import { SerializerReady } from './serializer'
-
-/// @internal
-export type DefaultValue =
-  | string
-  | { type: 'html'; dom: HTMLElement }
-  | { type: 'json'; value: JSONRecord }
-type StateOptions = Parameters<typeof EditorState.create>[0]
-type StateOptionsOverride = (prev: StateOptions) => StateOptions
-
-/// A slice which contains the default value of the editor.
-/// Can be markdown string, html string or json.
-export const defaultValueCtx = createSlice('' as DefaultValue, 'defaultValue')
-
-/// A slice which contains the options which is used to create the editor state.
-export const editorStateOptionsCtx = createSlice<StateOptionsOverride>(
-  (x) => x,
-  'stateOptions'
-)
-
-/// A slice that holds the timers to wait for before the plugin runs. It
-/// defaults to `[ParserReady, SerializerReady, CommandsReady]`.
-export const editorStateTimerCtx = createSlice(
-  [] as TimerType[],
-  'editorStateTimer'
-)
-
-/// The timer which will be resolved when the editor state plugin is ready.
-export const EditorStateReady = createTimer('EditorStateReady')
-
-/// @internal
-export function getDoc(
-  defaultValue: DefaultValue,
-  parser: Parser,
-  schema: Schema
-) {
-  if (typeof defaultValue === 'string') return parser(defaultValue)
-
-  if (defaultValue.type === 'html')
-    return DOMParser.fromSchema(schema).parse(defaultValue.dom)
-
-  if (defaultValue.type === 'json')
-    return Node.fromJSON(schema, defaultValue.value)
-
-  throw docTypeError(defaultValue)
-}
+} from '../service'
+import {
+  CommandsReady,
+  EditorStateReady,
+  editorStateTimerCtx,
+  KeymapReady,
+  ParserReady,
+  SerializerReady,
+} from './timers'
 
 const key = new PluginKey('MILKDOWN_STATE_TRACKER')
 

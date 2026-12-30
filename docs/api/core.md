@@ -11,95 +11,159 @@ The core module for milkdown.
 
 ---
 
-# Internal Plugins
+# Config
 
-## Config
+Slices to set before the editor is created, in `editor.config`.
+The editor reads each of them once.
 
-@config
+@defaultValueCtx
+@DefaultValue
+@rootCtx
+@rootAttrsCtx
+@editorViewOptionsCtx
+@editorStateOptionsCtx
+@remarkStringifyOptionsCtx
+@preserveSourceCtx
 
-### Timer
+---
 
-@ConfigReady
+# Registries
 
-## Init
+Slices that plugins add their items to. The composables of
+`@milkdown/utils` write to them.
 
-@init
+@nodesCtx
+@marksCtx
+@remarkPluginsCtx
 
-### Timer
-
-@InitReady
-
-### Slice
-
-@initTimerCtx
-
-@editorCtx
 @prosePluginsCtx
 @inputRulesCtx
 @nodeViewCtx
 @markViewCtx
 
-@remarkPluginsCtx
-@remarkCtx
-@remarkStringifyOptionsCtx
+@pasteRulesCtx
+@PasteRule
 
-## Schema
+---
 
-@schema
+# Services
 
-### Timer
+What the editor gives when it is ready. Read a service after the timer
+of its step is done.
 
-@SchemaReady
+## Editor
 
-### Slice
-
-@schemaTimerCtx
-
-@nodesCtx
-@marksCtx
+@editorCtx
+@editorViewCtx
+@editorStateCtx
+@rootDOMCtx
 @schemaCtx
 
-## Parser
+## Markdown
 
-@parser
-
-### Timer
-
-@ParserReady
-
-### Slice
-
-@parserTimerCtx
-
+@remarkCtx
 @parserCtx
-
-## Serializer
-
-@serializer
-
-### Timer
-
-@SerializerReady
-
-### Slice
-
-@serializerTimerCtx
-
 @serializerCtx
 
 @documentSerializerCtx
 @DocumentSerializer
 
-## Markdown Source
-
-@preserveSourceCtx
-@markdownSourceKey
-@MarkdownSourceState
-@MarkdownSourceMeta
-
 @sourceParserCtx
 @SourceParser
 @ParsedMarkdown
+
+@getDoc
+
+## Commands
+
+@commandsCtx
+@CommandManager
+@createCmdKey
+
+@CommandChain
+
+## Keymap
+
+@keymapCtx
+@KeymapManager
+
+---
+
+# Boot
+
+The steps that create the editor. Each step is a plugin, and `Editor`
+loads all of them: do not give them to `editor.use`. They are public for
+a host that loads the steps itself, in the place of `Editor`.
+
+Each step has a timer that is done when the step is done, and a slice
+with the timers that the step waits for.
+
+## Config
+
+@config
+@Config
+@ConfigReady
+
+## Init
+
+@init
+@InitReady
+@initTimerCtx
+
+## Schema
+
+@schema
+@SchemaReady
+@schemaTimerCtx
+
+## Parser
+
+@parser
+@ParserReady
+@parserTimerCtx
+
+## Serializer
+
+@serializer
+@SerializerReady
+@serializerTimerCtx
+
+## Commands
+
+@commands
+@CommandsReady
+@commandsTimerCtx
+
+## Keymap
+
+@keymap
+@KeymapReady
+@keymapTimerCtx
+
+## Paste Rules
+
+@pasteRule
+@PasteRulesReady
+@pasteRulesTimerCtx
+
+## EditorState
+
+@editorState
+@EditorStateReady
+@editorStateTimerCtx
+
+## EditorView
+
+@editorView
+@noEditorView
+@EditorViewReady
+@editorViewTimerCtx
+
+---
+
+# Protocols
+
+What plugins that do not know each other agree on.
 
 ## Undo History
 
@@ -116,85 +180,8 @@ The core module for milkdown.
 @historyOrigin
 @isSyncedChain
 
-## Commands
+## Markdown Source
 
-@commands
-@CommandManager
-@createCmdKey
-
-@CommandChain
-
-### Timer
-
-@CommandsReady
-
-### Slice
-
-@commandsTimerCtx
-
-@commandsCtx
-
-## Keymap
-
-@keymap
-@KeymapManager
-
-### Timer
-
-@KeymapReady
-
-### Slice
-
-@keymapTimerCtx
-
-@keymapCtx
-
-## Paste Rules
-
-@pasteRule
-
-### Timer
-
-@PasteRulesReady
-
-### Slice
-
-@pasteRulesTimerCtx
-
-@pasteRulesCtx
-@PasteRule
-
-## EditorState
-
-@editorState
-
-### Timer
-
-@EditorStateReady
-
-### Slice
-
-@editorStateTimerCtx
-
-@editorStateCtx
-@editorStateOptionsCtx
-
-## EditorView
-
-@editorView
-
-### Timer
-
-@EditorViewReady
-
-### Ctx
-
-@editorViewTimerCtx
-
-@defaultValueCtx
-@rootCtx
-@rootDOMCtx
-@rootAttrsCtx
-
-@editorViewCtx
-@editorViewOptionsCtx
+@markdownSourceKey
+@MarkdownSourceState
+@MarkdownSourceMeta
