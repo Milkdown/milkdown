@@ -54,6 +54,8 @@ export function explainFailure(
 ): unknown {
   if (!(reason instanceof MilkdownError)) return reason
 
+  // The code of an error of a plugin can be a name of `Object.prototype`.
+  if (!Object.hasOwn(actions, reason.code)) return reason
   const action = actions[reason.code]
   if (!action) return reason
 

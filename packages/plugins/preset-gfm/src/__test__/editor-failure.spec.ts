@@ -154,6 +154,21 @@ describe('the error of a create that a plugin fails', () => {
     await expect(editor.create()).rejects.toBe(own)
   })
 
+  it('gives an error with a code that the editor does not know as it is', async () => {
+    // `toString` is a name of `Object.prototype`. It is not a code of the
+    // editor.
+    const own = new MilkdownError('toString', 'my own error')
+    const broken = named(
+      () => async () => {
+        throw own
+      },
+      'Broken'
+    )
+    const editor = Editor.make().use(commonmark).use(broken)
+
+    await expect(editor.create()).rejects.toBe(own)
+  })
+
   it('names the plugin that fails when it is used after the create', async () => {
     const twice = createSlice(0, 'twice')
     const first = named((ctx) => {
