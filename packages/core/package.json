@@ -45,9 +45,6 @@
     "@milkdown/ctx": "workspace:*",
     "@milkdown/exception": "workspace:*",
     "@milkdown/prose": "workspace:*",
-    "@milkdown/transformer": "workspace:*",
-    "remark-parse": "^11.0.0",
-    "remark-stringify": "^11.0.0",
-    "unified": "^11.0.3"
+    "@milkdown/transformer": "workspace:*"
   }
 }

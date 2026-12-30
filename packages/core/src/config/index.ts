@@ -1,11 +1,10 @@
+import type { SliceType } from '@milkdown/ctx'
 import type { EditorState } from '@milkdown/prose/state'
 import type { DirectEditorProps } from '@milkdown/prose/view'
-import type { JSONRecord } from '@milkdown/transformer'
-import type { Options } from 'remark-stringify'
+import type { JSONRecord, RemarkStringifyOptions } from '@milkdown/transformer'
 
 import { createSlice } from '@milkdown/ctx'
-
-import { remarkHandlers } from '../__internal__'
+import { createRemarkStringifyOptions } from '@milkdown/transformer'
 
 type StateOptions = Parameters<typeof EditorState.create>[0]
 type StateOptionsOverride = (prev: StateOptions) => StateOptions
@@ -116,10 +115,7 @@ export const preserveSourceCtx = createSlice(false, 'preserveSource')
 ///
 /// To keep markdown as it was written instead of normalizing it, see
 /// `preserveSourceCtx`.
-export const remarkStringifyOptionsCtx = createSlice(
-  {
-    handlers: remarkHandlers,
-    encode: [],
-  } as Options,
+export const remarkStringifyOptionsCtx: SliceType<
+  RemarkStringifyOptions,
   'remarkStringifyOptions'
-)
+> = createSlice(createRemarkStringifyOptions(), 'remarkStringifyOptions')

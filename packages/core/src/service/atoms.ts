@@ -3,6 +3,7 @@ import type { Node, Schema } from '@milkdown/prose/model'
 import type { EditorState } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 import type {
+  DocumentSerializer,
   MarkdownSource,
   Parser,
   RemarkParser,
@@ -10,12 +11,9 @@ import type {
 } from '@milkdown/transformer'
 
 import { createSlice } from '@milkdown/ctx'
-import remarkParse from 'remark-parse'
-import remarkStringify from 'remark-stringify'
-import { unified } from 'unified'
+import { createRemark } from '@milkdown/transformer'
 
 import type { Editor } from '../editor'
-import type { MarkdownSourceState } from '../protocol/markdown-source'
 
 import { outOfScope } from './out-of-scope'
 
@@ -30,7 +28,7 @@ export const editorCtx = createSlice({} as Editor, 'editor')
 
 /// A slice which stores the remark instance.
 export const remarkCtx: SliceType<RemarkParser, 'remark'> = createSlice(
-  unified().use(remarkParse).use(remarkStringify),
+  createRemark(),
   'remark'
 )
 
@@ -48,14 +46,6 @@ export const serializerCtx = createSlice<Serializer, 'serializer'>(
   outOfScope,
   'serializer'
 )
-
-/// The serializer of a whole document. It takes the document and the
-/// markdown sources of the editor state that the document belongs to.
-/// Without sources it writes what the serializer in `serializerCtx` writes.
-export type DocumentSerializer = (
-  doc: Node,
-  sources?: MarkdownSourceState | null
-) => string
 
 /// A slice which contains the document serializer. `getMarkdown` and the
 /// `markdownUpdated` listener use it to serialize the whole document.

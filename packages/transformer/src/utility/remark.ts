@@ -1,6 +1,18 @@
 import type { Options } from 'remark-stringify'
 
-export const remarkHandlers: Required<Options>['handlers'] = {
+import remarkParse from 'remark-parse'
+import remarkStringify from 'remark-stringify'
+import { unified } from 'unified'
+
+import type { RemarkParser } from './types'
+
+import { remarkSegments } from '../serializer/segments'
+
+/// The options of
+/// [remark-stringify](https://github.com/remarkjs/remark/tree/main/packages/remark-stringify#options).
+export type RemarkStringifyOptions = Options
+
+const handlers: Required<Options>['handlers'] = {
   text: (node, parent, state, info) => {
     // A plugin can add a text node with no value, for example an emoji
     // without an image.
@@ -41,4 +53,25 @@ export const remarkHandlers: Required<Options>['handlers'] = {
       }) + trailing
     )
   },
+}
+
+/// Make the options that the serializer of an editor starts with. They
+/// have the handlers that the editor needs. Each call gives a new object.
+export function createRemarkStringifyOptions(): RemarkStringifyOptions {
+  // `encode` is an option of the older versions of remark-stringify.
+  return { handlers: { ...handlers }, encode: [] } as RemarkStringifyOptions
+}
+
+/// Make the remark processor of an editor: it parses markdown, and it
+/// writes markdown with `options`.
+///
+/// `remarkSegments` goes in before any other remark plugin, so a root
+/// handler of a plugin that is added later wins over it.
+export function createRemark(
+  options: RemarkStringifyOptions = createRemarkStringifyOptions()
+): RemarkParser {
+  return unified()
+    .use(remarkParse)
+    .use(remarkStringify, options)
+    .use(remarkSegments) as unknown as RemarkParser
 }

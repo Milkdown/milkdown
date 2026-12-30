@@ -1,7 +1,8 @@
 import type { Node } from '@milkdown/prose/model'
-import type { MarkdownSource } from '@milkdown/transformer'
 
 import { describe, expect, it } from 'vitest'
+
+import type { MarkdownSource } from './source'
 
 import { ParsedSources } from './parsed-sources'
 
