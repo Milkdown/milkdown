@@ -128,6 +128,27 @@ describe('timing/timing', () => {
       }
     })
 
+    it('counts a wait that asks for it while the clock is paused', async () => {
+      vi.useFakeTimers()
+      try {
+        const clock = new Clock()
+        const timer = new TimerType('held', 10).create(clock.store, clock)
+        const failed = vi.fn()
+
+        clock.pause()
+        // The first wait is held. The second one starts the timeout.
+        timer.start().catch(failed)
+        void timer.start(true)
+        await vi.advanceTimersByTimeAsync(10)
+        expect(failed).toHaveBeenCalledWith(new Error('Timing held timeout.'))
+
+        clock.resume()
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('can be done while the clock is paused', async () => {
       vi.useFakeTimers()
       try {

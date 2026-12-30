@@ -5,6 +5,7 @@ import {
   defaultValueCtx,
   Editor,
   EditorStatus,
+  SchemaReady,
   serializerCtx,
   editorStateCtx,
 } from '@milkdown/core'
@@ -44,6 +45,43 @@ describe('the time that a config takes', () => {
     )
     expect(markdown).toBe('loaded\n')
     await editor.destroy()
+  })
+
+  it('counts the time of a wait of a config', async () => {
+    const NeverReady = createTimer('NeverReady', 10)
+    const fallback = vi.fn()
+    const editor = Editor.make()
+      .config(async (ctx) => {
+        ctx.record(NeverReady)
+        await ctx.wait(NeverReady).catch(fallback)
+      })
+      .use(commonmark)
+    const creating = editor.create()
+
+    await vi.advanceTimersByTimeAsync(10)
+    await creating
+    expect(fallback).toHaveBeenCalledWith(
+      new Error('Timing NeverReady timeout.')
+    )
+    expect(editor.status).toBe(EditorStatus.Created)
+    await editor.destroy()
+  })
+
+  it('fails the create when a config waits for a step that waits for the configs', async () => {
+    const editor = Editor.make()
+      .config(async (ctx) => {
+        await ctx.wait(SchemaReady)
+      })
+      .use(commonmark)
+    const creating = editor.create()
+    const failed = vi.fn()
+    creating.catch(failed)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(failed).toHaveBeenCalledWith(
+      new Error('Timing SchemaReady timeout.')
+    )
+    expect(editor.status).toBe(EditorStatus.Destroyed)
   })
 
   it('still counts the time after the configs for a timer that is never done', async () => {

@@ -212,16 +212,24 @@ export class Editor {
       editorState,
       this.#enableView ? editorView : noEditorView,
       init(this),
-      configPlugin,
     ]
     this.#prepare(internalPlugins, this.#sysPluginStore)
+    // The clock is paused while the configs run, and it resumes when they
+    // end. A wait of a config must thus count at once. If not, a config
+    // that waits for a timer that is never done would never end.
+    this.#prepare([configPlugin], this.#sysPluginStore, true)
   }
 
   /// @internal
-  readonly #prepare = (plugins: MilkdownPlugin[], store: EditorPluginStore) => {
+  readonly #prepare = (
+    plugins: MilkdownPlugin[],
+    store: EditorPluginStore,
+    waitsNow = false
+  ) => {
     plugins.forEach((plugin) => {
       const ctx = this.#ctx.produce(
-        this.#enableInspector ? plugin.meta : undefined
+        this.#enableInspector ? plugin.meta : undefined,
+        waitsNow
       )
       const owner = {}
       let handler: CtxRunner

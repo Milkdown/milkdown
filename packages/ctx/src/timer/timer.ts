@@ -62,8 +62,15 @@ export class Timer {
   /// If the clock of the timer is paused when the wait starts, the timeout
   /// starts when the clock resumes. A wait that started before the pause
   /// still counts.
-  start = () => {
-    if (this.#promise) return this.#promise
+  /// With `now` as `true`, the timeout starts at once, also when the clock
+  /// is paused. Use it for a wait of the code that the clock is paused
+  /// for: that code must end before the clock can resume.
+  start = (now = false) => {
+    if (this.#promise) {
+      // The wait can be one that the clock holds.
+      if (now) this.arm()
+      return this.#promise
+    }
 
     if (this.#status === 'resolved') {
       this.#promise = Promise.resolve()
@@ -74,7 +81,7 @@ export class Timer {
       this.#resolve = resolve
       this.#reject = reject
     })
-    if (this.#clock?.paused) this.#clock.hold(this)
+    if (this.#clock?.paused && !now) this.#clock.hold(this)
     else this.arm()
 
     return this.#promise
