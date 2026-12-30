@@ -104,7 +104,7 @@ const key = new PluginKey('MILKDOWN_VIEW_CLEAR')
 export const editorView: MilkdownPlugin = (ctx) => {
   ctx
     .inject(rootCtx, null)
-    .inject(editorViewCtx, {} as EditorView)
+    .inject(editorViewCtx)
     .inject(editorViewOptionsCtx, {})
     .inject(rootDOMCtx, null as unknown as HTMLElement)
     .inject(rootAttrsCtx, {})

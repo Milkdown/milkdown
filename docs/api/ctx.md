@@ -7,6 +7,7 @@
 @SliceType
 @Slice
 @createSlice
+@createLazySlice
 
 ## Timer
 

@@ -25,7 +25,7 @@ function extendPriority<T extends NodeSchema | MarkSchema>(x: T): T {
 /// This plugin waits for the init plugin.
 export const schema: MilkdownPlugin = (ctx) => {
   ctx
-    .inject(schemaCtx, {} as Schema)
+    .inject(schemaCtx)
     .inject(nodesCtx, [])
     .inject(marksCtx, [])
     .inject(schemaTimerCtx, [InitReady])

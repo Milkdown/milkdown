@@ -4,6 +4,7 @@
 export enum ErrorCode {
   docTypeError = 'docTypeError',
   contextNotFound = 'contextNotFound',
+  sliceNotReady = 'sliceNotReady',
   timerNotFound = 'timerNotFound',
   ctxCallOutOfScope = 'ctxCallOutOfScope',
   createNodeInParserFail = 'createNodeInParserFail',

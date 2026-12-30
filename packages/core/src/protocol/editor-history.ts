@@ -6,7 +6,7 @@ import type {
   Transaction,
 } from '@milkdown/prose/state'
 
-import { createSlice } from '@milkdown/ctx'
+import { createLazySlice, createSlice } from '@milkdown/ctx'
 
 /// An undo step that holds several changes. See `EditorHistory.startGroup`.
 export interface HistoryGroup {
@@ -117,7 +117,9 @@ export class HistoryLocks {
 }
 
 /// @internal
-export const historyLocksCtx = createSlice(new HistoryLocks(), 'historyLocks')
+export const historyLocksCtx = createLazySlice<HistoryLocks, 'historyLocks'>(
+  'historyLocks'
+)
 
 /// A lock of the undo history. See `createHistoryLock`.
 export interface HistoryLock {

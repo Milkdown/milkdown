@@ -23,6 +23,16 @@ export function contextNotFound(name: string) {
   )
 }
 
+export function sliceNotReady(name: string, timer?: string) {
+  const hint = timer
+    ? `Wait for the timer "${timer}".`
+    : 'The plugin that gives the value did not run yet.'
+  return new MilkdownError(
+    ErrorCode.sliceNotReady,
+    `Slice "${name}" has no value yet. ${hint}`
+  )
+}
+
 export function timerNotFound(name: string) {
   return new MilkdownError(
     ErrorCode.timerNotFound,
