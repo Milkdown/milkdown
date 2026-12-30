@@ -221,7 +221,15 @@ export class Editor {
         this.#enableInspector ? plugin.meta : undefined
       )
       const owner = {}
-      const handler = this.#own(owner, () => plugin(ctx))
+      let handler: CtxRunner
+      try {
+        handler = this.#own(owner, () => plugin(ctx))
+      } catch (error) {
+        // The setup can inject a slice and then throw. No record gets
+        // this owner, so nothing would release it before the teardown.
+        this.#release(new Set([owner]))
+        throw error
+      }
       store.set(plugin, { ctx, handler, cleanup: undefined, owner })
     })
   }

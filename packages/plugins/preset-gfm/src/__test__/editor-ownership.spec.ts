@@ -213,6 +213,27 @@ describe('slices and timers that a plugin leaves in the ctx', () => {
     await editor.destroy()
   })
 
+  it('removes what a setup injected before it threw', async () => {
+    const leftCtx = createSlice(0, 'left')
+    let fails = true
+    const plugin: MilkdownPlugin = (ctx) => {
+      ctx.inject(leftCtx, 1)
+      if (fails) throw new Error('setup failed')
+      return () => {}
+    }
+    const editor = await Editor.make().use(commonmark).create()
+
+    expect(() => editor.use(plugin)).toThrow('setup failed')
+    expect(editor.ctx.isInjected(leftCtx)).toBe(false)
+
+    // The plugin can be used again when its setup no longer fails.
+    fails = false
+    await editor.remove(plugin)
+    editor.use(plugin)
+    expect(editor.ctx.get(leftCtx)).toBe(1)
+    await editor.destroy()
+  })
+
   it('leaves nothing behind when a create fails', async () => {
     const leftCtx = createSlice(0, 'left')
     let fails = true
