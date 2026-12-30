@@ -5,13 +5,8 @@ import { ParserState } from '@milkdown/transformer'
 
 import { ParsedSources, parsedSourcesCtx, withMeta } from '../__internal__'
 import { preserveSourceCtx } from '../config'
-import {
-  outOfScope,
-  parserCtx,
-  remarkCtx,
-  schemaCtx,
-  sourceParserCtx,
-} from '../service'
+import { parserCtx, remarkCtx, schemaCtx, sourceParserCtx } from '../service'
+import { outOfScope } from '../service/out-of-scope'
 import { ParserReady, parserTimerCtx, SchemaReady } from './timers'
 
 /// The parser plugin.

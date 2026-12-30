@@ -10,7 +10,6 @@ import type {
 } from '@milkdown/transformer'
 
 import { createSlice } from '@milkdown/ctx'
-import { ctxCallOutOfScope } from '@milkdown/exception'
 import remarkParse from 'remark-parse'
 import remarkStringify from 'remark-stringify'
 import { unified } from 'unified'
@@ -18,11 +17,7 @@ import { unified } from 'unified'
 import type { Editor } from '../editor'
 import type { MarkdownSourceState } from '../protocol/markdown-source'
 
-/// @internal
-/// The value of a slice of a function before its plugin ran.
-export const outOfScope = (() => {
-  throw ctxCallOutOfScope()
-}) as (...args: any[]) => never
+import { outOfScope } from './out-of-scope'
 
 /// A slice which contains the editor view instance.
 export const editorViewCtx = createSlice({} as EditorView, 'editorView')

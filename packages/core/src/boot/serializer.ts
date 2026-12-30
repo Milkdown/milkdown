@@ -17,12 +17,12 @@ import type { DocumentSerializer } from '../service'
 import { parsedSourcesCtx, withMeta } from '../__internal__'
 import {
   documentSerializerCtx,
-  outOfScope,
   parserCtx,
   remarkCtx,
   schemaCtx,
   serializerCtx,
 } from '../service'
+import { outOfScope } from '../service/out-of-scope'
 import { SchemaReady, SerializerReady, serializerTimerCtx } from './timers'
 
 type Segmenter = (doc: Node) => SerializedDocument
