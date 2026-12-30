@@ -1,16 +1,21 @@
-import type { Editor } from '@milkdown/core'
+import type { Plugin } from '@milkdown/prose/state'
 
 import {
+  Editor,
   editorHistoryCtx,
+  editorStateOptionsCtx,
   prosePluginsCtx,
   suppressedProsePluginsCtx,
 } from '@milkdown/core'
 import { history, redoCommand, undoCommand } from '@milkdown/plugin-history'
+import { commonmark } from '@milkdown/preset-commonmark'
 import { undo as proseUndo } from '@milkdown/prose/history'
 import { callCommand } from '@milkdown/utils'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { ySyncPluginKey } from 'y-prosemirror'
 import { Doc, UndoManager, XmlElement } from 'yjs'
 
+import { collab } from '..'
 import {
   createAwareness,
   createEditor,
@@ -269,4 +274,38 @@ it('is not connected after an error in the connect, and can connect again', asyn
   type(editor, 'A')
   expect(undo(editor)).toBe(true)
   expect(textOf(editor)).toBe('Hello')
+})
+
+it('does not connect an editor that has no view', async () => {
+  const editor = Editor.make()
+    .enableView(false)
+    .use(commonmark)
+    .use(history)
+    .use(collab)
+  await editor.create()
+  onTestFinished(() => void editor.destroy())
+  const old = historyOf(editor)
+  const service = serviceOf(editor).bindDoc(new Doc())
+
+  expect(() => service.connect()).toThrow()
+  expect(historyOf(editor)).toBe(old)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual([])
+})
+
+it('can disconnect again when the state could not be built', async () => {
+  const { editor } = await createPeer()
+  const service = serviceOf(editor).applyTemplate('Hello').connect()
+  const isSync = (plugin: Plugin) => plugin.spec.key === ySyncPluginKey
+
+  let fails = true
+  editor.ctx.set(editorStateOptionsCtx, (options) => {
+    if (fails) throw new Error('override failed')
+    return options
+  })
+  expect(() => service.disconnect()).toThrow('override failed')
+  expect(viewOf(editor).state.plugins.some(isSync)).toBe(true)
+
+  fails = false
+  service.disconnect()
+  expect(viewOf(editor).state.plugins.some(isSync)).toBe(false)
 })

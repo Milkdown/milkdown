@@ -612,9 +612,14 @@ export class CollabService {
   /// It throws a `collabSchemaMismatch` error and does not connect when the
   /// shared document has a node or a mark that the schema of the editor does
   /// not have. A connect would delete this content for all peers.
+  /// It throws and does not connect when the editor has no view: the
+  /// binding to the shared document is a plugin view.
   connect(): this {
     if (!this.#ctx) throw ctxNotBind()
     if (this.#connected) return this
+    // It throws when there is no view. Without this, the state would get
+    // the collab plugins and nothing would sync.
+    this.#ctx.get(editorViewCtx)
 
     const pluginSource = this.#requestedSource()
     this.#checkSchema(pluginSource.xmlFragment)
@@ -647,10 +652,12 @@ export class CollabService {
     if (!this.#ctx) throw ctxNotBind()
     if (!this.#connected) return this
 
-    this.#connected = false
     this.#giveBackHistory()
     this.#setCollabPlugins(null)
     this.#ctx.get(editorStateManagerCtx).reconfigure()
+    // Last: when the state cannot be built again, the binding is still
+    // there, and a second call must be able to remove it.
+    this.#connected = false
 
     return this
   }
