@@ -37,6 +37,7 @@ Slices that plugins add their items to. The composables of
 @remarkPluginsCtx
 
 @prosePluginsCtx
+@leadingProsePluginsCtx
 @suppressedProsePluginsCtx
 @inputRulesCtx
 @nodeViewCtx

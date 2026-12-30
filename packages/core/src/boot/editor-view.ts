@@ -3,9 +3,14 @@ import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { EditorView } from '@milkdown/prose/view'
 
-import { viewProsePluginsCtx, withMeta } from '../__internal__'
+import { withMeta } from '../__internal__'
 import { editorViewOptionsCtx, rootAttrsCtx, rootCtx } from '../config'
-import { markViewCtx, nodeViewCtx, pasteRulesCtx } from '../registry'
+import {
+  leadingProsePluginsCtx,
+  markViewCtx,
+  nodeViewCtx,
+  pasteRulesCtx,
+} from '../registry'
 import { editorStateCtx, editorViewCtx, rootDOMCtx } from '../service'
 import {
   EditorStateReady,
@@ -112,7 +117,7 @@ export const editorView: MilkdownPlugin = (ctx) => {
     const root = ctx.get(rootCtx) || document.body
     const el = typeof root === 'string' ? document.querySelector(root) : root
 
-    ctx.update(viewProsePluginsCtx, (xs) => [
+    ctx.update(leadingProsePluginsCtx, (xs) => [
       new Plugin({
         key,
         view: (editorView) => {

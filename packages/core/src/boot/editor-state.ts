@@ -7,11 +7,7 @@ import {
 import { keymap as createKeymap } from '@milkdown/prose/keymap'
 import { EditorState, Plugin, PluginKey } from '@milkdown/prose/state'
 
-import {
-  parsedSourcesCtx,
-  viewProsePluginsCtx,
-  withMeta,
-} from '../__internal__'
+import { parsedSourcesCtx, withMeta } from '../__internal__'
 import {
   defaultValueCtx,
   editorStateOptionsCtx,
@@ -25,6 +21,7 @@ import {
 import { createMarkdownSourcePlugin } from '../protocol/markdown-source'
 import {
   inputRulesCtx,
+  leadingProsePluginsCtx,
   prosePluginsCtx,
   suppressedProsePluginsCtx,
 } from '../registry'
@@ -61,7 +58,7 @@ export const editorState: MilkdownPlugin = (ctx) => {
     .inject(editorStateCtx)
     .inject(editorStateManagerCtx)
     .inject(suppressedProsePluginsCtx, [])
-    .inject(viewProsePluginsCtx, [])
+    .inject(leadingProsePluginsCtx, [])
     .inject(editorStateOptionsCtx, (x) => x)
     .inject(editorHistoryCtx, null)
     .inject(historyLocksCtx, new HistoryLocks())
@@ -130,7 +127,7 @@ export const editorState: MilkdownPlugin = (ctx) => {
       const suppressed = ctx.get(suppressedProsePluginsCtx)
       return [
         ...first,
-        ...ctx.get(viewProsePluginsCtx),
+        ...ctx.get(leadingProsePluginsCtx),
         ...ctx
           .get(prosePluginsCtx)
           .filter((plugin) => !suppressed.includes(plugin)),
@@ -207,7 +204,7 @@ export const editorState: MilkdownPlugin = (ctx) => {
         .remove(editorStateCtx)
         .remove(editorStateManagerCtx)
         .remove(suppressedProsePluginsCtx)
-        .remove(viewProsePluginsCtx)
+        .remove(leadingProsePluginsCtx)
         .remove(editorStateOptionsCtx)
         .remove(editorHistoryCtx)
         .remove(historyLocksCtx)

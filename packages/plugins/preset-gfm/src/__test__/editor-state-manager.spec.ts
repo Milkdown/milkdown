@@ -7,6 +7,7 @@ import {
   editorStateManagerCtx,
   editorStateOptionsCtx,
   editorViewCtx,
+  leadingProsePluginsCtx,
   prosePluginsCtx,
   SchemaReady,
   suppressedProsePluginsCtx,
@@ -69,6 +70,25 @@ describe('editor state manager', () => {
     expect(inState.filter((plugin) => registry.includes(plugin))).toEqual(
       registry
     )
+    await editor.destroy()
+  })
+
+  it('puts the plugins of the leading registry before the other ones', async () => {
+    const mine = counter()
+    const leading = new Plugin({ key: new PluginKey('LEADING') })
+    const lead: MilkdownPlugin = (ctx) => async () => {
+      await ctx.wait(SchemaReady)
+      ctx.update(leadingProsePluginsCtx, (xs) => [...xs, leading])
+    }
+    const editor = await create([prose(mine), lead])
+    const inState = viewOf(editor).state.plugins
+
+    expect(editor.ctx.get(prosePluginsCtx)).not.toContain(leading)
+    expect(inState.indexOf(leading)).toBeGreaterThanOrEqual(0)
+    expect(inState.indexOf(leading)).toBeLessThan(inState.indexOf(mine))
+    // The plugin of the view that makes the container is there too, and
+    // a plugin can find it and go before it.
+    expect(editor.ctx.get(leadingProsePluginsCtx)).toHaveLength(2)
     await editor.destroy()
   })
 

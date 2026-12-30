@@ -13,7 +13,7 @@ import { EditorStateReady } from '../boot/timers'
 /// The list of the plugins has this order:
 ///
 /// 1. The plugin that keeps the markdown source, with `preserveSourceCtx`.
-/// 2. The plugin of the view that makes the container of the editor.
+/// 2. The plugins in `leadingProsePluginsCtx`.
 /// 3. The plugins in `prosePluginsCtx`, without the ones in
 ///    `suppressedProsePluginsCtx`.
 /// 4. The plugins of the editor for the input rules, the keymap and the

@@ -50,6 +50,7 @@ it('exports a known list of values', () => {
       "keymap",
       "keymapCtx",
       "keymapTimerCtx",
+      "leadingProsePluginsCtx",
       "markViewCtx",
       "markdownSourceKey",
       "marksCtx",

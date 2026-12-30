@@ -20,6 +20,7 @@ export {
 export type { PasteRule } from './registry'
 export {
   inputRulesCtx,
+  leadingProsePluginsCtx,
   marksCtx,
   markViewCtx,
   nodesCtx,
