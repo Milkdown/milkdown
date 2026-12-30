@@ -130,7 +130,7 @@ export const createCodeBlockInputRule = $inputRule((ctx) =>
 )
 
 withMeta(createCodeBlockInputRule, {
-  displayName: 'InputRule<createCodeBlockInputRule>',
+  target: 'createCodeBlockInputRule',
   group: 'CodeBlock',
 })
 

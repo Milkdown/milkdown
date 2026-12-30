@@ -141,6 +141,6 @@ export const mdxCaretPlugin = $prose((ctx) => {
 })
 
 withMeta(mdxCaretPlugin, {
-  displayName: 'Prose<mdxCaret>',
+  target: 'mdxCaret',
   group: 'Mdx',
 })

@@ -433,6 +433,6 @@ export function createDiffPlugin(
 }
 
 withMeta(diffPlugin, {
-  displayName: 'Prose<diff>',
+  target: 'diff',
   group: 'Diff',
 })

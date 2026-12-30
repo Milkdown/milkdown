@@ -176,6 +176,6 @@ export const frontmatterBoundaryPlugin = $prose((ctx) => {
 })
 
 withMeta(frontmatterBoundaryPlugin, {
-  displayName: 'Prose<frontmatterBoundary>',
+  target: 'frontmatterBoundary',
   group: 'Frontmatter',
 })

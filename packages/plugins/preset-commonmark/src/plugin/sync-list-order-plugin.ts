@@ -99,6 +99,6 @@ export const syncListOrderPlugin = $prose((ctx) => {
 })
 
 withMeta(syncListOrderPlugin, {
-  displayName: 'Prose<syncListOrderPlugin>',
+  target: 'syncListOrderPlugin',
   group: 'Prose',
 })

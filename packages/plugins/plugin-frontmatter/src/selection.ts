@@ -76,7 +76,6 @@ export const frontmatterSelectionPlugin: MilkdownPlugin = (ctx) => {
 }
 
 withMeta(frontmatterSelectionPlugin, {
-  displayName: 'Config<frontmatterSelection>',
   // The plugin changes a slice of another plugin. It injects no slice.
   kind: 'Config',
   target: 'frontmatterSelection',

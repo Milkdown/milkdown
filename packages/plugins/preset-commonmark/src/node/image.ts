@@ -275,6 +275,6 @@ export const insertImageInputRule = $inputRule(
 )
 
 withMeta(insertImageInputRule, {
-  displayName: 'InputRule<insertImageInputRule>',
+  target: 'insertImageInputRule',
   group: 'Image',
 })

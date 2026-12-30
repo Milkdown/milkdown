@@ -121,6 +121,6 @@ export const footnotePlugin = $prose(() => {
 })
 
 withMeta(footnotePlugin, {
-  displayName: 'Prose<footnotePlugin>',
+  target: 'footnotePlugin',
   group: 'Footnote',
 })

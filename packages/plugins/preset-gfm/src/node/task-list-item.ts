@@ -147,6 +147,6 @@ export const wrapInTaskListInputRule = $inputRule(() => {
 })
 
 withMeta(wrapInTaskListInputRule, {
-  displayName: 'InputRule<wrapInTaskListInputRule>',
+  target: 'wrapInTaskListInputRule',
   group: 'ListItem',
 })

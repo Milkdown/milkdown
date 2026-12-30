@@ -296,7 +296,7 @@ export function frontmatterView(
   })
 
   return withMeta(plugin, {
-    displayName: 'Prose<frontmatterView>',
+    target: 'frontmatterView',
     group: 'Frontmatter',
   })
 }

@@ -9,6 +9,6 @@ import { withMeta } from '../__internal__'
 export const autoInsertSpanPlugin = $prose(() => imeSpan)
 
 withMeta(autoInsertSpanPlugin, {
-  displayName: 'Prose<autoInsertSpanPlugin>',
+  target: 'autoInsertSpanPlugin',
   group: 'Prose',
 })

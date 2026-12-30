@@ -117,7 +117,7 @@ export function diffActionsPanelPlugin(options: DiffActionsPluginOptions = {}) {
   })
 
   return withMeta(plugin, {
-    displayName: 'Prose<aiDiffActionsPanel>',
+    target: 'aiDiffActionsPanel',
     group: 'AI',
   })
 }

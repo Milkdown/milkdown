@@ -44,7 +44,7 @@ export const insertEmojiInputRule = $inputRule(
 )
 
 withMeta(insertEmojiInputRule, {
-  displayName: 'InputRule<insertEmojiInputRule>',
+  target: 'insertEmojiInputRule',
 })
 
 /// All plugins exported by this package.

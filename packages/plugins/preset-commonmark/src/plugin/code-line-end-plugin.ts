@@ -240,6 +240,6 @@ export const codeLineEndPlugin = $prose(() => {
 })
 
 withMeta(codeLineEndPlugin, {
-  displayName: 'Prose<codeLineEndPlugin>',
+  target: 'codeLineEndPlugin',
   group: 'CodeBlock',
 })

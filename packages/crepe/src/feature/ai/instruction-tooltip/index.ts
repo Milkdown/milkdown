@@ -75,7 +75,7 @@ withMeta(aiInstructionTooltip[0], {
 })
 
 withMeta(aiInstructionTooltip[1], {
-  displayName: 'Prose<aiInstructionTooltip>',
+  target: 'aiInstructionTooltip',
   group: 'AI',
 })
 

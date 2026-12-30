@@ -45,6 +45,6 @@ export const mdxSelectPlugin = $prose((ctx) => {
 })
 
 withMeta(mdxSelectPlugin, {
-  displayName: 'Prose<mdxSelect>',
+  target: 'mdxSelect',
   group: 'Mdx',
 })

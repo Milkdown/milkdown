@@ -97,6 +97,6 @@ export const footnoteDefinitionActions = $prose((ctx) => {
 })
 
 withMeta(footnoteDefinitionActions, {
-  displayName: 'Prose<footnoteDefinitionActions>',
+  target: 'footnoteDefinitionActions',
   group: 'Footnote',
 })

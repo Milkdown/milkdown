@@ -58,6 +58,7 @@ export const historyProviderPlugin = $prose((ctx) => {
 
 withMeta(historyProviderPlugin, {
   displayName: 'Ctx<historyProviderPlugin>',
+  target: 'historyProvider',
 })
 
 /// The keymap of the history plugin. It binds `mod-z` to undo, and

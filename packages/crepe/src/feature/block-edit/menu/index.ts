@@ -30,7 +30,7 @@ withMeta(menu[0], {
 })
 
 withMeta(menu[1], {
-  displayName: 'Prose<menu>',
+  target: 'menu',
   group: 'BlockEdit',
 })
 

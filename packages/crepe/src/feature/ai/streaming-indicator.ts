@@ -246,7 +246,7 @@ export function streamingIndicatorPlugin(
   })
 
   return withMeta(plugin, {
-    displayName: 'Prose<aiStreamingIndicator>',
+    target: 'aiStreamingIndicator',
     group: 'AI',
   })
 }

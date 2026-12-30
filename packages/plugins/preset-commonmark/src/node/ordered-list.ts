@@ -122,7 +122,7 @@ export const wrapInOrderedListInputRule = $inputRule((ctx) =>
 )
 
 withMeta(wrapInOrderedListInputRule, {
-  displayName: 'InputRule<wrapInOrderedListInputRule>',
+  target: 'wrapInOrderedListInputRule',
   group: 'OrderedList',
 })
 

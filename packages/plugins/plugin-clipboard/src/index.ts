@@ -243,4 +243,4 @@ export const clipboard = $prose((ctx) => {
   return plugin
 })
 
-withMeta(clipboard, { displayName: 'Prose<clipboard>' })
+withMeta(clipboard, { target: 'clipboard' })

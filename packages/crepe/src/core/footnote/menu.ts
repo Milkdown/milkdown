@@ -304,6 +304,6 @@ export const footnoteMenu = $prose((ctx) => {
 })
 
 withMeta(footnoteMenu, {
-  displayName: 'Prose<footnoteMenu>',
+  target: 'footnoteMenu',
   group: 'Footnote',
 })

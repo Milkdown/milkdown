@@ -193,4 +193,5 @@ uploadPlugin.meta = {
   ...uploadPlugin.meta,
   package: '@milkdown/plugin-upload',
   displayName: 'Prose<upload>',
+  target: 'upload',
 }

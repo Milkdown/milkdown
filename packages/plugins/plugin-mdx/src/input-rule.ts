@@ -126,6 +126,6 @@ export const insertMdxJsxInputRule = $inputRule(
 )
 
 withMeta(insertMdxJsxInputRule, {
-  displayName: 'InputRule<insertMdxJsxInputRule>',
+  target: 'insertMdxJsxInputRule',
   group: 'Mdx',
 })

@@ -125,7 +125,7 @@ export const blockRefPlugin = $prose((ctx) =>
 )
 
 withMeta(blockRefPlugin, {
-  displayName: 'Prose<blockRef>',
+  target: 'blockRef',
   group: 'Agent',
 })
 

@@ -26,5 +26,5 @@ export const dropIndicatorPlugin = $prose((ctx) => {
 })
 
 withMeta(dropIndicatorPlugin, {
-  displayName: 'Prose<dropIndicator>',
+  target: 'dropIndicator',
 })

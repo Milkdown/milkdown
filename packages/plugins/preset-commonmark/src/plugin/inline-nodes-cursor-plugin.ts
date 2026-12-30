@@ -99,6 +99,6 @@ export const inlineNodesCursorPlugin = $prose(() => {
 })
 
 withMeta(inlineNodesCursorPlugin, {
-  displayName: 'Prose<inlineNodesCursorPlugin>',
+  target: 'inlineNodesCursorPlugin',
   group: 'Prose',
 })

@@ -154,7 +154,7 @@ const topBarPlugin = $prose((ctx) => {
 })
 
 withMeta(topBarPlugin, {
-  displayName: 'Prose<topBar>',
+  target: 'topBar',
   group: 'TopBar',
 })
 

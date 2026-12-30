@@ -466,6 +466,6 @@ export const footnoteTooltip = $prose(
 )
 
 withMeta(footnoteTooltip, {
-  displayName: 'Prose<footnoteTooltip>',
+  target: 'footnoteTooltip',
   group: 'Footnote',
 })

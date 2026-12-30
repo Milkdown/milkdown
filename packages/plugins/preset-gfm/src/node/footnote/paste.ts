@@ -237,6 +237,6 @@ export const footnotePasteRule = $pasteRule((ctx) => ({
 }))
 
 withMeta(footnotePasteRule, {
-  displayName: 'PasteRule<footnote>',
+  target: 'footnote',
   group: 'Footnote',
 })

@@ -51,7 +51,7 @@ export function mdxPropsPanel(
   })
 
   return withMeta(plugin, {
-    displayName: 'Prose<mdxPropsPanel>',
+    target: 'mdxPropsPanel',
     group: 'Mdx',
   })
 }

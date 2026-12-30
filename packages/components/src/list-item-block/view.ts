@@ -256,6 +256,6 @@ withMeta(listItemBlockView, {
 })
 
 withMeta(listItemPointerSelection, {
-  displayName: 'Prose<list-item-pointer-selection>',
+  target: 'list-item-pointer-selection',
   group: 'ListItemBlock',
 })

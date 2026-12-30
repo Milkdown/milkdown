@@ -155,7 +155,7 @@ export const strikethroughInputRule = $inputRule((ctx) => {
 })
 
 withMeta(strikethroughInputRule, {
-  displayName: 'InputRule<strikethrough>',
+  target: 'strikethrough',
   group: 'Strikethrough',
 })
 

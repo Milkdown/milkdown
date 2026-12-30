@@ -1,19 +1,12 @@
 import type { Meta, MilkdownPlugin } from '@milkdown/kit/ctx'
 
+import { withMeta as addMeta } from '@milkdown/kit/utils'
+
 /// Give a plugin of crepe its metadata, so the inspector of the editor can
 /// tell it.
 export function withMeta<T extends MilkdownPlugin>(
   plugin: T,
-  meta: Partial<Meta> & Pick<Meta, 'displayName'>
+  meta: Partial<Meta>
 ): T {
-  Object.assign(plugin, {
-    // A plugin from a composable already has its kind and its target.
-    meta: {
-      ...plugin.meta,
-      package: '@milkdown/crepe',
-      ...meta,
-    },
-  })
-
-  return plugin
+  return addMeta(plugin, { package: '@milkdown/crepe', ...meta })
 }

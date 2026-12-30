@@ -56,7 +56,7 @@ export const insertHrInputRule = $inputRule(
 )
 
 withMeta(insertHrInputRule, {
-  displayName: 'InputRule<insertHrInputRule>',
+  target: 'insertHrInputRule',
   group: 'Hr',
 })
 

@@ -1,4 +1,4 @@
-import type { MilkdownPlugin } from '@milkdown/ctx'
+import type { Meta, MilkdownPlugin } from '@milkdown/ctx'
 
 /// The values that the composables of this package give to the `kind` of
 /// the metadata of a plugin.
@@ -52,19 +52,61 @@ export const PluginKind = {
 /// A value of `PluginKind`.
 export type PluginKind = (typeof PluginKind)[keyof typeof PluginKind]
 
+/// The name to show for a plugin, from the kind, the target and the label:
+/// `Kind<target>|label`.
+const nameOf = ({ kind, target, label }: Partial<Meta>) =>
+  `${kind}${target === undefined ? '' : `<${target}>`}${
+    label === undefined ? '' : `|${label}`
+  }`
+
 /// @internal
 /// Give a plugin the metadata that its composable knows: the kind, and the
 /// target when the composable has a key or an id. The code that owns the
-/// plugin adds the package and the group, and can change the name.
+/// plugin adds the package and the group with `withMeta`.
 export function setKind<T extends MilkdownPlugin>(
   plugin: T,
   kind: PluginKind,
   target?: string
 ): T {
-  plugin.meta =
-    target === undefined
-      ? { displayName: kind, kind }
-      : { displayName: `${kind}<${target}>`, kind, target }
+  const meta = target === undefined ? { kind } : { kind, target }
+  plugin.meta = { displayName: nameOf(meta), ...meta }
+
+  return plugin
+}
+
+/// Add metadata to a plugin. The plugin keeps the metadata that it already
+/// has, such as the kind and the target that a composable gave.
+///
+/// ```typescript
+/// const headingIdPlugin = $prose(() => new Plugin({}))
+///
+/// withMeta(headingIdPlugin, {
+///   package: 'my-package',
+///   group: 'Heading',
+///   target: 'headingId',
+/// })
+/// // headingIdPlugin.meta.displayName === 'Prose<headingId>'
+/// ```
+///
+/// Without a `displayName`, the name comes from the kind, the target and
+/// the label. A plugin that no composable made has no kind, so it needs a
+/// `displayName` or a `kind`.
+export function withMeta<T extends MilkdownPlugin>(
+  plugin: T,
+  meta: Partial<Meta>
+): T {
+  const merged = { ...plugin.meta, ...meta }
+  // Without a kind there is nothing to make a name from, so the plugin
+  // keeps the name that it has.
+  const displayName =
+    meta.displayName ??
+    (merged.kind === undefined ? merged.displayName : nameOf(merged))
+  if (displayName === undefined)
+    throw new Error(
+      'A plugin that has no kind needs a displayName in its metadata.'
+    )
+
+  plugin.meta = { ...merged, displayName }
 
   return plugin
 }

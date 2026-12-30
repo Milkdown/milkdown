@@ -34,11 +34,11 @@ export const mathBlockInputRule = $inputRule((ctx) =>
 )
 
 withMeta(mathInlineInputRule, {
-  displayName: 'InputRule<mathInlineInputRule>',
+  target: 'mathInlineInputRule',
   group: 'Latex',
 })
 
 withMeta(mathBlockInputRule, {
-  displayName: 'InputRule<mathBlockInputRule>',
+  target: 'mathBlockInputRule',
   group: 'Latex',
 })

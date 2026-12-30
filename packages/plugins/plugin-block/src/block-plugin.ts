@@ -74,5 +74,5 @@ export const blockPlugin = $prose((ctx) => {
 })
 
 withMeta(blockPlugin, {
-  displayName: 'Prose<block>',
+  target: 'block',
 })

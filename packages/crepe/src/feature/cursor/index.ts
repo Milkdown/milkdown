@@ -44,7 +44,7 @@ export const cursor: DefineFeature<CursorFeatureConfig> = (editor, config) => {
   })
   const virtualCursorPlugin = $prose(() => virtualCursor)
   withMeta(virtualCursorPlugin, {
-    displayName: 'Prose<virtualCursor>',
+    target: 'virtualCursor',
     group: 'Cursor',
   })
   editor.use(virtualCursorPlugin)
