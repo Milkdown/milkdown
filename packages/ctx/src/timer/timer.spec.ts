@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { Clock } from './clock'
 import { TimerType } from './timer'
 
 describe('timing/timing', () => {
@@ -78,5 +79,82 @@ describe('timing/timing', () => {
 
     expect(timer.status).toBe('rejected')
     await expect(timer.start()).rejects.toThrow('Timing timer timeout.')
+  })
+
+  describe('with a clock that is paused', () => {
+    it('does not count the timeout of a wait until the clock resumes', async () => {
+      vi.useFakeTimers()
+      try {
+        const clock = new Clock()
+        const timer = new TimerType('held', 10).create(clock.store, clock)
+        const failed = vi.fn()
+
+        clock.pause()
+        expect(clock.paused).toBe(true)
+        timer.start().catch(failed)
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(failed).not.toHaveBeenCalled()
+        expect(timer.status).toBe('pending')
+
+        clock.resume()
+        expect(clock.paused).toBe(false)
+        await vi.advanceTimersByTimeAsync(9)
+        expect(failed).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(failed).toHaveBeenCalledWith(new Error('Timing held timeout.'))
+        expect(timer.status).toBe('rejected')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('can be done while the clock is paused', async () => {
+      vi.useFakeTimers()
+      try {
+        const clock = new Clock()
+        const timer = new TimerType('held', 10).create(clock.store, clock)
+
+        clock.pause()
+        const waiting = timer.start()
+        timer.done()
+        await expect(waiting).resolves.toBeUndefined()
+
+        clock.resume()
+        expect(vi.getTimerCount()).toBe(0)
+        expect(timer.status).toBe('resolved')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('does not change a wait that started before the pause', async () => {
+      vi.useFakeTimers()
+      try {
+        const clock = new Clock()
+        const timer = new TimerType('early', 10).create(clock.store, clock)
+        const failed = vi.fn()
+
+        timer.start().catch(failed)
+        clock.pause()
+        await vi.advanceTimersByTimeAsync(10)
+        expect(failed).toHaveBeenCalledTimes(1)
+
+        // To resume does not start a second timeout.
+        clock.resume()
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('is not held back by a clock that it was not given', async () => {
+      const clock = new Clock()
+      const timer = new TimerType('free', 10).create(clock.store)
+
+      clock.pause()
+      await expect(timer.start()).rejects.toStrictEqual(
+        new Error('Timing free timeout.')
+      )
+    })
   })
 })

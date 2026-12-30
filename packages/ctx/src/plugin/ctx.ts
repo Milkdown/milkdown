@@ -76,7 +76,7 @@ export class Ctx {
 
   /// Add a timer into the ctx.
   readonly record = (timerType: TimerType) => {
-    this.#clock.claim(timerType.create(this.#clock.store))
+    this.#clock.claim(timerType.create(this.#clock.store, this.#clock))
     this.#inspector?.onRecord(timerType)
     return this
   }

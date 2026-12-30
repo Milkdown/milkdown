@@ -15,6 +15,33 @@ export class Clock {
   /// @internal
   #scope = new OwnerScope()
 
+  /// @internal
+  #paused = false
+
+  /// Whether the clock is paused.
+  get paused() {
+    return this.#paused
+  }
+
+  /// Pause the clock. The timeout of a wait that starts while the clock
+  /// is paused does not count until the clock resumes. A wait that
+  /// started before is not changed. A timer can still be done.
+  ///
+  /// Use it for a time in which code that the clock does not control
+  /// runs, and can take as long as it needs.
+  pause = (): void => {
+    this.#paused = true
+  }
+
+  /// Resume the clock. The timeout of each wait that started while the
+  /// clock was paused starts to count now.
+  resume = (): void => {
+    if (!this.#paused) return
+
+    this.#paused = false
+    this.store.forEach((timer) => timer.arm())
+  }
+
   /// Call `fn` with `owner` as the owner of each timer that is recorded
   /// in the call. Only the synchronous part of `fn` counts. The calls can
   /// nest: the owner of the inner call is the one that counts.

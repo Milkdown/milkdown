@@ -1,4 +1,4 @@
-import type { TimerMap } from './clock'
+import type { Clock, TimerMap } from './clock'
 
 export type TimerStatus = 'pending' | 'resolved' | 'rejected'
 
@@ -17,14 +17,37 @@ export class Timer {
   /// @internal
   #resolve: (() => void) | null = null
   /// @internal
+  #reject: ((reason: Error) => void) | null = null
+  /// @internal
   #status: TimerStatus = 'pending'
   /// @internal
   #timeoutId: ReturnType<typeof setTimeout> | null = null
 
   /// @internal
-  constructor(clock: TimerMap, type: TimerType) {
+  /// The clock that can hold the timeout back. See `Clock.pause`.
+  readonly #clock: Clock | undefined
+
+  /// @internal
+  constructor(store: TimerMap, type: TimerType, clock?: Clock) {
     this.type = type
-    clock.set(type.id, this)
+    this.#clock = clock
+    store.set(type.id, this)
+  }
+
+  /// @internal
+  /// Start to count the timeout of a wait that is not counted yet. The
+  /// clock calls it when it resumes.
+  arm = () => {
+    if (!this.#reject || this.#timeoutId !== null) return
+
+    this.#timeoutId = setTimeout(() => {
+      const reject = this.#reject
+      this.#timeoutId = null
+      this.#resolve = null
+      this.#reject = null
+      this.#status = 'rejected'
+      reject?.(new Error(`Timing ${this.type.name} timeout.`))
+    }, this.type.timeout)
   }
 
   /// The status of the timer.
@@ -36,6 +59,8 @@ export class Timer {
   /// Start the timer, which will return a promise.
   /// If the timer is already started, it will return the same promise.
   /// If the timer is not resolved in the timeout, it will reject the promise.
+  /// While the clock of the timer is paused, the timeout does not count:
+  /// it starts when the clock resumes.
   start = () => {
     if (this.#promise) return this.#promise
 
@@ -46,13 +71,9 @@ export class Timer {
 
     this.#promise = new Promise<void>((resolve, reject) => {
       this.#resolve = resolve
-      this.#timeoutId = setTimeout(() => {
-        this.#timeoutId = null
-        this.#resolve = null
-        this.#status = 'rejected'
-        reject(new Error(`Timing ${this.type.name} timeout.`))
-      }, this.type.timeout)
+      this.#reject = reject
     })
+    if (!this.#clock?.paused) this.arm()
 
     return this.#promise
   }
@@ -71,6 +92,7 @@ export class Timer {
     }
     this.#resolve?.()
     this.#resolve = null
+    this.#reject = null
   }
 }
 
@@ -91,9 +113,11 @@ export class TimerType {
     this.timeout = timeout
   }
 
-  /// Create a timer with a clock.
-  create = (clock: TimerMap): Timer => {
-    return new Timer(clock, this)
+  /// Create a timer in the store of a clock.
+  /// With the clock itself as the second parameter, the clock can hold
+  /// the timeout of the timer back. See `Clock.pause`.
+  create = (store: TimerMap, clock?: Clock): Timer => {
+    return new Timer(store, this, clock)
   }
 }
 
