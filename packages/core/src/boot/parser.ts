@@ -1,28 +1,18 @@
-import type { MilkdownPlugin, TimerType } from '@milkdown/ctx'
-import type { MarkdownSource, Parser } from '@milkdown/transformer'
+import type { MilkdownPlugin } from '@milkdown/ctx'
+import type { MarkdownSource } from '@milkdown/transformer'
 
-import { createSlice, createTimer } from '@milkdown/ctx'
-import { ctxCallOutOfScope } from '@milkdown/exception'
 import { ParserState } from '@milkdown/transformer'
 
 import { ParsedSources, parsedSourcesCtx, withMeta } from '../__internal__'
-import { remarkCtx } from './atoms'
-import { preserveSourceCtx, sourceParserCtx } from './markdown-source'
-import { SchemaReady, schemaCtx } from './schema'
-
-/// The timer which will be resolved when the parser plugin is ready.
-export const ParserReady = createTimer('ParserReady')
-
-const outOfScope = (() => {
-  throw ctxCallOutOfScope()
-}) as Parser
-
-/// A slice which contains the parser.
-export const parserCtx = createSlice(outOfScope, 'parser')
-
-/// A slice that holds the timers to wait for before the plugin
-/// runs. It defaults to `[SchemaReady]`.
-export const parserTimerCtx = createSlice([] as TimerType[], 'parserTimer')
+import { preserveSourceCtx } from '../config'
+import {
+  outOfScope,
+  parserCtx,
+  remarkCtx,
+  schemaCtx,
+  sourceParserCtx,
+} from '../service'
+import { ParserReady, parserTimerCtx, SchemaReady } from './timers'
 
 /// The parser plugin.
 /// This plugin will create a parser.

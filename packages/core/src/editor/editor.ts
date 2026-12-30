@@ -3,7 +3,7 @@ import type { CtxRunner, MilkdownPlugin, Telemetry } from '@milkdown/ctx'
 import { Clock, Container, Ctx } from '@milkdown/ctx'
 import { lifecycleWaitTimeout } from '@milkdown/exception'
 
-import type { Config } from '../internal-plugin'
+import type { Config } from '../boot'
 
 import {
   commands,
@@ -16,8 +16,8 @@ import {
   pasteRule,
   schema,
   serializer,
-} from '../internal-plugin'
-import { noEditorView } from '../internal-plugin/editor-view'
+  noEditorView,
+} from '../boot'
 
 /// How long a create, a destroy or a remove waits for the create or the
 /// destroy that is running, in milliseconds. One that waits longer

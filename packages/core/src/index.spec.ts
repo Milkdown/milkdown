@@ -1,0 +1,72 @@
+import { expect, it } from 'vitest'
+
+import * as core from './index'
+
+// The values that the package exports. A type is not in this list.
+// Change the list on purpose: a new name here is a new public API, and
+// each one needs an entry in `docs/api/core.md`.
+it('exports a known list of values', () => {
+  expect(Object.keys(core).sort()).toMatchInlineSnapshot(`
+    [
+      "CommandManager",
+      "CommandsReady",
+      "ConfigReady",
+      "Editor",
+      "EditorStateReady",
+      "EditorStatus",
+      "EditorViewReady",
+      "InitReady",
+      "KeymapManager",
+      "KeymapReady",
+      "ParserReady",
+      "PasteRulesReady",
+      "SchemaReady",
+      "SerializerReady",
+      "commandsCtx",
+      "commandsTimerCtx",
+      "createCmdKey",
+      "createHistoryLock",
+      "defaultValueCtx",
+      "documentSerializerCtx",
+      "editorCtx",
+      "editorHistoryCtx",
+      "editorStateCtx",
+      "editorStateOptionsCtx",
+      "editorStateTimerCtx",
+      "editorViewCtx",
+      "editorViewOptionsCtx",
+      "editorViewTimerCtx",
+      "getDoc",
+      "historyOrigin",
+      "initTimerCtx",
+      "inputRulesCtx",
+      "isSyncedChain",
+      "keymapCtx",
+      "keymapTimerCtx",
+      "markViewCtx",
+      "markdownSourceKey",
+      "marksCtx",
+      "nodeViewCtx",
+      "nodesCtx",
+      "parserCtx",
+      "parserTimerCtx",
+      "pasteRulesCtx",
+      "pasteRulesTimerCtx",
+      "preserveSourceCtx",
+      "prosePluginsCtx",
+      "remarkCtx",
+      "remarkPluginsCtx",
+      "remarkStringifyOptionsCtx",
+      "remoteOrigin",
+      "rootAttrsCtx",
+      "rootCtx",
+      "rootDOMCtx",
+      "schemaCtx",
+      "schemaTimerCtx",
+      "serializerCtx",
+      "serializerTimerCtx",
+      "sourceParserCtx",
+      "transactionOriginMeta",
+    ]
+  `)
+})

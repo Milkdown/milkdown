@@ -1,4 +1,4 @@
-import type { Ctx, MilkdownPlugin, TimerType } from '@milkdown/ctx'
+import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
 import type {
   MarkdownSource,
@@ -8,66 +8,22 @@ import type {
   SourceBlock,
 } from '@milkdown/transformer'
 
-import { createSlice, createTimer } from '@milkdown/ctx'
-import { ctxCallOutOfScope } from '@milkdown/exception'
 import { preserveSource, SerializerState } from '@milkdown/transformer'
 
 import type { ParsedSources } from '../__internal__'
-import type { MarkdownSourceState } from './markdown-source'
+import type { MarkdownSourceState } from '../protocol/markdown-source'
+import type { DocumentSerializer } from '../service'
 
 import { parsedSourcesCtx, withMeta } from '../__internal__'
-import { remarkCtx } from './atoms'
-import { parserCtx } from './parser'
-import { SchemaReady, schemaCtx } from './schema'
-
-/// The timer which will be resolved when the serializer plugin is ready.
-export const SerializerReady = createTimer('SerializerReady')
-
-/// A slice that holds the timers to wait for before the plugin
-/// runs. It defaults to `[SchemaReady]`.
-export const serializerTimerCtx = createSlice(
-  [] as TimerType[],
-  'serializerTimer'
-)
-
-const outOfScope = (() => {
-  throw ctxCallOutOfScope()
-}) as Serializer
-
-/// A slice which contains the serializer.
-export const serializerCtx = createSlice<Serializer, 'serializer'>(
+import {
+  documentSerializerCtx,
   outOfScope,
-  'serializer'
-)
-
-/// The serializer of a whole document. It takes the document and the
-/// markdown sources of the editor state that the document belongs to.
-/// Without sources it writes what the serializer in `serializerCtx` writes.
-export type DocumentSerializer = (
-  doc: Node,
-  sources?: MarkdownSourceState | null
-) => string
-
-/// A slice which contains the document serializer. `getMarkdown` and the
-/// `markdownUpdated` listener use it to serialize the whole document.
-///
-/// When the document still has the content of one of its markdown sources,
-/// the document serializer gives the text of that source back, byte for
-/// byte. When the document was edited, it serializes the blocks that
-/// changed and keeps the text that every other block had in the source.
-/// It only keeps a text that still reads the same in its new place, and
-/// it writes the whole document with the serializer in `serializerCtx`
-/// when that slice was replaced.
-///
-/// ```typescript
-/// const { state } = ctx.get(editorViewCtx)
-/// const serialize = ctx.get(documentSerializerCtx)
-/// const markdown = serialize(state.doc, markdownSourceKey.getState(state))
-/// ```
-export const documentSerializerCtx = createSlice<
-  DocumentSerializer,
-  'documentSerializer'
->(outOfScope, 'documentSerializer')
+  parserCtx,
+  remarkCtx,
+  schemaCtx,
+  serializerCtx,
+} from '../service'
+import { SchemaReady, SerializerReady, serializerTimerCtx } from './timers'
 
 type Segmenter = (doc: Node) => SerializedDocument
 

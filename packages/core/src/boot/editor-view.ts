@@ -1,58 +1,24 @@
-import type { Ctx, MilkdownPlugin, TimerType } from '@milkdown/ctx'
-import type { DirectEditorProps } from '@milkdown/prose/view'
+import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 
-import { createSlice, createTimer } from '@milkdown/ctx'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { EditorView } from '@milkdown/prose/view'
 
 import { withMeta } from '../__internal__'
+import { editorViewOptionsCtx, rootAttrsCtx, rootCtx } from '../config'
 import {
-  editorStateCtx,
-  editorViewCtx,
   markViewCtx,
   nodeViewCtx,
+  pasteRulesCtx,
   prosePluginsCtx,
-} from './atoms'
-import { EditorStateReady } from './editor-state'
-import { InitReady } from './init'
-import { pasteRulesCtx, PasteRulesReady } from './paste-rule'
-
-type EditorOptions = Omit<DirectEditorProps, 'state'>
-
-type RootType = Node | undefined | null | string
-
-/// The timer which will be resolved when the editor view plugin is ready.
-export const EditorViewReady = createTimer('EditorViewReady')
-
-/// A slice that holds the timers to wait for before the plugin
-/// runs. It defaults to `[EditorStateReady]`.
-export const editorViewTimerCtx = createSlice(
-  [] as TimerType[],
-  'editorViewTimer'
-)
-
-/// A slice which contains the editor view options which will be passed to the
-/// editor view.
-export const editorViewOptionsCtx = createSlice(
-  {} as Partial<EditorOptions>,
-  'editorViewOptions'
-)
-
-/// A slice which contains the value to get the root element.
-/// Can be a selector string, a node or null.
-/// If it's null, the editor will be created in the body.
-/// It defaults to null.
-export const rootCtx = createSlice(null as RootType, 'root')
-
-/// A slice which contains the actually root element.
-export const rootDOMCtx = createSlice(null as unknown as HTMLElement, 'rootDOM')
-
-/// A slice which contains the root element attributes.
-/// You can add attributes to the root element by this slice.
-export const rootAttrsCtx = createSlice(
-  {} as Record<string, string>,
-  'rootAttrs'
-)
+} from '../registry'
+import { editorStateCtx, editorViewCtx, rootDOMCtx } from '../service'
+import {
+  EditorStateReady,
+  EditorViewReady,
+  editorViewTimerCtx,
+  InitReady,
+  PasteRulesReady,
+} from './timers'
 
 function createViewContainer(root: Node, ctx: Ctx) {
   const container = document.createElement('div')

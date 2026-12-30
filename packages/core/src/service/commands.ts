@@ -1,13 +1,11 @@
-import type { Ctx, MilkdownPlugin, SliceType } from '@milkdown/ctx'
+import type { Ctx, SliceType } from '@milkdown/ctx'
 import type { Command } from '@milkdown/prose/state'
 
-import { Container, createSlice, createTimer } from '@milkdown/ctx'
+import { Container, createSlice } from '@milkdown/ctx'
 import { callCommandBeforeEditorView } from '@milkdown/exception'
 import { chainCommands } from '@milkdown/prose/commands'
 
-import { withMeta } from '../__internal__'
 import { editorViewCtx } from './atoms'
-import { SchemaReady } from './schema'
 
 /// @internal
 export type Cmd<T = undefined> = (payload?: T) => Command
@@ -141,36 +139,3 @@ export function createCmdKey<T = undefined>(key = 'cmdKey'): CmdKey<T> {
 
 /// A slice which contains the command manager.
 export const commandsCtx = createSlice(new CommandManager(), 'commands')
-
-/// A slice that holds the timers to wait for before the plugin
-/// runs. It defaults to `[SchemaReady]`.
-export const commandsTimerCtx = createSlice([SchemaReady], 'commandsTimer')
-
-/// The timer which will be resolved when the commands plugin is ready.
-export const CommandsReady = createTimer('CommandsReady')
-
-/// The commands plugin.
-/// This plugin will create a command manager.
-///
-/// This plugin waits for the schema plugin.
-export const commands: MilkdownPlugin = (ctx) => {
-  const cmd = new CommandManager()
-  cmd.setCtx(ctx)
-  ctx
-    .inject(commandsCtx, cmd)
-    .inject(commandsTimerCtx, [SchemaReady])
-    .record(CommandsReady)
-  return async () => {
-    await ctx.waitTimers(commandsTimerCtx)
-
-    ctx.done(CommandsReady)
-
-    return () => {
-      ctx.remove(commandsCtx).remove(commandsTimerCtx).clearTimer(CommandsReady)
-    }
-  }
-}
-
-withMeta(commands, {
-  displayName: 'Commands',
-})

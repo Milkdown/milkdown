@@ -1,6 +1,5 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
-import { createTimer } from '@milkdown/ctx'
 import { remarkSegments } from '@milkdown/transformer'
 import remarkParse from 'remark-parse'
 import remarkStringify, { type Options } from 'remark-stringify'
@@ -9,21 +8,16 @@ import { unified } from 'unified'
 import type { Editor } from '../editor'
 
 import { remarkHandlers, withMeta } from '../__internal__'
+import { remarkStringifyOptionsCtx } from '../config'
 import {
-  editorCtx,
-  initTimerCtx,
   inputRulesCtx,
   markViewCtx,
   nodeViewCtx,
   prosePluginsCtx,
-  remarkCtx,
   remarkPluginsCtx,
-  remarkStringifyOptionsCtx,
-} from './atoms'
-import { ConfigReady } from './config'
-
-/// The timer which will be resolved when the init plugin is ready.
-export const InitReady = createTimer('InitReady')
+} from '../registry'
+import { editorCtx, remarkCtx } from '../service'
+import { ConfigReady, InitReady, initTimerCtx } from './timers'
 
 /// The init plugin. This plugin prepare slices that needed by other plugins.
 /// And create a remark instance.
