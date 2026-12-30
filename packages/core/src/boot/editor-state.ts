@@ -7,7 +7,12 @@ import {
 import { keymap as createKeymap } from '@milkdown/prose/keymap'
 import { EditorState, Plugin, PluginKey } from '@milkdown/prose/state'
 
-import { parsedSourcesCtx, withMeta } from '../__internal__'
+import {
+  batch,
+  closeRegistry,
+  parsedSourcesCtx,
+  withMeta,
+} from '../__internal__'
 import {
   defaultValueCtx,
   editorStateOptionsCtx,
@@ -74,7 +79,6 @@ export const editorState: MilkdownPlugin = (ctx) => {
     await ctx.waitTimers(editorStateTimerCtx)
 
     const schema = ctx.get(schemaCtx)
-    const rules = ctx.get(inputRulesCtx)
     const defaultValue = ctx.get(defaultValueCtx)
     // Markdown goes through the source parser, so the editor knows the
     // source of the document even when a plugin replaced the parser.
@@ -95,32 +99,33 @@ export const editorState: MilkdownPlugin = (ctx) => {
     const first = ctx.get(preserveSourceCtx)
       ? [createMarkdownSourcePlugin(ctx.get(parsedSourcesCtx))]
       : []
-    const last = [
-      new Plugin({
-        key,
-        state: {
-          init: () => {
-            // do nothing
-          },
-          apply: (_tr, _value, _oldState, newState) => {
-            if (!destroyed) ctx.set(editorStateCtx, newState)
-          },
+    const tracker = new Plugin({
+      key,
+      state: {
+        init: () => {
+          // do nothing
         },
-      }),
-      createInputRules({ rules }),
-      createKeymap(km.build()),
-      // The defaults of the view. Last: prosemirror-view takes an attribute,
-      // and the clipboard serializer, from the first prop that sets it, so
-      // any other plugin or the view options win over these defaults, also
-      // after they are removed again.
-      new Plugin({
-        props: {
-          // The editable area is a textbox of many lines: Enter inserts one.
-          attributes: { 'aria-multiline': 'true' },
-          clipboardSerializer: createDOMSerializer(schema),
+        apply: (_tr, _value, _oldState, newState) => {
+          if (!destroyed) ctx.set(editorStateCtx, newState)
         },
-      }),
-    ]
+      },
+    })
+    let inputRules = createInputRules({ rules: ctx.get(inputRulesCtx) })
+    const keymap = createKeymap(km.build())
+    // The defaults of the view. Last: prosemirror-view takes an attribute,
+    // and the clipboard serializer, from the first prop that sets it, so
+    // any other plugin or the view options win over these defaults, also
+    // after they are removed again.
+    const defaults = new Plugin({
+      props: {
+        // The editable area is a textbox of many lines: Enter inserts one.
+        attributes: { 'aria-multiline': 'true' },
+        clipboardSerializer: createDOMSerializer(schema),
+      },
+    })
+
+    // The state does not have the last change of a registry yet.
+    let stale = false
 
     // The one place that knows the order of the plugins of the state.
     const assemble = (): Plugin[] => {
@@ -131,7 +136,10 @@ export const editorState: MilkdownPlugin = (ctx) => {
         ...ctx
           .get(prosePluginsCtx)
           .filter((plugin) => !suppressed.includes(plugin)),
-        ...last,
+        tracker,
+        inputRules,
+        keymap,
+        defaults,
       ]
     }
     // The override of the user is the last step, also when the list is
@@ -169,6 +177,7 @@ export const editorState: MilkdownPlugin = (ctx) => {
         }
       },
       reconfigure: (options) => {
+        stale = false
         const current = manager.get()
         const plugins =
           override({
@@ -196,10 +205,34 @@ export const editorState: MilkdownPlugin = (ctx) => {
     ctx.set(editorStateManagerCtx, manager)
 
     ctx.set(editorStateCtx, manager.create(doc))
+
+    // The registries of the state are read by now. A plugin or an input
+    // rule that comes later goes into the state in the next microtask,
+    // one time for all the changes of that time. Code that calls
+    // `reconfigure` itself after its change causes no second one.
+    const apply = batch(
+      () => manager.reconfigure(),
+      () => destroyed || !stale
+    )
+    const late = () => {
+      stale = true
+      apply()
+    }
+    const open = [
+      closeRegistry(ctx, leadingProsePluginsCtx, late),
+      closeRegistry(ctx, prosePluginsCtx, late),
+      closeRegistry(ctx, inputRulesCtx, () => {
+        inputRules = createInputRules({ rules: ctx.get(inputRulesCtx) })
+        late()
+      }),
+      ctx.use(suppressedProsePluginsCtx).on(late),
+    ]
+
     ctx.done(EditorStateReady)
 
     return () => {
       destroyed = true
+      open.forEach((fn) => fn())
       disposeBaseKeymap()
       ctx
         .remove(defaultValueCtx)

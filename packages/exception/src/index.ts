@@ -40,6 +40,13 @@ export function sliceAlreadyInjected(name: string) {
   )
 }
 
+export function registryClosed(name: string, made: string, timers: string) {
+  return new MilkdownError(
+    ErrorCode.registryClosed,
+    `Cannot add to "${name}" or change its order: the ${made} is already made. Make the change earlier. A plugin that needs more time can add its own timer to "${timers}".`
+  )
+}
+
 export function timerNotFound(name: string) {
   return new MilkdownError(
     ErrorCode.timerNotFound,

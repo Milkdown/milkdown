@@ -3,7 +3,7 @@ import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { EditorView } from '@milkdown/prose/view'
 
-import { withMeta } from '../__internal__'
+import { batch, closeRegistry, withMeta } from '../__internal__'
 import { editorViewOptionsCtx, rootAttrsCtx, rootCtx } from '../config'
 import {
   leadingProsePluginsCtx,
@@ -32,6 +32,28 @@ function createViewContainer(root: Node, ctx: Ctx) {
   )
 
   return container
+}
+
+/// The node views or the mark views for the view, after a change of
+/// their registry. `current` is what the view has, `owned` is what the
+/// registry gave it the last time, and `registry` is what the registry
+/// has now. An entry that the host put in the view is not `owned`, and
+/// it stays.
+function refreshViews<T>(
+  current: Record<string, T> | undefined,
+  owned: Record<string, T>,
+  registry: Record<string, T>
+): Record<string, T> {
+  // No prototype: a node can have a name like `toString`, and that is
+  // not a view of the host.
+  const next: Record<string, T> = Object.assign(Object.create(null), current)
+  Object.entries(owned).forEach(([name, view]) => {
+    if (next[name] === view) delete next[name]
+  })
+  Object.entries(registry).forEach(([name, view]) => {
+    if (!(name in next)) next[name] = view
+  })
+  return next
 }
 
 function prepareViewDom(dom: Element) {
@@ -171,9 +193,56 @@ export const editorView: MilkdownPlugin = (ctx) => {
     })
     prepareViewDom(view.dom)
     ctx.set(editorViewCtx, view)
+
+    // The registries of the view are read by now. A node view or a mark
+    // view that comes later goes into the view in the next microtask, one
+    // time for all the changes of that time. The view options of the
+    // user still win: a registry is not used when the options have that
+    // kind of view. So does a view that the host gave to the view later
+    // with `setProps`.
+    let fromRegistry = { nodeViews, markViews }
+    const apply = batch(
+      () => {
+        const next = {
+          nodeViews: Object.fromEntries(ctx.get(nodeViewCtx)),
+          markViews: Object.fromEntries(ctx.get(markViewCtx)),
+        }
+        const owned = fromRegistry
+        // Before `setProps`: the view has the new props also when a
+        // view throws while it is drawn.
+        fromRegistry = next
+        view.setProps({
+          // Always a new object. ProseMirror makes its views again only
+          // when this object is not the one it had, also for a mark view.
+          nodeViews: options.nodeViews
+            ? { ...view.props.nodeViews }
+            : refreshViews(
+                view.props.nodeViews,
+                owned.nodeViews,
+                next.nodeViews
+              ),
+          ...(options.markViews
+            ? {}
+            : {
+                markViews: refreshViews(
+                  view.props.markViews,
+                  owned.markViews,
+                  next.markViews
+                ),
+              }),
+        })
+      },
+      () => view.isDestroyed
+    )
+    const open = [
+      closeRegistry(ctx, nodeViewCtx, apply),
+      closeRegistry(ctx, markViewCtx, apply),
+    ]
+
     ctx.done(EditorViewReady)
 
     return () => {
+      open.forEach((fn) => fn())
       try {
         destroyView(view, pluginViews.areDestroyed)
       } finally {
