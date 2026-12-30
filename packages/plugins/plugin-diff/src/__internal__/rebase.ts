@@ -33,22 +33,32 @@ function unchanged(base: Node, next: Node, ignore?: DiffConfig['ignoreAttrs']) {
 // Find the only occurrence of the complete blocks of the review. A repeated
 // block sequence cannot identify which occurrence the remote peer kept.
 function uniqueBlocks(doc: Node, blocks: Node['content']) {
+  const count = blocks.childCount
+  if (!count) return null
+
+  // Prefix lengths of the pattern. On a mismatch, keep the longest suffix
+  // that also starts the pattern instead of comparing those blocks again.
+  const prefix = Array.from({ length: count }, () => 0)
+  const advance = (node: Node, matched: number) => {
+    while (matched > 0 && !node.eq(blocks.child(matched)))
+      matched = prefix[matched - 1]!
+    return node.eq(blocks.child(matched)) ? matched + 1 : matched
+  }
+  for (let i = 1; i < count; i++)
+    prefix[i] = advance(blocks.child(i), prefix[i - 1]!)
+
   let offset = 0
+  let matched = 0
   let found: number | null = null
-  for (let i = 0; i < doc.childCount; i++) {
-    if (i + blocks.childCount > doc.childCount) break
-    let matches = true
-    for (let j = 0; j < blocks.childCount; j++) {
-      if (!doc.child(i + j).eq(blocks.child(j))) {
-        matches = false
-        break
-      }
-    }
-    if (matches) {
+  for (const node of doc.children) {
+    offset += node.nodeSize
+    matched = advance(node, matched)
+    if (matched === count) {
       if (found !== null) return null
-      found = offset
+      found = offset - blocks.size
+      // A repeated match can overlap the first match.
+      matched = prefix[matched - 1]!
     }
-    offset += doc.child(i).nodeSize
   }
   return found
 }
