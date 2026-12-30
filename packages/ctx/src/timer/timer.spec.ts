@@ -23,9 +23,10 @@ describe('timing/timing', () => {
     const map = new Map()
     const timer = timerType.create(map)
 
-    await expect(timer.start()).rejects.toStrictEqual(
-      new Error('Timing timer timeout.')
-    )
+    await expect(timer.start()).rejects.toMatchObject({
+      code: 'timerTimeout',
+      subject: 'timer',
+    })
   })
 
   it('clears its timeout once resolved', async () => {
@@ -63,9 +64,10 @@ describe('timing/timing', () => {
     first.done()
 
     await expect(first.start()).resolves.toBeUndefined()
-    await expect(secondStarted).rejects.toStrictEqual(
-      new Error('Timing timer timeout.')
-    )
+    await expect(secondStarted).rejects.toMatchObject({
+      code: 'timerTimeout',
+      subject: 'timer',
+    })
     expect(first.status).toBe('resolved')
     expect(second.status).toBe('rejected')
   })
@@ -74,11 +76,11 @@ describe('timing/timing', () => {
     const timerType = new TimerType('timer', 10)
     const timer = timerType.create(new Map())
 
-    await expect(timer.start()).rejects.toThrow('Timing timer timeout.')
+    await expect(timer.start()).rejects.toThrow('Timer "timer" was not done in')
     timer.done()
 
     expect(timer.status).toBe('rejected')
-    await expect(timer.start()).rejects.toThrow('Timing timer timeout.')
+    await expect(timer.start()).rejects.toThrow('Timer "timer" was not done in')
   })
 
   describe('with a clock that is paused', () => {
@@ -101,7 +103,9 @@ describe('timing/timing', () => {
         await vi.advanceTimersByTimeAsync(9)
         expect(failed).not.toHaveBeenCalled()
         await vi.advanceTimersByTimeAsync(1)
-        expect(failed).toHaveBeenCalledWith(new Error('Timing held timeout.'))
+        expect(failed).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'timerTimeout', subject: 'held' })
+        )
         expect(timer.status).toBe('rejected')
       } finally {
         vi.useRealTimers()
@@ -122,7 +126,9 @@ describe('timing/timing', () => {
         clock.resume()
 
         await vi.advanceTimersByTimeAsync(10)
-        expect(failed).toHaveBeenCalledWith(new Error('Timing held timeout.'))
+        expect(failed).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'timerTimeout', subject: 'held' })
+        )
       } finally {
         vi.useRealTimers()
       }
@@ -140,7 +146,9 @@ describe('timing/timing', () => {
         timer.start().catch(failed)
         void timer.start(true)
         await vi.advanceTimersByTimeAsync(10)
-        expect(failed).toHaveBeenCalledWith(new Error('Timing held timeout.'))
+        expect(failed).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'timerTimeout', subject: 'held' })
+        )
 
         clock.resume()
         expect(vi.getTimerCount()).toBe(0)
@@ -193,9 +201,10 @@ describe('timing/timing', () => {
       const timer = new TimerType('free', 10).create(clock.store)
 
       clock.pause()
-      await expect(timer.start()).rejects.toStrictEqual(
-        new Error('Timing free timeout.')
-      )
+      await expect(timer.start()).rejects.toMatchObject({
+        code: 'timerTimeout',
+        subject: 'free',
+      })
     })
   })
 })

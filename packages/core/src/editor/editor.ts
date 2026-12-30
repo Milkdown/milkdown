@@ -18,6 +18,7 @@ import {
   serializer,
   noEditorView,
 } from '../boot'
+import { explainFailure, type Origin } from './failure'
 
 /// How long a create, a destroy or a remove waits for the create or the
 /// destroy that is running, in milliseconds. One that waits longer
@@ -180,6 +181,43 @@ export class Editor {
   }
 
   /// @internal
+  /// The plugins that failed with each error, in a create or in a use.
+  /// A timer rejects each plugin that waits for it with the same error.
+  readonly #failures = new Map<unknown, MilkdownPlugin[]>()
+
+  /// @internal
+  readonly #blame = (reason: unknown, plugin: MilkdownPlugin) => {
+    const plugins = this.#failures.get(reason)
+    if (plugins) plugins.push(plugin)
+    else this.#failures.set(reason, [plugin])
+  }
+
+  /// @internal
+  /// Find where a slice or a timer comes from. See `Origin`.
+  readonly #origin = (kind: 'slice' | 'timer', name: string): Origin => {
+    const item =
+      kind === 'timer'
+        ? [...this.#clock.store.values()].find((x) => x.type.name === name)
+        : this.#container.has(name)
+          ? this.#container.get(name)
+          : undefined
+    if (!item) return null
+
+    const { owner } = item
+    if (!owner) return undefined
+    if (owner === this.#configOwner) return 'config'
+
+    const records = [...this.#sysPluginStore, ...this.#usrPluginStore]
+    return records.find(([, record]) => record.owner === owner)?.[0]
+  }
+
+  /// @internal
+  /// Add the plugins to an error of a plugin. It must run before the
+  /// teardown, which removes the slices and the timers.
+  readonly #explain = (reason: unknown): unknown =>
+    explainFailure(reason, this.#failures.get(reason) ?? [], this.#origin)
+
+  /// @internal
   readonly #loadInternal = (onConfigError: (reason: unknown) => void) => {
     const configPlugin = config(async (ctx) => {
       // Every config runs to its end, also when another one fails. A config
@@ -239,6 +277,7 @@ export class Editor {
         // The setup can inject a slice and then throw. No record gets
         // this owner, so nothing would release it before the teardown.
         this.#release(new Set([owner]))
+        this.#blame(error, plugin)
         throw error
       }
       store.set(plugin, { ctx, handler, cleanup: undefined, owner })
@@ -330,7 +369,13 @@ export class Editor {
       const { handler } = loader
       if (!handler) return
 
-      const cleanup = await handler()
+      let cleanup: Awaited<ReturnType<CtxRunner>>
+      try {
+        cleanup = await handler()
+      } catch (error) {
+        this.#blame(error, key)
+        throw error
+      }
 
       store.set(key, { ...loader, cleanup })
     })
@@ -411,8 +456,15 @@ export class Editor {
       })
     })
 
-    if (this.#status === EditorStatus.Created)
-      this.#prepare(_plugins, this.#usrPluginStore)
+    if (this.#status === EditorStatus.Created) {
+      try {
+        this.#prepare(_plugins, this.#usrPluginStore)
+      } catch (error) {
+        throw this.#explain(error)
+      } finally {
+        this.#failures.clear()
+      }
+    }
 
     return this
   }
@@ -453,6 +505,10 @@ export class Editor {
   /// When a plugin fails, the plugins that did load are cleaned up, the
   /// status becomes `Destroyed`, and the returned promise rejects with the
   /// error. The editor can be created again.
+  /// For an error of the editor itself, such as a timer that is not done
+  /// in time or a slice that is not found, the error says which plugins
+  /// failed and, when the editor knows it, which plugin the timer or the
+  /// slice comes from. The error of the plugin is the `cause`.
   readonly create = async (): Promise<Editor> => {
     const request = {}
     this.#asked = request
@@ -524,12 +580,15 @@ export class Editor {
       }
 
       if (failed) {
+        // The teardown removes the slices and the timers that the error
+        // is explained with.
+        const error = this.#explain(failed.reason)
         try {
           await this.#teardown()
         } catch {
           // The error of the create is the one to report.
         }
-        throw failed.reason
+        throw error
       }
 
       this.#setStatus(EditorStatus.Created)
@@ -539,6 +598,7 @@ export class Editor {
       // create that failed is cleaned up. A create that waited for that
       // cleanup has started by now: its promise is not the one to clear.
       if (this.#creating === creating) this.#creating = undefined
+      this.#failures.clear()
       end()
     }
   }

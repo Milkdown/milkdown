@@ -18,6 +18,8 @@ describe('timer without a DOM', () => {
     setTimeout(() => readyTimer.done(), 0)
 
     await expect(clock.get(ready).start()).resolves.toBeUndefined()
-    await expect(lateTimer.start()).rejects.toThrow('Timing late timeout.')
+    await expect(lateTimer.start()).rejects.toThrow(
+      'Timer "late" was not done in'
+    )
   })
 })

@@ -8,6 +8,7 @@ export enum ErrorCode {
   sliceAlreadyInjected = 'sliceAlreadyInjected',
   registryClosed = 'registryClosed',
   timerNotFound = 'timerNotFound',
+  timerTimeout = 'timerTimeout',
   ctxCallOutOfScope = 'ctxCallOutOfScope',
   createNodeInParserFail = 'createNodeInParserFail',
   stackOverFlow = 'stackOverFlow',

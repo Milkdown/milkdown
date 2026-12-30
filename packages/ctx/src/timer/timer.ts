@@ -1,3 +1,5 @@
+import { timerTimeout } from '@milkdown/exception'
+
 import type { Clock, TimerMap } from './clock'
 
 export type TimerStatus = 'pending' | 'resolved' | 'rejected'
@@ -46,7 +48,7 @@ export class Timer {
       this.#resolve = null
       this.#reject = null
       this.#status = 'rejected'
-      reject?.(new Error(`Timing ${this.type.name} timeout.`))
+      reject?.(timerTimeout(this.type.name, this.type.timeout))
     }, this.type.timeout)
   }
 
