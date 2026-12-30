@@ -102,6 +102,6 @@ export const keepTableAlignPlugin = $prose(() => {
 })
 
 withMeta(keepTableAlignPlugin, {
-  displayName: 'Prose<keepTableAlignPlugin>',
+  target: 'keepTableAlignPlugin',
   group: 'Prose',
 })

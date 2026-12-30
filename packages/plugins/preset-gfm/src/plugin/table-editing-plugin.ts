@@ -10,6 +10,6 @@ export const tableEditingPlugin = $prose(() =>
 )
 
 withMeta(tableEditingPlugin, {
-  displayName: 'Prose<tableEditingPlugin>',
+  target: 'tableEditingPlugin',
   group: 'Prose',
 })

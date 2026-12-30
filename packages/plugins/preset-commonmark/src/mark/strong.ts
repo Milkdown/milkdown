@@ -108,7 +108,7 @@ export const strongInputRule = $inputRule((ctx) => {
 })
 
 withMeta(strongInputRule, {
-  displayName: 'InputRule<strong>',
+  target: 'strong',
   group: 'Strong',
 })
 

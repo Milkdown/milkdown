@@ -96,6 +96,7 @@ trailingPlugin.meta = {
   ...trailingPlugin.meta,
   package: '@milkdown/plugin-trailing',
   displayName: 'Prose<trailing>',
+  target: 'trailing',
 }
 
 /// All plugins exported by this package.

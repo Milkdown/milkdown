@@ -64,6 +64,6 @@ export const frontmatterTypeGuardPlugin = $prose((ctx) => {
 })
 
 withMeta(frontmatterTypeGuardPlugin, {
-  displayName: 'Prose<frontmatterTypeGuard>',
+  target: 'frontmatterTypeGuard',
   group: 'Frontmatter',
 })

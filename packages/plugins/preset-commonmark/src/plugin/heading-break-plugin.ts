@@ -80,6 +80,6 @@ export const headingBreakPlugin = $prose(() => {
 })
 
 withMeta(headingBreakPlugin, {
-  displayName: 'Prose<headingBreakPlugin>',
+  target: 'headingBreakPlugin',
   group: 'Heading',
 })

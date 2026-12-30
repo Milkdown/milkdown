@@ -21,6 +21,7 @@ import {
   $useKeymap,
   $view,
   PluginKind,
+  withMeta,
 } from '.'
 
 describe('the metadata that a composable gives', () => {
@@ -122,5 +123,36 @@ describe('the metadata that a composable gives', () => {
       kind: PluginKind.Keymap,
       target: 'heading',
     })
+  })
+})
+
+describe('withMeta', () => {
+  it('keeps the kind and makes the name from the target and the label', () => {
+    const plugin = $prose(() => new Plugin({}))
+    withMeta(plugin, { package: 'pkg', target: 'slash', label: 'MENU' })
+
+    expect(plugin.meta).toEqual({
+      displayName: 'Prose<slash>|MENU',
+      kind: PluginKind.Prose,
+      package: 'pkg',
+      target: 'slash',
+      label: 'MENU',
+    })
+  })
+
+  it('keeps a name that is given', () => {
+    const plugin = $command('Bold', () => () => () => true)
+    withMeta(plugin, { displayName: 'Command<toggleBold>' })
+
+    expect(plugin.meta).toMatchObject({
+      displayName: 'Command<toggleBold>',
+      target: 'Bold',
+    })
+  })
+
+  it('throws for a plugin that has no kind and no name', () => {
+    expect(() => withMeta(() => () => {}, { package: 'pkg' })).toThrow(
+      'needs a displayName'
+    )
   })
 })

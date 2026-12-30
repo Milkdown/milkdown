@@ -156,7 +156,7 @@ function setAcceptEnabled(button: HTMLButtonElement, enabled: boolean): void {
 }
 
 withMeta(diffDecorationPlugin, {
-  displayName: 'Prose<diffDecoration>',
+  target: 'diffDecoration',
   group: 'DiffComponent',
 })
 

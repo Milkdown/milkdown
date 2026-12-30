@@ -8,6 +8,6 @@ import { withMeta } from '../__internal__'
 export const columnResizingPlugin = $prose(() => columnResizing({}))
 
 withMeta(columnResizingPlugin, {
-  displayName: 'Prose<columnResizingPlugin>',
+  target: 'columnResizingPlugin',
   group: 'Prose',
 })

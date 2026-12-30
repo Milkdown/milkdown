@@ -91,7 +91,7 @@ export const agentWatchPlugin = $prose((ctx) => {
 })
 
 withMeta(agentWatchPlugin, {
-  displayName: 'Prose<agentWatch>',
+  target: 'agentWatch',
   group: 'Agent',
 })
 

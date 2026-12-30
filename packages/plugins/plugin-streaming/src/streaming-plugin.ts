@@ -178,7 +178,7 @@ export const streamingPlugin = $prose((ctx) => {
 })
 
 withMeta(streamingPlugin, {
-  displayName: 'Prose<streaming>',
+  target: 'streaming',
   group: 'Streaming',
 })
 

@@ -120,5 +120,6 @@ export const frontmatterKeymap = $shortcut((ctx) =>
 
 withMeta(frontmatterKeymap, {
   displayName: 'Keymap<frontmatter>',
+  target: 'frontmatter',
   group: 'Frontmatter',
 })

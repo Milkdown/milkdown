@@ -113,7 +113,7 @@ export function mdxCodeEditor(
   })
 
   return withMeta(plugin, {
-    displayName: 'Prose<mdxCodeEditor>',
+    target: 'mdxCodeEditor',
     group: 'Mdx',
   })
 }

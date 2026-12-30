@@ -8,5 +8,5 @@ import { withMeta } from './__internal__/with-meta'
 export const gapCursorPlugin = $prose(() => gapCursor())
 
 withMeta(gapCursorPlugin, {
-  displayName: 'Prose<gapCursor>',
+  target: 'gapCursor',
 })

@@ -62,7 +62,7 @@ export const wrapInBlockquoteInputRule = $inputRule((ctx) =>
 )
 
 withMeta(wrapInBlockquoteInputRule, {
-  displayName: 'InputRule<wrapInBlockquoteInputRule>',
+  target: 'wrapInBlockquoteInputRule',
   group: 'Blockquote',
 })
 

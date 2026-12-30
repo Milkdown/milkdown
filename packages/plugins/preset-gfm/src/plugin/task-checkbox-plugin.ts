@@ -181,6 +181,6 @@ export const taskCheckboxPlugin = $prose((ctx) => {
 })
 
 withMeta(taskCheckboxPlugin, {
-  displayName: 'Prose<taskCheckboxPlugin>',
+  target: 'taskCheckboxPlugin',
   group: 'Prose',
 })

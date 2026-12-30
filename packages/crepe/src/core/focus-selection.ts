@@ -65,6 +65,6 @@ export const focusSelection = $prose(() => {
 })
 
 withMeta(focusSelection, {
-  displayName: 'Prose<focusSelection>',
+  target: 'focusSelection',
   group: 'Crepe',
 })

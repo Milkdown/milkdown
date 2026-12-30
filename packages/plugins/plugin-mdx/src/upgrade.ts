@@ -632,6 +632,6 @@ export const mdxInvalidUpgradePlugin = $prose((ctx) => {
 })
 
 withMeta(mdxInvalidUpgradePlugin, {
-  displayName: 'Prose<mdxInvalidUpgrade>',
+  target: 'mdxInvalidUpgrade',
   group: 'Mdx',
 })

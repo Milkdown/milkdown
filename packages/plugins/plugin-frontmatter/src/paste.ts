@@ -207,6 +207,6 @@ export const frontmatterPastePlugin = $prose((ctx) => {
 })
 
 withMeta(frontmatterPastePlugin, {
-  displayName: 'Prose<frontmatterPaste>',
+  target: 'frontmatterPaste',
   group: 'Frontmatter',
 })

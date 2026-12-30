@@ -26,9 +26,13 @@ test('every plugin of a feature has metadata for the inspector', () => {
   const missing = plugins.filter((plugin) => !plugin.meta)
   expect(missing).toEqual([])
 
-  // A consumer reads the kind and the package. It does not parse the name.
+  // A consumer reads the kind, the target and the package. It does not
+  // parse the name.
   const incomplete = plugins
-    .filter((plugin) => !plugin.meta?.kind || !plugin.meta.package)
+    .filter(
+      (plugin) =>
+        !plugin.meta?.kind || !plugin.meta.target || !plugin.meta.package
+    )
     .map((plugin) => plugin.meta?.displayName)
   expect(incomplete).toEqual([])
 })

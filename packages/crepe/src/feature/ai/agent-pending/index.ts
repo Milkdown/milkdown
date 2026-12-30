@@ -71,7 +71,7 @@ export function agentPendingPlugin(options: AgentPendingPluginOptions = {}) {
   })
 
   return withMeta(plugin, {
-    displayName: 'Prose<aiAgentPending>',
+    target: 'aiAgentPending',
     group: 'AI',
   })
 }

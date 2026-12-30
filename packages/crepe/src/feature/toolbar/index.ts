@@ -55,7 +55,7 @@ withMeta(toolbarTooltip[0], {
 })
 
 withMeta(toolbarTooltip[1], {
-  displayName: 'Prose<toolbarTooltip>',
+  target: 'toolbarTooltip',
   group: 'Toolbar',
 })
 

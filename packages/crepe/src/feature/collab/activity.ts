@@ -201,6 +201,6 @@ export const collabActivityPlugin = $prose((ctx) => {
 })
 
 withMeta(collabActivityPlugin, {
-  displayName: 'Prose<collabActivity>',
+  target: 'collabActivity',
   group: 'Collab',
 })

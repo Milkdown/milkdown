@@ -129,7 +129,7 @@ export function mdxExpressionTooltip(
     group: 'Mdx',
   })
   withMeta(tooltip[1], {
-    displayName: 'Prose<mdxExpressionTooltip>',
+    target: 'mdxExpressionTooltip',
     group: 'Mdx',
   })
 

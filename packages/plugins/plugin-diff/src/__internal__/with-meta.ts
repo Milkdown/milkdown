@@ -1,17 +1,10 @@
 import type { Meta, MilkdownPlugin } from '@milkdown/ctx'
 
+import { withMeta as addMeta } from '@milkdown/utils'
+
 export function withMeta<T extends MilkdownPlugin>(
   plugin: T,
-  meta: Partial<Meta> & Pick<Meta, 'displayName'>
+  meta: Partial<Meta>
 ): T {
-  Object.assign(plugin, {
-    // A plugin from a composable already has its kind and its target.
-    meta: {
-      ...plugin.meta,
-      package: '@milkdown/plugin-diff',
-      ...meta,
-    },
-  })
-
-  return plugin
+  return addMeta(plugin, { package: '@milkdown/plugin-diff', ...meta })
 }

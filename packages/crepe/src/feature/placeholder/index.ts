@@ -97,7 +97,7 @@ export const placeholderPlugin = $prose((ctx) => {
 })
 
 withMeta(placeholderPlugin, {
-  displayName: 'Prose<placeholder>',
+  target: 'placeholder',
   group: 'Placeholder',
 })
 

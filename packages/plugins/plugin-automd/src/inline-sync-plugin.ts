@@ -69,6 +69,6 @@ export const inlineSyncPlugin = $prose((ctx: Ctx) => {
 })
 
 withMeta(inlineSyncPlugin, {
-  displayName: 'Prose<inlineSyncPlugin>',
+  target: 'inlineSyncPlugin',
   group: 'Prose',
 })

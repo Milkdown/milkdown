@@ -32,6 +32,7 @@ highlightPlugin.meta = {
   ...highlightPlugin.meta,
   package: '@milkdown/plugin-highlight',
   displayName: 'Highlight Plugin',
+  target: 'highlight',
 }
 
 /// The milkdown highlight plugin.

@@ -113,7 +113,7 @@ export const wrapInBulletListInputRule = $inputRule((ctx) =>
 )
 
 withMeta(wrapInBulletListInputRule, {
-  displayName: 'InputRule<wrapInBulletListInputRule>',
+  target: 'wrapInBulletListInputRule',
   group: 'BulletList',
 })
 

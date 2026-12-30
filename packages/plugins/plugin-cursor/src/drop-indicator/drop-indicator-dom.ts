@@ -51,7 +51,7 @@ export const dropIndicatorDOMPlugin = $prose(
 )
 
 withMeta(dropIndicatorDOMPlugin, {
-  displayName: 'Prose<dropIndicatorDOM>',
+  target: 'dropIndicatorDOM',
 })
 
 function renderIndicator(

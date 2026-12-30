@@ -67,7 +67,7 @@ export const insertTableInputRule = $inputRule(
 )
 
 withMeta(insertTableInputRule, {
-  displayName: 'InputRule<insertTableInputRule>',
+  target: 'insertTableInputRule',
   group: 'Table',
 })
 
@@ -230,7 +230,7 @@ export const tablePasteRule = $pasteRule((ctx) => ({
 }))
 
 withMeta(tablePasteRule, {
-  displayName: 'PasteRule<table>',
+  target: 'table',
   group: 'Table',
 })
 

@@ -115,7 +115,7 @@ export const inlineCodeInputRule = $inputRule((ctx) => {
 })
 
 withMeta(inlineCodeInputRule, {
-  displayName: 'InputRule<inlineCodeInputRule>',
+  target: 'inlineCodeInputRule',
   group: 'InlineCode',
 })
 

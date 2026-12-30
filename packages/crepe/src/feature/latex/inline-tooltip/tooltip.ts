@@ -10,6 +10,6 @@ withMeta(inlineLatexTooltip[0], {
 })
 
 withMeta(inlineLatexTooltip[1], {
-  displayName: 'Prose<inlineLatexTooltip>',
+  target: 'inlineLatexTooltip',
   group: 'Latex',
 })

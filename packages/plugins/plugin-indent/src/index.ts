@@ -79,6 +79,7 @@ indentPlugin.meta = {
   ...indentPlugin.meta,
   package: '@milkdown/plugin-indent',
   displayName: 'Shortcut<indent>',
+  target: 'indent',
 }
 
 /// The plugin of indent.

@@ -125,7 +125,7 @@ export const wrapInHeadingInputRule = $inputRule((ctx) => {
 })
 
 withMeta(wrapInHeadingInputRule, {
-  displayName: 'InputRule<wrapInHeadingInputRule>',
+  target: 'wrapInHeadingInputRule',
   group: 'Heading',
 })
 

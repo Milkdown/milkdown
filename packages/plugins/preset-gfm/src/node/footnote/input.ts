@@ -64,7 +64,7 @@ export const footnoteReferenceInputRule = $inputRule(
 )
 
 withMeta(footnoteReferenceInputRule, {
-  displayName: 'InputRule<footnoteReferenceInputRule>',
+  target: 'footnoteReferenceInputRule',
   group: 'Footnote',
 })
 
@@ -111,7 +111,7 @@ export const footnoteDefinitionInputRule = $inputRule(
 )
 
 withMeta(footnoteDefinitionInputRule, {
-  displayName: 'InputRule<footnoteDefinitionInputRule>',
+  target: 'footnoteDefinitionInputRule',
   group: 'Footnote',
 })
 

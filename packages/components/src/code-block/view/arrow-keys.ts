@@ -70,6 +70,6 @@ export const codeBlockArrowKeys = $prose((ctx) => {
 })
 
 withMeta(codeBlockArrowKeys, {
-  displayName: 'Prose<codeBlockArrowKeys>',
+  target: 'codeBlockArrowKeys',
   group: 'CodeBlock',
 })

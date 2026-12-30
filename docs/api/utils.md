@@ -45,6 +45,7 @@
 ## Metadata
 
 @PluginKind
+@withMeta
 
 # Presets
 
