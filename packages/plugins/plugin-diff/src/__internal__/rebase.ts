@@ -36,29 +36,19 @@ function uniqueBlocks(doc: Node, blocks: Node['content']) {
   const count = blocks.childCount
   if (!count) return null
 
-  // Prefix lengths of the pattern. On a mismatch, keep the longest suffix
-  // that also starts the pattern instead of comparing those blocks again.
-  const prefix = Array.from({ length: count }, () => 0)
-  const advance = (node: Node, matched: number) => {
-    while (matched > 0 && !node.eq(blocks.child(matched)))
-      matched = prefix[matched - 1]!
-    return node.eq(blocks.child(matched)) ? matched + 1 : matched
+  const isAt = (index: number) => {
+    for (let i = 0; i < count; i++)
+      if (!doc.child(index + i).eq(blocks.child(i))) return false
+    return true
   }
-  for (let i = 1; i < count; i++)
-    prefix[i] = advance(blocks.child(i), prefix[i - 1]!)
-
-  let offset = 0
-  let matched = 0
   let found: number | null = null
-  for (const node of doc.children) {
-    offset += node.nodeSize
-    matched = advance(node, matched)
-    if (matched === count) {
+  let offset = 0
+  for (let index = 0; index + count <= doc.childCount; index++) {
+    if (isAt(index)) {
       if (found !== null) return null
-      found = offset - blocks.size
-      // A repeated match can overlap the first match.
-      matched = prefix[matched - 1]!
+      found = offset
     }
+    offset += doc.child(index).nodeSize
   }
   return found
 }
@@ -75,8 +65,11 @@ function rebaseBetween(
     review.prefix,
     base.content.size - review.suffix
   )
-  if (!original.childCount || uniqueBlocks(base, original) !== review.prefix)
+  if (!original.childCount) return null
+  // An empty text block can disappear and another can take its place.
+  if (original.content.every((node) => node.isTextblock && !node.content.size))
     return null
+  if (uniqueBlocks(base, original) !== review.prefix) return null
   const at = uniqueBlocks(incoming, original)
   if (at === null) return null
   const replacement = target.content.cut(
