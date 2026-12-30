@@ -64,6 +64,23 @@ function closeTypedEnds(slice: Slice, schema: Schema): Slice {
   return new Slice(content, openStart, openEnd)
 }
 
+// True when a copied slice ends in a real empty paragraph rather than a
+// truncated start of a nonempty block or the document tail.
+function keepsTrailingEmpty(slice: Slice, view?: EditorView): boolean {
+  const last = slice.content.lastChild
+  if (!last || last.type.name !== 'paragraph' || last.content.size !== 0)
+    return false
+  if (view && view.state.selection.content().eq(slice)) {
+    const { from, to } = view.state.selection
+    const { doc } = view.state
+    if (from >= to || (from === 0 && to === doc.content.size)) return false
+    const $to = doc.resolve(to)
+    if ($to.depth === 0) return true
+    return $to.parent.type.name === 'paragraph' && $to.parent.content.size === 0
+  }
+  return slice.openEnd === 0
+}
+
 function dispatchPasteSlice(view: EditorView, slice: Slice): boolean {
   const node = isTextOnlySlice(slice)
   if (node) {
@@ -209,7 +226,7 @@ export const clipboard = $prose((ctx) => {
           transformPasted(domParser.parseSlice(dom), false)
         )
       },
-      clipboardTextSerializer: (slice) => {
+      clipboardTextSerializer: (slice, view) => {
         const serializer = ctx.get(serializerCtx)
         const isText = isPureText(slice.content.toJSON())
         if (isText)
@@ -232,7 +249,11 @@ export const clipboard = $prose((ctx) => {
             : slice.content
         const doc = schema.topNodeType.createAndFill(undefined, content)
         if (!doc) return ''
-        const value = serializer(doc)
+        const keepTrailingEmpty =
+          !isInlineFragment &&
+          !isOpenTextblock &&
+          keepsTrailingEmpty(slice, view)
+        const value = serializer(doc, { keepTrailingEmpty })
         return isInlineFragment || isOpenTextblock
           ? value.replace(/\n$/, '')
           : value

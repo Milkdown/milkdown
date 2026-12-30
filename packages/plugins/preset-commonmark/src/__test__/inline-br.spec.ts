@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   blockContainerTypes,
   commonmark,
+  docSchema,
   remarkPreserveEmptyLinePlugin,
   schema,
 } from '..'
@@ -210,32 +211,105 @@ describe('trailing empty paragraphs', () => {
   })
 })
 
-// Ranged serialization wraps the slice in a synthetic document, which
-// goes through the same trailing trim as the editor's own doc. This is
-// deliberate: a trailing blank line cannot survive a save cycle anyway
-// (folded back into an empty paragraph, it becomes the target document's
-// trailing paragraph and is trimmed on the next serialization), Select-All
-// sweeps the typing area in without the user choosing it, and a collapsed
-// range must never conjure content out of the fill paragraph. Known cost,
-// also deliberate: copying a range that stops exactly at a mid-document
-// blank line drops that blank line from the plain-text clipboard. A
-// distinction here would need serialization intent threaded through the
-// serializer API.
+// Ranged serialization keeps a real trailing empty paragraph through
+// `keepTrailingEmpty`. A full document range and a collapsed caret still
+// drop the typing area. A truncated boundary fragment of a nonempty
+// paragraph does not produce a placeholder.
 describe('ranged serialization', () => {
-  it('trims or keeps a blank line by where the range ends', async () => {
+  it('keeps a selected blank line while dropping the doc tail and caret', async () => {
     // Loads as [p('a') 0..3, p() 3..5, p('b') 5..8, p() 8..10]. The
     // trailing placeholder folds into a real typing-area paragraph.
     await withEditor('a\n\n<br />\n\nb\n\n<br />\n', (editor) =>
       editor.action((ctx) => {
-        // A mid-selection blank line round-trips.
         expect(getMarkdown({ from: 0, to: 8 })(ctx)).toBe('a\n\n<br />\n\nb\n')
-        // A selection-trailing blank line is trimmed like the doc tail.
-        expect(getMarkdown({ from: 0, to: 5 })(ctx)).toBe('a\n')
-        // A lone selected blank line serializes to nothing.
-        expect(getMarkdown({ from: 3, to: 5 })(ctx)).toBe('')
-        // A caret inside the typing-area paragraph conjures nothing.
+        expect(getMarkdown({ from: 0, to: 5 })(ctx)).toBe('a\n\n<br />\n')
+        expect(getMarkdown({ from: 3, to: 5 })(ctx)).toBe('<br />\n')
         expect(getMarkdown({ from: 9, to: 9 })(ctx)).toBe('')
+        expect(getMarkdown({ from: 0, to: 10 })(ctx)).toBe('a\n\n<br />\n\nb\n')
       })
+    )
+  })
+
+  // Regression test for #2746.
+  it('keeps a trailing empty paragraph in a range ending inside it', async () => {
+    // [p('First line') 0..12, p() 12..14, p('Second line') 14..27]
+    await withEditor('First line\n\n<br />\n\nSecond line\n', (editor) =>
+      editor.action((ctx) => {
+        expect(getMarkdown({ from: 1, to: 13 })(ctx)).toBe(
+          'First line\n\n<br />\n'
+        )
+        // Ending at the start of Second line must not add a second <br />.
+        expect(getMarkdown({ from: 1, to: 15 })(ctx)).toBe(
+          'First line\n\n<br />\n'
+        )
+      })
+    )
+  })
+
+  it('does not add a placeholder for a truncated nonempty paragraph', async () => {
+    // [p('First line') 0..12, p('Second line') 12..25]
+    await withEditor('First line\n\nSecond line\n', (editor) =>
+      editor.action((ctx) => {
+        expect(getMarkdown({ from: 1, to: 13 })(ctx)).toBe('First line\n')
+      })
+    )
+  })
+
+  it('keeps multiple trailing empty paragraphs in a range', async () => {
+    await withEditor(
+      'First line\n\n<br />\n\n<br />\n\nSecond line\n',
+      (editor) =>
+        editor.action((ctx) => {
+          expect(getMarkdown({ from: 1, to: 15 })(ctx)).toBe(
+            'First line\n\n<br />\n\n<br />\n'
+          )
+        })
+    )
+  })
+
+  it('writes no placeholder without remarkPreserveEmptyLinePlugin', async () => {
+    const plugins = commonmark.filter(
+      (plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin)
+    )
+    await withEditor(
+      'First line\n\nSecond line\n',
+      (editor) =>
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx)
+          const { paragraph } = view.state.schema.nodes
+          const end = view.state.doc.firstChild!.nodeSize
+          view.dispatch(view.state.tr.insert(end, paragraph!.create()))
+          expect(getMarkdown({ from: 1, to: 13 })(ctx)).toBe('First line\n')
+        }),
+      plugins
+    )
+  })
+
+  it('does not duplicate a placeholder with a custom doc serializer', async () => {
+    const customDoc = (
+      ctx: Parameters<Parameters<typeof withEditor>[1]>[0]['ctx']
+    ) => {
+      ctx.update(docSchema.key, (prev) => (innerCtx) => ({
+        ...prev(innerCtx),
+        toMarkdown: {
+          match: (node) => node.type.name === 'doc',
+          runner: (state, node) => {
+            state.injectRoot('root', node.content)
+          },
+        },
+      }))
+      return async () => {}
+    }
+    await withEditor(
+      'First line\n\n<br />\n\nSecond line\n',
+      (editor) =>
+        editor.action((ctx) => {
+          expect(getMarkdown({ from: 1, to: 13 })(ctx)).toBe(
+            'First line\n\n<br />\n'
+          )
+        }),
+      ...commonmark,
+      customDoc
     )
   })
 })

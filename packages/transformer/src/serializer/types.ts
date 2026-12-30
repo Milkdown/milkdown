@@ -2,9 +2,16 @@ import type { Mark, Node } from '@milkdown/prose/model'
 
 import type { SerializerState } from './state'
 
+/// Options for a single serializer call.
+export interface SerializerOptions {
+  /// Keep a trailing empty paragraph instead of dropping it as the typing
+  /// area. Used for selections and ranged reads.
+  keepTrailingEmpty?: boolean
+}
+
 /// The serializer type which is used to transform prosemirror node into
 /// markdown text.
-export type Serializer = (content: Node) => string
+export type Serializer = (content: Node, options?: SerializerOptions) => string
 
 /// The spec for node serializer in schema.
 export interface NodeSerializerSpec {

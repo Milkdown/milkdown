@@ -1,3 +1,6 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+import type { Node } from '@milkdown/prose/model'
+
 import {
   defaultValueCtx,
   Editor,
@@ -6,9 +9,13 @@ import {
   nodesCtx,
   serializerCtx,
 } from '@milkdown/core'
-import { commonmark } from '@milkdown/preset-commonmark'
+import {
+  commonmark,
+  docSchema,
+  remarkPreserveEmptyLinePlugin,
+} from '@milkdown/preset-commonmark'
 import { Fragment, Slice } from '@milkdown/prose/model'
-import { Plugin, TextSelection } from '@milkdown/prose/state'
+import { AllSelection, Plugin, TextSelection } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 import { describe, expect, it } from 'vitest'
 
@@ -436,5 +443,124 @@ describe('handlePaste with a paragraph of another name', () => {
     expect(doc.childCount).toBe(1)
     expect(doc.textContent).toBe('hello pastedworld')
     await editor.destroy()
+  })
+})
+
+// Regression tests for #2746.
+describe('clipboardTextSerializer trailing empty paragraph', () => {
+  async function copySelection(
+    markdown: string,
+    select: (doc: Node) => TextSelection | AllSelection,
+    plugins: MilkdownPlugin[] = commonmark
+  ) {
+    const editor = Editor.make()
+      .config((ctx) => ctx.set(defaultValueCtx, markdown))
+      .use(plugins)
+      .use(clipboard)
+    await editor.create()
+
+    const view = editor.ctx.get(editorViewCtx)
+    const plugin = view.state.plugins.find(
+      (candidate) => candidate.props.clipboardTextSerializer
+    )
+    const serialize = plugin?.props.clipboardTextSerializer
+    view.dispatch(view.state.tr.setSelection(select(view.state.doc)))
+    const output = serialize!.call(
+      plugin!,
+      view.state.selection.content(),
+      view
+    )
+    await editor.destroy()
+    return output
+  }
+
+  it('keeps an empty paragraph at the end of a selection', async () => {
+    // [p('First line') 0..12, p() 12..14, p('Second line') 14..27]
+    const output = await copySelection(
+      'First line\n\n<br />\n\nSecond line\n',
+      (doc) => TextSelection.create(doc, 1, doc.child(0).nodeSize + 1)
+    )
+    expect(output).toBe('First line\n\n<br />\n')
+  })
+
+  it('does not add a second placeholder at the start of the next paragraph', async () => {
+    const output = await copySelection(
+      'First line\n\n<br />\n\nSecond line\n',
+      (doc) => TextSelection.create(doc, 1, 15)
+    )
+    expect(output).toBe('First line\n\n<br />\n')
+  })
+
+  it('does not add a placeholder for a truncated nonempty paragraph', async () => {
+    const output = await copySelection('First line\n\nSecond line\n', (doc) =>
+      TextSelection.create(doc, 1, 13)
+    )
+    expect(output).toBe('First line\n')
+  })
+
+  it('keeps multiple trailing empty paragraphs', async () => {
+    const output = await copySelection(
+      'First line\n\n<br />\n\n<br />\n\nSecond line\n',
+      (doc) => TextSelection.create(doc, 1, 15)
+    )
+    expect(output).toBe('First line\n\n<br />\n\n<br />\n')
+  })
+
+  it('drops the typing area on select all', async () => {
+    const output = await copySelection(
+      'First line\n\n<br />\n',
+      (doc) => new AllSelection(doc)
+    )
+    expect(output).toBe('First line\n')
+  })
+
+  it('writes no placeholder without remarkPreserveEmptyLinePlugin', async () => {
+    const plugins = commonmark.filter(
+      (plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin)
+    )
+    const editor = Editor.make()
+      .config((ctx) => ctx.set(defaultValueCtx, 'First line\n\nSecond line\n'))
+      .use(plugins)
+      .use(clipboard)
+    await editor.create()
+
+    const view = editor.ctx.get(editorViewCtx)
+    const { paragraph } = view.state.schema.nodes
+    const end = view.state.doc.firstChild!.nodeSize
+    view.dispatch(view.state.tr.insert(end, paragraph!.create()))
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 13))
+    )
+    const plugin = view.state.plugins.find(
+      (candidate) => candidate.props.clipboardTextSerializer
+    )
+    const output = plugin!.props.clipboardTextSerializer!.call(
+      plugin!,
+      view.state.selection.content(),
+      view
+    )
+    await editor.destroy()
+    expect(output).toBe('First line\n')
+  })
+
+  it('does not duplicate a placeholder with a custom doc serializer', async () => {
+    const customDoc: MilkdownPlugin = (ctx) => {
+      ctx.update(docSchema.key, (prev) => (innerCtx) => ({
+        ...prev(innerCtx),
+        toMarkdown: {
+          match: (node) => node.type.name === 'doc',
+          runner: (state, node) => {
+            state.injectRoot('root', node.content)
+          },
+        },
+      }))
+      return async () => {}
+    }
+    const output = await copySelection(
+      'First line\n\n<br />\n\nSecond line\n',
+      (doc) => TextSelection.create(doc, 1, doc.child(0).nodeSize + 1),
+      [...commonmark, customDoc]
+    )
+    expect(output).toBe('First line\n\n<br />\n')
   })
 })

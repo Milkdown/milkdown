@@ -18,7 +18,7 @@ import type {
   Root,
 } from '../utility'
 import type { SerializedDocument, SerializedSegments } from './segments'
-import type { Serializer } from './types'
+import type { Serializer, SerializerOptions } from './types'
 
 import { Stack } from '../utility'
 import { collectSegments } from './segments'
@@ -64,8 +64,14 @@ export class SerializerState extends Stack<
   /// markdown nodes it wrote.
   #topLevel: { node: Node; count: number }[] = []
   #tree: Node | null = null
+  #keepTrailingEmpty = false
   /// Get the schema of state.
   readonly schema: Schema
+
+  /// Whether a trailing empty paragraph is kept for this run.
+  get keepTrailingEmpty(): boolean {
+    return this.#keepTrailingEmpty
+  }
 
   /// Create a serializer from schema and remark instance.
   ///
@@ -75,8 +81,8 @@ export class SerializerState extends Stack<
   /// ```
   static create = (schema: Schema, remark: RemarkParser): Serializer => {
     const state = new this(schema)
-    return (content: Node) => {
-      state.run(content)
+    return (content: Node, options?: SerializerOptions) => {
+      state.run(content, options)
       return state.toString(remark)
     }
   }
@@ -546,7 +552,7 @@ export class SerializerState extends Stack<
   }
 
   /// Transform a prosemirror node tree into remark AST.
-  run = (tree: Node) => {
+  run = (tree: Node, options?: SerializerOptions) => {
     // A run that failed can leave nodes open. Start with none, so they
     // do not end up in this document.
     this.elements = []
@@ -554,6 +560,7 @@ export class SerializerState extends Stack<
     this.#markFloors = []
     this.#topLevel = []
     this.#tree = tree
+    this.#keepTrailingEmpty = options?.keepTrailingEmpty ?? false
     this.next(tree)
 
     return this
