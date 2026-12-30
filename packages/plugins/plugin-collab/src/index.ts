@@ -42,7 +42,7 @@ export const collab: MilkdownPlugin = (ctx) => {
     const removeKeymap = ctx.get(keymapCtx).addObjectKeymap({
       UndoCollab: historyShortcut('Mod-z', 'undo'),
       RedoCollab: historyShortcut('Mod-y', 'redo'),
-      RedoCollabShift: historyShortcut('Mod-Shift-z', 'redo'),
+      RedoCollabShift: historyShortcut('Shift-Mod-z', 'redo'),
     })
     await ctx.wait(EditorViewReady)
     collabService.bindCtx(ctx)

@@ -136,6 +136,28 @@ it.each([
   }
 )
 
+it.each([
+  ['history before collab', [...history, collab]],
+  ['collab before history', [collab, ...history]],
+])('restores Shift-Mod-z after disconnect with %s', async (_, plugins) => {
+  const doc = new Doc()
+  const editor = await Editor.make().use(commonmark).use(plugins).create()
+  onTestFinished(async () => {
+    await editor.destroy()
+    doc.destroy()
+  })
+  const service = serviceOf(editor)
+    .bindDoc(doc)
+    .applyTemplate('Hello')
+    .connect()
+  service.disconnect()
+  type(editor, 'A')
+  expect(press(editor, 'z')).toBe(true)
+  expect(textOf(editor)).toBe('Hello')
+  expect(press(editor, 'z', true)).toBe(true)
+  expect(textOf(editor)).toBe('AHello')
+})
+
 it('does not handle undo or redo when disconnected without history', async () => {
   const { editor } = await createPeer([])
   const service = serviceOf(editor).applyTemplate('Hello').connect()
