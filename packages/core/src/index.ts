@@ -1,5 +1,7 @@
 // The editor.
 export type {
+  DescribedPlugin,
+  EditorDescription,
   InspectedPlugin,
   InspectedSlice,
   InspectedTimer,
