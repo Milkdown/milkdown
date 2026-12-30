@@ -1,5 +1,11 @@
 import type { Transaction } from '@milkdown/prose/state'
 
+// Why this is a protocol: the code that dispatches a transaction, such as
+// `plugin-collab` or `setMarkdown`, names where it came from, and plugins
+// such as `plugin-listener` and `plugin-diff` read the name. It is a meta
+// key, two strings and a pure function. A transaction without the meta
+// is handled as before.
+
 /// The key of the transaction meta that names where a transaction came
 /// from. The value is a string chosen by whoever dispatches the
 /// transaction, such as `'agent'`. The values of `remoteOrigin` and

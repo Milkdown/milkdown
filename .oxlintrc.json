@@ -116,5 +116,141 @@
     "typescript/no-unnecessary-type-constraint": "error",
     "typescript/restrict-template-expressions": "off",
     "typescript/no-base-to-string": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["packages/exception/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@milkdown/**"],
+                "message": "`@milkdown/exception` is the lowest layer. It must not import another Milkdown package."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/prose/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@milkdown/**", "!@milkdown/exception"],
+                "message": "`@milkdown/prose` can import only `@milkdown/exception` from Milkdown."
+              },
+              {
+                "group": ["mdast*", "remark*", "unified", "micromark*"],
+                "message": "`@milkdown/prose` must not know markdown."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/ctx/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@milkdown/**", "!@milkdown/exception"],
+                "message": "`@milkdown/ctx` can import only `@milkdown/exception` from Milkdown. It must not know ProseMirror or markdown."
+              },
+              {
+                "group": [
+                  "prosemirror-*",
+                  "mdast*",
+                  "remark*",
+                  "unified",
+                  "micromark*"
+                ],
+                "message": "`@milkdown/ctx` must not know ProseMirror or markdown."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/transformer/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@milkdown/**",
+                  "!@milkdown/exception",
+                  "!@milkdown/prose",
+                  "!@milkdown/prose/**"
+                ],
+                "message": "`@milkdown/transformer` has the markdown algorithms. It must not know the ctx or the editor."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/core/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["mdast*", "remark*", "unified", "micromark*"],
+                "message": "`@milkdown/core` connects the parts of one editor. A markdown algorithm goes in `@milkdown/transformer`."
+              },
+              {
+                "group": [
+                  "@milkdown/**",
+                  "!@milkdown/exception",
+                  "!@milkdown/prose",
+                  "!@milkdown/prose/**",
+                  "!@milkdown/ctx",
+                  "!@milkdown/transformer"
+                ],
+                "message": "`@milkdown/core` can import only the layers below it."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/utils/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@milkdown/**",
+                  "!@milkdown/exception",
+                  "!@milkdown/prose",
+                  "!@milkdown/prose/**",
+                  "!@milkdown/ctx",
+                  "!@milkdown/transformer",
+                  "!@milkdown/core"
+                ],
+                "message": "`@milkdown/utils` can import only the layers below it."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

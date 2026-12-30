@@ -6,6 +6,11 @@ import type {
 
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 
+// Why this is a protocol: the macros of `@milkdown/utils` tell the editor
+// which markdown a new document stands for, and `plugin-listener` and the
+// serializer read it. Without `preserveSourceCtx` the plugin is not in
+// the state, and nothing changes.
+
 /// The transaction meta that replaces the markdown source of a document.
 /// Set it with `markdownSourceKey` as the key. A `source` of `null` makes
 /// the editor forget every source.
