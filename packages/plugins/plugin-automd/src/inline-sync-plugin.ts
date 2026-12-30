@@ -27,8 +27,12 @@ export const inlineSyncPlugin = $prose((ctx: Ctx) => {
         return null
       },
       apply: (tr, _value, _oldState, newState) => {
-        const view = ctx.get(editorViewCtx)
-        if (!view.hasFocus?.() || !view.editable) return null
+        // A plugin view can dispatch while the view is made. The view is
+        // not in the ctx then, and nobody types at that time.
+        const viewSlice = ctx.use(editorViewCtx)
+        if (!viewSlice.hasValue) return null
+        const view = viewSlice.get()
+        if (!view.hasFocus() || !view.editable) return null
 
         if (!tr.docChanged) return null
 

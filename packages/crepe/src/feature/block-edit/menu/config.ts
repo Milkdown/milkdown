@@ -5,7 +5,7 @@ import type {
 } from '@milkdown/kit/plugin/mdx'
 
 import { imageBlockSchema } from '@milkdown/kit/component/image-block'
-import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
+import { commandsCtx, editorStateCtx, editorViewCtx } from '@milkdown/kit/core'
 import {
   addBlockTypeCommand,
   blockquoteSchema,
@@ -22,11 +22,7 @@ import {
   wrapInBlockTypeCommand,
 } from '@milkdown/kit/preset/commonmark'
 import { createTable } from '@milkdown/kit/preset/gfm'
-import {
-  type EditorState,
-  type Transaction,
-  TextSelection,
-} from '@milkdown/kit/prose/state'
+import { type Transaction, TextSelection } from '@milkdown/kit/prose/state'
 
 import type { BlockEditFeatureConfig } from '../index'
 import type { SlashMenuItem } from './utils'
@@ -83,10 +79,12 @@ function moveCursorAfter(ctx: Ctx, start: number) {
 /// Whether the document starts with a frontmatter. The node is found by
 /// its name, so this needs no import of the frontmatter plugin.
 function hasFrontmatter(ctx: Ctx) {
-  // The menu of a host can ask for the items while the view is made, and
-  // the view is not in the ctx then. The menu is closed at that time.
-  const state = ctx.get(editorViewCtx).state as EditorState | undefined
-  return state?.doc.firstChild?.type.name === 'frontmatter'
+  // The view has the current state, also after a host gave it a new one.
+  // The menu of a host can ask for the items while the view is made. The
+  // view is not in the ctx then, but the state is.
+  const view = ctx.use(editorViewCtx)
+  const state = view.hasValue ? view.get().state : ctx.get(editorStateCtx)
+  return state.doc.firstChild?.type.name === 'frontmatter'
 }
 
 /// Add a frontmatter for the slash item, in one transaction, so that one

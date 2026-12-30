@@ -6,7 +6,6 @@ import { ParsedSources, ParserState } from '@milkdown/transformer'
 import { parsedSourcesCtx, withMeta } from '../__internal__'
 import { preserveSourceCtx } from '../config'
 import { parserCtx, remarkCtx, schemaCtx, sourceParserCtx } from '../service'
-import { outOfScope } from '../service/out-of-scope'
 import { ParserReady, parserTimerCtx, SchemaReady } from './timers'
 
 /// The parser plugin.
@@ -15,7 +14,7 @@ import { ParserReady, parserTimerCtx, SchemaReady } from './timers'
 /// This plugin waits for the schema plugin.
 export const parser: MilkdownPlugin = (ctx) => {
   ctx
-    .inject(parserCtx, outOfScope)
+    .inject(parserCtx)
     .inject(preserveSourceCtx, false)
     // A new instance for each editor.
     .inject(parsedSourcesCtx, new ParsedSources())

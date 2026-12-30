@@ -45,7 +45,7 @@ const key = new PluginKey('MILKDOWN_STATE_TRACKER')
 export const editorState: MilkdownPlugin = (ctx) => {
   ctx
     .inject(defaultValueCtx, '')
-    .inject(editorStateCtx, {} as EditorState)
+    .inject(editorStateCtx)
     .inject(editorStateOptionsCtx, (x) => x)
     .inject(editorHistoryCtx, null)
     .inject(historyLocksCtx, new HistoryLocks())

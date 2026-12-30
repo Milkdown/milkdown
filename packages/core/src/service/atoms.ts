@@ -10,21 +10,33 @@ import type {
   Serializer,
 } from '@milkdown/transformer'
 
-import { createSlice } from '@milkdown/ctx'
+import { createLazySlice, createSlice } from '@milkdown/ctx'
 import { createRemark } from '@milkdown/transformer'
 
 import type { Editor } from '../editor'
 
-import { outOfScope } from './out-of-scope'
+import {
+  EditorStateReady,
+  EditorViewReady,
+  ParserReady,
+  SchemaReady,
+  SerializerReady,
+} from '../boot/timers'
 
 /// A slice which contains the editor view instance.
-export const editorViewCtx = createSlice({} as EditorView, 'editorView')
+export const editorViewCtx = createLazySlice<EditorView, 'editorView'>(
+  'editorView',
+  EditorViewReady
+)
 
 /// A slice which contains the editor state.
-export const editorStateCtx = createSlice({} as EditorState, 'editorState')
+export const editorStateCtx = createLazySlice<EditorState, 'editorState'>(
+  'editorState',
+  EditorStateReady
+)
 
 /// A slice which stores the editor instance.
-export const editorCtx = createSlice({} as Editor, 'editor')
+export const editorCtx = createLazySlice<Editor, 'editor'>('editor')
 
 /// A slice which stores the remark instance.
 export const remarkCtx: SliceType<RemarkParser, 'remark'> = createSlice(
@@ -36,15 +48,21 @@ export const remarkCtx: SliceType<RemarkParser, 'remark'> = createSlice(
 export const rootDOMCtx = createSlice(null as unknown as HTMLElement, 'rootDOM')
 
 /// A slice which contains the schema.
-export const schemaCtx = createSlice({} as Schema, 'schema')
+export const schemaCtx = createLazySlice<Schema, 'schema'>(
+  'schema',
+  SchemaReady
+)
 
 /// A slice which contains the parser.
-export const parserCtx = createSlice<Parser, 'parser'>(outOfScope, 'parser')
+export const parserCtx = createLazySlice<Parser, 'parser'>(
+  'parser',
+  ParserReady
+)
 
 /// A slice which contains the serializer.
-export const serializerCtx = createSlice<Serializer, 'serializer'>(
-  outOfScope,
-  'serializer'
+export const serializerCtx = createLazySlice<Serializer, 'serializer'>(
+  'serializer',
+  SerializerReady
 )
 
 /// A slice which contains the document serializer. `getMarkdown` and the
@@ -63,10 +81,10 @@ export const serializerCtx = createSlice<Serializer, 'serializer'>(
 /// const serialize = ctx.get(documentSerializerCtx)
 /// const markdown = serialize(state.doc, markdownSourceKey.getState(state))
 /// ```
-export const documentSerializerCtx = createSlice<
+export const documentSerializerCtx = createLazySlice<
   DocumentSerializer,
   'documentSerializer'
->(outOfScope, 'documentSerializer')
+>('documentSerializer', SerializerReady)
 
 /// What the source parser gives for a markdown text.
 export interface ParsedMarkdown {
@@ -98,7 +116,7 @@ export type SourceParser = (markdown: string) => ParsedMarkdown
 ///     .setMeta(markdownSourceKey, { source })
 /// )
 /// ```
-export const sourceParserCtx = createSlice<SourceParser, 'sourceParser'>(
-  outOfScope,
-  'sourceParser'
+export const sourceParserCtx = createLazySlice<SourceParser, 'sourceParser'>(
+  'sourceParser',
+  ParserReady
 )

@@ -13,7 +13,6 @@ import {
   schemaCtx,
   serializerCtx,
 } from '../service'
-import { outOfScope } from '../service/out-of-scope'
 import { SchemaReady, SerializerReady, serializerTimerCtx } from './timers'
 
 /// The serializer plugin.
@@ -22,8 +21,8 @@ import { SchemaReady, SerializerReady, serializerTimerCtx } from './timers'
 /// This plugin waits for the schema plugin.
 export const serializer: MilkdownPlugin = (ctx) => {
   ctx
-    .inject(serializerCtx, outOfScope)
-    .inject(documentSerializerCtx, outOfScope)
+    .inject(serializerCtx)
+    .inject(documentSerializerCtx)
     .inject(serializerTimerCtx, [SchemaReady])
     .record(SerializerReady)
 

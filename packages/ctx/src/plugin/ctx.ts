@@ -46,7 +46,10 @@ export class Ctx {
   /// Add a slice into the ctx.
   readonly inject = <T>(sliceType: SliceType<T>, value?: T) => {
     const slice = sliceType.create(this.#container.sliceMap)
-    if (value != null) slice.set(value)
+    // A slice with a default value keeps it when the value is `null`. A
+    // lazy slice has no default value, so `null` is a value for it.
+    if (sliceType.lazy ? value !== undefined : value != null)
+      slice.set(value as T)
 
     this.#inspector?.onInject(sliceType)
 

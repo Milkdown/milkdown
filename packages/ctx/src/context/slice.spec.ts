@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { SliceType } from './slice'
+import { createTimer } from '../timer'
+import { createLazySlice, SliceType } from './slice'
 
 describe('context/slice', () => {
   it('primitive slice', () => {
@@ -112,5 +113,63 @@ describe('context/slice', () => {
     ctx.set(5)
     expect(watcher4).toBeCalledTimes(4)
     expect(recordedValue4).toBe(0)
+  })
+
+  describe('lazy slice', () => {
+    it('has no value until one is set', () => {
+      const sliceType = createLazySlice<number, 'lazy'>('lazy')
+      const slice = sliceType.create(new Map())
+
+      expect(sliceType.lazy).toBe(true)
+      expect(slice.hasValue).toBe(false)
+      expect(() => slice.get()).toThrow('Slice "lazy" has no value yet.')
+      expect(() => slice.update((x) => x + 1)).toThrow(
+        'Slice "lazy" has no value yet.'
+      )
+
+      slice.set(1)
+      expect(slice.hasValue).toBe(true)
+      expect(slice.get()).toBe(1)
+
+      slice.update((x) => x + 1)
+      expect(slice.get()).toBe(2)
+    })
+
+    it('names the timer to wait for in the error', () => {
+      const Ready = createTimer('LazyReady')
+      const sliceType = createLazySlice<number, 'lazy'>('lazy', Ready)
+      const slice = sliceType.create(new Map())
+
+      expect(sliceType.ready).toBe(Ready)
+      expect(() => slice.get()).toThrow('Wait for the timer "LazyReady".')
+    })
+
+    it('has a value when it is created with one', () => {
+      const sliceType = createLazySlice<number, 'lazy'>('lazy')
+      const slice = sliceType.create(new Map(), 0)
+
+      expect(slice.hasValue).toBe(true)
+      expect(slice.get()).toBe(0)
+    })
+
+    it('does not call a watcher before a value is set', () => {
+      const sliceType = createLazySlice<number, 'lazy'>('lazy')
+      const slice = sliceType.create(new Map())
+      const watcher = vi.fn()
+      slice.on(watcher)
+
+      expect(watcher).not.toHaveBeenCalled()
+      slice.set(3)
+      expect(watcher).toHaveBeenCalledWith(3)
+    })
+
+    it('keeps a slice with a default value as it was', () => {
+      const sliceType = new SliceType(0, 'eager')
+      const slice = sliceType.create(new Map())
+
+      expect(sliceType.lazy).toBe(false)
+      expect(slice.hasValue).toBe(true)
+      expect(slice.get()).toBe(0)
+    })
   })
 })

@@ -1,7 +1,7 @@
 import type { Ctx, SliceType } from '@milkdown/ctx'
 import type { Command } from '@milkdown/prose/state'
 
-import { Container, createSlice } from '@milkdown/ctx'
+import { Container, createLazySlice, createSlice } from '@milkdown/ctx'
 import { callCommandBeforeEditorView } from '@milkdown/exception'
 import { chainCommands } from '@milkdown/prose/commands'
 
@@ -138,4 +138,6 @@ export function createCmdKey<T = undefined>(key = 'cmdKey'): CmdKey<T> {
 }
 
 /// A slice which contains the command manager.
-export const commandsCtx = createSlice(new CommandManager(), 'commands')
+export const commandsCtx = createLazySlice<CommandManager, 'commands'>(
+  'commands'
+)

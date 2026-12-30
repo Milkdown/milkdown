@@ -1,6 +1,6 @@
 import type { Command } from '@milkdown/prose/state'
 
-import { createSlice, type Ctx, type SliceType } from '@milkdown/ctx'
+import { createLazySlice, type Ctx, type SliceType } from '@milkdown/ctx'
 import { ctxCallOutOfScope } from '@milkdown/exception'
 import {
   baseKeymap,
@@ -126,4 +126,4 @@ export class KeymapManager {
 }
 
 /// A slice which stores the keymap manager.
-export const keymapCtx = createSlice(new KeymapManager(), 'keymap')
+export const keymapCtx = createLazySlice<KeymapManager, 'keymap'>('keymap')
