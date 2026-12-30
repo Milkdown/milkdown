@@ -1,6 +1,8 @@
+import type { EditorView } from '@milkdown/kit/prose/view'
+
 import { editorViewCtx } from '@milkdown/kit/core'
 import { closeHistory, undo } from '@milkdown/kit/prose/history'
-import { TextSelection } from '@milkdown/kit/prose/state'
+import { TextSelection, type Transaction } from '@milkdown/kit/prose/state'
 import { describe, expect, test, vi } from 'vitest'
 
 import type { EmojiFeatureConfig } from './index'
@@ -207,6 +209,48 @@ describe('using the emoji menu', () => {
     )
     await settle()
     expect(isOpen()).toBe(false)
+  })
+
+  // As `y-prosemirror` does it: it replaces the whole document, and then
+  // sets the selection again.
+  const collaborate = (
+    { state, dispatch }: EditorView,
+    change: (tr: Transaction) => Transaction
+  ) => {
+    const { doc, selection } = change(state.tr)
+    const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content)
+    dispatch(
+      tr
+        .setSelection(TextSelection.create(tr.doc, selection.from))
+        .setMeta('y-sync$', { isChangeOrigin: true })
+    )
+  }
+
+  test('stays open while a collaborator types before it', async () => {
+    const { crepe, view, isOpen, moveTo, type, press } = await setup('a\n\nb')
+    moveTo(5)
+    await type(' :smile')
+    collaborate(view, (tr) => tr.insertText('xy', 1))
+    await settle()
+    expect(isOpen()).toBe(true)
+
+    press('Enter')
+    expect(crepe.getMarkdown()).toBe('xya\n\nb 😄\n')
+  })
+
+  test('Escape is kept when a collaborator types', async () => {
+    const { view, isOpen, moveTo, type, press } = await setup('a\n\nb')
+    moveTo(5)
+    await type(' :sm')
+    press('Escape')
+    collaborate(view, (tr) => tr.insertText('xy', 1))
+    await type('i')
+    expect(isOpen()).toBe(false)
+
+    // A colon that a collaborator deletes is forgotten.
+    collaborate(view, (tr) => tr.delete(8, 12))
+    await type(':sm')
+    expect(isOpen()).toBe(true)
   })
 
   test('closes when the editor loses the focus', async () => {

@@ -5,11 +5,13 @@ import type {
   PluginView,
   Transaction,
 } from '@milkdown/kit/prose/state'
+import type { Mappable } from '@milkdown/kit/prose/transform'
 import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { shift } from '@floating-ui/dom'
 import { slashFactory, SlashProvider } from '@milkdown/kit/plugin/slash'
 import { isHistoryTransaction } from '@milkdown/kit/prose/history'
+import { StepMap } from '@milkdown/kit/prose/transform'
 
 import { useCrepeLocale } from '../../core/slice'
 import { withMeta } from '../../utils'
@@ -60,15 +62,31 @@ function matchOf(state: EditorState): Match | null {
   return { from: $from.pos - query.length - 1, to: $from.pos, query }
 }
 
+/// Whether a transaction comes from the shared document of a collaboration.
+/// The meta of `y-prosemirror` is read by its string key, because that
+/// package is optional.
+function isFromCollab(tr: Transaction): boolean {
+  return !!tr.getMeta('y-sync$')?.isChangeOrigin
+}
+
 /// Whether a transaction can be typed text. An undo, a redo and a change of
-/// a collaborator are not. The meta of `y-prosemirror` is read by its string
-/// key, because that package is optional.
+/// a collaborator are not.
 function canBeTyped(tr: Transaction) {
-  return (
-    tr.docChanged &&
-    !isHistoryTransaction(tr) &&
-    !tr.getMeta('y-sync$')?.isChangeOrigin
-  )
+  return tr.docChanged && !isHistoryTransaction(tr) && !isFromCollab(tr)
+}
+
+/// The mapping of the positions through a transaction. `y-prosemirror`
+/// replaces the whole document for each change of a collaborator, so its
+/// steps delete each position. There, the mapping comes from the part of the
+/// document that is different.
+function mappingOf(tr: Transaction): Mappable {
+  if (!isFromCollab(tr)) return tr.mapping
+  const start = tr.before.content.findDiffStart(tr.doc.content)
+  const end = tr.before.content.findDiffEnd(tr.doc.content)
+  if (start === null || !end) return StepMap.empty
+  // The two ends can go over the start, for example in a repeated text.
+  const overlap = Math.max(0, start - Math.min(end.a, end.b))
+  return new StepMap([start, end.a + overlap - start, end.b + overlap - start])
 }
 
 function nextState(
@@ -86,8 +104,9 @@ function nextState(
     }
 
   // The `:` moves with the text before it, and goes away with it.
+  const mapping = mappingOf(tr)
   const move = (pos: number) => {
-    const result = tr.mapping.mapResult(pos, 1)
+    const result = mapping.mapResult(pos, 1)
     return result.deletedAfter ? null : result.pos
   }
   const dismissed = tr.docChanged
