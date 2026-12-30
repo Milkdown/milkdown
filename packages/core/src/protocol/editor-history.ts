@@ -8,6 +8,15 @@ import type {
 
 import { createLazySlice, createSlice } from '@milkdown/ctx'
 
+// Why this is a protocol: `plugin-history` and `plugin-collab` each give a
+// history, and many plugins call the one in effect. `plugin-streaming` and
+// `plugin-diff` each lock it. None of them knows another. With no history
+// plugin, the slice is `null` and nothing changes.
+//
+// `HistoryLocks` is an implementation, which rule 2 does not allow. It is
+// here because the plugins that lock do not know each other, so one
+// object must count their locks. It is not exported from the package.
+
 /// An undo step that holds several changes. See `EditorHistory.startGroup`.
 export interface HistoryGroup {
   /// Prepare a transaction of the group. Dispatch the result.

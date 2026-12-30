@@ -21,6 +21,38 @@ You can run several commands:
 - `pnpm build` runs build for all packages.
 - `pnpm commit` runs commit with git hooks.
 
+# Package Layers
+
+Each package can use only the packages in the layers below it.
+
+| Layer | Package       | It has                                                                      | It must not have                                                           |
+| ----- | ------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 0     | `exception`   | `MilkdownError` and the error codes of layers 0 to 2                        | The error codes of a plugin                                                |
+| 0     | `prose`       | ProseMirror, and tools that need only ProseMirror                           | Markdown, `ctx`, an algorithm for one plugin only                          |
+| 1     | `ctx`         | Slices, timers, `Ctx`, the plugin types                                     | ProseMirror, markdown                                                      |
+| 1     | `transformer` | All the algorithms between markdown and a document                          | `ctx`, the editor, module-level state, logic for one node                  |
+| 2     | `core`        | The lifecycle of the editor, the wiring of layer 1 to one editor, protocols | A markdown algorithm, the implementation of a protocol, logic for one node |
+| 3     | `utils`       | The API for plugin authors, and the operations on an editor                 | Code that builds again what `core` owns                                    |
+| 4+    | The rest      | All other code                                                              | Access to the internals of `core`                                          |
+
+`core` is wiring and protocols, not algorithms: code that works without a
+`ctx` does not belong in `core`. A protocol is the exception: it can have
+types, constants and small pure functions.
+
+The lint checks the imports of layers 0 to 3. Three more rules have no
+automatic check:
+
+- Only `core` builds the ProseMirror state of the editor. Other code
+  changes `prosePluginsCtx`, `leadingProsePluginsCtx` or
+  `suppressedProsePluginsCtx`, and calls the state manager in
+  `editorStateManagerCtx`.
+- A step of the boot has no private way to the other steps. What a step
+  needs from another step is a public slice, so a plugin can use it too.
+- A slice for a value that exists only while the editor runs has no
+  default value: use `createLazySlice`. A default value is never an
+  object that has state.
+- `packages/core/src/protocol/index.ts` has the rules for a new protocol.
+
 # Comments
 
 A comment must earn its place. Follow these rules:
