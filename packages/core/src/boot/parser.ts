@@ -1,9 +1,9 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 import type { MarkdownSource } from '@milkdown/transformer'
 
-import { ParserState } from '@milkdown/transformer'
+import { ParsedSources, ParserState } from '@milkdown/transformer'
 
-import { ParsedSources, parsedSourcesCtx, withMeta } from '../__internal__'
+import { parsedSourcesCtx, withMeta } from '../__internal__'
 import { preserveSourceCtx } from '../config'
 import { parserCtx, remarkCtx, schemaCtx, sourceParserCtx } from '../service'
 import { outOfScope } from '../service/out-of-scope'

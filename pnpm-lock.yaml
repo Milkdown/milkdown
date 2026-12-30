@@ -537,15 +537,6 @@ importers:
       '@milkdown/transformer':
         specifier: workspace:*
         version: link:../transformer
-      remark-parse:
-        specifier: ^11.0.0
-        version: 11.0.0(supports-color@10.2.2)
-      remark-stringify:
-        specifier: ^11.0.0
-        version: 11.0.0
-      unified:
-        specifier: ^11.0.3
-        version: 11.0.5
 
   packages/crepe:
     dependencies:
@@ -1404,6 +1395,12 @@ importers:
       remark:
         specifier: ^15.0.1
         version: 15.0.1(supports-color@10.2.2)
+      remark-parse:
+        specifier: ^11.0.0
+        version: 11.0.0(supports-color@10.2.2)
+      remark-stringify:
+        specifier: ^11.0.0
+        version: 11.0.0
       unified:
         specifier: ^11.0.3
         version: 11.0.5

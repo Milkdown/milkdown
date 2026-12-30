@@ -1,13 +1,13 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
 
-import { remarkSegments } from '@milkdown/transformer'
-import remarkParse from 'remark-parse'
-import remarkStringify, { type Options } from 'remark-stringify'
-import { unified } from 'unified'
+import {
+  createRemark,
+  createRemarkStringifyOptions,
+} from '@milkdown/transformer'
 
 import type { Editor } from '../editor'
 
-import { remarkHandlers, withMeta } from '../__internal__'
+import { withMeta } from '../__internal__'
 import { remarkStringifyOptionsCtx } from '../config'
 import {
   inputRulesCtx,
@@ -32,26 +32,17 @@ export function init(editor: Editor): MilkdownPlugin {
       .inject(inputRulesCtx, [])
       .inject(nodeViewCtx, [])
       .inject(markViewCtx, [])
-      .inject(remarkStringifyOptionsCtx, {
-        handlers: remarkHandlers,
-        encode: [],
-      } as Options)
-      .inject(remarkCtx, unified().use(remarkParse).use(remarkStringify))
+      .inject(remarkStringifyOptionsCtx, createRemarkStringifyOptions())
+      .inject(remarkCtx, createRemark())
       .inject(initTimerCtx, [ConfigReady])
       .record(InitReady)
 
     return async () => {
       await ctx.waitTimers(initTimerCtx)
       const options = ctx.get(remarkStringifyOptionsCtx)
-      ctx.set(
-        remarkCtx,
-        // `remarkSegments` goes in before the remark plugins of the
-        // presets, so a root handler of any of them wins over it.
-        unified()
-          .use(remarkParse)
-          .use(remarkStringify, options)
-          .use(remarkSegments)
-      )
+      // The remark plugins of the presets go in after this, in the schema
+      // plugin.
+      ctx.set(remarkCtx, createRemark(options))
 
       ctx.done(InitReady)
 

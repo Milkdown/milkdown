@@ -1,17 +1,10 @@
-import type { MarkdownSource } from '@milkdown/transformer'
+import type {
+  MarkdownSource,
+  MarkdownSourceState,
+  ParsedSources,
+} from '@milkdown/transformer'
 
 import { Plugin, PluginKey } from '@milkdown/prose/state'
-
-import type { ParsedSources } from '../__internal__'
-
-/// The markdown sources that an editor state keeps for its document.
-export interface MarkdownSourceState {
-  /// The markdown that the document was last loaded from.
-  readonly current: MarkdownSource | null
-  /// The markdown that the document was loaded from before that. An undo
-  /// can bring that document back.
-  readonly previous: MarkdownSource | null
-}
 
 /// The transaction meta that replaces the markdown source of a document.
 /// Set it with `markdownSourceKey` as the key. A `source` of `null` makes

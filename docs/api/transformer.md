@@ -40,12 +40,25 @@ when writing syntax plugins.
 @preserveSource
 @PreserveSourceOptions
 
+@ParsedSources
+
+@createDocumentSerializer
+@DocumentSerializerOptions
+@DocumentSerializer
+@MarkdownSourceState
+
 ---
 
 ## Schema
 
 @NodeSchema
 @MarkSchema
+
+## Remark
+
+@createRemark
+@createRemarkStringifyOptions
+@RemarkStringifyOptions
 
 ## Utility Types
 

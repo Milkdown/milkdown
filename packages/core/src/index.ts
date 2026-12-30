@@ -34,7 +34,6 @@ export type {
   Cmd,
   CmdKey,
   CommandChain,
-  DocumentSerializer,
   KeymapItem,
   KeymapKey,
   ParsedMarkdown,
@@ -103,7 +102,6 @@ export type {
   HistoryGroup,
   HistoryLock,
   MarkdownSourceMeta,
-  MarkdownSourceState,
 } from './protocol'
 export {
   createHistoryLock,
@@ -114,3 +112,9 @@ export {
   remoteOrigin,
   transactionOriginMeta,
 } from './protocol'
+
+// The types of the markdown source that the slices above use.
+export type {
+  DocumentSerializer,
+  MarkdownSourceState,
+} from '@milkdown/transformer'
