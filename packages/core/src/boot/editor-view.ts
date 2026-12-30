@@ -34,6 +34,26 @@ function createViewContainer(root: Node, ctx: Ctx) {
   return container
 }
 
+/// The node views or the mark views for the view, after a change of
+/// their registry. `current` is what the view has, `owned` is what the
+/// registry gave it the last time, and `registry` is what the registry
+/// has now. An entry that the host put in the view is not `owned`, and
+/// it stays.
+function refreshViews<T>(
+  current: Record<string, T> | undefined,
+  owned: Record<string, T>,
+  registry: Record<string, T>
+): Record<string, T> {
+  const next = { ...current }
+  Object.entries(owned).forEach(([name, view]) => {
+    if (next[name] === view) delete next[name]
+  })
+  Object.entries(registry).forEach(([name, view]) => {
+    if (!(name in next)) next[name] = view
+  })
+  return next
+}
+
 function prepareViewDom(dom: Element) {
   dom.classList.add('editor')
   dom.setAttribute('role', 'textbox')
@@ -175,15 +195,38 @@ export const editorView: MilkdownPlugin = (ctx) => {
     // The registries of the view are read by now. A node view or a mark
     // view that comes later goes into the view in the next microtask, one
     // time for all the changes of that time. The view options of the
-    // user still win.
+    // user still win: a registry is not used when the options have that
+    // kind of view. So does a view that the host gave to the view later
+    // with `setProps`.
+    let fromRegistry = { nodeViews, markViews }
     const apply = batch(
-      () =>
+      () => {
+        const next = {
+          nodeViews: Object.fromEntries(ctx.get(nodeViewCtx)),
+          markViews: Object.fromEntries(ctx.get(markViewCtx)),
+        }
         view.setProps({
-          nodeViews:
-            options.nodeViews ?? Object.fromEntries(ctx.get(nodeViewCtx)),
-          markViews:
-            options.markViews ?? Object.fromEntries(ctx.get(markViewCtx)),
-        }),
+          // Always a new object. ProseMirror makes its views again only
+          // when this object is not the one it had, also for a mark view.
+          nodeViews: options.nodeViews
+            ? { ...view.props.nodeViews }
+            : refreshViews(
+                view.props.nodeViews,
+                fromRegistry.nodeViews,
+                next.nodeViews
+              ),
+          ...(options.markViews
+            ? {}
+            : {
+                markViews: refreshViews(
+                  view.props.markViews,
+                  fromRegistry.markViews,
+                  next.markViews
+                ),
+              }),
+        })
+        fromRegistry = next
+      },
       () => view.isDestroyed
     )
     const open = [

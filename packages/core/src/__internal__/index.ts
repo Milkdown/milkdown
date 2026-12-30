@@ -1,3 +1,3 @@
 export * from './utils'
 export * from './parsed-sources'
-export * from './registry'
+export { batch, closeRegistry, isRemovalOnly } from './registry'

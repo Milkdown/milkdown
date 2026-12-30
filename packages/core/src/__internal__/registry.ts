@@ -30,7 +30,8 @@ export function closeRegistry<T>(
   onLate: (name: string) => void
 ): () => void {
   const slice = ctx.use(registry)
-  let accepted: readonly T[] = slice.get()
+  // A copy: an updater can change the list of the registry in place.
+  let accepted: readonly T[] = [...slice.get()]
   return slice.on((next) => {
     try {
       if (!isRemovalOnly(accepted, next)) onLate(registry.name)
@@ -38,7 +39,7 @@ export function closeRegistry<T>(
       // Also when `onLate` throws. The change is in the registry, and a
       // plugin that takes its own item out later must not get an error
       // for the change of another plugin.
-      accepted = next
+      accepted = [...next]
     }
   })
 }

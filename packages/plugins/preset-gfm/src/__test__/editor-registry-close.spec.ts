@@ -1,5 +1,8 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
-import type { NodeViewConstructor } from '@milkdown/prose/view'
+import type {
+  MarkViewConstructor,
+  NodeViewConstructor,
+} from '@milkdown/prose/view'
 import type {
   MarkSchema,
   NodeSchema,
@@ -11,8 +14,10 @@ import {
   Editor,
   editorViewCtx,
   inputRulesCtx,
+  editorViewOptionsCtx,
   leadingProsePluginsCtx,
   marksCtx,
+  markViewCtx,
   nodesCtx,
   nodeViewCtx,
   prosePluginsCtx,
@@ -36,11 +41,11 @@ const create = (plugins: MilkdownPlugin[] = []) =>
 const viewOf = (editor: Editor) => editor.ctx.get(editorViewCtx)
 
 const never = { match: () => false, runner: () => undefined }
-const lateNode: [string, NodeSchema] = [
+const lateNode = (): [string, NodeSchema] => [
   'late',
   { content: 'text*', group: 'block', toMarkdown: never, parseMarkdown: never },
 ]
-const lateMark: [string, MarkSchema] = [
+const lateMark = (): [string, MarkSchema] => [
   'late',
   { toMarkdown: never, parseMarkdown: never },
 ]
@@ -57,7 +62,22 @@ describe('a registry after the step that uses it', () => {
       const { ctx } = editor
 
       expect(() =>
-        ctx.update(nodesCtx, (nodes) => [...nodes, lateNode])
+        ctx.update(nodesCtx, (nodes) => [...nodes, lateNode()])
+      ).toThrow(
+        'Cannot add to "nodes" or change its order: the schema is already made.'
+      )
+      await editor.destroy()
+    })
+
+    it('throws for a node that is put in the list of the registry itself', async () => {
+      const editor = await create()
+      const { ctx } = editor
+
+      expect(() =>
+        ctx.update(nodesCtx, (nodes) => {
+          nodes.push(lateNode())
+          return nodes
+        })
       ).toThrow(
         'Cannot add to "nodes" or change its order: the schema is already made.'
       )
@@ -69,7 +89,7 @@ describe('a registry after the step that uses it', () => {
       const { ctx } = editor
 
       expect(() =>
-        ctx.update(marksCtx, (marks) => [...marks, lateMark])
+        ctx.update(marksCtx, (marks) => [...marks, lateMark()])
       ).toThrow('Cannot add to "marks"')
       expect(() =>
         ctx.update(remarkPluginsCtx, (plugins) => [...plugins, lateRemark])
@@ -90,7 +110,7 @@ describe('a registry after the step that uses it', () => {
     it('gives the error to the plugin that is late', async () => {
       const late: MilkdownPlugin = (ctx) => async () => {
         await ctx.wait(SchemaReady)
-        ctx.update(nodesCtx, (nodes) => [...nodes, lateNode])
+        ctx.update(nodesCtx, (nodes) => [...nodes, lateNode()])
       }
 
       await expect(create([late])).rejects.toThrow('Cannot add to "nodes"')
@@ -113,7 +133,7 @@ describe('a registry after the step that uses it', () => {
         ctx.update(schemaTimerCtx, (timers) => [...timers, LateReady])
         return async () => {
           await new Promise((resolve) => setTimeout(resolve, 10))
-          ctx.update(nodesCtx, (nodes) => [...nodes, lateNode])
+          ctx.update(nodesCtx, (nodes) => [...nodes, lateNode()])
           ctx.done(LateReady)
         }
       }
@@ -216,6 +236,54 @@ describe('a registry after the step that uses it', () => {
 
       await Promise.resolve()
       expect(view.dom.querySelector('.late-view')?.textContent).toBe('text')
+      await editor.destroy()
+    })
+
+    const lateStrong: MarkViewConstructor = () => {
+      const dom = document.createElement('strong')
+      dom.className = 'late-mark'
+      return { dom, contentDOM: dom }
+    }
+    const addLateStrong = (editor: Editor) =>
+      editor.ctx.update(markViewCtx, (views) => [
+        ...views,
+        ['strong', lateStrong] as [string, MarkViewConstructor],
+      ])
+
+    it('keeps a node view that the host gave to the view', async () => {
+      const editor = await Editor.make()
+        .config((ctx) => ctx.set(defaultValueCtx, '**text**\n'))
+        .use(commonmark)
+        .create()
+      const view = viewOf(editor)
+      const hostView: NodeViewConstructor = () => {
+        const dom = document.createElement('p')
+        dom.className = 'host-view'
+        return { dom, contentDOM: dom }
+      }
+      view.setProps({ nodeViews: { paragraph: hostView } })
+      expect(view.dom.querySelector('.host-view')).not.toBeNull()
+
+      addLateStrong(editor)
+      await Promise.resolve()
+      expect(view.dom.querySelector('.late-mark')).not.toBeNull()
+      expect(view.dom.querySelector('.host-view')).not.toBeNull()
+      await editor.destroy()
+    })
+
+    it('uses a mark view that comes late when the options have node views', async () => {
+      const editor = await Editor.make()
+        .config((ctx) => {
+          ctx.set(defaultValueCtx, '**text**\n')
+          ctx.set(editorViewOptionsCtx, { nodeViews: {} })
+        })
+        .use(commonmark)
+        .create()
+      const view = viewOf(editor)
+
+      addLateStrong(editor)
+      await Promise.resolve()
+      expect(view.dom.querySelector('.late-mark')?.textContent).toBe('text')
       await editor.destroy()
     })
   })
