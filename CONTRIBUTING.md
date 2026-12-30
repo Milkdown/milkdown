@@ -36,7 +36,8 @@ Each package can use only the packages in the layers below it.
 | 4+    | The rest      | All other code                                                              | Access to the internals of `core`                                          |
 
 `core` is wiring and protocols, not algorithms: code that works without a
-`ctx` does not belong in `core`.
+`ctx` does not belong in `core`. A protocol is the exception: it can have
+types, constants and small pure functions.
 
 The lint checks the imports of layers 0 to 3. Three more rules have no
 automatic check:
