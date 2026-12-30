@@ -668,6 +668,13 @@ export class CollabService {
     try {
       ctx.get(editorStateManagerCtx).reconfigure()
     } catch (error) {
+      // The view can have the new state already: a plugin view of the
+      // host can throw after that. The disconnect is then done.
+      const { state } = ctx.get(editorViewCtx)
+      if (!ySyncPluginKey.getState(state)) {
+        this.#connected = false
+        throw error
+      }
       this.#replacedHistory = before.replacedHistory
       ctx.set(editorHistoryCtx, before.history)
       ctx.set(suppressedProsePluginsCtx, before.suppressed)

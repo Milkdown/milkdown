@@ -1,4 +1,4 @@
-import type { Plugin } from '@milkdown/prose/state'
+import type { MilkdownPlugin } from '@milkdown/ctx'
 
 import {
   Editor,
@@ -10,6 +10,7 @@ import {
 import { history, redoCommand, undoCommand } from '@milkdown/plugin-history'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { undo as proseUndo } from '@milkdown/prose/history'
+import { Plugin } from '@milkdown/prose/state'
 import { callCommand } from '@milkdown/utils'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ySyncPluginKey } from 'y-prosemirror'
@@ -313,4 +314,32 @@ it('can disconnect again when the state could not be built', async () => {
   fails = false
   service.disconnect()
   expect(viewOf(editor).state.plugins.some(isSync)).toBe(false)
+})
+
+it('is disconnected when a plugin view throws after the state changed', async () => {
+  let fails = false
+  const thrower: MilkdownPlugin = (ctx) => () => {
+    ctx.update(prosePluginsCtx, (plugins) => [
+      ...plugins,
+      new Plugin({
+        view: () => {
+          if (fails) throw new Error('view failed')
+          return {}
+        },
+      }),
+    ])
+  }
+  const { editor } = await createPeer([history, thrower].flat())
+  const old = historyOf(editor)
+  const service = serviceOf(editor).applyTemplate('Hello').connect()
+
+  fails = true
+  expect(() => service.disconnect()).toThrow('view failed')
+  fails = false
+  // The state has no collab plugins, so the old history is back.
+  expect(
+    viewOf(editor).state.plugins.some((x) => x.spec.key === ySyncPluginKey)
+  ).toBe(false)
+  expect(historyOf(editor)).toBe(old)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual([])
 })
