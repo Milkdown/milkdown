@@ -1,3 +1,6 @@
+/// The codes of the errors of `@milkdown/ctx`, `@milkdown/transformer`,
+/// `@milkdown/core` and `@milkdown/utils`. A plugin has the codes of its
+/// own errors: the code of a `MilkdownError` is a string.
 export enum ErrorCode {
   docTypeError = 'docTypeError',
   contextNotFound = 'contextNotFound',
@@ -14,16 +17,4 @@ export enum ErrorCode {
   missingNodeInSchema = 'missingNodeInSchema',
   missingMarkInSchema = 'missingMarkInSchema',
   lifecycleWaitTimeout = 'lifecycleWaitTimeout',
-
-  // collab plugin
-  ctxNotBind = 'ctxNotBind',
-  missingYjsDoc = 'missingYjsDoc',
-  collabSchemaMismatch = 'collabSchemaMismatch',
-
-  // AI plugin
-  aiProviderError = 'aiProviderError',
-  aiBuildContextError = 'aiBuildContextError',
-
-  // agent plugin
-  agentSessionActive = 'agentSessionActive',
 }

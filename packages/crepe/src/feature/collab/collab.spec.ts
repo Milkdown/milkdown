@@ -1,5 +1,4 @@
 import { editorHistoryCtx, editorViewCtx } from '@milkdown/kit/core'
-import { ErrorCode } from '@milkdown/kit/exception'
 import { collabServiceCtx } from '@milkdown/kit/plugin/collab'
 import { diffPluginKey, acceptAllDiffsCmd } from '@milkdown/kit/plugin/diff'
 import { undoCommand } from '@milkdown/kit/plugin/history'
@@ -138,7 +137,7 @@ test('rejects create when the editor does not know the content', async () => {
   const b = makePeer('Bob', { features: { [CrepeFeature.Latex]: false } })
   applyUpdate(b.doc, encodeStateAsUpdate(a.doc))
   await expect(b.crepe.create()).rejects.toMatchObject({
-    code: ErrorCode.collabSchemaMismatch,
+    code: 'collabSchemaMismatch',
   })
   expect(a.crepe.getMarkdown()).toBe('$x$\n')
 })

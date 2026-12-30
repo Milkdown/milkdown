@@ -7,7 +7,6 @@ import {
   editorHistoryCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
-import { agentSessionActive } from '@milkdown/exception'
 import { createNodeSignature } from '@milkdown/prose'
 import { $ctx } from '@milkdown/utils'
 
@@ -35,6 +34,7 @@ import {
   defaultMaxReadChars,
   defaultMaxWriteChars,
 } from './agent-config'
+import { agentSessionActive } from './error'
 import { createBlockSerializer } from './format'
 import { createOverlay } from './overlay'
 import { agentWatchCtx } from './review'

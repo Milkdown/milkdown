@@ -4,7 +4,6 @@ import type { StreamingMode } from '@milkdown/kit/plugin/streaming'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/kit/core'
 import { createSlice } from '@milkdown/kit/ctx'
-import { aiBuildContextError, aiProviderError } from '@milkdown/kit/exception'
 import { clearDiffReviewCmd, diffPluginKey } from '@milkdown/kit/plugin/diff'
 import {
   abortStreamingCmd,
@@ -26,6 +25,7 @@ import type {
 import { withMeta } from '../../utils'
 import { defaultBuildContext } from './context'
 import { currentDiffOwner } from './diff-actions/owner'
+import { aiBuildContextError, aiProviderError } from './error'
 
 // ---------------------------------------------------------------------------
 // Context slices

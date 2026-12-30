@@ -1,7 +1,7 @@
 import type { Editor } from '@milkdown/core'
 
 import { editorViewCtx, serializerCtx } from '@milkdown/core'
-import { ErrorCode, MilkdownError } from '@milkdown/exception'
+import { MilkdownError } from '@milkdown/exception'
 import { Plugin } from '@milkdown/prose/state'
 import { $prose } from '@milkdown/utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -1199,7 +1199,7 @@ describe('the tool list of a session', () => {
       error = e
     }
     expect(error).toBeInstanceOf(MilkdownError)
-    expect((error as MilkdownError).code).toBe(ErrorCode.agentSessionActive)
+    expect((error as MilkdownError).code).toBe('agentSessionActive')
     expect(editor.ctx.get(agentSessionCtx.key)).toBe(nested)
     expect(content(await nested!.call('get_outline', {}))).toContain('b1')
   })

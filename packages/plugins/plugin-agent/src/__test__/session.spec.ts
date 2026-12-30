@@ -1,7 +1,7 @@
 import type { EditorView } from '@milkdown/prose/view'
 
 import { editorViewCtx } from '@milkdown/core'
-import { ErrorCode, MilkdownError } from '@milkdown/exception'
+import { MilkdownError } from '@milkdown/exception'
 import { AllSelection, TextSelection } from '@milkdown/prose/state'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -54,7 +54,7 @@ describe('createAgentSession', () => {
       error = e
     }
     expect(error).toBeInstanceOf(MilkdownError)
-    expect((error as MilkdownError).code).toBe(ErrorCode.agentSessionActive)
+    expect((error as MilkdownError).code).toBe('agentSessionActive')
 
     session.dispose()
     const next = editor.action(createAgentSession({ mode: 'direct' }))
