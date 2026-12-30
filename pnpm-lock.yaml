@@ -698,6 +698,9 @@ importers:
       '@milkdown/plugin-diff':
         specifier: workspace:*
         version: link:../plugins/plugin-diff
+      '@milkdown/plugin-emoji':
+        specifier: workspace:*
+        version: link:../plugins/plugin-emoji
       '@milkdown/plugin-frontmatter':
         specifier: workspace:*
         version: link:../plugins/plugin-frontmatter
