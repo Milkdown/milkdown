@@ -26,7 +26,3 @@ Editor.make().use(nord).use(commonmark).use(cursor).create()
 @dropIndicatorDOMPlugin
 @dropIndicatorPlugin
 @gapCursorPlugin
-
-## Deprecated
-
-@dropCursorConfig
