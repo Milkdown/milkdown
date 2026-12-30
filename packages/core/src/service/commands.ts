@@ -67,6 +67,11 @@ export class CommandManager {
     return this.#container.get(slice).get()
   }
 
+  /// The keys of the commands that are in the manager, as strings.
+  names(): string[] {
+    return [...this.#container.sliceMap.values()].map((x) => x.type.name)
+  }
+
   /// Remove a command from the manager.
   remove(slice: string): void
   remove<T>(slice: CmdKey<T>): void

@@ -9,6 +9,11 @@ The core module for milkdown.
 @EditorStatus
 @OnStatusChange
 
+## Description
+
+@EditorDescription
+@DescribedPlugin
+
 ## Inspector
 
 Call `editor.enableInspector()` before the create. Then `editor.inspect()`

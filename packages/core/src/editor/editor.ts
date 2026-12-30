@@ -4,6 +4,7 @@ import { Clock, Container, Ctx } from '@milkdown/ctx'
 import { lifecycleWaitTimeout } from '@milkdown/exception'
 
 import type { Config } from '../boot'
+import type { EditorDescription } from './description'
 import type { InspectEvent, Inspection } from './recorder'
 
 import {
@@ -19,6 +20,8 @@ import {
   serializer,
   noEditorView,
 } from '../boot'
+import { commandsCtx, schemaCtx } from '../service'
+import { describePlugin } from './description'
 import { explainFailure, type Origin } from './failure'
 import { Recorder } from './recorder'
 
@@ -785,6 +788,35 @@ export class Editor {
   /// Call an action with the ctx of the editor.
   /// This method should be used after the editor is created.
   readonly action = <T>(action: (ctx: Ctx) => T) => action(this.#ctx)
+
+  /// Get what the editor has: the node types and the mark types of its
+  /// schema, its commands and its plugins. See `EditorDescription`.
+  ///
+  /// Call it after the editor is created: the schema and the commands
+  /// are not there before. It does not need the inspector.
+  ///
+  /// ```typescript
+  /// const editor = await Editor.make().use(commonmark).create()
+  /// const { nodes, commands } = editor.describe()
+  /// // nodes: ['doc', 'paragraph', 'heading', ...]
+  /// // commands: ['WrapInHeading', 'ToggleStrong', ...]
+  /// ```
+  readonly describe = (): EditorDescription => {
+    const schema = this.#ctx.get(schemaCtx)
+    const plugins = [
+      ...this.#sysPluginStore.keys(),
+      ...this.#usrPluginStore.keys(),
+    ]
+
+    return {
+      nodes: Object.keys(schema.nodes),
+      marks: Object.keys(schema.marks),
+      commands: this.#ctx.get(commandsCtx).names(),
+      plugins: plugins.flatMap(({ meta }) =>
+        meta ? [describePlugin(meta)] : []
+      ),
+    }
+  }
 
   /// Get what the plugins of the editor did with the ctx: which plugin
   /// injected or read each slice, which plugin recorded or waited for each
