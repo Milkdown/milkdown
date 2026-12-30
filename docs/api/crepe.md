@@ -4,7 +4,7 @@ The crepe editor, built on top of milkdown.
 
 ## Features
 
-Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled, also `Frontmatter`. `TopBar`, `AI`, `Mdx` and `Mermaid` are disabled:
+Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled, also `Frontmatter`. `TopBar`, `AI`, `Mdx`, `Mermaid` and `Emoji` are disabled:
 
 ```typescript
 const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -23,6 +23,7 @@ const defaultFeatures: Record<CrepeFeature, boolean> = {
   [Crepe.Feature.Mdx]: false,
   [Crepe.Feature.Frontmatter]: true,
   [Crepe.Feature.Mermaid]: false,
+  [Crepe.Feature.Emoji]: false,
 }
 ```
 
@@ -1286,6 +1287,31 @@ When `mermaidConfig` sets no `theme`, the diagram uses the `base` theme of Merma
   --mermaid-lineColor: #5f6368;
 }
 ```
+
+#### Emoji Feature
+
+Replace emoji shortcodes, such as `:smile:`, with emoji characters. It uses the plugin of `@milkdown/kit/plugin/emoji`. See [@milkdown/plugin-emoji](./plugin-emoji.md) for the names.
+
+```typescript
+interface EmojiFeatureConfig {
+  // Replace the shortcodes in the markdown that the editor reads, also in
+  // plain text that is pasted. Default: true
+  parse?: boolean
+}
+
+// Example:
+const config: CrepeConfig = {
+  features: {
+    [Crepe.Feature.Emoji]: true,
+  },
+}
+```
+
+This feature is **disabled by default**, because it can change text that is not meant as a shortcode. A shortcode is replaced also inside a word, so `a:b:c` becomes `a🅱️c` and `http://a.com/:id:/x` becomes `http://a.com/🆔/x`. The editor writes the emoji character to the markdown, not the shortcode. Set `parse` to `false` to keep the text of the documents: then only a shortcode that the user types is replaced.
+
+Code and math are not changed.
+
+With `CrepeBuilder`, add the feature with `emoji` from `@milkdown/crepe/feature/emoji`.
 
 #### Mdx Feature
 

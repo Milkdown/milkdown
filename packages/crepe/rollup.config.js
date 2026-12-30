@@ -19,6 +19,7 @@ const featureEntry = [
   'code-mirror',
   'collab',
   'cursor',
+  'emoji',
   'frontmatter',
   'image-block',
   'latex',

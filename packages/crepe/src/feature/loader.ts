@@ -6,6 +6,7 @@ import { ai } from './ai'
 import { blockEdit } from './block-edit'
 import { codeMirror } from './code-mirror'
 import { cursor } from './cursor'
+import { emoji } from './emoji'
 import { frontmatter } from './frontmatter'
 import { imageBlock } from './image-block'
 import { CrepeFeature } from './index'
@@ -52,6 +53,8 @@ export function featureOf(feature: CrepeFeature): DefineFeature<never> {
       return frontmatter
     case CrepeFeature.Mermaid:
       return mermaid
+    case CrepeFeature.Emoji:
+      return emoji
   }
 }
 

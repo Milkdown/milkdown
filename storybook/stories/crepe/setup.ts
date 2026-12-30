@@ -99,6 +99,7 @@ async function createCrepeInstance(
       [Crepe.Feature.Mdx]: !!mdxConfig,
       // A diagram is a code block, so it needs CodeMirror.
       [Crepe.Feature.Mermaid]: args.enableCodemirror,
+      [Crepe.Feature.Emoji]: true,
     },
     locale: language === 'JA' ? ja : undefined,
     featureConfigs: {

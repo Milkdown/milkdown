@@ -42,6 +42,9 @@
     "./feature/cursor": {
       "import": "./src/feature/cursor/index.ts"
     },
+    "./feature/emoji": {
+      "import": "./src/feature/emoji/index.ts"
+    },
     "./feature/frontmatter": {
       "import": "./src/feature/frontmatter/index.ts"
     },
@@ -120,6 +123,10 @@
       "./feature/cursor": {
         "types": "./lib/types/feature/cursor/index.d.ts",
         "import": "./lib/esm/feature/cursor/index.js"
+      },
+      "./feature/emoji": {
+        "types": "./lib/types/feature/emoji/index.d.ts",
+        "import": "./lib/esm/feature/emoji/index.js"
       },
       "./feature/frontmatter": {
         "types": "./lib/types/feature/frontmatter/index.d.ts",
