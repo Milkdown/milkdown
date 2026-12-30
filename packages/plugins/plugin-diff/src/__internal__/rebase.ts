@@ -30,6 +30,56 @@ function unchanged(base: Node, next: Node, ignore?: DiffConfig['ignoreAttrs']) {
   return { prefix, suffix }
 }
 
+// Find the only occurrence of the complete blocks of the review. A repeated
+// block sequence cannot identify which occurrence the remote peer kept.
+function uniqueBlocks(doc: Node, blocks: Node['content']) {
+  let offset = 0
+  let found: number | null = null
+  for (let i = 0; i < doc.childCount; i++) {
+    if (i + blocks.childCount > doc.childCount) break
+    let matches = true
+    for (let j = 0; j < blocks.childCount; j++) {
+      if (!doc.child(i + j).eq(blocks.child(j))) {
+        matches = false
+        break
+      }
+    }
+    if (matches) {
+      if (found !== null) return null
+      found = offset
+    }
+    offset += doc.child(i).nodeSize
+  }
+  return found
+}
+
+// A binding can send edits on both sides of the review in one update. Keep
+// them when the exact original review blocks have one place in both docs.
+function rebaseBetween(
+  base: Node,
+  incoming: Node,
+  target: Node,
+  review: { prefix: number; suffix: number }
+) {
+  const original = base.content.cut(
+    review.prefix,
+    base.content.size - review.suffix
+  )
+  if (!original.childCount || uniqueBlocks(base, original) !== review.prefix)
+    return null
+  const at = uniqueBlocks(incoming, original)
+  if (at === null) return null
+  const replacement = target.content.cut(
+    review.prefix,
+    target.content.size - review.suffix
+  )
+  const content = incoming.content
+    .cut(0, at)
+    .append(replacement)
+    .append(incoming.content.cut(at + original.size))
+  return base.type.validContent(content) ? base.copy(content) : null
+}
+
 // Join the changed head of one document to the changed tail of the other.
 // If no unchanged block boundary separates the edits, stop the review.
 export function rebaseTarget(
@@ -50,7 +100,8 @@ export function rebaseTarget(
     return null
   const before = remote.suffix + review.prefix >= size
   const after = remote.prefix + review.suffix >= size
-  if (before === after) return null
+  if (!before && !after) return rebaseBetween(base, incoming, target, review)
+  if (before && after) return null
 
   const head = before ? incoming : target
   const tail = before ? target : incoming
