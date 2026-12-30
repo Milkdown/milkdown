@@ -1,9 +1,10 @@
-import type { CtxRunner, MilkdownPlugin, Telemetry } from '@milkdown/ctx'
+import type { CtxRunner, MilkdownPlugin } from '@milkdown/ctx'
 
 import { Clock, Container, Ctx } from '@milkdown/ctx'
 import { lifecycleWaitTimeout } from '@milkdown/exception'
 
 import type { Config } from '../boot'
+import type { InspectEvent, Inspection } from './recorder'
 
 import {
   commands,
@@ -19,6 +20,7 @@ import {
   noEditorView,
 } from '../boot'
 import { explainFailure, type Origin } from './failure'
+import { Recorder } from './recorder'
 
 /// How long a create, a destroy or a remove waits for the create or the
 /// destroy that is running, in milliseconds. One that waits longer
@@ -175,9 +177,55 @@ export class Editor {
   /// @internal
   /// Remove the slices and the timers that the owners did not remove.
   readonly #release = (owners: ReadonlySet<object>) => {
+    // The owner did not remove these with its ctx, so no ctx told the
+    // recorder.
+    if (this.#enableInspector) {
+      const tell = (
+        type: 'remove' | 'clear',
+        item: { owner: object | undefined; type: { name: string } }
+      ) => {
+        if (!item.owner || !owners.has(item.owner)) return
+        const id = this.#ownerIds.get(item.owner)
+        if (id !== undefined) this.#recorder.record(id, type, item.type.name)
+      }
+      this.#container.sliceMap.forEach((slice) => tell('remove', slice))
+      this.#clock.store.forEach((timer) => tell('clear', timer))
+    }
     this.#container.release(owners)
     this.#clock.release(owners)
     owners.forEach((owner) => this.#owners.delete(owner))
+  }
+
+  /// @internal
+  readonly #recorder = new Recorder()
+
+  /// @internal
+  /// The id of each plugin in this editor, for the inspector.
+  readonly #ids = new WeakMap<MilkdownPlugin, number>()
+
+  /// @internal
+  #nextId = 0
+
+  /// @internal
+  /// The id of the plugin of each owner, for the inspector.
+  readonly #ownerIds = new WeakMap<object, number>()
+
+  /// @internal
+  readonly #idOf = (plugin: MilkdownPlugin): number => {
+    const known = this.#ids.get(plugin)
+    if (known !== undefined) return known
+
+    const id = this.#nextId++
+    this.#ids.set(plugin, id)
+    return id
+  }
+
+  /// @internal
+  /// Resume the clock after the configs, and keep the time for the
+  /// inspector.
+  readonly #resumeClock = () => {
+    this.#clock.resume()
+    if (this.#enableInspector) this.#recorder.resume()
   }
 
   /// @internal
@@ -237,7 +285,7 @@ export class Editor {
       )
       // The configs are done. The plugins that wait for a timer have their
       // usual time from now on.
-      this.#clock.resume()
+      this.#resumeClock()
       if (failed) throw failed.reason
     })
     const internalPlugins = [
@@ -255,6 +303,7 @@ export class Editor {
     // The clock is paused while the configs run, and it resumes when they
     // end. A wait of a config must thus count at once. If not, a config
     // that waits for a timer that is never done would never end.
+    this.#ownerIds.set(this.#configOwner, this.#idOf(configPlugin))
     this.#prepare([configPlugin], this.#sysPluginStore, true)
   }
 
@@ -265,11 +314,14 @@ export class Editor {
     waitsNow = false
   ) => {
     plugins.forEach((plugin) => {
+      const id = this.#idOf(plugin)
       const ctx = this.#ctx.produce(
         this.#enableInspector ? plugin.meta : undefined,
-        waitsNow
+        waitsNow,
+        this.#enableInspector ? this.#recorder.observe(id) : undefined
       )
       const owner = {}
+      this.#ownerIds.set(owner, id)
       let handler: CtxRunner
       try {
         handler = this.#own(owner, () => plugin(ctx))
@@ -393,7 +445,21 @@ export class Editor {
 
   /// Enable the inspector for the editor.
   /// You can also pass `false` to disable the inspector.
+  ///
+  /// Call it before the create. The inspector must see the plugins from
+  /// their start, so a call while the editor is being created, or after
+  /// that, does nothing and gives a warning.
   readonly enableInspector = (enable = true) => {
+    if (
+      this.#status === EditorStatus.OnCreate ||
+      this.#status === EditorStatus.Created
+    ) {
+      console.warn(
+        '[Milkdown]: The inspector cannot be changed after the create of the editor started. Call `editor.enableInspector()` before `editor.create()`.'
+      )
+      return this
+    }
+
     this.#enableInspector = enable
 
     return this
@@ -448,6 +514,8 @@ export class Editor {
       (plugin) => !this.#usrPluginStore.get(plugin)?.handler
     )
     _plugins.forEach((plugin) => {
+      // The ids have the order in which the plugins are used.
+      this.#idOf(plugin)
       this.#usrPluginStore.set(plugin, {
         ctx: undefined,
         handler: undefined,
@@ -558,6 +626,7 @@ export class Editor {
         // now, and their timeouts must not count that time. The clock
         // resumes when the configs are done.
         this.#clock.pause()
+        if (this.#enableInspector) this.#recorder.start()
         this.#loadInternal(fail)
         this.#prepare([...this.#usrPluginStore.keys()], this.#usrPluginStore)
 
@@ -576,7 +645,7 @@ export class Editor {
         fail(reason)
       } finally {
         // When a plugin fails while it is prepared, the configs do not run.
-        this.#clock.resume()
+        this.#resumeClock()
       }
 
       if (failed) {
@@ -714,17 +783,58 @@ export class Editor {
   /// This method should be used after the editor is created.
   readonly action = <T>(action: (ctx: Ctx) => T) => action(this.#ctx)
 
-  /// Get inspections of plugins in editor. Make sure you have enabled inspector
-  /// by `editor.enableInspector()` before calling this method.
-  readonly inspect = (): Telemetry[] => {
+  /// Get what the plugins of the editor did with the ctx: which plugin
+  /// injected or read each slice, which plugin recorded or waited for each
+  /// timer, and when. A wait that did not end is there too, so the
+  /// inspection of an editor whose create does not end shows which plugin
+  /// waits for which timer.
+  ///
+  /// Enable the inspector with `editor.enableInspector()` before the
+  /// create. Without it, the inspection is empty.
+  ///
+  /// The inspection has no value of a slice. Read one with
+  /// `editor.inspectSlice`.
+  readonly inspect = (): Inspection => {
     if (!this.#enableInspector) {
       console.warn(
         '[Milkdown]: You are trying to collect inspection when inspector is disabled, please enable inspector by `editor.enableInspector()` first.'
       )
-      return []
+      return {
+        clockResumedAt: null,
+        plugins: [],
+        slices: [],
+        timers: [],
+        events: [],
+      }
     }
-    return [...this.#sysPluginStore.values(), ...this.#usrPluginStore.values()]
-      .map(({ ctx }) => ctx?.inspector?.read())
-      .filter((x): x is Telemetry => Boolean(x))
+    const plugins = [
+      ...this.#sysPluginStore.keys(),
+      ...this.#usrPluginStore.keys(),
+    ]
+    return this.#recorder.read(
+      plugins.map((plugin) => ({ id: this.#idOf(plugin), meta: plugin.meta }))
+    )
   }
+
+  /// Read the value that a slice has now, by the name of the slice. It
+  /// gives `undefined` when the slice is not in the ctx, or when it has no
+  /// value yet. It does not throw.
+  ///
+  /// The value is the one that the editor uses, not a copy. Do not keep
+  /// it: it keeps the editor in memory.
+  readonly inspectSlice = (name: string): unknown => {
+    if (!this.#container.has(name)) return undefined
+
+    const slice = this.#container.get(name)
+    return slice.hasValue ? slice.get() : undefined
+  }
+
+  /// Call a function for each new event of the inspector. See
+  /// `InspectEvent`. It gives a function that stops this.
+  ///
+  /// Enable the inspector with `editor.enableInspector()` before the
+  /// create. Without it, there are no events.
+  readonly onInspect = (
+    listener: (event: InspectEvent) => void
+  ): (() => void) => this.#recorder.listen(listener)
 }

@@ -1,5 +1,12 @@
 // The editor.
-export type { OnStatusChange } from './editor'
+export type {
+  InspectedPlugin,
+  InspectedSlice,
+  InspectedTimer,
+  InspectEvent,
+  Inspection,
+  OnStatusChange,
+} from './editor'
 export { Editor, EditorStatus } from './editor'
 export type { Config } from './boot'
 
