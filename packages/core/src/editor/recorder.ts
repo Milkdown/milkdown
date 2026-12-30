@@ -167,7 +167,7 @@ export class Recorder {
   /// that has no observer can change them: the ctx of `editor.action`,
   /// or a timer that is done without a ctx. So the inspection has only
   /// the slices and the timers of `live`, and a timer has its status
-  /// from `live` when no event told it.
+  /// from `live`.
   read = (
     plugins: readonly { id: number; meta?: Meta }[],
     live: LiveCtx
@@ -249,7 +249,12 @@ export class Recorder {
     timers.forEach((timer, name) => {
       const status = live.timers.get(name)
       if (status === undefined) timers.delete(name)
-      else if (timer.status === 'pending') timer.status = status
+      else {
+        // The timer itself has the last word: an event can say `done`
+        // for a timer that was rejected before.
+        timer.status = status
+        if (status !== 'resolved') timer.doneAt = null
+      }
     })
 
     slices.forEach(({ name, injectedBy }) => {

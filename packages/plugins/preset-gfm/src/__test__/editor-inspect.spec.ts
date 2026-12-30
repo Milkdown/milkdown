@@ -257,6 +257,30 @@ describe('the inspection of an editor', () => {
     await editor.destroy()
   })
 
+  it('keeps a timer rejected when a plugin ends it after a timeout', async () => {
+    const LateReady = createTimer('LateReady', 10)
+    let end = () => {}
+    const owner = named((ctx) => {
+      ctx.record(LateReady)
+      end = () => ctx.done(LateReady)
+      return () => {}
+    }, 'Owner')
+    const editor = await Editor.make()
+      .enableInspector()
+      .use(commonmark)
+      .use(owner)
+      .create()
+
+    // The ctx of an action has no observer.
+    await expect(editor.action((ctx) => ctx.wait(LateReady))).rejects.toThrow()
+    end()
+
+    expect(
+      editor.inspect().timers.find((x) => x.name === 'LateReady')
+    ).toMatchObject({ status: 'rejected', doneAt: null })
+    await editor.destroy()
+  })
+
   it('tells of a slice of a removed plugin after the slice is removed', async () => {
     const countCtx = createSlice(1, 'count')
     const owner = named((ctx) => {
