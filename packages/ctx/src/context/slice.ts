@@ -9,6 +9,10 @@ export class Slice<T = any, N extends string = string> {
   readonly type: SliceType<T, N>
 
   /// @internal
+  /// The owner of the slice. See `Container.own`.
+  owner: object | undefined
+
+  /// @internal
   #watchers: Array<(value: T) => unknown> = []
 
   /// @internal

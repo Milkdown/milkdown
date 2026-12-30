@@ -9,6 +9,10 @@ export class Timer {
   readonly type: TimerType
 
   /// @internal
+  /// The owner of the timer. See `Clock.own`.
+  owner: object | undefined
+
+  /// @internal
   #promise: Promise<void> | null = null
   /// @internal
   #resolve: (() => void) | null = null

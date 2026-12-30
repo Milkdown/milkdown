@@ -1,3 +1,5 @@
+import { sliceAlreadyInjected } from '@milkdown/exception'
+
 import type { Container, Slice, SliceType } from '../context'
 import type { Meta } from '../inspector'
 import type { Clock, TimerType } from '../timer'
@@ -44,8 +46,15 @@ export class Ctx {
   }
 
   /// Add a slice into the ctx.
+  /// It throws when the ctx already has a slice of this type: a second
+  /// slice would take the place of the first one, and the watchers of the
+  /// first one would be lost.
   readonly inject = <T>(sliceType: SliceType<T>, value?: T) => {
+    if (this.#container.has(sliceType))
+      throw sliceAlreadyInjected(sliceType.name)
+
     const slice = sliceType.create(this.#container.sliceMap)
+    this.#container.claim(slice)
     // A slice with a default value keeps it when the value is `null`. A
     // lazy slice has no default value, so `null` is a value for it.
     if (sliceType.lazy ? value !== undefined : value != null)
@@ -67,7 +76,7 @@ export class Ctx {
 
   /// Add a timer into the ctx.
   readonly record = (timerType: TimerType) => {
-    timerType.create(this.#clock.store)
+    this.#clock.claim(timerType.create(this.#clock.store))
     this.#inspector?.onRecord(timerType)
     return this
   }

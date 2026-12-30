@@ -48,26 +48,10 @@ export class Inspector {
   read = (): Telemetry => {
     return {
       metadata: this.#meta,
-      injectedSlices: [...this.#injectedSlices].map((slice) => ({
-        name: typeof slice === 'string' ? slice : slice.name,
-        value: this.#getSlice(slice),
-      })),
-      consumedSlices: [...this.#consumedSlices].map((slice) => ({
-        name: typeof slice === 'string' ? slice : slice.name,
-        value: this.#getSlice(slice),
-      })),
-      recordedTimers: [...this.#recordedTimers].map(
-        ([timer, { duration }]) => ({
-          name: timer.name,
-          duration,
-          status: this.#getTimer(timer),
-        })
-      ),
-      waitTimers: [...this.#waitTimers].map(([timer, { duration }]) => ({
-        name: timer.name,
-        duration,
-        status: this.#getTimer(timer),
-      })),
+      injectedSlices: this.#readSlices(this.#injectedSlices),
+      consumedSlices: this.#readSlices(this.#consumedSlices),
+      recordedTimers: this.#readTimers(this.#recordedTimers),
+      waitTimers: this.#readTimers(this.#waitTimers),
     }
   }
 
@@ -114,15 +98,33 @@ export class Inspector {
   }
 
   /// @internal
-  #getSlice = (sliceType: SliceType | string) => {
-    const slice = this.#container.get(sliceType)
-    // A slice from `createLazySlice` can have no value yet. To read it
-    // throws, and an inspection must not.
-    return slice.hasValue ? slice.get() : undefined
+  /// A slice that is no longer in the container is not in the result.
+  /// The plugin that injected it, or the editor, can remove a slice that
+  /// this ctx used, and an inspection must not throw.
+  #readSlices = (sliceTypes: ReadonlySet<SliceType | string>) => {
+    return [...sliceTypes]
+      .filter((sliceType) => this.#container.has(sliceType))
+      .map((sliceType) => {
+        const slice = this.#container.get(sliceType)
+        return {
+          name: slice.type.name,
+          // A slice from `createLazySlice` can have no value yet. To read
+          // it throws.
+          value: slice.hasValue ? slice.get() : undefined,
+        }
+      })
   }
 
   /// @internal
-  #getTimer = (timerType: TimerType) => {
-    return this.#clock.get(timerType).status
+  /// A timer that is no longer in the clock is not in the result, as in
+  /// `#readSlices`.
+  #readTimers = (timers: ReadonlyMap<TimerType, { duration: number }>) => {
+    return [...timers]
+      .filter(([timer]) => this.#clock.has(timer))
+      .map(([timer, { duration }]) => ({
+        name: timer.name,
+        duration,
+        status: this.#clock.get(timer).status,
+      }))
   }
 }
