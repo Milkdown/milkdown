@@ -1,0 +1,55 @@
+.milkdown {
+  .milkdown-emoji-menu {
+    position: absolute;
+    z-index: var(--crepe-z-index-floating, 10);
+    width: min(260px, calc(100vw - 16px));
+    font-family: var(--crepe-font-default);
+    color: var(--crepe-color-on-surface);
+    background: var(--crepe-color-surface);
+    border-radius: 12px;
+    box-shadow: var(--crepe-shadow-1);
+
+    &[data-show='false'] {
+      display: none;
+    }
+
+    ul {
+      margin: 0;
+      padding: 8px;
+      list-style: none;
+    }
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      cursor: pointer;
+      border-radius: 8px;
+      font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+      line-height: 20px;
+
+      &:hover {
+        background: var(--crepe-color-hover);
+      }
+
+      &.active {
+        background: var(--crepe-color-selected);
+      }
+    }
+
+    .emoji-menu-emoji {
+      flex-shrink: 0;
+      width: 24px;
+      font-size: calc(var(--crepe-base-font-size, 16px) * 1.125);
+      text-align: center;
+    }
+
+    .emoji-menu-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}

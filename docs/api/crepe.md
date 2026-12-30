@@ -234,6 +234,9 @@ const defaultLocale = {
   'footnote.content': 'Footnote text',
   'footnote.menu': 'Footnotes',
 
+  // The name of the list of emoji suggestions, for a screen reader.
+  'emoji.menu': 'Emoji',
+
   'image.upload': 'Upload',
   'image.uploadFile': 'Upload file',
   'image.pasteLink': 'or paste link',
@@ -1297,6 +1300,11 @@ interface EmojiFeatureConfig {
   // Replace the shortcodes in the markdown that the editor reads, also in
   // plain text that is pasted. Default: true
   parse?: boolean
+  // Show a list of suggestions after a `:`. Default: true
+  suggestion?: boolean
+  // Find the emoji for the text typed after the `:`. The list shows the
+  // first 8. Default: `searchEmoji` of `@milkdown/kit/plugin/emoji`
+  search?: (keyword: string) => EmojiSuggestion[]
 }
 
 // Example:
@@ -1311,7 +1319,39 @@ This feature is **disabled by default**, because it can change text that is not 
 
 Code and math are not changed.
 
-With `CrepeBuilder`, add the feature with `emoji` from `@milkdown/crepe/feature/emoji`.
+##### The list of suggestions
+
+The list opens under the cursor when the user types a `:` and two more characters, such as `:sm`. More text filters the emoji by their names and tags.
+
+- `ArrowDown` and `ArrowUp` move in the list.
+- `Enter`, `Tab` or a click replaces the typed text with the emoji.
+- `Escape` closes the list. It does not open again for the same `:`.
+
+The list does not open in code, after a letter or a digit such as in `10:30`, after another `:`, or in a block that starts with `/`, where the slash menu can be open.
+
+The names and the tags are in English. To search in another language, give a `search` function. This example adds the Chinese data of [emojibase-data](https://emojibase.dev/). `search` is synchronous, so the example loads the data at the first call, and uses `searchEmoji` until the data is there:
+
+```typescript
+import { searchEmoji, type EmojiSuggestion } from '@milkdown/kit/plugin/emoji'
+
+type Entry = { unicode: string; label: string; tags?: string[] }
+let entries: Entry[] | undefined
+let loading: Promise<void> | undefined
+
+function search(keyword: string): EmojiSuggestion[] {
+  loading ??= import('emojibase-data/zh/compact.json').then((data) => {
+    entries = data.default
+  })
+  const found = (entries ?? [])
+    .filter(({ label, tags = [] }) =>
+      [label, ...tags].some((text) => text.includes(keyword))
+    )
+    .map(({ unicode, label }) => ({ emoji: unicode, name: label }))
+  return [...found, ...searchEmoji(keyword)]
+}
+```
+
+With `CrepeBuilder`, add the feature with `emoji` from `@milkdown/crepe/feature/emoji`, and its styles with `@milkdown/crepe/theme/common/emoji.css`.
 
 #### Mdx Feature
 

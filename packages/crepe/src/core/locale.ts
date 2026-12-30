@@ -68,6 +68,8 @@ export const defaultLocale = Object.freeze({
   'footnote.content': 'Footnote text',
   'footnote.menu': 'Footnotes',
 
+  'emoji.menu': 'Emoji',
+
   'image.upload': 'Upload',
   'image.uploadFile': 'Upload file',
   'image.pasteLink': 'or paste link',

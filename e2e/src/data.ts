@@ -2,6 +2,7 @@ import { crepe } from './crepe'
 import { crepeAgent } from './crepe-agent'
 import { crepeCollab } from './crepe-collab'
 import { crepeDiff } from './crepe-diff'
+import { crepeEmoji } from './crepe-emoji'
 import { crepeFrontmatter } from './crepe-frontmatter'
 import { crepeMdx } from './crepe-mdx'
 import { crepeMermaid } from './crepe-mermaid'
@@ -28,6 +29,7 @@ export const cases: { title: string; link: string }[] = [
   crepeAgent,
   crepeCollab,
   crepeDiff,
+  crepeEmoji,
   crepeFrontmatter,
   crepeMdx,
   crepeMermaid,
