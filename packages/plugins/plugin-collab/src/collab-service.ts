@@ -1,7 +1,7 @@
 import type { DefaultValue, EditorHistory } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
-import type { Command, EditorState, Transaction } from '@milkdown/prose/state'
+import type { EditorState, Transaction } from '@milkdown/prose/state'
 import type { Awareness } from 'y-protocols/awareness'
 import type { Doc, UndoManager, XmlFragment } from 'yjs'
 
@@ -19,7 +19,6 @@ import {
   suppressedProsePluginsCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
-import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import {
   yCursorPlugin,
@@ -310,14 +309,6 @@ export class CollabService {
   }
 
   /// @internal
-  /// The keys of this service are for an editor with no history keymap. They
-  /// use the history that is in effect, which can have a lock.
-  #historyCommand(name: 'undo' | 'redo'): Command {
-    return (state, dispatch, view) =>
-      this.#ctx?.get(editorHistoryCtx)?.[name](state, dispatch, view) ?? false
-  }
-
-  /// @internal
   #createPlugins(undoManager: UndoManager | null): Plugin[] {
     if (!this.#xmlFragment) throw missingYjsDoc()
     const { ySyncOpts } = this.#options
@@ -329,11 +320,6 @@ export class CollabService {
       new Plugin({
         key: CollabKeymapPluginKey,
         props: {
-          handleKeyDown: keydownHandler({
-            'Mod-z': this.#historyCommand('undo'),
-            'Mod-y': this.#historyCommand('redo'),
-            'Mod-Shift-z': this.#historyCommand('redo'),
-          }),
           handleDOMEvents: {
             // The undo of a menu of the browser. Else the browser changes
             // the DOM, and the editor takes that as typed text.
@@ -341,7 +327,9 @@ export class CollabService {
               const name = historyInputs[event.inputType]
               if (!name || !view.editable) return false
               event.preventDefault()
-              this.#historyCommand(name)(view.state, view.dispatch, view)
+              this.#ctx
+                ?.get(editorHistoryCtx)
+                ?.[name](view.state, view.dispatch, view)
               return true
             },
           },

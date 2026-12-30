@@ -10,8 +10,9 @@ import {
 import { history, redoCommand, undoCommand } from '@milkdown/plugin-history'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { undo as proseUndo } from '@milkdown/prose/history'
-import { Plugin } from '@milkdown/prose/state'
-import { callCommand } from '@milkdown/utils'
+import { InputRule, undoInputRule } from '@milkdown/prose/inputrules'
+import { Plugin, TextSelection } from '@milkdown/prose/state'
+import { callCommand, $inputRule, $shortcut } from '@milkdown/utils'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ySyncPluginKey } from 'y-prosemirror'
 import { Doc, UndoManager, XmlElement } from 'yjs'
@@ -55,7 +56,7 @@ const undo = (editor: Editor) => editor.action(callCommand(undoCommand.key))
 const redo = (editor: Editor) => editor.action(callCommand(redoCommand.key))
 const historyOf = (editor: Editor) => editor.ctx.get(editorHistoryCtx)!
 
-function press(editor: Editor, key: string) {
+function press(editor: Editor, key: string, shiftKey = false) {
   const mac = /Mac/.test(navigator.platform)
   const view = viewOf(editor)
   const event = new KeyboardEvent('keydown', {
@@ -63,6 +64,7 @@ function press(editor: Editor, key: string) {
     keyCode: key.toUpperCase().charCodeAt(0),
     ctrlKey: !mac,
     metaKey: mac,
+    shiftKey,
   })
   return !!view.someProp('handleKeyDown', (handle) => handle(view, event))
 }
@@ -92,6 +94,57 @@ it.each([
   expect(textOf(a)).toBe('BHello')
   expect(press(a, 'y')).toBe(true)
   expect(textOf(a)).toBe('BAHello')
+  expect(press(a, 'z')).toBe(true)
+  expect(press(a, 'z', true)).toBe(true)
+  expect(textOf(b)).toBe('BAHello')
+})
+
+it.each([
+  ['with plugin-history', history],
+  ['without plugin-history', []],
+])(
+  'lets a host undo an input rule before the collaborative undo %s',
+  async (_, plugins) => {
+    const rule = $inputRule(() => new InputRule(/--$/, '–'))
+    const shortcut = $shortcut(() => ({
+      UndoInputRule: {
+        key: 'Mod-z',
+        priority: 100,
+        onRun: () => undoInputRule,
+      },
+    }))
+    const { a, b } = await createPeers([...plugins, rule, shortcut])
+    const view = viewOf(a)
+    const typeText = (text: string) => {
+      const { from, to } = view.state.selection
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, from, to, text, () => view.state.tr.insertText(text, from, to))
+      )
+      if (!handled) view.dispatch(view.state.tr.insertText(text, from, to))
+    }
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atEnd(view.state.doc))
+    )
+    typeText(' A')
+    typeText('-')
+    typeText('-')
+    expect(textOf(a)).toBe('Hello A–')
+    expect(undoInputRule(view.state)).toBe(true)
+    expect(press(a, 'z')).toBe(true)
+    expect(textOf(a)).toBe('Hello A--')
+    expect(textOf(b)).toBe('Hello A--')
+  }
+)
+
+it('does not handle undo or redo when disconnected without history', async () => {
+  const { editor } = await createPeer([])
+  const service = serviceOf(editor).applyTemplate('Hello').connect()
+  service.disconnect()
+  type(editor, 'A')
+  expect(press(editor, 'z')).toBe(false)
+  expect(press(editor, 'y')).toBe(false)
+  expect(press(editor, 'z', true)).toBe(false)
+  expect(textOf(editor)).toBe('AHello')
 })
 
 it('undoes with the menu of the browser', async () => {
