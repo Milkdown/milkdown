@@ -59,7 +59,22 @@ export {
   sourceParserCtx,
 } from './service'
 
-// Boot: the timers of the steps that create the editor.
+// Boot: the steps that create the editor, and their timers.
+// Each step is a plugin. `Editor` loads them. They are public for a host
+// that loads the steps itself.
+export {
+  commands,
+  config,
+  editorState,
+  editorView,
+  init,
+  keymap,
+  noEditorView,
+  parser,
+  pasteRule,
+  schema,
+  serializer,
+} from './boot'
 export {
   CommandsReady,
   commandsTimerCtx,

@@ -3,7 +3,7 @@ import type { Ctx, MilkdownPlugin } from '@milkdown/ctx'
 import { withMeta } from '../__internal__'
 import { ConfigReady } from './timers'
 
-/// @internal
+/// A config of the editor. See `Editor.config`.
 export type Config = (ctx: Ctx) => void | Promise<void>
 
 /// The config plugin.

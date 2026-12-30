@@ -202,7 +202,6 @@ withMeta(editorView, {
   displayName: 'EditorView',
 })
 
-/// @internal
 /// The plugin that takes the place of the editor view plugin when the
 /// editor is created without a view.
 /// It injects the slices that configs and plugins write to before a view

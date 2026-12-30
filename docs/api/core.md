@@ -91,56 +91,71 @@ of its step is done.
 
 # Boot
 
-The steps that create the editor. Each step has a timer that is done
-when the step is done, and a slice with the timers that the step waits
-for.
+The steps that create the editor. Each step is a plugin, and `Editor`
+loads all of them: do not give them to `editor.use`. They are public for
+a host that loads the steps itself, in the place of `Editor`.
+
+Each step has a timer that is done when the step is done, and a slice
+with the timers that the step waits for.
 
 ## Config
 
+@config
+@Config
 @ConfigReady
 
 ## Init
 
+@init
 @InitReady
 @initTimerCtx
 
 ## Schema
 
+@schema
 @SchemaReady
 @schemaTimerCtx
 
 ## Parser
 
+@parser
 @ParserReady
 @parserTimerCtx
 
 ## Serializer
 
+@serializer
 @SerializerReady
 @serializerTimerCtx
 
 ## Commands
 
+@commands
 @CommandsReady
 @commandsTimerCtx
 
 ## Keymap
 
+@keymap
 @KeymapReady
 @keymapTimerCtx
 
 ## Paste Rules
 
+@pasteRule
 @PasteRulesReady
 @pasteRulesTimerCtx
 
 ## EditorState
 
+@editorState
 @EditorStateReady
 @editorStateTimerCtx
 
 ## EditorView
 
+@editorView
+@noEditorView
 @EditorViewReady
 @editorViewTimerCtx
 
