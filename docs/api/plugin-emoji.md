@@ -15,6 +15,8 @@ import { emoji } from '@milkdown/plugin-emoji'
 Editor.make().use(emoji).create()
 ```
 
+With `@milkdown/kit`, import the same names from `@milkdown/kit/plugin/emoji`.
+
 @emoji
 
 ## Plugins

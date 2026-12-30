@@ -18,6 +18,7 @@
     { "path": "../plugins/plugin-collab" },
     { "path": "../plugins/plugin-cursor" },
     { "path": "../plugins/plugin-diff" },
+    { "path": "../plugins/plugin-emoji" },
     { "path": "../plugins/plugin-frontmatter" },
     { "path": "../plugins/plugin-history" },
     { "path": "../plugins/plugin-indent" },

@@ -50,6 +50,7 @@
     "./plugin/block": "./src/plugin/block.ts",
     "./plugin/clipboard": "./src/plugin/clipboard.ts",
     "./plugin/cursor": "./src/plugin/cursor.ts",
+    "./plugin/emoji": "./src/plugin/emoji.ts",
     "./plugin/history": "./src/plugin/history.ts",
     "./plugin/indent": "./src/plugin/indent.ts",
     "./plugin/listener": "./src/plugin/listener.ts",
@@ -151,6 +152,9 @@
         ],
         "plugin/cursor": [
           "lib/plugin/cursor.d.ts"
+        ],
+        "plugin/emoji": [
+          "lib/plugin/emoji.d.ts"
         ],
         "plugin/history": [
           "lib/plugin/history.d.ts"
@@ -321,6 +325,10 @@
         "types": "./lib/plugin/cursor.d.ts",
         "import": "./lib/plugin/cursor.js"
       },
+      "./plugin/emoji": {
+        "types": "./lib/plugin/emoji.d.ts",
+        "import": "./lib/plugin/emoji.js"
+      },
       "./plugin/history": {
         "types": "./lib/plugin/history.d.ts",
         "import": "./lib/plugin/history.js"
@@ -421,6 +429,7 @@
     "@milkdown/plugin-collab": "workspace:*",
     "@milkdown/plugin-cursor": "workspace:*",
     "@milkdown/plugin-diff": "workspace:*",
+    "@milkdown/plugin-emoji": "workspace:*",
     "@milkdown/plugin-frontmatter": "workspace:*",
     "@milkdown/plugin-history": "workspace:*",
     "@milkdown/plugin-indent": "workspace:*",
