@@ -4,6 +4,7 @@ import type { Transaction } from '@milkdown/prose/state'
 
 import {
   historyOrigin,
+  leadingProsePluginsCtx,
   prosePluginsCtx,
   remoteOrigin,
   transactionOriginMeta,
@@ -226,13 +227,17 @@ it('keeps the origin that a transaction already has', async () => {
 it('stays the first plugin after a reconnect and goes on disconnect', async () => {
   const { a, b, docA, seen } = await createPeers()
   const before = a.ctx.get(prosePluginsCtx)
+  const leadingBefore = a.ctx.get(leadingProsePluginsCtx)
   const service = serviceOf(a).connect()
   service.setAwareness(createAwareness(docA))
 
-  const plugins = a.ctx.get(prosePluginsCtx)
+  // Before the plugins of the leading registry too: a filter there must
+  // see the origin.
+  const plugins = a.ctx.get(leadingProsePluginsCtx)
   const isOrigin = (plugin: Plugin) => plugin.spec.key === CollabOriginPluginKey
   expect(plugins.map(isOrigin).indexOf(true)).toBe(0)
   expect(plugins.filter(isOrigin)).toHaveLength(1)
+  expect(a.ctx.get(prosePluginsCtx).filter(isOrigin)).toHaveLength(0)
 
   seen.length = 0
   typeAtEnd(b, ' you')
@@ -240,4 +245,5 @@ it('stays the first plugin after a reconnect and goes on disconnect', async () =
 
   service.disconnect()
   expect(a.ctx.get(prosePluginsCtx)).toEqual(before)
+  expect(a.ctx.get(leadingProsePluginsCtx)).toEqual(leadingBefore)
 })

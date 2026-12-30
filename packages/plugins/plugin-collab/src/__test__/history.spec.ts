@@ -1,12 +1,22 @@
-import type { Editor } from '@milkdown/core'
+import type { MilkdownPlugin } from '@milkdown/ctx'
 
-import { editorHistoryCtx, prosePluginsCtx } from '@milkdown/core'
+import {
+  Editor,
+  editorHistoryCtx,
+  editorStateOptionsCtx,
+  prosePluginsCtx,
+  suppressedProsePluginsCtx,
+} from '@milkdown/core'
 import { history, redoCommand, undoCommand } from '@milkdown/plugin-history'
+import { commonmark } from '@milkdown/preset-commonmark'
 import { undo as proseUndo } from '@milkdown/prose/history'
+import { Plugin } from '@milkdown/prose/state'
 import { callCommand } from '@milkdown/utils'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { ySyncPluginKey } from 'y-prosemirror'
 import { Doc, UndoManager, XmlElement } from 'yjs'
 
+import { collab } from '..'
 import {
   createAwareness,
   createEditor,
@@ -102,6 +112,18 @@ it('undoes with the menu of the browser', async () => {
   expect(input('insertText')).toBe(false)
 })
 
+it('keeps a suppression of the old history that other code made', async () => {
+  const { editor } = await createPeer()
+  const old = historyOf(editor)
+  editor.ctx.update(suppressedProsePluginsCtx, (suppressed) => [
+    ...suppressed,
+    ...old.plugins!,
+  ])
+  const service = serviceOf(editor).applyTemplate('Hello').connect()
+  service.disconnect()
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual(old.plugins)
+})
+
 it('does nothing in a dry run', async () => {
   const { a } = await createPeers()
   const { state } = viewOf(a)
@@ -114,10 +136,15 @@ it('does nothing in a dry run', async () => {
 it('removes the old history while connected, and puts it back at its place', async () => {
   const { editor } = await createPeer()
   const before = editor.ctx.get(prosePluginsCtx)
+  const stateBefore = viewOf(editor).state.plugins
   const old = historyOf(editor)
+  expect(stateBefore).toContain(old.plugins![0])
   const service = serviceOf(editor).applyTemplate('Hello').connect()
   expect(historyOf(editor)).not.toBe(old)
-  expect(editor.ctx.get(prosePluginsCtx)).not.toContain(old.plugins![0])
+  // The plugin stays in the plugins of the editor, but not in the state.
+  expect(editor.ctx.get(prosePluginsCtx)).toContain(old.plugins![0])
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual(old.plugins)
+  expect(viewOf(editor).state.plugins).not.toContain(old.plugins![0])
   type(editor, 'A')
   expect(proseUndo(viewOf(editor).state)).toBe(false)
 
@@ -129,7 +156,8 @@ it('removes the old history while connected, and puts it back at its place', asy
   service.disconnect()
   expect(historyOf(editor)).toBe(old)
   expect(editor.ctx.get(prosePluginsCtx)).toEqual(before)
-  expect(viewOf(editor).state.plugins).toEqual(before)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual([])
+  expect(viewOf(editor).state.plugins).toEqual(stateBefore)
   expect(undo(editor)).toBe(false)
   type(editor, 'B')
   expect(undo(editor)).toBe(true)
@@ -247,4 +275,71 @@ it('is not connected after an error in the connect, and can connect again', asyn
   type(editor, 'A')
   expect(undo(editor)).toBe(true)
   expect(textOf(editor)).toBe('Hello')
+})
+
+it('does not connect an editor that has no view', async () => {
+  const editor = Editor.make()
+    .enableView(false)
+    .use(commonmark)
+    .use(history)
+    .use(collab)
+  await editor.create()
+  onTestFinished(() => void editor.destroy())
+  const old = historyOf(editor)
+  const service = serviceOf(editor).bindDoc(new Doc())
+
+  expect(() => service.connect()).toThrow()
+  expect(historyOf(editor)).toBe(old)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual([])
+})
+
+it('can disconnect again when the state could not be built', async () => {
+  const { editor } = await createPeer()
+  const service = serviceOf(editor).applyTemplate('Hello').connect()
+  const isSync = (plugin: Plugin) => plugin.spec.key === ySyncPluginKey
+
+  let fails = true
+  editor.ctx.set(editorStateOptionsCtx, (options) => {
+    if (fails) throw new Error('override failed')
+    return options
+  })
+  const own = historyOf(editor)
+  const suppressed = editor.ctx.get(suppressedProsePluginsCtx)
+  expect(() => service.disconnect()).toThrow('override failed')
+  expect(viewOf(editor).state.plugins.some(isSync)).toBe(true)
+  // The service is still connected, with the history of Yjs.
+  expect(historyOf(editor)).toBe(own)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual(suppressed)
+
+  fails = false
+  service.disconnect()
+  expect(viewOf(editor).state.plugins.some(isSync)).toBe(false)
+})
+
+it('is disconnected when a plugin view throws after the state changed', async () => {
+  let fails = false
+  const thrower: MilkdownPlugin = (ctx) => () => {
+    ctx.update(prosePluginsCtx, (plugins) => [
+      ...plugins,
+      new Plugin({
+        view: () => {
+          if (fails) throw new Error('view failed')
+          return {}
+        },
+      }),
+    ])
+  }
+  const { editor } = await createPeer([history, thrower].flat())
+  const old = historyOf(editor)
+  const service = serviceOf(editor).applyTemplate('Hello').connect()
+
+  fails = true
+  expect(() => service.disconnect()).toThrow('view failed')
+  fails = false
+  // The state has no collab plugins, so the old history is back.
+  expect(
+    viewOf(editor).state.plugins.some((x) => x.spec.key === ySyncPluginKey)
+  ).toBe(false)
+  expect(historyOf(editor)).toBe(old)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual([])
 })

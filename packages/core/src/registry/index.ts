@@ -26,8 +26,31 @@ export const remarkPluginsCtx = createSlice(
   'remarkPlugins'
 )
 
-/// A slice which stores the prosemirror plugins.
+/// A slice which stores the prosemirror plugins that the plugins of the
+/// editor give. The plugins of the editor itself are not in it: the state
+/// manager adds them when it builds the state. See `editorStateManagerCtx`.
 export const prosePluginsCtx = createSlice([] as Plugin[], 'prosePlugins')
+
+/// A slice which stores the prosemirror plugins that go before the ones
+/// in `prosePluginsCtx` in the state. Use it for a plugin that must come
+/// first, for example because the views of the other plugins need what
+/// its view makes. The view plugin of the editor puts the plugin that
+/// makes the container of the editor here.
+export const leadingProsePluginsCtx = createSlice(
+  [] as Plugin[],
+  'leadingProsePlugins'
+)
+
+/// A slice which contains the plugins in `prosePluginsCtx` that are not
+/// in the state for now. A plugin that takes the place of other plugins
+/// for some time puts them here, and takes them out again later. The
+/// plugins keep their position in `prosePluginsCtx`.
+///
+/// Call `reconfigure` of the state manager after a change.
+export const suppressedProsePluginsCtx = createSlice(
+  [] as Plugin[],
+  'suppressedProsePlugins'
+)
 
 /// A slice which stores the input rules.
 export const inputRulesCtx = createSlice([] as InputRule[], 'inputRules')

@@ -1,6 +1,6 @@
 import type { Ctx } from '@milkdown/ctx'
 
-import { editorStateCtx, editorViewCtx } from '@milkdown/core'
+import { editorStateManagerCtx } from '@milkdown/core'
 
 import { frontmatterSchema } from './schema'
 
@@ -29,11 +29,9 @@ export interface Frontmatter {
 /// editor without the `frontmatter` plugins.
 export function getFrontmatter() {
   return (ctx: Ctx): Frontmatter | null => {
-    // The view holds the current state when there is a view. A host can
-    // call `view.updateState` and skip `editorStateCtx`.
-    const state = ctx.isInjected(editorViewCtx)
-      ? ctx.get(editorViewCtx).state
-      : ctx.get(editorStateCtx)
+    // A host can call `view.updateState` and skip `editorStateCtx`. The
+    // state manager gives the state of the view when there is a view.
+    const state = ctx.get(editorStateManagerCtx).get()
     const node = state.doc.firstChild
     if (!node || node.type !== frontmatterSchema.type(ctx)) return null
 
