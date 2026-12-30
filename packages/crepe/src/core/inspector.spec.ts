@@ -47,7 +47,7 @@ test('the inspector tells the plugin that tracks a creation', async () => {
 
   const names = builder.editor
     .inspect()
-    .map((telemetry) => telemetry.metadata.displayName)
+    .plugins.map((plugin) => plugin.meta?.displayName)
   expect(names).toContain('TrackCreation')
   expect(names).toContain('Keymap')
 })

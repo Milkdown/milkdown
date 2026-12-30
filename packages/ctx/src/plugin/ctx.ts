@@ -3,8 +3,7 @@ import { sliceAlreadyInjected } from '@milkdown/exception'
 import type { Container, Slice, SliceType } from '../context'
 import type { Clock, TimerType } from '../timer'
 import type { Meta } from './meta'
-
-import { Inspector } from '../inspector'
+import type { CtxObserver } from './observer'
 
 /// The ctx object that can be accessed in plugin and action.
 export class Ctx {
@@ -15,7 +14,7 @@ export class Ctx {
   /// @internal
   readonly #meta?: Meta
   /// @internal
-  readonly #inspector?: Inspector
+  readonly #observer?: CtxObserver
   /// @internal
   /// Whether the timeout of a wait of this ctx starts at once, also when
   /// the clock is paused. See `Clock.pause`.
@@ -27,13 +26,15 @@ export class Ctx {
     clock: Clock,
     meta?: Meta,
     /// @internal
-    waitsNow = false
+    waitsNow = false,
+    /// @internal
+    observer?: CtxObserver
   ) {
     this.#container = container
     this.#clock = clock
     this.#meta = meta
     this.#waitsNow = waitsNow
-    if (meta) this.#inspector = new Inspector(container, clock, meta)
+    this.#observer = observer
   }
 
   /// Get metadata of the ctx.
@@ -41,14 +42,12 @@ export class Ctx {
     return this.#meta
   }
 
-  /// Get the inspector of the ctx.
-  get inspector() {
-    return this.#inspector
-  }
-
   /// Produce a new ctx with metadata. The new ctx will link to the same
-  /// container and clock with the current ctx. If the metadata is empty, it
-  /// will return the current ctx.
+  /// container and clock with the current ctx. If the metadata is empty and
+  /// there is no observer, it will return the current ctx.
+  ///
+  /// With an observer, the new ctx calls it for each slice and each timer
+  /// that is used through the new ctx. See `CtxObserver`.
   readonly produce = (
     meta?: Meta,
     /// @internal
@@ -56,15 +55,17 @@ export class Ctx {
     /// timeout of a wait of that code starts at once: the clock cannot
     /// resume before that code ends. A ctx that is made from such a
     /// ctx is for that code too, unless this parameter says otherwise.
-    waitsNow = this.#waitsNow
+    waitsNow = this.#waitsNow,
+    observer?: CtxObserver
   ) => {
     const hasMeta = meta && Object.keys(meta).length > 0
-    if (hasMeta || waitsNow !== this.#waitsNow)
+    if (hasMeta || observer || waitsNow !== this.#waitsNow)
       return new Ctx(
         this.#container,
         this.#clock,
         hasMeta ? { ...meta } : undefined,
-        waitsNow
+        waitsNow,
+        observer
       )
 
     return this
@@ -85,7 +86,7 @@ export class Ctx {
     if (sliceType.lazy ? value !== undefined : value != null)
       slice.set(value as T)
 
-    this.#inspector?.onInject(sliceType)
+    this.#observer?.('inject', sliceType.name)
 
     return this
   }
@@ -95,21 +96,24 @@ export class Ctx {
     sliceType: SliceType<T, N> | N
   ) => {
     this.#container.remove(sliceType)
-    this.#inspector?.onRemove(sliceType)
+    this.#observer?.(
+      'remove',
+      typeof sliceType === 'string' ? sliceType : sliceType.name
+    )
     return this
   }
 
   /// Add a timer into the ctx.
   readonly record = (timerType: TimerType) => {
     this.#clock.claim(timerType.create(this.#clock.store, this.#clock))
-    this.#inspector?.onRecord(timerType)
+    this.#observer?.('record', timerType.name)
     return this
   }
 
   /// Remove a timer from the ctx.
   readonly clearTimer = (timerType: TimerType) => {
     this.#clock.remove(timerType)
-    this.#inspector?.onClear(timerType)
+    this.#observer?.('clear', timerType.name)
     return this
   }
 
@@ -125,7 +129,10 @@ export class Ctx {
   readonly use = <T, N extends string = string>(
     sliceType: SliceType<T, N> | N
   ): Slice<T, N> => {
-    this.#inspector?.onUse(sliceType)
+    this.#observer?.(
+      'use',
+      typeof sliceType === 'string' ? sliceType : sliceType.name
+    )
     return this.#container.get(sliceType)
   }
 
@@ -151,13 +158,22 @@ export class Ctx {
   /// Resolve a timer from the ctx.
   readonly done = (timer: TimerType) => {
     this.timer(timer).done()
-    this.#inspector?.onDone(timer)
+    this.#observer?.('done', timer.name)
   }
 
   /// Start a timer from the ctx.
   readonly wait = (timer: TimerType) => {
     const promise = this.timer(timer).start(this.#waitsNow)
-    this.#inspector?.onWait(timer, promise)
+    const observer = this.#observer
+    if (observer) {
+      observer('wait', timer.name)
+      // The wait is told when it starts, so that a wait that never ends
+      // can be seen.
+      promise.then(
+        () => observer('waited', timer.name),
+        () => observer('timeout', timer.name)
+      )
+    }
     return promise
   }
 

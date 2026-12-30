@@ -4,10 +4,9 @@
 
 import type { EditorView as CodeMirrorEditorView } from '@codemirror/view'
 import type { CodeMirrorBlock } from '@milkdown/components/code-block'
-import type { Editor, commandsCtx } from '@milkdown/core'
+import type { Editor, Inspection, commandsCtx } from '@milkdown/core'
 import type { Crepe } from '@milkdown/crepe'
 import type { setCodeMirrorTheme } from '@milkdown/crepe/feature/code-mirror'
-import type { Telemetry } from '@milkdown/ctx'
 import type { AgentSession, AgentSessionMode } from '@milkdown/plugin-agent'
 import type { EditorView } from '@milkdown/prose/view'
 import type { insert, replaceAll } from '@milkdown/utils'
@@ -27,7 +26,7 @@ declare global {
   var __setMarkdown__: (markdown: string) => void
   var __getMarkdown__: () => string
 
-  var __inspect__: () => Telemetry[]
+  var __inspect__: () => Inspection
 
   var __getSelectionSnapshot__: () => string
   var __setCaretByTextOffset__: (offset: number) => void

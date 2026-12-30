@@ -233,20 +233,21 @@ describe('slices and timers that a plugin leaves in the ctx', () => {
       .use(plugin)
       .use(reader)
       .create()
+    const slices = () => editor.inspect().slices.map((x) => x.name)
+    const timers = () => editor.inspect().timers.map((x) => x.name)
     const inspectReader = () =>
-      editor.inspect().find((x) => x.metadata.displayName === 'reader')
-    expect(inspectReader()?.consumedSlices.map((x) => x.name)).toContain('left')
-    expect(inspectReader()?.waitTimers.map((x) => x.name)).toContain(
-      'LeftReady'
-    )
+      editor.inspect().plugins.find((x) => x.meta?.displayName === 'reader')
+    expect(inspectReader()?.consumed).toContain('left')
+    expect(inspectReader()?.waits).toContain('LeftReady')
+    expect(slices()).toContain('left')
+    expect(timers()).toContain('LeftReady')
 
+    // The plugin did not remove them itself: the editor did.
     await editor.remove(plugin)
-    expect(inspectReader()?.consumedSlices.map((x) => x.name)).not.toContain(
-      'left'
-    )
-    expect(inspectReader()?.waitTimers.map((x) => x.name)).not.toContain(
-      'LeftReady'
-    )
+    expect(slices()).not.toContain('left')
+    expect(timers()).not.toContain('LeftReady')
+    // What the reader did is still known.
+    expect(inspectReader()?.consumed).toContain('left')
     await editor.destroy()
   })
 

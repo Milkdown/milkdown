@@ -48,64 +48,60 @@ describe('ctx', () => {
     await expect(ctx.wait(timerType)).resolves.toBeUndefined()
   })
 
-  it('produce', async () => {
+  it('produce', () => {
     const same = ctx.produce()
     expect(same).toBe(ctx)
 
     const different = ctx.produce({ displayName: 'test', package: 'test' })
     expect(different).not.toBe(ctx)
+    expect(different.meta).toEqual({ displayName: 'test', package: 'test' })
 
     const sliceType = createSlice('Foo', 'message')
     different.inject(sliceType)
 
+    // The two share one container.
     expect(same.get(sliceType)).toBe('Foo')
-    expect(different.inspector?.read().injectedSlices[0]).toEqual({
-      name: 'message',
-      value: 'Foo',
+  })
+
+  it('tells an observer what is done with the ctx', async () => {
+    const events: string[] = []
+    const observed = ctx.produce(undefined, undefined, (type, name) => {
+      events.push(`${type} ${name}`)
     })
+    expect(observed).not.toBe(ctx)
 
-    expect(ctx.inspector?.read().injectedSlices).toBeUndefined()
+    const sliceType = createSlice('Foo', 'observed')
+    const done = createTimer('done')
+    const late = createTimer('late', 10)
+    observed.inject(sliceType).record(done).record(late)
+    observed.get(sliceType)
+    observed.set('observed', 'Bar')
 
-    const sliceType2 = createSlice(true, 'boolean')
-    same.inject(sliceType2)
+    const waiting = observed.wait(done)
+    const failing = observed.wait(late)
+    // A wait is told when it starts.
+    expect(events).toContain('wait done')
+    expect(events).not.toContain('waited done')
 
-    expect(different.get(sliceType2)).toBe(true)
-    expect(different.inspector?.read().consumedSlices[0]).toEqual({
-      name: 'boolean',
-      value: true,
-    })
+    observed.done(done)
+    await waiting
+    await expect(failing).rejects.toMatchObject({ code: 'timerTimeout' })
+    observed.remove(sliceType).clearTimer(done)
 
-    const timerType1 = createTimer('timer1')
-    different.record(timerType1)
-
-    setTimeout(() => {
-      different.done(timerType1)
-    }, 20)
-
-    await expect(ctx.wait(timerType1)).resolves.toBeUndefined()
-
-    expect(different.inspector?.read().recordedTimers[0].name).toBe('timer1')
-    expect(
-      different.inspector?.read().recordedTimers[0].duration
-    ).toBeGreaterThan(0)
-    expect(different.inspector?.read().recordedTimers[0].status).toBe(
-      'resolved'
-    )
-
-    const timerType2 = createTimer('timer2')
-    ctx.record(timerType2)
-
-    setTimeout(() => {
-      ctx.done(timerType2)
-    }, 10)
-
-    await expect(different.wait(timerType2)).resolves.toBeUndefined()
-
-    expect(different.inspector?.read().waitTimers[0].name).toBe('timer2')
-    expect(different.inspector?.read().waitTimers[0].duration).toBeGreaterThan(
-      0
-    )
-    expect(different.inspector?.read().waitTimers[0].status).toBe('resolved')
+    expect(events).toEqual([
+      'inject observed',
+      'record done',
+      'record late',
+      'use observed',
+      'use observed',
+      'wait done',
+      'wait late',
+      'done done',
+      'waited done',
+      'timeout late',
+      'remove observed',
+      'clear done',
+    ])
   })
 
   it('takes null as the value of a lazy slice', () => {
@@ -119,25 +115,6 @@ describe('ctx', () => {
     expect(() => local.get(unset)).toThrow('has no value yet')
     // A slice with a default value keeps it.
     expect(local.get(eager)).toBe(1)
-  })
-
-  it('inspects a lazy slice that has no value', () => {
-    const container = new Container()
-    const clock = new Clock()
-    const local = new Ctx(container, clock, {
-      displayName: 'test',
-      package: 'test',
-    })
-    const lazy = createLazySlice<number, 'lazy'>('lazy')
-    local.inject(lazy)
-
-    expect(local.inspector?.read().injectedSlices).toEqual([
-      { name: 'lazy', value: undefined },
-    ])
-    local.set(lazy, 1)
-    expect(local.inspector?.read().injectedSlices).toEqual([
-      { name: 'lazy', value: 1 },
-    ])
   })
 
   it('throws when a slice of the same type is injected again', () => {

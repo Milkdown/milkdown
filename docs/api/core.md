@@ -9,6 +9,17 @@ The core module for milkdown.
 @EditorStatus
 @OnStatusChange
 
+## Inspector
+
+Call `editor.enableInspector()` before the create. Then `editor.inspect()`
+gives what each plugin did with the ctx.
+
+@Inspection
+@InspectedPlugin
+@InspectedSlice
+@InspectedTimer
+@InspectEvent
+
 ---
 
 # Config

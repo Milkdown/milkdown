@@ -15,6 +15,7 @@
 
 @TimerType
 @Timer
+@TimerStatus
 @createTimer
 
 ---
@@ -30,8 +31,10 @@
 @MilkdownPlugin
 @Meta
 
-## Inspector
+## Observer
 
-@Inspector
-@Telemetry
-@TimerStatus
+The editor uses an observer for its inspector. See `editor.inspect` in
+`@milkdown/core`.
+
+@CtxObserver
+@CtxEventType
