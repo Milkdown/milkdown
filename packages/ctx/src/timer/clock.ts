@@ -2,6 +2,8 @@ import { timerNotFound } from '@milkdown/exception'
 
 import type { Timer, TimerType } from './timer'
 
+import { OwnerScope } from '../context/owner'
+
 /// @internal
 export type TimerMap = Map<symbol, Timer>
 
@@ -9,6 +11,28 @@ export type TimerMap = Map<symbol, Timer>
 export class Clock {
   /// @internal
   readonly store: TimerMap = new Map()
+
+  /// @internal
+  #scope = new OwnerScope()
+
+  /// Call `fn` with `owner` as the owner of each timer that is recorded
+  /// in the call. Only the synchronous part of `fn` counts. The calls can
+  /// nest: the owner of the inner call is the one that counts.
+  own = <T>(owner: object, fn: () => T): T => this.#scope.run(owner, fn)
+
+  /// @internal
+  /// Give the timer to the current owner, if there is one.
+  claim = (timer: Timer): void => {
+    timer.owner = this.#scope.current
+  }
+
+  /// Remove each timer that one of the owners has and that is still in
+  /// the clock.
+  release = (owners: ReadonlySet<object>): void => {
+    this.store.forEach((timer, id) => {
+      if (timer.owner && owners.has(timer.owner)) this.store.delete(id)
+    })
+  }
 
   /// Get a timer from the clock by timer type.
   get = (timer: TimerType) => {

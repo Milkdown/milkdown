@@ -501,13 +501,15 @@ describe('listener', () => {
     })
 
     it('does nothing after the editor is destroyed', async () => {
-      const { editor, updated, type, flush } = await createEditor()
+      const { editor, updated, type } = await createEditor()
       const manager = editor.ctx.get(listenerCtx)
       type('b')
       await editor.destroy()
 
+      // The slice of the manager is gone with the editor. The manager
+      // that was read before still takes the call.
+      expect(editor.ctx.isInjected(listenerCtx)).toBe(false)
       expect(() => manager.flush()).not.toThrow()
-      expect(() => flush()).not.toThrow()
       vi.advanceTimersByTime(1000)
       expect(updated).toHaveLength(0)
     })

@@ -147,6 +147,31 @@ export class Editor {
   readonly #ctx = new Ctx(this.#container, this.#clock)
 
   /// @internal
+  /// The owner of the slices and the timers that a config injects.
+  readonly #configOwner = {}
+
+  /// @internal
+  /// The owners that can have slices and timers in the ctx: each plugin
+  /// that was prepared, and the configs.
+  readonly #owners = new Set<object>()
+
+  /// @internal
+  /// Call `fn` with `owner` as the owner of each slice and each timer
+  /// that the synchronous part of `fn` adds to the ctx.
+  readonly #own = <T>(owner: object, fn: () => T): T => {
+    this.#owners.add(owner)
+    return this.#container.own(owner, () => this.#clock.own(owner, fn))
+  }
+
+  /// @internal
+  /// Remove the slices and the timers that the owners did not remove.
+  readonly #release = (owners: ReadonlySet<object>) => {
+    this.#container.release(owners)
+    this.#clock.release(owners)
+    owners.forEach((owner) => this.#owners.delete(owner))
+  }
+
+  /// @internal
   readonly #loadInternal = (onConfigError: (reason: unknown) => void) => {
     const configPlugin = config(async (ctx) => {
       // Every config runs to its end, also when another one fails. A config
@@ -155,7 +180,7 @@ export class Editor {
       await Promise.all(
         this.#configureList.map(async (fn) => {
           try {
-            await fn(ctx)
+            await this.#own(this.#configOwner, () => fn(ctx))
           } catch (reason) {
             failed ??= { reason }
             // The create must know this error now. The other configs can
@@ -187,7 +212,7 @@ export class Editor {
       const ctx = this.#ctx.produce(
         this.#enableInspector ? plugin.meta : undefined
       )
-      const handler = plugin(ctx)
+      const handler = this.#own(plugin, () => plugin(ctx))
       store.set(plugin, { ctx, handler, cleanup: undefined })
     })
   }
@@ -215,6 +240,17 @@ export class Editor {
     )
     const failed = results.find((result) => result.status === 'rejected')
     if (failed) throw failed.reason
+  }
+
+  /// @internal
+  /// Clean up the plugins and forget them. What a plugin left in the ctx
+  /// goes away too, also when a cleanup fails.
+  readonly #remove = async (plugins: MilkdownPlugin[]) => {
+    try {
+      await this.#cleanup(plugins, true)
+    } finally {
+      this.#release(new Set(plugins))
+    }
   }
 
   /// @internal
@@ -339,7 +375,7 @@ export class Editor {
     plugins: MilkdownPlugin | readonly MilkdownPlugin[]
   ): Promise<Editor> => {
     if (this.#status !== EditorStatus.OnCreate) {
-      await this.#cleanup([plugins].flat(), true)
+      await this.#remove([plugins].flat())
       return this
     }
 
@@ -349,7 +385,7 @@ export class Editor {
     return this.#afterCreate('remove', async (waited) => {
       while (this.#creating) await this.#creating
       waited()
-      await this.#cleanup([plugins].flat(), true)
+      await this.#remove([plugins].flat())
       return this
     })
   }
@@ -469,8 +505,16 @@ export class Editor {
 
   /// @internal
   readonly #runTeardown = async (clearPlugins: boolean) => {
-    this.#setStatus(EditorStatus.OnDestroy)
     let failed: { reason: unknown } | undefined
+    let statusFailed: { reason: unknown } | undefined
+    // The cleanups run also when the status callback throws. Without
+    // them, the view and the slices would stay, and the next create
+    // would find them in its way.
+    try {
+      this.#setStatus(EditorStatus.OnDestroy)
+    } catch (reason) {
+      statusFailed = { reason }
+    }
     try {
       await this.#cleanup([...this.#usrPluginStore.keys()], clearPlugins)
     } catch (reason) {
@@ -484,14 +528,20 @@ export class Editor {
     } catch (reason) {
       failed = { reason }
     }
+    // Each cleanup has run by now, and a cleanup can read a slice of
+    // another plugin. What the plugins and the configs did not remove goes
+    // away here, also after a create that failed.
+    this.#release(new Set(this.#owners))
     // Also when an internal cleanup fails, which the one of the view does
-    // when a node view throws in its `destroy`. The error of a cleanup is
-    // the one to report, not one of the status callback.
+    // when a node view throws in its `destroy`.
     try {
       this.#setStatus(EditorStatus.Destroyed)
     } catch (reason) {
-      failed ??= { reason }
+      statusFailed ??= { reason }
     }
+    // The error of a cleanup is the one to report, not one of the status
+    // callback.
+    failed ??= statusFailed
     if (failed) throw failed.reason
   }
 

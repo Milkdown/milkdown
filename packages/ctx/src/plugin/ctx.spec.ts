@@ -139,4 +139,69 @@ describe('ctx', () => {
       { name: 'lazy', value: 1 },
     ])
   })
+
+  it('throws when a slice of the same type is injected again', () => {
+    const sliceType = createSlice(0, 'twice')
+    const local = new Ctx(new Container(), new Clock())
+    local.inject(sliceType, 1)
+
+    expect(() => local.inject(sliceType, 2)).toThrow(
+      'Slice "twice" is already in the ctx.'
+    )
+    expect(local.get(sliceType)).toBe(1)
+
+    local.remove(sliceType).inject(sliceType, 2)
+    expect(local.get(sliceType)).toBe(2)
+  })
+
+  it('gives the slices and the timers to the owner of the call', () => {
+    const container = new Container()
+    const clock = new Clock()
+    const local = new Ctx(container, clock)
+    const a = createSlice(0, 'a')
+    const b = createSlice(0, 'b')
+    const free = createSlice(0, 'free')
+    const TimerA = createTimer('TimerA')
+    const TimerFree = createTimer('TimerFree')
+    const outer = {}
+    const inner = {}
+
+    container.own(outer, () =>
+      clock.own(outer, () => {
+        // The calls can nest. The owner of the inner call counts in it.
+        container.own(inner, () => local.inject(b))
+        local.inject(a).record(TimerA)
+      })
+    )
+    local.inject(free).record(TimerFree)
+
+    container.release(new Set([outer]))
+    clock.release(new Set([outer]))
+    expect(local.isInjected(a)).toBe(false)
+    expect(local.isRecorded(TimerA)).toBe(false)
+    expect(local.isInjected(b)).toBe(true)
+    // What has no owner stays.
+    expect(local.isInjected(free)).toBe(true)
+    expect(local.isRecorded(TimerFree)).toBe(true)
+
+    container.release(new Set([inner]))
+    expect(local.isInjected(b)).toBe(false)
+  })
+
+  it('ends the ownership when the call throws', () => {
+    const container = new Container()
+    const local = new Ctx(container, new Clock())
+    const after = createSlice(0, 'after')
+    const owner = {}
+
+    expect(() =>
+      container.own(owner, () => {
+        throw new Error('setup failed')
+      })
+    ).toThrow('setup failed')
+    local.inject(after)
+
+    container.release(new Set([owner]))
+    expect(local.isInjected(after)).toBe(true)
+  })
 })

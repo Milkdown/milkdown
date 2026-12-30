@@ -33,6 +33,13 @@ export function sliceNotReady(name: string, timer?: string) {
   )
 }
 
+export function sliceAlreadyInjected(name: string) {
+  return new MilkdownError(
+    ErrorCode.sliceAlreadyInjected,
+    `Slice "${name}" is already in the ctx. Remove it before you inject it again.`
+  )
+}
+
 export function timerNotFound(name: string) {
   return new MilkdownError(
     ErrorCode.timerNotFound,

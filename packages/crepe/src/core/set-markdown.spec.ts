@@ -439,7 +439,8 @@ describe('CrepeBuilder.setMarkdown', () => {
     await builder.create()
     const mounted = vi.fn()
     builder.editor.onStatusChange((status) => {
-      // The destroy ends here, before the cleanup of any plugin.
+      // The destroy rejects with this error. The plugins are still
+      // cleaned up.
       if (status === EditorStatus.OnDestroy) throw new Error('status failed')
     })
     await expect(builder.destroy()).rejects.toThrow('status failed')
