@@ -26,6 +26,7 @@ export {
   nodeViewCtx,
   pasteRulesCtx,
   prosePluginsCtx,
+  suppressedProsePluginsCtx,
   remarkPluginsCtx,
 } from './registry'
 
@@ -34,6 +35,7 @@ export type {
   Cmd,
   CmdKey,
   CommandChain,
+  EditorStateManager,
   KeymapItem,
   KeymapKey,
   ParsedMarkdown,
@@ -46,6 +48,7 @@ export {
   documentSerializerCtx,
   editorCtx,
   editorStateCtx,
+  editorStateManagerCtx,
   editorViewCtx,
   getDoc,
   keymapCtx,

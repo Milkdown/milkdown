@@ -6,6 +6,7 @@ import type { Awareness } from 'y-protocols/awareness'
 import type { Doc, UndoManager, XmlFragment } from 'yjs'
 
 import {
+  editorStateManagerCtx,
   editorViewCtx,
   getDoc,
   editorHistoryCtx,
@@ -14,6 +15,7 @@ import {
   prosePluginsCtx,
   remoteOrigin,
   schemaCtx,
+  suppressedProsePluginsCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
 import { keydownHandler } from '@milkdown/prose/keymap'
@@ -201,10 +203,10 @@ export class CollabService {
   } | null = null
   /// @internal
   /// The history that the collab history took the place of, and its
-  /// ProseMirror plugins with their index in the plugins of the editor.
+  /// ProseMirror plugins, which are not in the state while it is connected.
   #replacedHistory: {
     history: EditorHistory | null
-    plugins: { plugin: Plugin; index: number }[]
+    plugins: readonly Plugin[]
   } | null = null
   /// @internal
   /// The undo manager that the reconnect in progress keeps.
@@ -366,21 +368,24 @@ export class CollabService {
   }
 
   /// @internal
-  /// Add the collab plugins to the plugins of the editor. The origin plugin
-  /// goes before all other plugins, and the rest goes after them.
-  #withCollabPlugins(
-    plugins: Plugin[],
-    undoManager: UndoManager | null = null
-  ): Plugin[] {
-    return [
-      createOriginPlugin(),
-      ...plugins,
-      ...this.#createPlugins(undoManager),
-    ]
+  /// Put the collab plugins in the plugins that the editor has from its
+  /// plugins, in the place of the collab plugins that are there. The
+  /// origin plugin goes before all of them, and the rest goes after them.
+  /// With `null`, only take the collab plugins out.
+  #setCollabPlugins(collabPlugins: Plugin[] | null) {
+    this.#ctx!.update(prosePluginsCtx, (plugins) => {
+      const rest = plugins.filter(
+        (plugin) =>
+          !plugin.spec.key || !collabPluginKeys.includes(plugin.spec.key)
+      )
+      return collabPlugins
+        ? [createOriginPlugin(), ...rest, ...collabPlugins]
+        : rest
+    })
   }
 
   /// @internal
-  /// Remove the listeners of the binding and of the undo manager from the
+  /// Release the listeners of the binding and of the undo manager from the
   /// shared document. An undo manager of the user stays.
   #releaseBinding() {
     const { state } = this.#ctx!.get(editorViewCtx)
@@ -391,52 +396,35 @@ export class CollabService {
   }
 
   /// @internal
-  /// Put the Yjs history in the place of the history of the editor. Return
-  /// the plugins without the ones of the old history. The old history cannot
+  /// Put the Yjs history in the place of the history of the editor. The
+  /// plugins of the old history go out of the state: the old history cannot
   /// undo a change after a remote change replaced the document, but it would
-  /// still take the undo key.
-  #takeHistory(plugins: Plugin[]): Plugin[] {
+  /// still take the undo key. They keep their position in the plugins of
+  /// the editor, so they come back at the same place.
+  #takeHistory() {
     const ctx = this.#ctx!
     const history = ctx.get(editorHistoryCtx)
-    const removed = plugins
-      .map((plugin, index) => ({ plugin, index }))
-      .filter(({ plugin }) => history?.plugins?.includes(plugin))
-    this.#replacedHistory = { history, plugins: removed }
+    const plugins = history?.plugins ?? []
+    this.#replacedHistory = { history, plugins }
+    ctx.update(suppressedProsePluginsCtx, (suppressed) => [
+      ...suppressed,
+      ...plugins,
+    ])
     ctx.set(
       editorHistoryCtx,
       createYjsHistory(() => ctx.get(editorViewCtx).state)
     )
-    return plugins.filter((plugin) => !history?.plugins?.includes(plugin))
   }
 
   /// @internal
-  /// Put the old history back. Return the plugins with the ones of the old
-  /// history at their old index.
-  #giveBackHistory(plugins: Plugin[]): Plugin[] {
-    if (!this.#replacedHistory) return plugins
-    const { history, plugins: removed } = this.#replacedHistory
+  /// Put the old history back, with its plugins.
+  #giveBackHistory() {
+    if (!this.#replacedHistory) return
+    const { history, plugins } = this.#replacedHistory
     this.#replacedHistory = null
     this.#ctx!.set(editorHistoryCtx, history)
-    const result = [...plugins]
-    for (const { plugin, index } of removed) result.splice(index, 0, plugin)
-    return result
-  }
-
-  /// @internal
-  #flushEditor(plugins: Plugin[]) {
-    if (!this.#ctx) throw ctxNotBind()
-    this.#ctx.set(prosePluginsCtx, plugins)
-
-    const view = this.#ctx.get(editorViewCtx)
-    const newState = view.state.reconfigure({ plugins })
-    view.updateState(newState)
-  }
-
-  /// @internal
-  #withoutCollabPlugins(plugins: Plugin[]): Plugin[] {
-    return plugins.filter(
-      (plugin) =>
-        !plugin.spec.key || !collabPluginKeys.includes(plugin.spec.key)
+    this.#ctx!.update(suppressedProsePluginsCtx, (suppressed) =>
+      suppressed.filter((plugin) => !plugins.includes(plugin))
     )
   }
 
@@ -470,29 +458,22 @@ export class CollabService {
       yUndoPluginKey.getState(view.state)?.undoManager
     )
 
-    const prosePlugins = this.#withoutCollabPlugins(
-      this.#ctx.get(prosePluginsCtx)
-    )
     const pluginSource = this.#requestedSource()
-    const plugins = this.#withCollabPlugins(prosePlugins, keptUndoManager)
-    this.#ctx.set(prosePluginsCtx, plugins)
+    this.#setCollabPlugins(this.#createPlugins(keptUndoManager))
 
-    // Two reconfigures are necessary. `reconfigure` keeps the state field
-    // of a plugin key that is in the old and in the new set. The new collab
-    // plugins use the same keys, so one reconfigure keeps the old sync,
-    // undo and cursor state. The first reconfigure drops these fields,
-    // and the second one initializes them again from the new plugins.
-    const newState = view.state
-      .reconfigure({ plugins: prosePlugins })
-      .reconfigure({ plugins })
-
-    // `view.updateState` destroys the old plugin views at once.
+    // The new collab plugins use the same keys as the old ones, and the
+    // state field of a key stays by default. So the sync, undo and cursor
+    // state must start again from the new plugins.
+    //
+    // The view destroys the old plugin views at once.
     // The mark stops the old undo plugin view from destroying a kept manager.
     // That view removes only its own `stack-item-added` and
     // `stack-item-popped` listeners from the kept manager.
     this.#keptUndoManager = keptUndoManager
     try {
-      view.updateState(newState)
+      this.#ctx
+        .get(editorStateManagerCtx)
+        .reconfigure({ reset: collabPluginKeys })
     } finally {
       this.#keptUndoManager = null
     }
@@ -627,16 +608,20 @@ export class CollabService {
     const pluginSource = this.#requestedSource()
     this.#checkSchema(pluginSource.xmlFragment)
 
-    const prosePlugins = this.#takeHistory(this.#ctx.get(prosePluginsCtx))
+    const manager = this.#ctx.get(editorStateManagerCtx)
+    this.#takeHistory()
+    this.#setCollabPlugins(this.#createPlugins(null))
     try {
-      this.#flushEditor(this.#withCollabPlugins(prosePlugins))
+      manager.reconfigure()
     } catch (error) {
       // For example, a listener of the host threw when it got the content
       // of the shared document. ProseMirror then did not make all plugin
       // views, and does not know the one that failed. So release the
       // binding here, and go back to no connection.
       this.#releaseBinding()
-      this.#flushEditor(this.#giveBackHistory(prosePlugins))
+      this.#giveBackHistory()
+      this.#setCollabPlugins(null)
+      manager.reconfigure()
       throw error
     }
     this.#pluginSource = pluginSource
@@ -651,10 +636,10 @@ export class CollabService {
     if (!this.#ctx) throw ctxNotBind()
     if (!this.#connected) return this
 
-    const plugins = this.#withoutCollabPlugins(this.#ctx.get(prosePluginsCtx))
-
     this.#connected = false
-    this.#flushEditor(this.#giveBackHistory(plugins))
+    this.#giveBackHistory()
+    this.#setCollabPlugins(null)
+    this.#ctx.get(editorStateManagerCtx).reconfigure()
 
     return this
   }

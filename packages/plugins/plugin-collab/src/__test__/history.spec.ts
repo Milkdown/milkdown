@@ -1,6 +1,10 @@
 import type { Editor } from '@milkdown/core'
 
-import { editorHistoryCtx, prosePluginsCtx } from '@milkdown/core'
+import {
+  editorHistoryCtx,
+  prosePluginsCtx,
+  suppressedProsePluginsCtx,
+} from '@milkdown/core'
 import { history, redoCommand, undoCommand } from '@milkdown/plugin-history'
 import { undo as proseUndo } from '@milkdown/prose/history'
 import { callCommand } from '@milkdown/utils'
@@ -114,10 +118,15 @@ it('does nothing in a dry run', async () => {
 it('removes the old history while connected, and puts it back at its place', async () => {
   const { editor } = await createPeer()
   const before = editor.ctx.get(prosePluginsCtx)
+  const stateBefore = viewOf(editor).state.plugins
   const old = historyOf(editor)
+  expect(stateBefore).toContain(old.plugins![0])
   const service = serviceOf(editor).applyTemplate('Hello').connect()
   expect(historyOf(editor)).not.toBe(old)
-  expect(editor.ctx.get(prosePluginsCtx)).not.toContain(old.plugins![0])
+  // The plugin stays in the plugins of the editor, but not in the state.
+  expect(editor.ctx.get(prosePluginsCtx)).toContain(old.plugins![0])
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual(old.plugins)
+  expect(viewOf(editor).state.plugins).not.toContain(old.plugins![0])
   type(editor, 'A')
   expect(proseUndo(viewOf(editor).state)).toBe(false)
 
@@ -129,7 +138,8 @@ it('removes the old history while connected, and puts it back at its place', asy
   service.disconnect()
   expect(historyOf(editor)).toBe(old)
   expect(editor.ctx.get(prosePluginsCtx)).toEqual(before)
-  expect(viewOf(editor).state.plugins).toEqual(before)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual([])
+  expect(viewOf(editor).state.plugins).toEqual(stateBefore)
   expect(undo(editor)).toBe(false)
   type(editor, 'B')
   expect(undo(editor)).toBe(true)

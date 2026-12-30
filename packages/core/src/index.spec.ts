@@ -34,6 +34,7 @@ it('exports a known list of values', () => {
       "editorHistoryCtx",
       "editorState",
       "editorStateCtx",
+      "editorStateManagerCtx",
       "editorStateOptionsCtx",
       "editorStateTimerCtx",
       "editorView",
@@ -77,6 +78,7 @@ it('exports a known list of values', () => {
       "serializerCtx",
       "serializerTimerCtx",
       "sourceParserCtx",
+      "suppressedProsePluginsCtx",
       "transactionOriginMeta",
     ]
   `)

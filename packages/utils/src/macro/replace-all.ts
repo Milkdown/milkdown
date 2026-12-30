@@ -2,15 +2,12 @@ import type { Ctx } from '@milkdown/ctx'
 
 import {
   type MarkdownSourceMeta,
-  editorStateOptionsCtx,
+  editorStateManagerCtx,
   editorViewCtx,
   markdownSourceKey,
-  prosePluginsCtx,
-  schemaCtx,
   sourceParserCtx,
 } from '@milkdown/core'
 import { Slice } from '@milkdown/prose/model'
-import { EditorState } from '@milkdown/prose/state'
 
 /// Replace all content of the editor with markdown string.
 /// If flush is true, the editor state will be re-created.
@@ -39,17 +36,9 @@ export function replaceAll(markdown: string, flush = false) {
       return view.dispatch(tr)
     }
 
-    const schema = ctx.get(schemaCtx)
-    const overrideOptions = ctx.get(editorStateOptionsCtx)
-    const plugins = ctx.get(prosePluginsCtx)
-    const newOptions = overrideOptions({
-      schema,
-      doc,
-      plugins,
-    })
-
-    const state = EditorState.create(newOptions)
-
-    view.updateState(state)
+    // The state manager makes the state with the plugins and the state
+    // options of the editor, and gives it to the view.
+    const manager = ctx.get(editorStateManagerCtx)
+    manager.replace(manager.create(doc))
   }
 }

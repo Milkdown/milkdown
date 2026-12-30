@@ -37,6 +37,7 @@ Slices that plugins add their items to. The composables of
 @remarkPluginsCtx
 
 @prosePluginsCtx
+@suppressedProsePluginsCtx
 @inputRulesCtx
 @nodeViewCtx
 @markViewCtx
@@ -56,6 +57,8 @@ of its step is done.
 @editorCtx
 @editorViewCtx
 @editorStateCtx
+@editorStateManagerCtx
+@EditorStateManager
 @rootDOMCtx
 @schemaCtx
 
