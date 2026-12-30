@@ -67,6 +67,26 @@ describe('the time that a config takes', () => {
     await editor.destroy()
   })
 
+  it('counts the time of a wait of a ctx that a config made', async () => {
+    const NeverReady = createTimer('NeverReady', 10)
+    const fallback = vi.fn()
+    const editor = Editor.make()
+      .config(async (ctx) => {
+        ctx.record(NeverReady)
+        const made = ctx.produce({ displayName: 'made', package: 'test' })
+        await made.wait(NeverReady).catch(fallback)
+      })
+      .use(commonmark)
+    const creating = editor.create()
+
+    await vi.advanceTimersByTimeAsync(10)
+    await creating
+    expect(fallback).toHaveBeenCalledWith(
+      new Error('Timing NeverReady timeout.')
+    )
+    await editor.destroy()
+  })
+
   it('fails the create when a config waits for a step that waits for the configs', async () => {
     const editor = Editor.make()
       .config(async (ctx) => {

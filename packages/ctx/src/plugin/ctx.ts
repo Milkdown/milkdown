@@ -54,8 +54,9 @@ export class Ctx {
     /// @internal
     /// The new ctx is for the code that the clock is paused for. The
     /// timeout of a wait of that code starts at once: the clock cannot
-    /// resume before that code ends.
-    waitsNow = false
+    /// resume before that code ends. A ctx that is made from such a
+    /// ctx is for that code too, unless this parameter says otherwise.
+    waitsNow = this.#waitsNow
   ) => {
     const hasMeta = meta && Object.keys(meta).length > 0
     if (hasMeta || waitsNow !== this.#waitsNow)
