@@ -96,15 +96,17 @@ export function withMeta<T extends MilkdownPlugin>(
   meta: Partial<Meta>
 ): T {
   const merged = { ...plugin.meta, ...meta }
-  if (meta.displayName === undefined && merged.kind === undefined)
+  // Without a kind there is nothing to make a name from, so the plugin
+  // keeps the name that it has.
+  const displayName =
+    meta.displayName ??
+    (merged.kind === undefined ? merged.displayName : nameOf(merged))
+  if (displayName === undefined)
     throw new Error(
       'A plugin that has no kind needs a displayName in its metadata.'
     )
 
-  plugin.meta = {
-    ...merged,
-    displayName: meta.displayName ?? nameOf(merged),
-  }
+  plugin.meta = { ...merged, displayName }
 
   return plugin
 }

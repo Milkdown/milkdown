@@ -1,3 +1,5 @@
+import type { MilkdownPlugin } from '@milkdown/ctx'
+
 import { InputRule } from '@milkdown/prose/inputrules'
 import { Plugin } from '@milkdown/prose/state'
 import { describe, expect, it } from 'vitest'
@@ -148,6 +150,14 @@ describe('withMeta', () => {
       displayName: 'Command<toggleBold>',
       target: 'Bold',
     })
+  })
+
+  it('keeps the name of a plugin that has no kind', () => {
+    const plugin: MilkdownPlugin = () => () => {}
+    withMeta(plugin, { displayName: 'Custom' })
+    withMeta(plugin, { group: 'Group' })
+
+    expect(plugin.meta).toEqual({ displayName: 'Custom', group: 'Group' })
   })
 
   it('throws for a plugin that has no kind and no name', () => {
