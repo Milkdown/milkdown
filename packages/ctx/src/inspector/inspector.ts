@@ -115,7 +115,10 @@ export class Inspector {
 
   /// @internal
   #getSlice = (sliceType: SliceType | string) => {
-    return this.#container.get(sliceType).get()
+    const slice = this.#container.get(sliceType)
+    // A slice from `createLazySlice` can have no value yet. To read it
+    // throws, and an inspection must not.
+    return slice.hasValue ? slice.get() : undefined
   }
 
   /// @internal

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { Container, createSlice } from '../context'
+import { Container, createLazySlice, createSlice } from '../context'
 import { Clock, createTimer } from '../timer'
 import { Ctx } from './ctx'
 
@@ -106,5 +106,37 @@ describe('ctx', () => {
       0
     )
     expect(different.inspector?.read().waitTimers[0].status).toBe('resolved')
+  })
+
+  it('takes null as the value of a lazy slice', () => {
+    const local = new Ctx(new Container(), new Clock())
+    const lazy = createLazySlice<number | null, 'nullable'>('nullable')
+    const unset = createLazySlice<number | null, 'unset'>('unset')
+    const eager = createSlice<number | null>(1, 'eager')
+
+    local.inject(lazy, null).inject(unset).inject(eager, null)
+    expect(local.get(lazy)).toBeNull()
+    expect(() => local.get(unset)).toThrow('has no value yet')
+    // A slice with a default value keeps it.
+    expect(local.get(eager)).toBe(1)
+  })
+
+  it('inspects a lazy slice that has no value', () => {
+    const container = new Container()
+    const clock = new Clock()
+    const local = new Ctx(container, clock, {
+      displayName: 'test',
+      package: 'test',
+    })
+    const lazy = createLazySlice<number, 'lazy'>('lazy')
+    local.inject(lazy)
+
+    expect(local.inspector?.read().injectedSlices).toEqual([
+      { name: 'lazy', value: undefined },
+    ])
+    local.set(lazy, 1)
+    expect(local.inspector?.read().injectedSlices).toEqual([
+      { name: 'lazy', value: 1 },
+    ])
   })
 })

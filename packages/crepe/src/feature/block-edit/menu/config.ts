@@ -79,9 +79,11 @@ function moveCursorAfter(ctx: Ctx, start: number) {
 /// Whether the document starts with a frontmatter. The node is found by
 /// its name, so this needs no import of the frontmatter plugin.
 function hasFrontmatter(ctx: Ctx) {
-  // The menu of a host can ask for the items while the view is made, and
-  // the view is not in the ctx then. The state is.
-  const state = ctx.get(editorStateCtx)
+  // The view has the current state, also after a host gave it a new one.
+  // The menu of a host can ask for the items while the view is made. The
+  // view is not in the ctx then, but the state is.
+  const view = ctx.use(editorViewCtx)
+  const state = view.hasValue ? view.get().state : ctx.get(editorStateCtx)
   return state.doc.firstChild?.type.name === 'frontmatter'
 }
 
