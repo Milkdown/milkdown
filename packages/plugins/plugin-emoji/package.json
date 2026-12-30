@@ -42,8 +42,8 @@
     "@milkdown/prose": "workspace:*",
     "@milkdown/transformer": "workspace:*",
     "@milkdown/utils": "workspace:*",
-    "node-emoji": "^2.1.3",
-    "remark-emoji": "^5.0.0"
+    "gemoji": "^8.1.0",
+    "remark-gemoji": "^8.0.0"
   },
   "devDependencies": {
     "@milkdown/preset-commonmark": "workspace:*"

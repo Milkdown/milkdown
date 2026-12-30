@@ -1,38 +1,31 @@
 import type { MilkdownPlugin } from '@milkdown/ctx'
-import type { RemarkPluginRaw } from '@milkdown/transformer'
-import type { RemarkEmojiOptions } from 'remark-emoji'
 
 import { InputRule } from '@milkdown/prose/inputrules'
 import { $inputRule, $remark } from '@milkdown/utils'
-import { get } from 'node-emoji'
-import remarkEmoji from 'remark-emoji'
+import { nameToEmoji } from 'gemoji'
+import remarkGemoji from 'remark-gemoji'
 
 import { withMeta } from './__internal__/with-meta'
 
-/// This plugin wraps [remark-emoji](https://github.com/rhysd/remark-emoji).
+/// This plugin wraps [remark-gemoji](https://github.com/remarkjs/remark-gemoji).
 /// It replaces a shortcode in the markdown source with the emoji character.
-export const remarkEmojiPlugin = $remark(
-  'remarkEmoji',
-  () => remarkEmoji as RemarkPluginRaw<RemarkEmojiOptions>
-)
+/// The names of the shortcodes are the names that GitHub uses.
+export const remarkEmojiPlugin = $remark('remarkEmoji', () => remarkGemoji)
 
-withMeta(remarkEmojiPlugin.plugin, {
-  displayName: 'Remark<remarkEmojiPlugin>',
-})
+withMeta(remarkEmojiPlugin.plugin, {})
 
-withMeta(remarkEmojiPlugin.options, {
-  displayName: 'RemarkConfig<remarkEmojiPlugin>',
-})
+withMeta(remarkEmojiPlugin.options, {})
 
 /// Input rule for inserting emoji.
 /// For example, `:smile:` will be replaced with `😄`.
 export const insertEmojiInputRule = $inputRule(
   () =>
     new InputRule(
-      /:[^:\s]+:$/,
+      /:(\+1|[-\w]+):$/,
       (state, match, start, end) => {
-        const emoji = get(match[0])
-        if (!emoji) return null
+        const name = match[1]
+        if (!name || !Object.hasOwn(nameToEmoji, name)) return null
+        const emoji = nameToEmoji[name]!
 
         // `insertText` uses the stored marks. If there are none, it uses the
         // marks at the start of the shortcode.
