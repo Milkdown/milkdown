@@ -106,6 +106,47 @@ describe('editor view', () => {
   })
 })
 
+describe('editor view after a destroy', () => {
+  it('does not throw for a transaction that comes late', async () => {
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .create()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await editor.destroy()
+
+    // A debounced callback or an animation frame can dispatch after the
+    // editor is destroyed.
+    const { state } = view
+    expect(() => view.dispatch(state.tr.insertText('a', 1))).not.toThrow()
+    expect(view.state).toBe(state)
+  })
+
+  it('drops a late transaction when the view failed to destroy', async () => {
+    const failing = $prose(
+      () =>
+        new Plugin({
+          view: () => ({
+            destroy: () => {
+              throw new Error('plugin view failed')
+            },
+          }),
+        })
+    )
+    const editor = await Editor.make()
+      .config(withMarkdown)
+      .use(commonmark)
+      .use(failing)
+      .create()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await expect(editor.destroy()).rejects.toThrow('plugin view failed')
+
+    expect(() => view.dispatch(view.state.tr.insertText('a', 1))).not.toThrow()
+  })
+})
+
 describe('editor view after a failed destroy', () => {
   afterEach(() => {
     document.body.innerHTML = ''
