@@ -1,6 +1,6 @@
 import type { Container, SliceType } from '../context'
+import type { Meta } from '../plugin/meta'
 import type { Clock, TimerStatus, TimerType } from '../timer'
-import type { Meta } from './meta'
 
 export interface Telemetry {
   metadata: Meta

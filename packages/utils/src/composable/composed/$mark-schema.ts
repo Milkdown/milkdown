@@ -6,6 +6,7 @@ import type { $Mark } from '../$mark'
 
 import { $ctx } from '../$ctx'
 import { $mark } from '../$mark'
+import { PluginKind, setKind } from '../kind'
 
 /// @internal
 export type GetMarkSchema = (ctx: Ctx) => MarkSchema
@@ -40,7 +41,7 @@ export function $markSchema<T extends string>(
   id: T,
   schema: GetMarkSchema
 ): $MarkSchema<T> {
-  const schemaCtx = $ctx(schema, id)
+  const schemaCtx = setKind($ctx(schema, id), PluginKind.MarkSchemaCtx, id)
 
   const markSchema = $mark(id, (ctx) => {
     const userSchema = ctx.get(schemaCtx.key)

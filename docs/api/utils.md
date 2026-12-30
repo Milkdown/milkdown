@@ -42,6 +42,10 @@
 
 @$useKeymap
 
+## Metadata
+
+@PluginKind
+
 # Presets
 
 @withoutGroups

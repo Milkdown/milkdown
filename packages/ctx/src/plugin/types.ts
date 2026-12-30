@@ -1,5 +1,5 @@
-import type { Meta } from '../inspector'
 import type { Ctx } from './ctx'
+import type { Meta } from './meta'
 
 /// @internal
 export type Cleanup = () => void | Promise<void>

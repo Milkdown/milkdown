@@ -28,7 +28,10 @@ export const tableBlockTools: MilkdownPlugin = (ctx) => {
 }
 
 withMeta(tableBlockTools, {
-  displayName: 'Ctx<tableBlockTools>',
+  displayName: 'Ctx<tableBlockToolsCtx>',
+  kind: 'Ctx',
+  // The name of the slice that the plugin injects.
+  target: 'tableBlockToolsCtx',
   group: 'TableBlock',
 })
 

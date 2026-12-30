@@ -9,6 +9,7 @@ import {
   createCmdKey,
 } from '@milkdown/core'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer } from './utils'
 
 /// @internal
@@ -63,7 +64,7 @@ export function $command<T, K extends string>(
   // The key is known before the plugin runs.
   ;(<$Command<T>>plugin).key = cmdKey
 
-  return <$Command<T>>plugin
+  return setKind(<$Command<T>>plugin, PluginKind.Command, key)
 }
 
 /// The async version for `$command`. You can use `await` in the factory when
@@ -102,5 +103,5 @@ export function $commandAsync<T, K extends string>(
   )
   // The key is known before the plugin runs.
   plugin.key = cmdKey
-  return plugin
+  return setKind(plugin, PluginKind.Command, key)
 }

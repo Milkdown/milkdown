@@ -5,7 +5,9 @@ export function withMeta<T extends MilkdownPlugin>(
   meta: Partial<Meta> & Pick<Meta, 'displayName'>
 ): T {
   Object.assign(plugin, {
+    // A plugin from a composable already has its kind and its target.
     meta: {
+      ...plugin.meta,
       package: '@milkdown/plugin-automd',
       ...meta,
     },

@@ -6,6 +6,7 @@ import { InitReady, remarkPluginsCtx } from '@milkdown/core'
 import type { $Ctx } from '../$ctx'
 
 import { $ctx } from '../$ctx'
+import { PluginKind, setKind } from '../kind'
 
 /// @internal
 export type $Remark<Id extends string, Options> = [
@@ -31,7 +32,11 @@ export function $remark<Id extends string, Options>(
   remark: (ctx: Ctx) => RemarkPluginRaw<Options>,
   initialOptions?: Options
 ): $Remark<Id, Options> {
-  const options = $ctx<Options, Id>(initialOptions ?? ({} as Options), id)
+  const options = setKind(
+    $ctx<Options, Id>(initialOptions ?? ({} as Options), id),
+    PluginKind.RemarkConfig,
+    id
+  )
   const plugin: MilkdownPlugin = (ctx) => async () => {
     await ctx.wait(InitReady)
     const re = remark(ctx)
@@ -45,6 +50,8 @@ export function $remark<Id extends string, Options>(
       ctx.update(remarkPluginsCtx, (rp) => rp.filter((x) => x !== remarkPlugin))
     }
   }
+
+  setKind(plugin, PluginKind.Remark, id)
 
   const result = [options, plugin] as $Remark<Id, Options>
   result.id = id

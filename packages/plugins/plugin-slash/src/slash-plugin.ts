@@ -37,12 +37,17 @@ export function slashFactory<Id extends string, State = any>(id: Id) {
   result.key = slashSpec.key
   result.pluginKey = () => pluginKey
   slashSpec.meta = {
+    ...slashSpec.meta,
     package: '@milkdown/plugin-slash',
     displayName: `Ctx<slashSpec>|${id}`,
+    label: id,
   }
   slashPlugin.meta = {
+    ...slashPlugin.meta,
     package: '@milkdown/plugin-slash',
     displayName: `Prose<slash>|${id}`,
+    target: 'slash',
+    label: id,
   }
 
   return result

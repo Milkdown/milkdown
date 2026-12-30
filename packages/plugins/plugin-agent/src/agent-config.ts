@@ -58,5 +58,7 @@ export const agentConfig: $Ctx<AgentConfig, 'agentConfig'> = Object.assign(
 
 withMeta(agentConfig, {
   displayName: 'Ctx<agentConfig>',
+  kind: 'Ctx',
+  target: 'agentConfig',
   group: 'Agent',
 })

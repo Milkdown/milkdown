@@ -28,6 +28,7 @@ export const collab: MilkdownPlugin = (ctx) => {
   }
 }
 collab.meta = {
+  ...collab.meta,
   package: '@milkdown/plugin-collab',
   displayName: 'Collab',
 }

@@ -624,6 +624,8 @@ withMeta(aiProviderConfig, {
 
 withMeta(aiSessionCtx, {
   displayName: 'Ctx<aiSession>',
+  kind: 'Ctx',
+  target: 'aiSession',
   group: 'AI',
 })
 

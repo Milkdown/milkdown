@@ -5,6 +5,7 @@ import type { MarkSchema } from '@milkdown/transformer'
 import { marksCtx, schemaCtx, schemaTimerCtx } from '@milkdown/core'
 import { missingMarkInSchema } from '@milkdown/exception'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer, upsertById } from './utils'
 
 /// @internal
@@ -40,7 +41,7 @@ export function $mark(id: string, schema: (ctx: Ctx) => MarkSchema): $Mark {
     return markType
   }
 
-  return <$Mark>plugin
+  return setKind(<$Mark>plugin, PluginKind.MarkSchema, id)
 }
 
 /// The async version for `$mark`. You can use `await` in the factory when
@@ -80,5 +81,5 @@ export function $markAsync(
     return markType
   }
 
-  return plugin
+  return setKind(plugin, PluginKind.MarkSchema, id)
 }

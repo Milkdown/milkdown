@@ -66,6 +66,7 @@ export const uploadConfig = $ctx<UploadOptions, 'uploadConfig'>(
 )
 
 uploadConfig.meta = {
+  ...uploadConfig.meta,
   package: '@milkdown/plugin-upload',
   displayName: 'Ctx<uploadConfig>',
 }
@@ -189,6 +190,7 @@ export const uploadPlugin = $prose((ctx) => {
 })
 
 uploadPlugin.meta = {
+  ...uploadPlugin.meta,
   package: '@milkdown/plugin-upload',
   displayName: 'Prose<upload>',
 }

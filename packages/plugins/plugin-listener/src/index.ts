@@ -585,6 +585,7 @@ export const listener: MilkdownPlugin = (ctx) => {
 }
 
 listener.meta = {
+  ...listener.meta,
   package: '@milkdown/plugin-listener',
   displayName: 'Listener',
 }

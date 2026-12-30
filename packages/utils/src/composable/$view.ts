@@ -14,7 +14,17 @@ import { NodeType } from '@milkdown/prose/model'
 
 import type { $Mark, $Node } from '.'
 
+import { PluginKind, setKind } from './kind'
 import { addTimer } from './utils'
+
+/// @internal
+/// The kind of the view of a node or of a mark. The type of the schema is
+/// not there before the editor runs, so the kind comes from the metadata of
+/// the plugin of the node or the mark.
+const viewKind = (type: $Node | $Mark) =>
+  type.meta?.kind === PluginKind.MarkSchema
+    ? PluginKind.MarkView
+    : PluginKind.NodeView
 
 /// @internal
 export type $View<T extends $Node | $Mark> = MilkdownPlugin & {
@@ -66,7 +76,7 @@ export function $view<
   // The type is known before the plugin runs.
   ;(<$View<T>>plugin).type = type
 
-  return <$View<T>>plugin
+  return setKind(<$View<T>>plugin, viewKind(type), type.id)
 }
 
 /// The async version for `$view`. You can use `await` in the factory when
@@ -105,5 +115,5 @@ export function $viewAsync<
   )
   // The type is known before the plugin runs.
   plugin.type = type
-  return plugin
+  return setKind(plugin, viewKind(type), type.id)
 }

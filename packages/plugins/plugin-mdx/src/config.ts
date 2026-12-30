@@ -54,6 +54,8 @@ export const mdxComponentsConfig: $Ctx<
 
 withMeta(mdxComponentsConfig, {
   displayName: 'Ctx<mdxComponentsConfig>',
+  kind: 'Ctx',
+  target: 'mdxComponentsConfig',
   group: 'Mdx',
 })
 
@@ -123,6 +125,8 @@ export const mdxInvalidConfig: $Ctx<MdxInvalidConfig, 'mdxInvalidConfig'> =
 
 withMeta(mdxInvalidConfig, {
   displayName: 'Ctx<mdxInvalidConfig>',
+  kind: 'Ctx',
+  target: 'mdxInvalidConfig',
   group: 'Mdx',
 })
 

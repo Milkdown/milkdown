@@ -6,6 +6,7 @@ import type { $Node } from '../$node'
 
 import { $ctx } from '../$ctx'
 import { $node } from '../$node'
+import { PluginKind, setKind } from '../kind'
 
 /// @internal
 export type GetNodeSchema = (ctx: Ctx) => NodeSchema
@@ -40,7 +41,7 @@ export function $nodeSchema<T extends string>(
   id: T,
   schema: GetNodeSchema
 ): $NodeSchema<T> {
-  const schemaCtx = $ctx(schema, id)
+  const schemaCtx = setKind($ctx(schema, id), PluginKind.NodeSchemaCtx, id)
 
   const nodeSchema = $node(id, (ctx) => {
     const userSchema = ctx.get(schemaCtx.key)
