@@ -314,8 +314,9 @@ export const mdxBlockContainer: MilkdownPlugin = (ctx) => async () => {
 }
 
 withMeta(mdxBlockContainer, {
-  displayName: 'Ctx<mdxBlockContainer>',
-  kind: 'Ctx',
+  displayName: 'Config<mdxBlockContainer>',
+  // The plugin changes a slice of another plugin. It injects no slice.
+  kind: 'Config',
   target: 'mdxBlockContainer',
   group: 'Mdx',
 })
