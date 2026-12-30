@@ -42,8 +42,11 @@ The lint checks the imports of layers 0 to 3. Three more rules have no
 automatic check:
 
 - Only `core` builds the ProseMirror state of the editor. Other code
-  changes `prosePluginsCtx` or `suppressedProsePluginsCtx` and calls the
-  state manager in `editorStateManagerCtx`.
+  changes `prosePluginsCtx`, `leadingProsePluginsCtx` or
+  `suppressedProsePluginsCtx`, and calls the state manager in
+  `editorStateManagerCtx`.
+- A step of the boot has no private way to the other steps. What a step
+  needs from another step is a public slice, so a plugin can use it too.
 - A slice for a value that exists only while the editor runs has no
   default value: use `createLazySlice`. A default value is never an
   object that has state.

@@ -109,11 +109,11 @@ with the timers that the step waits for.
 A step reads its registries when it starts, and closes them. This is
 what occurs when an item is added, or the order is changed, after that:
 
-| Step        | Timer              | Registries that the step closes            | A late change                    |
-| ----------- | ------------------ | ------------------------------------------ | -------------------------------- |
-| Schema      | `SchemaReady`      | `nodesCtx`, `marksCtx`, `remarkPluginsCtx` | Throws in the code that makes it |
-| EditorState | `EditorStateReady` | `prosePluginsCtx`, `inputRulesCtx`         | Goes into the state              |
-| EditorView  | `EditorViewReady`  | `nodeViewCtx`, `markViewCtx`               | Goes into the view               |
+| Step        | Timer              | Registries that the step closes                              | A late change                    |
+| ----------- | ------------------ | ------------------------------------------------------------ | -------------------------------- |
+| Schema      | `SchemaReady`      | `nodesCtx`, `marksCtx`, `remarkPluginsCtx`                   | Throws in the code that makes it |
+| EditorState | `EditorStateReady` | `leadingProsePluginsCtx`, `prosePluginsCtx`, `inputRulesCtx` | Goes into the state              |
+| EditorView  | `EditorViewReady`  | `nodeViewCtx`, `markViewCtx`                                 | Goes into the view               |
 
 A late change that the editor can use is applied in the next microtask,
 one time for all the changes of that time. `pasteRulesCtx` is read for
