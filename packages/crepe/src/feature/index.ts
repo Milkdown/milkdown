@@ -2,6 +2,7 @@ import type { AIFeatureConfig } from './ai'
 import type { BlockEditFeatureConfig } from './block-edit'
 import type { CodeMirrorFeatureConfig } from './code-mirror'
 import type { CursorFeatureConfig } from './cursor'
+import type { EmojiFeatureConfig } from './emoji'
 import type { FrontmatterFeatureConfig } from './frontmatter'
 import type { ImageBlockFeatureConfig } from './image-block'
 import type { LatexFeatureConfig } from './latex'
@@ -16,7 +17,7 @@ import type { TopBarFeatureConfig } from './top-bar'
 
 /// The crepe editor feature flags.
 /// Most features are enabled by default, also `Frontmatter`; `TopBar`,
-/// `AI`, `Mdx` and `Mermaid` are opt-in.
+/// `AI`, `Mdx`, `Mermaid` and `Emoji` are opt-in.
 /// See `defaultFeatures` for the per-flag default.
 export enum CrepeFeature {
   /// Syntax highlighting and editing for a code block, with language
@@ -80,6 +81,11 @@ export enum CrepeFeature {
   /// Mermaid is large, so it is loaded at the first diagram, not with
   /// the editor.
   Mermaid = 'mermaid',
+
+  /// Emoji shortcodes: `:smile:` becomes an emoji character when the
+  /// editor reads markdown and when the user types it. It is opt-in,
+  /// because it also changes text such as `a:b:c`.
+  Emoji = 'emoji',
 }
 
 export interface CrepeFeatureConfig {
@@ -98,6 +104,7 @@ export interface CrepeFeatureConfig {
   [CrepeFeature.Mdx]?: MdxFeatureConfig
   [CrepeFeature.Frontmatter]?: FrontmatterFeatureConfig
   [CrepeFeature.Mermaid]?: MermaidFeatureConfig
+  [CrepeFeature.Emoji]?: EmojiFeatureConfig
 }
 
 export const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -116,4 +123,5 @@ export const defaultFeatures: Record<CrepeFeature, boolean> = {
   [CrepeFeature.Mdx]: false,
   [CrepeFeature.Frontmatter]: true,
   [CrepeFeature.Mermaid]: false,
+  [CrepeFeature.Emoji]: false,
 }
