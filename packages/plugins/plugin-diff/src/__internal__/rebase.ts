@@ -53,6 +53,11 @@ function uniqueBlocks(doc: Node, blocks: Node['content']) {
   return found
 }
 
+// A leaf node can hold content in its type or attrs, even without text.
+function isEmptyBlock(node: Node): boolean {
+  return !node.isLeaf && node.children.every(isEmptyBlock)
+}
+
 // A binding can send edits on both sides of the review in one update. Keep
 // them when the exact original review blocks have one place in both docs.
 function rebaseBetween(
@@ -66,9 +71,8 @@ function rebaseBetween(
     base.content.size - review.suffix
   )
   if (!original.childCount) return null
-  // An empty text block can disappear and another can take its place.
-  if (original.content.every((node) => node.isTextblock && !node.content.size))
-    return null
+  // An empty block can disappear and another can take its place.
+  if (original.content.every(isEmptyBlock)) return null
   if (uniqueBlocks(base, original) !== review.prefix) return null
   const at = uniqueBlocks(incoming, original)
   if (at === null) return null
