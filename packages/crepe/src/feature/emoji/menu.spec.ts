@@ -1,4 +1,5 @@
 import { editorViewCtx } from '@milkdown/kit/core'
+import { closeHistory, undo } from '@milkdown/kit/prose/history'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import { describe, expect, test, vi } from 'vitest'
 
@@ -78,7 +79,7 @@ describe('opening the emoji menu', () => {
   test.each([
     ['', ':smile'],
     ['', '(:smile'],
-    ['', '中文:smile'],
+    ['', '\u4e2d\u6587:smile'],
     ['# a', ' :smile'],
     ['- a', ' :smile'],
     ['| a |\n| - |\n| b |', ' :smile'],
@@ -172,6 +173,51 @@ describe('using the emoji menu', () => {
     expect(isOpen()).toBe(true)
   })
 
+  test('Escape is kept for each colon', async () => {
+    const { isOpen, moveTo, type, press } = await setup()
+    await type(':sm')
+    press('Escape')
+    await type(' :he')
+    press('Escape')
+
+    moveTo(4)
+    await type('i')
+    expect(isOpen()).toBe(false)
+  })
+
+  test('an undo does not open it again', async () => {
+    const { crepe, view, isOpen, type, press } = await setup()
+    await type(':smile')
+    view.dispatch(closeHistory(view.state.tr))
+    press('Enter')
+    expect(crepe.getMarkdown()).toBe('😄\n')
+
+    undo(view.state, view.dispatch)
+    await settle()
+    expect(crepe.getMarkdown()).toBe(':smile\n')
+    expect(isOpen()).toBe(false)
+  })
+
+  test('a change of a collaborator does not open it', async () => {
+    const { view, isOpen } = await setup()
+    view.dispatch(
+      view.state.tr
+        .insertText(':smile')
+        .setMeta('y-sync$', { isChangeOrigin: true })
+    )
+    await settle()
+    expect(isOpen()).toBe(false)
+  })
+
+  test('closes when the editor loses the focus', async () => {
+    const { view, isOpen, type } = await setup()
+    await type(':smile')
+    expect(isOpen()).toBe(true)
+    view.dom.dispatchEvent(new FocusEvent('blur'))
+    expect(isOpen()).toBe(false)
+    expect(view.dom.hasAttribute('aria-controls')).toBe(false)
+  })
+
   test('closes when the shortcode is typed to its end', async () => {
     const { crepe, isOpen, type } = await setup()
     await type(':smile')
@@ -202,8 +248,9 @@ describe('the options of the emoji menu', () => {
       Array.from({ length: 10 }, (_, i) => ({ emoji: '😄', name: `n${i}` }))
     )
     const { crepe, names, type, press } = await setup('', { search })
-    await type(':开心')
-    expect(search).toHaveBeenLastCalledWith('开心')
+    // The Chinese word for `happy`.
+    await type(':\u5f00\u5fc3')
+    expect(search).toHaveBeenLastCalledWith('\u5f00\u5fc3')
     expect(names()).toHaveLength(8)
     press('Enter')
     expect(crepe.getMarkdown()).toBe('😄\n')

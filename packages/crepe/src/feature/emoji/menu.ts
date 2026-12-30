@@ -9,6 +9,7 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { shift } from '@floating-ui/dom'
 import { slashFactory, SlashProvider } from '@milkdown/kit/plugin/slash'
+import { isHistoryTransaction } from '@milkdown/kit/prose/history'
 
 import { useCrepeLocale } from '../../core/slice'
 import { withMeta } from '../../utils'
@@ -34,9 +35,9 @@ interface Match {
 interface MenuState {
   /// What the user types, or `null` when the menu is closed.
   match: Match | null
-  /// The start of the shortcode whose menu was closed with Escape. The
-  /// menu does not open again for it.
-  dismissed: number | null
+  /// The starts of the shortcodes whose menu was closed with Escape. The
+  /// menu does not open again for them.
+  dismissed: readonly number[]
 }
 
 export const emojiMenu = slashFactory<'CREPE_EMOJI', MenuState>('CREPE_EMOJI')
@@ -59,6 +60,17 @@ function matchOf(state: EditorState): Match | null {
   return { from: $from.pos - query.length - 1, to: $from.pos, query }
 }
 
+/// Whether a transaction can be typed text. An undo, a redo and a change of
+/// a collaborator are not. The meta of `y-prosemirror` is read by its string
+/// key, because that package is optional.
+function canBeTyped(tr: Transaction) {
+  return (
+    tr.docChanged &&
+    !isHistoryTransaction(tr) &&
+    !tr.getMeta('y-sync$')?.isChangeOrigin
+  )
+}
+
 function nextState(
   tr: Transaction,
   prev: MenuState,
@@ -66,22 +78,29 @@ function nextState(
   newState: EditorState
 ): MenuState {
   if (tr.getMeta(emojiMenu.pluginKey()) === 'dismiss')
-    return { match: null, dismissed: prev.match?.from ?? prev.dismissed }
+    return {
+      match: null,
+      dismissed: prev.match
+        ? [...prev.dismissed, prev.match.from]
+        : prev.dismissed,
+    }
 
   // The `:` moves with the text before it, and goes away with it.
-  const move = (pos: number | undefined | null) => {
-    if (pos == null) return null
+  const move = (pos: number) => {
     const result = tr.mapping.mapResult(pos, 1)
     return result.deletedAfter ? null : result.pos
   }
-  const dismissed = move(prev.dismissed)
+  const dismissed = tr.docChanged
+    ? prev.dismissed.map(move).filter((pos) => pos !== null)
+    : prev.dismissed
   const match = matchOf(newState)
-  if (!match || match.from === dismissed) return { match: null, dismissed }
+  if (!match || dismissed.includes(match.from))
+    return { match: null, dismissed }
 
   // The menu opens for text that is typed, not for text that the cursor
   // comes to: there, the arrow keys move the cursor.
-  const typed = tr.docChanged && matchOf(oldState)?.query !== match.query
-  const isOpen = move(prev.match?.from) === match.from
+  const typed = canBeTyped(tr) && matchOf(oldState)?.query !== match.query
+  const isOpen = !!prev.match && move(prev.match.from) === match.from
   return { match: typed || isOpen ? match : null, dismissed }
 }
 
@@ -91,7 +110,7 @@ export function configureEmojiMenu(ctx: Ctx, search: EmojiSearch) {
   let menu: EmojiMenuView | null = null
   ctx.set(emojiMenu.key, {
     state: {
-      init: () => ({ match: null, dismissed: null }),
+      init: () => ({ match: null, dismissed: [] }),
       apply: nextState,
     },
     props: {
@@ -99,6 +118,10 @@ export function configureEmojiMenu(ctx: Ctx, search: EmojiSearch) {
         // `handleKeyDown` is too late: the plugins of the presets come
         // first, and in a table they take the arrow keys and Tab.
         keydown: (_view, event) => menu?.handleKeyDown(event) ?? false,
+        blur: () => {
+          menu?.hide()
+          return false
+        },
         // The provider does nothing during a composition, and its end can
         // come without a change of the document.
         compositionend: (view) => {
@@ -146,6 +169,10 @@ class EmojiMenuView implements PluginView {
     this.#content.className = 'milkdown-emoji-menu'
     this.#content.dataset.show = 'false'
     this.#content.appendChild(this.#list)
+    // The editor keeps the focus.
+    this.#content.addEventListener('mousedown', (event) =>
+      event.preventDefault()
+    )
     this.#provider = new SlashProvider({
       content: this.#content,
       debounce: 20,
@@ -187,6 +214,8 @@ class EmojiMenuView implements PluginView {
     else this.#provider.update(view)
   }
 
+  hide = () => this.#provider.hide()
+
   #draw() {
     this.#list.setAttribute(
       'aria-label',
@@ -206,8 +235,6 @@ class EmojiMenuView implements PluginView {
         name.textContent = item.name
         option.append(emoji, name)
 
-        // The editor keeps the focus.
-        option.addEventListener('mousedown', (event) => event.preventDefault())
         option.addEventListener('click', () => this.#select(index))
         return option
       })
