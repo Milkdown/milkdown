@@ -49,6 +49,7 @@ test.each([
   ['a :smile: b', 'a 😄 b'],
   [':+1: :-1:', '👍 👎'],
   ['**b :smile: c**', '**b 😄 c**'],
+  [':thumbsup: :partying_face:', '👍 🥳'],
 ])('parses the shortcodes of %j as text', async (markdown, expected) => {
   const { view, toMarkdown } = await createEditor(markdown)
   expect(view.state.doc.textContent).toBe(expected.replaceAll('*', ''))
@@ -63,15 +64,21 @@ test.each([
   '<b title="😄">x</b>',
   '```\n:smile: 😄\n```',
   'a :not-an-emoji: b',
+  'a :constructor: b',
 ])('keeps %j', async (markdown) => {
   const { toMarkdown } = await createEditor(markdown)
   expect(toMarkdown()).toBe(`${markdown}\n`)
 })
 
-test('replaces a typed shortcode', async () => {
+test.each([
+  [':smile:', '😄'],
+  [':+1:', '👍'],
+  [':-1:', '👎'],
+  [':partying_face:', '🥳'],
+])('replaces a typed %s', async (text, expected) => {
   const { view, toMarkdown } = await createEditor('ab')
-  type(view, 2, ':smile:')
-  expect(toMarkdown()).toBe('a😄b\n')
+  type(view, 2, text)
+  expect(toMarkdown()).toBe(`a${expected}b\n`)
 })
 
 test('keeps the marks around a typed shortcode', async () => {
