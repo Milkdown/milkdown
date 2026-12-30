@@ -19,7 +19,8 @@ export function docTypeError(type: unknown) {
 export function contextNotFound(name: string) {
   return new MilkdownError(
     ErrorCode.contextNotFound,
-    `Context "${name}" not found, do you forget to inject it?`
+    `Context "${name}" not found, do you forget to inject it?`,
+    { subject: name }
   )
 }
 
@@ -29,28 +30,40 @@ export function sliceNotReady(name: string, timer?: string) {
     : 'The plugin that gives the value did not run yet.'
   return new MilkdownError(
     ErrorCode.sliceNotReady,
-    `Slice "${name}" has no value yet. ${hint}`
+    `Slice "${name}" has no value yet. ${hint}`,
+    { subject: name }
   )
 }
 
 export function sliceAlreadyInjected(name: string) {
   return new MilkdownError(
     ErrorCode.sliceAlreadyInjected,
-    `Slice "${name}" is already in the ctx. Remove it before you inject it again.`
+    `Slice "${name}" is already in the ctx. Remove it before you inject it again.`,
+    { subject: name }
   )
 }
 
 export function registryClosed(name: string, made: string, timers: string) {
   return new MilkdownError(
     ErrorCode.registryClosed,
-    `Cannot add to "${name}" or change its order: the ${made} is already made. Make the change earlier. A plugin that needs more time can add its own timer to "${timers}".`
+    `Cannot add to "${name}" or change its order: the ${made} is already made. Make the change earlier. A plugin that needs more time can add its own timer to "${timers}".`,
+    { subject: name }
   )
 }
 
 export function timerNotFound(name: string) {
   return new MilkdownError(
     ErrorCode.timerNotFound,
-    `Timer "${name}" not found, do you forget to record it?`
+    `Timer "${name}" not found, do you forget to record it?`,
+    { subject: name }
+  )
+}
+
+export function timerTimeout(name: string, timeout: number) {
+  return new MilkdownError(
+    ErrorCode.timerTimeout,
+    `Timer "${name}" was not done in ${timeout}ms.`,
+    { subject: name }
   )
 }
 

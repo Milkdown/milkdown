@@ -61,7 +61,7 @@ describe('the time that a config takes', () => {
     await vi.advanceTimersByTimeAsync(10)
     await creating
     expect(fallback).toHaveBeenCalledWith(
-      new Error('Timing NeverReady timeout.')
+      expect.objectContaining({ code: 'timerTimeout', subject: 'NeverReady' })
     )
     expect(editor.status).toBe(EditorStatus.Created)
     await editor.destroy()
@@ -82,7 +82,7 @@ describe('the time that a config takes', () => {
     await vi.advanceTimersByTimeAsync(10)
     await creating
     expect(fallback).toHaveBeenCalledWith(
-      new Error('Timing NeverReady timeout.')
+      expect.objectContaining({ code: 'timerTimeout', subject: 'NeverReady' })
     )
     await editor.destroy()
   })
@@ -99,7 +99,7 @@ describe('the time that a config takes', () => {
 
     await vi.advanceTimersByTimeAsync(10_000)
     expect(failed).toHaveBeenCalledWith(
-      new Error('Timing SchemaReady timeout.')
+      expect.objectContaining({ code: 'timerTimeout', subject: 'SchemaReady' })
     )
     expect(editor.status).toBe(EditorStatus.Destroyed)
   })
@@ -124,7 +124,7 @@ describe('the time that a config takes', () => {
     await vi.advanceTimersByTimeAsync(10_000 + 2999)
     expect(failed).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
-    await expect(creating).rejects.toThrow('Timing NeverReady timeout.')
+    await expect(creating).rejects.toThrow('Timer "NeverReady" was not done in')
     expect(editor.status).toBe(EditorStatus.Destroyed)
   })
 
@@ -147,6 +147,6 @@ describe('the time that a config takes', () => {
     const failed = vi.fn()
     creating.catch(failed)
     await vi.advanceTimersByTimeAsync(3000)
-    await expect(creating).rejects.toThrow('Timing NeverReady timeout.')
+    await expect(creating).rejects.toThrow('Timer "NeverReady" was not done in')
   })
 })
