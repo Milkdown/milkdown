@@ -273,7 +273,9 @@ export class Editor {
       if (owner) owners.add(owner)
     })
     const removal = this.#cleanup(plugins, true).finally(() => {
-      this.#release(owners)
+      // In a teardown, the cleanup of another plugin can still read
+      // these slices. The teardown releases each owner at its end.
+      if (!this.#tearingDown) this.#release(owners)
     })
     // A teardown waits for it, so that it does not release what the
     // cleanup still reads.

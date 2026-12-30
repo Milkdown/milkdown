@@ -176,6 +176,43 @@ describe('slices and timers that a plugin leaves in the ctx', () => {
     expect(editor.ctx.isInjected(leftCtx)).toBe(false)
   })
 
+  it('keeps the slice of a removal for the cleanups of a destroy', async () => {
+    const leftCtx = createSlice(0, 'left')
+    let endRemoval = () => {}
+    let endCleanup = () => {}
+    let read: number | undefined
+    const plugin: MilkdownPlugin = (ctx) => {
+      ctx.inject(leftCtx, 1)
+      return () => () =>
+        new Promise<void>((resolve) => {
+          endRemoval = resolve
+        })
+    }
+    const reader: MilkdownPlugin = (ctx) => () => async () => {
+      await new Promise<void>((resolve) => {
+        endCleanup = resolve
+      })
+      read = ctx.get(leftCtx)
+    }
+    const editor = await Editor.make()
+      .use(commonmark)
+      .use(plugin)
+      .use(reader)
+      .create()
+
+    const removed = editor.remove(plugin)
+    await Promise.resolve()
+    const destroyed = editor.destroy()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    endRemoval()
+    await removed
+    endCleanup()
+    await destroyed
+    expect(read).toBe(1)
+    expect(editor.ctx.isInjected(leftCtx)).toBe(false)
+  })
+
   it('inspects the plugins after a slice that one of them used is gone', async () => {
     const leftCtx = createSlice(0, 'left')
     const LeftReady = createTimer('LeftReady')
