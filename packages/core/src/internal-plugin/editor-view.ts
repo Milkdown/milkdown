@@ -211,6 +211,12 @@ export const editorView: MilkdownPlugin = (ctx) => {
       try {
         destroyView(view, pluginViews.areDestroyed)
       } finally {
+        // A transaction can come after the view is destroyed, for example
+        // from a debounced callback or an animation frame. ProseMirror
+        // still applies it, and the plugins of the state then read slices
+        // that are gone. The view has no document to show, so the
+        // transaction is dropped.
+        view.dispatch = () => undefined
         // Also when the view fails to destroy, which it does when a node
         // view throws in its `destroy`. The slices must not outlive it.
         ctx
