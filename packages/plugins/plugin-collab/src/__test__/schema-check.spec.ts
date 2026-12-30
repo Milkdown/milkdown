@@ -1,6 +1,5 @@
 import type { Editor } from '@milkdown/core'
 
-import { ErrorCode } from '@milkdown/exception'
 import { gfm } from '@milkdown/preset-gfm'
 import { expect, it, onTestFinished } from 'vitest'
 import { Doc, encodeStateAsUpdate } from 'yjs'
@@ -32,7 +31,7 @@ function errorOf(fn: () => unknown) {
   try {
     fn()
   } catch (error) {
-    return error as Error & { code?: ErrorCode }
+    return error as Error & { code?: string }
   }
   throw new Error('It did not throw.')
 }
@@ -47,7 +46,7 @@ it('does not connect to a document with unknown nodes', async () => {
 
   const service = serviceOf(editor).bindDoc(doc)
   const error = errorOf(() => service.connect())
-  expect(error.code).toBe(ErrorCode.collabSchemaMismatch)
+  expect(error.code).toBe('collabSchemaMismatch')
   for (const name of ['table', 'table_header_row', 'table_cell'])
     expect(error.message).toContain(name)
   expect(error.message).not.toContain('paragraph')
@@ -78,7 +77,7 @@ it('does not apply a template over unknown content', async () => {
   const editor = await setup()
   const service = serviceOf(editor).bindDoc(doc)
   const error = errorOf(() => service.applyTemplate('template'))
-  expect(error.code).toBe(ErrorCode.collabSchemaMismatch)
+  expect(error.code).toBe('collabSchemaMismatch')
   expect(read()).toContain('| a  |')
 })
 
@@ -88,7 +87,7 @@ it('stays connected to the old document when the new one does not fit', async ()
   const editor = await setup()
   const service = serviceOf(editor).bindDoc(doc).connect()
   expect(errorOf(() => service.bindDoc(other)).code).toBe(
-    ErrorCode.collabSchemaMismatch
+    'collabSchemaMismatch'
   )
   const view = viewOf(editor)
   view.dispatch(view.state.tr.insertText('!', 1))

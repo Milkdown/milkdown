@@ -16,11 +16,6 @@ import {
   schemaCtx,
   transactionOriginMeta,
 } from '@milkdown/core'
-import {
-  collabSchemaMismatch,
-  ctxNotBind,
-  missingYjsDoc,
-} from '@milkdown/exception'
 import { keydownHandler } from '@milkdown/prose/keymap'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import {
@@ -34,6 +29,7 @@ import {
 } from 'y-prosemirror'
 
 import { guardAwareness } from './awareness-guard'
+import { collabSchemaMismatch, ctxNotBind, missingYjsDoc } from './error'
 import { fillFragment, unknownNamesIn } from './shared-doc'
 import { createYjsHistory } from './yjs-history'
 
