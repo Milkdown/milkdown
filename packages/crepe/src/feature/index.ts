@@ -83,8 +83,9 @@ export enum CrepeFeature {
   Mermaid = 'mermaid',
 
   /// Emoji shortcodes: `:smile:` becomes an emoji character when the
-  /// editor reads markdown and when the user types it. It is opt-in,
-  /// because it also changes text such as `a:b:c`.
+  /// editor reads markdown and when the user types it. A list of
+  /// suggestions opens after a `:`. It is opt-in, because it also changes
+  /// text such as `a:b:c`.
   Emoji = 'emoji',
 }
 

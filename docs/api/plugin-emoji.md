@@ -25,6 +25,16 @@ With `@milkdown/kit`, import the same names from `@milkdown/kit/plugin/emoji`.
 
 @remarkEmojiPlugin
 
+## Search
+
+`searchEmoji` finds emoji for a keyword. Use it to make a list of suggestions, for example with [@milkdown/plugin-slash](./plugin-slash.md). Crepe has such a list in its [emoji feature](./crepe.md#emoji-feature).
+
+It uses more data than the plugins: about 30 KB with gzip. A bundler leaves that data out when nothing uses `searchEmoji`.
+
+@searchEmoji
+
+@EmojiSuggestion
+
 ## Migrate from version 7
 
 Version 8 has no `emoji` node. `emojiSchema`, `emojiAttr` and `remarkTwemojiPlugin` are gone.
