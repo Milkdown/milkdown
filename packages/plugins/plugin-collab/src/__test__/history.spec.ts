@@ -302,8 +302,13 @@ it('can disconnect again when the state could not be built', async () => {
     if (fails) throw new Error('override failed')
     return options
   })
+  const own = historyOf(editor)
+  const suppressed = editor.ctx.get(suppressedProsePluginsCtx)
   expect(() => service.disconnect()).toThrow('override failed')
   expect(viewOf(editor).state.plugins.some(isSync)).toBe(true)
+  // The service is still connected, with the history of Yjs.
+  expect(historyOf(editor)).toBe(own)
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual(suppressed)
 
   fails = false
   service.disconnect()

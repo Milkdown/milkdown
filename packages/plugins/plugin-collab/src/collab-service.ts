@@ -652,11 +652,29 @@ export class CollabService {
     if (!this.#ctx) throw ctxNotBind()
     if (!this.#connected) return this
 
+    // When the state cannot be built again, the binding is still there.
+    // The service then stays connected, with all as it was before the
+    // call, so that a second call can disconnect.
+    const ctx = this.#ctx
+    const before = {
+      replacedHistory: this.#replacedHistory,
+      history: ctx.get(editorHistoryCtx),
+      suppressed: ctx.get(suppressedProsePluginsCtx),
+      leading: ctx.get(leadingProsePluginsCtx),
+      plugins: ctx.get(prosePluginsCtx),
+    }
     this.#giveBackHistory()
     this.#setCollabPlugins(null)
-    this.#ctx.get(editorStateManagerCtx).reconfigure()
-    // Last: when the state cannot be built again, the binding is still
-    // there, and a second call must be able to remove it.
+    try {
+      ctx.get(editorStateManagerCtx).reconfigure()
+    } catch (error) {
+      this.#replacedHistory = before.replacedHistory
+      ctx.set(editorHistoryCtx, before.history)
+      ctx.set(suppressedProsePluginsCtx, before.suppressed)
+      ctx.set(leadingProsePluginsCtx, before.leading)
+      ctx.set(prosePluginsCtx, before.plugins)
+      throw error
+    }
     this.#connected = false
 
     return this
