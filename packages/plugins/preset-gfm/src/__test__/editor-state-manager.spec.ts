@@ -169,6 +169,28 @@ describe('editor state manager', () => {
     await editor.destroy()
   })
 
+  it('starts the field of a new plugin after the fields to reset', async () => {
+    const editor = await create([prose(counter())])
+    const view = viewOf(editor)
+    type(editor, 'a')
+    expect(counterKey.getState(view.state)).toBe(1)
+
+    // The new plugin reads the counter when its field starts.
+    const readerKey = new PluginKey<number>('READER')
+    const reader = new Plugin({
+      key: readerKey,
+      state: {
+        init: (_, instance) => counterKey.getState(instance) ?? -1,
+        apply: (_, value) => value,
+      },
+    })
+    editor.ctx.update(prosePluginsCtx, (plugins) => [...plugins, reader])
+    managerOf(editor).reconfigure({ reset: [counterKey] })
+    expect(counterKey.getState(view.state)).toBe(0)
+    expect(readerKey.getState(view.state)).toBe(0)
+    await editor.destroy()
+  })
+
   it('leaves a suppressed plugin out and puts it back at its place', async () => {
     const otherKey = new PluginKey('OTHER')
     const mine = counter()

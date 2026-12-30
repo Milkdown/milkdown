@@ -106,6 +106,18 @@ it('undoes with the menu of the browser', async () => {
   expect(input('insertText')).toBe(false)
 })
 
+it('keeps a suppression of the old history that other code made', async () => {
+  const { editor } = await createPeer()
+  const old = historyOf(editor)
+  editor.ctx.update(suppressedProsePluginsCtx, (suppressed) => [
+    ...suppressed,
+    ...old.plugins!,
+  ])
+  const service = serviceOf(editor).applyTemplate('Hello').connect()
+  service.disconnect()
+  expect(editor.ctx.get(suppressedProsePluginsCtx)).toEqual(old.plugins)
+})
+
 it('does nothing in a dry run', async () => {
   const { a } = await createPeers()
   const { state } = viewOf(a)

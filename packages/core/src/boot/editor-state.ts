@@ -180,10 +180,12 @@ export const editorState: MilkdownPlugin = (ctx) => {
           }).plugins ?? []
         const reset = options?.reset ?? []
         // `reconfigure` keeps the state field of a key that is in the old
-        // and in the new list. So the keys to reset go out first.
+        // and in the new list. So the keys to reset go out first. They go
+        // out of the list that the state has: a plugin that is new must
+        // not start its field in a state without the fields to reset.
         const base = reset.length
           ? current.reconfigure({
-              plugins: plugins.filter(
+              plugins: current.plugins.filter(
                 (plugin) => !plugin.spec.key || !reset.includes(plugin.spec.key)
               ),
             })

@@ -11,6 +11,7 @@ import {
   getDoc,
   editorHistoryCtx,
   historyOrigin,
+  leadingProsePluginsCtx,
   parserCtx,
   prosePluginsCtx,
   remoteOrigin,
@@ -370,17 +371,20 @@ export class CollabService {
   /// @internal
   /// Put the collab plugins in the plugins that the editor has from its
   /// plugins, in the place of the collab plugins that are there. The
-  /// origin plugin goes before all of them, and the rest goes after them.
+  /// origin plugin goes before all of them, also before the ones of the
+  /// leading registry, and the rest goes after them.
   /// With `null`, only take the collab plugins out.
   #setCollabPlugins(collabPlugins: Plugin[] | null) {
-    this.#ctx!.update(prosePluginsCtx, (plugins) => {
-      const rest = plugins.filter(
-        (plugin) =>
-          !plugin.spec.key || !collabPluginKeys.includes(plugin.spec.key)
-      )
-      return collabPlugins
-        ? [createOriginPlugin(), ...rest, ...collabPlugins]
-        : rest
+    const ctx = this.#ctx!
+    const notCollab = (plugin: Plugin) =>
+      !plugin.spec.key || !collabPluginKeys.includes(plugin.spec.key)
+    ctx.update(leadingProsePluginsCtx, (plugins) => {
+      const rest = plugins.filter(notCollab)
+      return collabPlugins ? [createOriginPlugin(), ...rest] : rest
+    })
+    ctx.update(prosePluginsCtx, (plugins) => {
+      const rest = plugins.filter(notCollab)
+      return collabPlugins ? [...rest, ...collabPlugins] : rest
     })
   }
 
@@ -423,9 +427,16 @@ export class CollabService {
     const { history, plugins } = this.#replacedHistory
     this.#replacedHistory = null
     this.#ctx!.set(editorHistoryCtx, history)
-    this.#ctx!.update(suppressedProsePluginsCtx, (suppressed) =>
-      suppressed.filter((plugin) => !plugins.includes(plugin))
-    )
+    // One entry for each plugin, the one that `#takeHistory` added. An
+    // entry of other code for the same plugin stays.
+    this.#ctx!.update(suppressedProsePluginsCtx, (suppressed) => {
+      const rest = [...suppressed]
+      plugins.forEach((plugin) => {
+        const index = rest.lastIndexOf(plugin)
+        if (index >= 0) rest.splice(index, 1)
+      })
+      return rest
+    })
   }
 
   /// @internal
