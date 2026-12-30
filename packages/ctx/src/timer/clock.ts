@@ -18,6 +18,12 @@ export class Clock {
   /// @internal
   #paused = false
 
+  /// @internal
+  /// The timers with a wait that started while the clock was paused. A
+  /// timer stays here when it leaves the store, so that its wait still
+  /// gets its timeout.
+  readonly #held = new Set<Timer>()
+
   /// Whether the clock is paused.
   get paused() {
     return this.#paused
@@ -39,7 +45,16 @@ export class Clock {
     if (!this.#paused) return
 
     this.#paused = false
-    this.store.forEach((timer) => timer.arm())
+    const held = [...this.#held]
+    this.#held.clear()
+    held.forEach((timer) => timer.arm())
+  }
+
+  /// @internal
+  /// Keep a timer whose wait started while the clock is paused. The
+  /// clock arms it when it resumes.
+  hold = (timer: Timer): void => {
+    this.#held.add(timer)
   }
 
   /// Call `fn` with `owner` as the owner of each timer that is recorded

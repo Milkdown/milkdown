@@ -59,8 +59,9 @@ export class Timer {
   /// Start the timer, which will return a promise.
   /// If the timer is already started, it will return the same promise.
   /// If the timer is not resolved in the timeout, it will reject the promise.
-  /// While the clock of the timer is paused, the timeout does not count:
-  /// it starts when the clock resumes.
+  /// If the clock of the timer is paused when the wait starts, the timeout
+  /// starts when the clock resumes. A wait that started before the pause
+  /// still counts.
   start = () => {
     if (this.#promise) return this.#promise
 
@@ -73,7 +74,8 @@ export class Timer {
       this.#resolve = resolve
       this.#reject = reject
     })
-    if (!this.#clock?.paused) this.arm()
+    if (this.#clock?.paused) this.#clock.hold(this)
+    else this.arm()
 
     return this.#promise
   }

@@ -108,6 +108,26 @@ describe('timing/timing', () => {
       }
     })
 
+    it('keeps the timeout of a wait when the timer leaves the clock', async () => {
+      vi.useFakeTimers()
+      try {
+        const clock = new Clock()
+        const type = new TimerType('held', 10)
+        const timer = type.create(clock.store, clock)
+        const failed = vi.fn()
+
+        clock.pause()
+        timer.start().catch(failed)
+        clock.remove(type)
+        clock.resume()
+
+        await vi.advanceTimersByTimeAsync(10)
+        expect(failed).toHaveBeenCalledWith(new Error('Timing held timeout.'))
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('can be done while the clock is paused', async () => {
       vi.useFakeTimers()
       try {
