@@ -653,6 +653,45 @@ describe('a review stream with y-prosemirror', () => {
     expect(a.reasons).toEqual([])
   })
 
+  it('keeps peer changes on both sides of the selection in one sync', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old', review)
+    call(a, pushChunkCmd.key, 'new')
+    const view = viewOf(b)
+    let updates = 0
+    b.ydoc.on('update', () => updates++)
+    view.dispatch(
+      view.state.tr
+        .insertText('Y', find(b, 'three', true))
+        .insertText('X', find(b, 'one'))
+    )
+    expect(updates).toBe(1)
+    expectBoth([a, b], ['Xone', 'two old end', 'threeY'])
+    expect(a.reasons).toEqual([])
+    expect(sessionOf(a)).not.toBeNull()
+    expect(call(a, pushChunkCmd.key, 'er')).toBe(true)
+    call(a, endStreamingCmd.key)
+    expect(call(a, acceptAllDiffsCmd.key)).toBe(true)
+    expectBoth([a, b], ['Xone', 'two newer end', 'threeY'])
+  })
+
+  it('ends a review when the peer changes the review block too', async () => {
+    const { a, b } = await createPeers(start)
+    startOver(a, 'old', review)
+    call(a, pushChunkCmd.key, 'new')
+    const view = viewOf(b)
+    view.dispatch(
+      view.state.tr
+        .insertText('Y', find(b, 'three', true))
+        .insertText('!', find(b, 'old', true))
+        .insertText('X', find(b, 'one'))
+    )
+    expectBoth([a, b], ['Xone', 'two old! end', 'threeY'])
+    expect(a.reasons).toEqual(['conflict'])
+    expect(sessionOf(a)).toBeNull()
+    expect(reviewOf(a)).toBeNull()
+  })
+
   it('keeps edits of the peer on an abort', async () => {
     const { a, b } = await createPeers(start)
     startOver(a, 'old', review)

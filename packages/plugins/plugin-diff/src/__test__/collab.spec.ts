@@ -220,6 +220,17 @@ describe('diff review with y-prosemirror', () => {
     expect(diffStateOf(a.editor)).toBeNull()
   })
 
+  it('ends a review when repeated blocks make the remote update ambiguous', async () => {
+    const { a, b } = await createPeers('Head\n\nSame\n\nSame\n\nTail')
+    call(a.editor, startDiffReviewCmd.key, 'Head\n\nChanged\n\nSame\n\nTail')
+    typeAt(b.editor, 1, 'X')
+    typeAt(b.editor, viewOf(b.editor).state.doc.content.size - 1, 'Y')
+    sync(a, b)
+    expectEverywhere([a, b], 'XHeadSameSameTailY')
+    expect(diffStateOf(a.editor)).toBeNull()
+    expect(a.reasons).toEqual(['conflict'])
+  })
+
   it('ends the review on a remote edit in the block of a change', async () => {
     const { a, b } = await createPeers('Hello\n\nWorld')
     call(a.editor, startDiffReviewCmd.key, 'Hello there\n\nWorld changed')
@@ -356,7 +367,7 @@ describe('diff review with y-prosemirror', () => {
     expect(pendingOf(a.editor)).toEqual([[19, 19, '', ' changed']])
   })
 
-  it('known limit: the next remote change brings a direct Yjs undo into the editor', async () => {
+  it('keeps the remaining review when a remote change brings a direct Yjs undo into the editor', async () => {
     const { a, b } = await createPeers('Hello\n\nWorld\n\nTail')
     call(
       a.editor,
@@ -371,6 +382,9 @@ describe('diff review with y-prosemirror', () => {
     typeAt(b.editor, 25, '!')
     sync(a, b)
     expectEverywhere([a, b], 'HelloWorldTail!')
-    expect(a.reasons).toEqual(['conflict'])
+    expect(a.reasons).toEqual([])
+    expect(call(a.editor, acceptAllDiffsCmd.key)).toBe(true)
+    sync(a, b)
+    expectEverywhere([a, b], 'HelloWorld changedTail!')
   })
 })
