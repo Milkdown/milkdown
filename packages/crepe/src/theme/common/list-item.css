@@ -6,15 +6,8 @@
     & > .list-item {
       display: flex;
       align-items: flex-start;
-    }
-
-    & > .list-item > .children {
-      min-width: 0;
-      flex: 1;
-    }
-
-    li {
       gap: 10px;
+
       .label-wrapper {
         color: var(--crepe-color-outline);
         svg {
@@ -39,6 +32,11 @@
           cursor: not-allowed;
         }
       }
+    }
+
+    & > .list-item > .children {
+      min-width: 0;
+      flex: 1;
     }
   }
 }

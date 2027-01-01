@@ -123,7 +123,7 @@ export const listItemBlockView = $view(
   (ctx): NodeViewConstructor => {
     const getDepth = createDepthLookup(listItemSchema.type(ctx))
     return (initialNode, view, getPos, initialDecorations) => {
-      const dom = document.createElement('div')
+      const dom = document.createElement('li')
       dom.className = 'milkdown-list-item-block'
 
       const contentDOM = document.createElement('div')

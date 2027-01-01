@@ -119,7 +119,8 @@ export const ListItem = defineComponent<ListItemProps>({
 
     return () => {
       return (
-        <li
+        // The node view root is the list item, so the inner layout uses a div.
+        <div
           class={clsx(
             'list-item',
             selected.value && 'ProseMirror-selectednode'
@@ -140,7 +141,7 @@ export const ListItem = defineComponent<ListItemProps>({
             />
           </div>
           <div class="children" ref={contentWrapperRef} />
-        </li>
+        </div>
       )
     }
   },

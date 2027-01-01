@@ -251,6 +251,30 @@ describe('listItemBlockView selection restore', () => {
   })
 })
 
+describe('listItemBlockView DOM structure', () => {
+  it('renders list items as li children of their list', async () => {
+    const { view } = await createEditor(
+      ['- one', '  - nested', '', '1. two'].join('\n')
+    )
+    const items = Array.from(
+      view.dom.querySelectorAll('.milkdown-list-item-block')
+    )
+
+    expect(items.map((item) => item.tagName)).toEqual(['LI', 'LI', 'LI'])
+    expect(items.map((item) => item.parentElement?.tagName)).toEqual([
+      'UL',
+      'UL',
+      'OL',
+    ])
+    expect(
+      items.every((item) =>
+        item.firstElementChild?.classList.contains('list-item')
+      )
+    ).toBe(true)
+    expect(view.dom.querySelector('ul > div, ol > div')).toBeNull()
+  })
+})
+
 function textEnd(doc: Node) {
   let end = -1
   doc.descendants((node, pos) => {
