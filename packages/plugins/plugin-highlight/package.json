@@ -22,8 +22,14 @@
     ".": {
       "import": "./src/index.ts"
     },
+    "./lezer": {
+      "import": "./src/lezer.ts"
+    },
     "./lowlight": {
       "import": "./src/lowlight.ts"
+    },
+    "./pierre-highlights": {
+      "import": "./src/pierre-highlights.ts"
     },
     "./refractor": {
       "import": "./src/refractor.ts"
@@ -43,9 +49,17 @@
         "types": "./lib/index.d.ts",
         "import": "./lib/index.js"
       },
+      "./lezer": {
+        "types": "./lib/lezer.d.ts",
+        "import": "./lib/lezer.js"
+      },
       "./lowlight": {
         "types": "./lib/lowlight.d.ts",
         "import": "./lib/lowlight.js"
+      },
+      "./pierre-highlights": {
+        "types": "./lib/pierre-highlights.d.ts",
+        "import": "./lib/pierre-highlights.js"
       },
       "./refractor": {
         "types": "./lib/refractor.d.ts",
