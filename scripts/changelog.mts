@@ -19,7 +19,15 @@ const commitTypes = [
   'other',
 ]
 
-const commits = {}
+// The group of the commits that have `!` before the colon. It is the
+// first group, so it is the first section of the changelog.
+const breakingGroup = 'breaking'
+
+const groupTitles: Record<string, string> = {
+  [breakingGroup]: 'Breaking Changes',
+}
+
+const commits: Record<string, string[]> = { [breakingGroup]: [] }
 commitTypes.forEach((type) => {
   commits[type] = []
 })
@@ -32,9 +40,11 @@ const processLogChunk = (log: string) => {
       return false
     }
 
-    const match = line.match(/^(\w+)(?:\(.+\))?:\s/)
+    const match = line.match(/^(\w+)(?:\(.+\))?(!)?:\s/)
 
-    if (match && commitTypes.includes(match[1])) {
+    if (match && match[2] && commitTypes.includes(match[1])) {
+      commits[breakingGroup].push(line)
+    } else if (match && commitTypes.includes(match[1])) {
       commits[match[1]].push(line)
     } else {
       commits['other'].push(line)
@@ -70,8 +80,9 @@ const generateMarkdown = (commitGroups: Record<string, string[]>) => {
 
   for (const [type, messages] of Object.entries(commitGroups)) {
     if (messages.length > 0) {
-      const capitalizedType = type.charAt(0).toUpperCase() + type.slice(1)
-      markdown += `## ${capitalizedType}\n\n`
+      const title =
+        groupTitles[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
+      markdown += `## ${title}\n\n`
       messages.forEach((msg) => {
         markdown += `- ${msg}\n`
       })
