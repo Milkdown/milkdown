@@ -125,6 +125,7 @@ export const listItemBlockView = $view(
     return (initialNode, view, getPos, initialDecorations) => {
       const dom = document.createElement('div')
       dom.className = 'milkdown-list-item-block'
+      dom.setAttribute('role', 'listitem')
 
       const contentDOM = document.createElement('div')
       contentDOM.setAttribute('data-content-dom', 'true')
@@ -193,6 +194,9 @@ export const listItemBlockView = $view(
         depth,
         setAttr,
         onMount,
+        // The outer element is the list item for assistive technology. The
+        // inner li stays, because the CSS of themes and users selects it.
+        role: 'none',
       })
       app.mount(dom)
       const bindAttrs = (node: Node) => {

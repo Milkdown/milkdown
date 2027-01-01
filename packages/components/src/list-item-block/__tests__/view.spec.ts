@@ -4,6 +4,7 @@ import type { Transaction } from '@milkdown/prose/state'
 import { defaultValueCtx, Editor, editorViewCtx } from '@milkdown/core'
 import { commonmark } from '@milkdown/preset-commonmark'
 import { NodeSelection, TextSelection } from '@milkdown/prose/state'
+import { getAllByRole } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
@@ -248,6 +249,19 @@ describe('listItemBlockView selection restore', () => {
 
     expect(view.state.selection).toBeInstanceOf(NodeSelection)
     expect(view.state.selection.from).toBe(pos)
+  })
+})
+
+describe('listItemBlockView accessibility', () => {
+  it('exposes each list item directly in a list', async () => {
+    const { view } = await createEditor('* one\n* two\n\n  1. nested')
+    runFrame()
+
+    const items = getAllByRole(view.dom, 'listitem')
+
+    expect(items).toHaveLength(3)
+    const lists = getAllByRole(view.dom, 'list')
+    for (const item of items) expect(lists).toContain(item.parentElement)
   })
 })
 
