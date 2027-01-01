@@ -42,7 +42,9 @@ const processLogChunk = (log: string) => {
 
     const match = line.match(/^(\w+)(?:\([^)]+\))?(!)?:\s/)
 
-    if (match && match[2] && commitTypes.includes(match[1])) {
+    // A breaking commit goes to its group for each type, also for a type
+    // that has no group of its own, such as `revert`.
+    if (match && match[2]) {
       commits[breakingGroup].push(line)
     } else if (match && commitTypes.includes(match[1])) {
       commits[match[1]].push(line)
