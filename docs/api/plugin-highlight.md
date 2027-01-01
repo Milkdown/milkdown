@@ -9,6 +9,8 @@ Supports:
 - [Lowlight](https://github.com/robertknight/lowlight.js) (based on [Highlight.js](https://github.com/highlightjs/highlight.js))
 - [Refractor](https://github.com/wooorm/refractor) (based on [Prism.js](https://github.com/PrismJS/prism))
 - [Sugar high](https://github.com/huozhi/sugar-high)
+- [Lezer](https://lezer.codemirror.net/)
+- [@pierre/highlights](https://www.npmjs.com/package/@pierre/highlights)
 
 @highlight
 @highlightPluginConfig
@@ -41,6 +43,28 @@ const parser = createParser(refractor)
 // For sugar high
 import { createParser } from '@milkdown/plugin-highlight/sugar-high'
 const parser = createParser()
+
+// For lezer
+import { classHighlighter } from '@lezer/highlight'
+import { parser as javascriptParser } from '@lezer/javascript'
+import { createParser } from '@milkdown/plugin-highlight/lezer'
+const parser = createParser({
+  highlighter: classHighlighter,
+  // Return `undefined` for a language that has no parser.
+  parse: ({ content, language }) =>
+    language === 'javascript' ? javascriptParser.parse(content) : undefined,
+})
+
+// For @pierre/highlights
+import { createParser } from '@milkdown/plugin-highlight/pierre-highlights'
+import { createHighlighter } from '@pierre/highlights/core'
+import typescript from '@pierre/highlights/langs/typescript'
+import pierreLight from '@pierre/highlights/themes/pierre-light'
+const highlighter = await createHighlighter({
+  themes: [pierreLight],
+  langs: [typescript],
+})
+const parser = createParser(highlighter, { theme: 'pierre-light' })
 
 // Setup
 import { highlight, highlightPluginConfig } from '@milkdown/plugin-highlight'
