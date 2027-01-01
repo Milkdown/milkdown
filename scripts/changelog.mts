@@ -40,7 +40,7 @@ const processLogChunk = (log: string) => {
       return false
     }
 
-    const match = line.match(/^(\w+)(?:\(.+\))?(!)?:\s/)
+    const match = line.match(/^(\w+)(?:\([^)]+\))?(!)?:\s/)
 
     if (match && match[2] && commitTypes.includes(match[1])) {
       commits[breakingGroup].push(line)
