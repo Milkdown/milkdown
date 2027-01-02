@@ -109,7 +109,7 @@ function textAfter(doc: Node, pos: number): string {
 }
 
 /// The number of characters that the ends of `a` and `b` share.
-function sharedEnd(a: string, b: string): number {
+export function sharedEnd(a: string, b: string): number {
   let count = 0
   while (
     count < a.length &&
@@ -121,7 +121,7 @@ function sharedEnd(a: string, b: string): number {
 }
 
 /// The number of characters that the starts of `a` and `b` share.
-function sharedStart(a: string, b: string): number {
+export function sharedStart(a: string, b: string): number {
   let count = 0
   while (count < a.length && count < b.length && a[count] === b[count]) count++
   return count
@@ -221,10 +221,14 @@ function nearest<T>(
   return ranges
 }
 
-/// The ranges of `doc` that have the content of `anchor`.
-function candidates(doc: Node, anchor: CommentAnchor): CommentRange[] {
-  const from = 0
-  const to = doc.content.size
+/// The ranges of `doc` between `from` and `to` that have the content of
+/// `anchor`.
+function candidates(
+  doc: Node,
+  anchor: CommentAnchor,
+  from: number,
+  to: number
+): CommentRange[] {
   const { exact } = anchor.quote
   const valid = (range: CommentRange | null) =>
     range && matches(doc, anchor, range) ? range : null
@@ -264,23 +268,30 @@ function candidates(doc: Node, anchor: CommentAnchor): CommentRange[] {
 ///
 /// 1. When the positions of the anchor have its content, they are the
 ///    range.
-/// 2. Else the function searches the content in the document. When the
-///    content occurs more than one time, the range is the place with the
-///    most equal text before and after it, and of these the nearest to
-///    the positions of the anchor.
+/// 2. Else the function searches the content between `within.from` and
+///    `within.to`, by default in the full document. When the content
+///    occurs more than one time, the range is the place with the most
+///    equal text before and after it, and of these the nearest to the
+///    positions of the anchor.
 export function resolveAnchor(
   doc: Node,
-  anchor: CommentAnchor
+  anchor: CommentAnchor,
+  within?: CommentRange
 ): CommentRange | null {
   const { quote } = anchor
   if (!quote.exact) return null
   const own = { from: anchor.from, to: anchor.to }
   if (matches(doc, anchor, own)) return own
 
+  const size = doc.content.size
+  const from = Math.max(0, within?.from ?? 0)
+  const to = Math.min(size, within?.to ?? size)
+  if (from >= to) return null
+
   let best: CommentRange | null = null
   let bestScore = -1
   let bestDistance = Infinity
-  for (const range of candidates(doc, anchor)) {
+  for (const range of candidates(doc, anchor, from, to)) {
     const score =
       sharedEnd(textBefore(doc, range.from), quote.prefix) +
       sharedStart(textAfter(doc, range.to), quote.suffix)

@@ -81,6 +81,27 @@ To update a user interface, subscribe to the store for a change of the threads, 
 
 When a user deletes the content of a thread, the thread is detached: its range is `null`. The plugin does not write this to the store. The thread stays open, and its anchor keeps the text that it had, so a user interface can show the thread with that text.
 
+When a later change puts the content back at its place, for example an undo, the thread is attached again.
+
+To resolve or remove a detached thread, set `onDetach` in `commentConfig`:
+
+```typescript
+ctx.update(commentConfig.key, (prev) => ({
+  ...prev,
+  onDetach: (thread) => prev.store.setResolved(thread.id, true),
+}))
+```
+
+The plugin calls it only in the editor of the user who made the change, and not for a change that comes from a shared document. Thus two peers do not write the same change to the store.
+
+## Collaboration
+
+The plugin works with `@milkdown/plugin-collab`. A collaboration binding replaces the full document of the editor for each change of a peer, so the plugin compares the document before and after the change to move the ranges. The same is true for each other transaction that replaces the full document, such as `replaceAll`.
+
+The comparison cannot always tell where a change was. When a change of a peer is at an edge of a range, the range in the editor of that peer and the range in your editor can differ by the text that changed.
+
+The peers must share the threads. Give each editor a store that reads and writes the same data.
+
 ## The Store
 
 The default store keeps the threads in memory, for one editor. To keep the threads on a server, or to share them between users, give a store that implements `CommentStore`:

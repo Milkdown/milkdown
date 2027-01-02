@@ -1,37 +1,18 @@
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
-import type { Mapping } from '@milkdown/prose/transform'
 
 import { isSyncedChain } from '@milkdown/core'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
 
-import type {
-  CommentAnchor,
-  CommentConfig,
-  CommentRange,
-  CommentThread,
-  CommentThreadView,
-} from './types'
+import type { CommentItem } from './follow'
+import type { CommentConfig, CommentThread, CommentThreadView } from './types'
 
 import { withMeta } from './__internal__/with-meta'
-import { anchorNodeAt, createAnchor, resolveAnchor, sameAnchor } from './anchor'
+import { resolveAnchor, sameAnchor } from './anchor'
 import { commentConfig } from './comment-config'
-
-/// The number of positions around a range in which a change counts as a
-/// change of the text next to the range. It is the number of positions
-/// that an anchor reads for the text before and after it.
-const contextSpan = 64
-
-/// What the plugin knows about the place of one thread.
-interface CommentItem {
-  /// The anchor with the text of the range at the time of its last
-  /// change. Its positions can be old: `range` has the current ones.
-  readonly anchor: CommentAnchor
-  /// The range in the current document, or `null` for a detached thread.
-  readonly range: CommentRange | null
-}
+import { followItem, mappingOf } from './follow'
 
 /// The state of the comment plugin. Read it with `getCommentThreads`,
 /// `commentThreadsAt` and `getActiveCommentThread`.
@@ -45,6 +26,9 @@ export interface CommentState {
   /// It increases when a change of the user moves an anchor or changes
   /// its text. The plugin then writes the anchors to the store.
   readonly revision: number
+  /// The IDs of the threads that a change of the user detached, and that
+  /// are still detached.
+  readonly detached: ReadonlySet<string>
   /// The decorations that mark the ranges.
   readonly decorations: DecorationSet
 }
@@ -59,58 +43,38 @@ export type CommentAction =
 /// The plugin key for the state of the comment plugin.
 export const commentPluginKey = new PluginKey<CommentState>('MILKDOWN_COMMENT')
 
-/// Map `range` through `mapping`. `touched` is `true` when a step
-/// changed content in the range or next to it, so the text of the anchor
-/// can be different.
-function mapRange(range: CommentRange, mapping: Mapping) {
-  let { from, to } = range
-  let touched = false
-  for (const map of mapping.maps) {
-    map.forEach((start, end) => {
-      if (start <= to + contextSpan && end >= from - contextSpan) touched = true
-    })
-    from = map.map(from, 1)
-    to = Math.max(from, map.map(to, -1))
-  }
-  return { from, to, touched }
-}
-
 /// Move the place of each thread through a change of the document.
-function follow(state: CommentState, tr: Transaction, doc: Node): CommentState {
+function follow(
+  state: CommentState,
+  tr: Transaction,
+  oldDoc: Node,
+  doc: Node
+): CommentState {
+  const { mapping, exact } = mappingOf(tr, oldDoc, doc)
+  // A change that the shared document already has moves the anchors of
+  // each peer. Only the peer that made the change writes them, and only
+  // that peer reports a thread that the change detached.
+  const local = !isSyncedChain(tr)
+
   let changed = false
+  let moved = false
+  let detached = state.detached
   const items = new Map<string, CommentItem>()
   for (const [id, item] of state.items) {
-    if (!item.range) {
-      items.set(id, item)
-      continue
-    }
-    const { from, to, touched } = mapRange(item.range, tr.mapping)
-    let next: CommentItem
-    if (from === item.range.from && to === item.range.to && !touched) {
-      next = item
-    } else {
-      const range = { from, to }
-      const isNode = item.anchor.type === 'node'
-      const anchor =
-        isNode && anchorNodeAt(doc, range) !== item.anchor.node
-          ? null
-          : touched
-            ? createAnchor(doc, range)
-            : item.anchor
-      next = anchor
-        ? { anchor, range }
-        : // The content is not in the document now. The anchor keeps its
-          // text, and the position where the content was.
-          { anchor: { ...item.anchor, from, to: from }, range: null }
-      changed = true
-    }
+    const next = followItem(item, oldDoc, doc, mapping, exact)
     items.set(id, next)
+    if (next === item) continue
+    changed = true
+    if (next.range) moved = true
+    if (!!next.range === !!item.range) continue
+    const ids = new Set(detached)
+    if (next.range) ids.delete(id)
+    else if (local) ids.add(id)
+    detached = ids
   }
   if (!changed) return state
-  // A change that the shared document already has moves the anchors of
-  // each peer. Only the peer that made the change writes them.
-  const revision = isSyncedChain(tr) ? state.revision : state.revision + 1
-  return { ...state, items, revision }
+  const revision = local && moved ? state.revision + 1 : state.revision
+  return { ...state, items, revision, detached }
 }
 
 /// Take the threads of the store. A thread that the plugin already
@@ -131,7 +95,17 @@ function reconcile(
       }
     )
   const active = state.active != null && items.has(state.active)
-  return { ...state, threads, items, active: active ? state.active : null }
+  const detached = [...state.detached].filter((id) => items.has(id))
+  return {
+    ...state,
+    threads,
+    items,
+    active: active ? state.active : null,
+    detached:
+      detached.length === state.detached.size
+        ? state.detached
+        : new Set(detached),
+  }
 }
 
 /// Make the decorations for the ranges of the threads.
@@ -165,7 +139,7 @@ function decorate(
 /// Make the ProseMirror plugin. The state of the threads is in the
 /// plugin state, so each editor has its own.
 function createCommentPlugin(config: CommentConfig) {
-  const { store, showResolved, anchorUpdateDelay } = config
+  const { store, showResolved, anchorUpdateDelay, onDetach } = config
 
   const withDecorations = (
     state: Omit<CommentState, 'decorations'>,
@@ -184,14 +158,15 @@ function createCommentPlugin(config: CommentConfig) {
           items: new Map(),
           active: null,
           revision: 0,
+          detached: new Set(),
           decorations: DecorationSet.empty,
         }
         return withDecorations(reconcile(empty, store.list(), doc), doc)
       },
-      apply: (tr, value, _, newState) => {
+      apply: (tr, value, oldState, newState) => {
         const { doc } = newState
         let next = value
-        if (tr.docChanged) next = follow(next, tr, doc)
+        if (tr.docChanged) next = follow(next, tr, oldState.doc, doc)
 
         const action = tr.getMeta(commentPluginKey) as CommentAction | undefined
         if (action?.type === 'sync') next = reconcile(next, action.threads, doc)
@@ -201,13 +176,10 @@ function createCommentPlugin(config: CommentConfig) {
           if (id !== next.active) next = { ...next, active: id }
         }
 
-        if (next === value)
-          return tr.docChanged
-            ? {
-                ...value,
-                decorations: value.decorations.map(tr.mapping, tr.doc),
-              }
-            : value
+        // The mapping of a transaction that replaces the full document
+        // removes each decoration. Thus a change of the document makes
+        // the decorations again from the ranges.
+        if (next === value && !tr.docChanged) return value
         return withDecorations(next, doc)
       },
     },
@@ -239,11 +211,25 @@ function createCommentPlugin(config: CommentConfig) {
         }
       }
 
+      // A listener can change the store, which dispatches a transaction.
+      // Thus the call is not inside the update of the view.
+      const reportDetached = (id: string) =>
+        queueMicrotask(() => {
+          if (view.isDestroyed) return
+          const state = commentPluginKey.getState(view.state)
+          const thread = state?.threads.find((item) => item.id === id)
+          if (thread && state?.detached.has(id)) onDetach?.(thread)
+        })
+
       return {
         update: (view, prev) => {
           const state = commentPluginKey.getState(view.state)
           const before = commentPluginKey.getState(prev)
-          if (!state || state.revision === before?.revision) return
+          if (!state) return
+          if (onDetach && state.detached !== before?.detached)
+            for (const id of state.detached)
+              if (!before?.detached.has(id)) reportDetached(id)
+          if (state.revision === before?.revision) return
           if (timer !== undefined) clearTimeout(timer)
           timer = setTimeout(flush, anchorUpdateDelay)
         },
