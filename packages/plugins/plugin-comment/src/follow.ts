@@ -158,12 +158,19 @@ function itemAt(
   touched: boolean
 ): CommentItem {
   const isNode = item.anchor.type === 'node'
-  const anchor =
+  const created =
     isNode && anchorNodeAt(doc, range) !== item.anchor.node
       ? null
       : touched
         ? createAnchor(doc, range)
         : item.anchor
+  // A new anchor has no value of the range codec. The item keeps the
+  // value of the store until the plugin writes a new one.
+  const { stable } = item.anchor
+  const anchor =
+    created && created !== item.anchor && stable !== undefined
+      ? { ...created, stable }
+      : created
   if (anchor) return { anchor, range }
   // The content is not in the document now. The anchor keeps its text,
   // and the position where the content was.
@@ -549,4 +556,54 @@ export function followItem(
         exact
       )
     : followDetached(item, doc, mapping, exact)
+}
+
+/// Reads the value of a range codec for the state of one transaction.
+export type DecodeRange = (
+  value: Record<string, unknown>
+) => CommentRange | null
+
+/// The place of a thread that the anchor of the store gives, for an
+/// editor with a range codec. Returns `undefined` when the anchor does
+/// not tell the place.
+///
+/// The result depends only on the document and the anchor. Thus two
+/// editors with the same document and the same anchor have the same
+/// place for the thread.
+///
+/// - An anchor with an empty range is the anchor of a detached thread:
+///   the editor of the user who removed its content wrote it.
+/// - A value of the codec that gives a range with content gives that
+///   range.
+/// - Each other anchor does not tell: it has no value of the codec, the
+///   editor cannot read the value, or the value gives no content. The
+///   last case does not mean that the content is gone. A collaboration
+///   binding can make the content again with new identities, for
+///   example when a user splits a paragraph. The editor of that user
+///   then writes a new anchor.
+export function placeOf(
+  anchor: CommentAnchor,
+  doc: Node,
+  decode: DecodeRange
+): CommentItem | undefined {
+  if (anchor.from === anchor.to) return { anchor, range: null }
+  if (anchor.stable === undefined) return undefined
+  const range = decode(anchor.stable)
+  if (!range) return undefined
+
+  const created = createAnchor(doc, range)
+  const isNode = anchor.type === 'node'
+  if (!created || (isNode && anchorNodeAt(doc, range) !== anchor.node))
+    return undefined
+  return { anchor: { ...created, stable: anchor.stable }, range }
+}
+
+/// Whether two items have the same place and the same text.
+export function samePlace(a: CommentItem, b: CommentItem): boolean {
+  if (!a.range || !b.range) return !a.range && !b.range
+  return (
+    a.range.from === b.range.from &&
+    a.range.to === b.range.to &&
+    a.anchor.quote.exact === b.anchor.quote.exact
+  )
 }

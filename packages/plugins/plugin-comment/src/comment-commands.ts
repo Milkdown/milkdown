@@ -75,8 +75,12 @@ function buildThread(
 ): CommentThread | null {
   if (!options.body.trim()) return null
   const { from, to } = options.range ?? state.selection
-  const anchor = createAnchor(state.doc, { from, to })
-  if (!anchor) return null
+  const created = createAnchor(state.doc, { from, to })
+  if (!created) return null
+  const stable = ctx
+    .get(commentConfig.key)
+    .rangeCodec?.encode(state, { from, to })
+  const anchor = stable === undefined ? created : { ...created, stable }
   const comment = createComment(ctx, options.body, options.author)
   return {
     id: ctx.get(commentConfig.key).createId(),

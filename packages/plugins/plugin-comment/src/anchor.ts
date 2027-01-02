@@ -402,6 +402,14 @@ export function resolveAnchor(
   return best
 }
 
+/// Whether two values of a range codec are the same JSON value.
+function sameStable(
+  a: Record<string, unknown> | undefined,
+  b: Record<string, unknown> | undefined
+): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b)
+}
+
 /// Whether two anchors have the same values.
 export function sameAnchor(a: CommentAnchor, b: CommentAnchor): boolean {
   return (
@@ -411,7 +419,8 @@ export function sameAnchor(a: CommentAnchor, b: CommentAnchor): boolean {
     a.to === b.to &&
     a.quote.exact === b.quote.exact &&
     a.quote.prefix === b.quote.prefix &&
-    a.quote.suffix === b.quote.suffix
+    a.quote.suffix === b.quote.suffix &&
+    sameStable(a.stable, b.stable)
   )
 }
 

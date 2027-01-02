@@ -231,7 +231,7 @@
   "peerDependencies": {
     "y-prosemirror": "^1.2.12",
     "y-protocols": "^1.0.5",
-    "yjs": "^13.5.50"
+    "yjs": "^13.6.21"
   },
   "peerDependenciesMeta": {
     "y-prosemirror": {

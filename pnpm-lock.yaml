@@ -879,13 +879,13 @@ importers:
       '@milkdown/exception':
         specifier: workspace:*
         version: link:../../exception
+      '@milkdown/plugin-comment':
+        specifier: workspace:*
+        version: link:../plugin-comment
       '@milkdown/prose':
         specifier: workspace:*
         version: link:../../prose
     devDependencies:
-      '@milkdown/plugin-comment':
-        specifier: workspace:*
-        version: link:../plugin-comment
       '@milkdown/plugin-history':
         specifier: workspace:*
         version: link:../plugin-history

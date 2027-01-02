@@ -2316,6 +2316,29 @@ When the AI feature is enabled and has a provider, the popover of a thread has a
 
 An agent session of the AI feature gets four more tools: `list_comments`, `add_comment`, `reply_comment` and `resolve_comment`. See [Comment Tools](./plugin-agent.md#comment-tools). A `buildTools` of your `agent` config stays, and runs first. Set `agentTools: false` to leave the comment tools out.
 
+##### With the Collab feature
+
+When you add the [Collab feature](#collab-feature), the comment feature writes the range of each thread as relative positions of Yjs, so that the editors agree on the range. Keep the threads in the shared document too:
+
+```typescript
+import { collab } from '@milkdown/crepe/feature/collab'
+import { createYjsCommentStore } from '@milkdown/kit/plugin/collab-comment'
+
+const crepe = new Crepe({
+  features: { [Crepe.Feature.Comment]: true },
+  featureConfigs: {
+    [Crepe.Feature.Comment]: {
+      store: createYjsCommentStore(doc.getMap('comments')),
+      author: { id: 'u1', name: 'Mirone' },
+    },
+  },
+})
+crepe.addFeature(collab, {
+  fragment: doc.getXmlFragment('prosemirror'),
+  awareness: provider.awareness,
+})
+```
+
 ##### Opening the popover from your own UI
 
 ```typescript

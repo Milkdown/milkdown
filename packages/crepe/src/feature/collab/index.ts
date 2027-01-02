@@ -8,6 +8,8 @@ import {
   CollabReady,
   collabServiceCtx,
 } from '@milkdown/kit/plugin/collab'
+import { yjsRangeCodec } from '@milkdown/kit/plugin/collab-comment'
+import { commentConfig } from '@milkdown/kit/plugin/comment'
 
 import type { DefineFeature } from '../shared'
 import type { CollabUser } from './user'
@@ -86,5 +88,18 @@ const connect = (config: CollabFeatureConfig): MilkdownPlugin => {
 export const collab: DefineFeature<CollabFeatureConfig> = (editor, config) => {
   if (!config?.fragment)
     throw new Error('The collab feature needs a fragment in its config.')
-  editor.use(collabPlugin).use(connect(config)).use(collabActivityPlugin)
+  editor
+    // With the comment feature, the range of each thread is written as
+    // relative positions of Yjs, so that each peer has the same range.
+    // Only an active comment feature injects the slice. A codec of the
+    // host stays.
+    .config((ctx) => {
+      if (!ctx.isInjected(commentConfig.key)) return
+      ctx.update(commentConfig.key, (prev) =>
+        prev.rangeCodec ? prev : { ...prev, rangeCodec: yjsRangeCodec() }
+      )
+    })
+    .use(collabPlugin)
+    .use(connect(config))
+    .use(collabActivityPlugin)
 }

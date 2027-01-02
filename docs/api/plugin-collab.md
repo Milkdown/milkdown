@@ -130,6 +130,37 @@ The changes that a user reviews are decorations of the editor of this user. They
 
 In the collab feature of Crepe, the peers also see which range a `direct` stream writes, with the name of the user. The stream writes over the edits of the peers in this range. The mark, and the cursors and selections of the peers, do not show in a code block of CodeMirror.
 
+## Comments
+
+The entry `@milkdown/kit/plugin/collab-comment` has two functions for [`@milkdown/plugin-comment`](./plugin-comment.md): a range codec and a store. With them, the threads are in the shared document, and the editors agree on the range of each thread.
+
+```typescript
+import {
+  createYjsCommentStore,
+  yjsRangeCodec,
+} from '@milkdown/kit/plugin/collab-comment'
+import { commentConfig } from '@milkdown/kit/plugin/comment'
+
+const store = createYjsCommentStore(doc.getMap('comments'))
+
+ctx.update(commentConfig.key, (prev) => ({
+  ...prev,
+  store,
+  rangeCodec: yjsRangeCodec(),
+}))
+```
+
+The two functions are also available as `@milkdown/plugin-collab/comment`. It is a separate entry, so an app that does not use it does not load the comment plugin.
+
+- The codec needs `yjs` 13.6.21 or later, which is the minimum version of this package. An earlier version gives different ranges to the peers after an undo.
+- A position in a block that a peer deleted gives no range, for each peer. Yjs removes the content of a deleted block from the memory of a client, but not from a client whose undo manager keeps it, so only some peers can read such a position. The comment plugin then uses the text of the anchor.
+- `yjsRangeCodec` writes the range of a thread as two relative positions of Yjs: the first character of the range and its last character. Thus text that a peer types at an edge of the range stays outside the range. It gives each peer the same range for the same shared document: it does not follow the link that Yjs keeps after an undo, because only the client of the user who made the undo has that link. While the editor is not connected, the codec is not ready (`isReady`): it writes and reads no value, the comment plugin uses the text of the anchor, and the plugin does not write the anchors of the threads that the user moves or detaches in that time, because the shared document does not have these changes.
+- `createYjsCommentStore` keeps each thread as a map, its comments as an array, and each comment as a map. Thus two peers can add a comment to one thread at the same time. Use a map that is not in the scope of the undo manager: the default undo manager tracks only the fragment of the content. Call `destroy` of the store when no editor uses it.
+
+One transaction of Yjs can have a change of the threads and a change of the content, for example an update of a peer after a connection comes back. The editor must take the content first, so the store calls its listeners in a microtask for such a transaction. Do not put a change of the store and a change of the content in one `doc.transact` of your own, and then read the threads of the editor in the same task.
+
+See [With Yjs](./plugin-comment.md#with-yjs) in the docs of the comment plugin for how the editors agree on a range.
+
 ## Undo history
 
 While the service is connected, the undo manager of Yjs is the history in `editorHistoryCtx` of `@milkdown/kit/core`. It undoes only the changes of this editor. The keys and the commands of `@milkdown/plugin-history` use it with no configuration. The service also removes the ProseMirror plugin of `@milkdown/plugin-history`, which cannot undo after a remote change. A disconnect puts it back, with no undo steps.
