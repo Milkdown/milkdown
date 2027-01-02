@@ -1250,6 +1250,8 @@ const config: CrepeConfig = {
 }
 ```
 
+A click on inline math opens a tooltip with its source. `Enter`, the confirm button or a click outside the tooltip writes the source. A click outside drops an empty source. `Escape` closes the tooltip without writing. A click on the math opens it again.
+
 #### Mermaid Feature
 
 Draw a [Mermaid](https://mermaid.js.org/) diagram in a code block with the language `mermaid`. The feature is off by default. It needs the CodeMirror feature.
@@ -1503,6 +1505,7 @@ An expression in a line of text, such as `{1 + 1}`, is one piece of the text. A 
 - The expression is checked with the parser of the editor before it is written, as in the props panel. One that is not valid, such as `a +`, is not written. It stays in the tooltip, which shows `invalidText` and marks the editor as invalid for assistive technology. The mark goes away when you type.
 - An empty expression is valid, and is written as `{}`.
 - Type the expression without its braces. Braces that you type are part of the expression: `{a}` is written as `{{a}}`, which is an object in JavaScript.
+- A click outside the tooltip writes the expression too, and closes the tooltip. An expression that is empty or not valid is dropped then.
 - `Escape` closes the tooltip without writing and gives the focus back to the editor, with the expression still selected. A click on the expression opens the tooltip again.
 
 The tooltip does not show in an editor that is read-only.

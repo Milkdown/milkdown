@@ -249,6 +249,24 @@ describe('mdx expression tooltip', () => {
     expect(tooltip().querySelector('.invalid-message')).toHaveTextContent('Bad')
   })
 
+  test.each([
+    ['b + 1', '{b + 1}'],
+    ['a +', '{a}'],
+    ['', '{a}'],
+  ])('a click outside with %j leaves %j', async (text, expected) => {
+    const { view, markdownOf } = await create('x {a} y')
+    await selectExpression(view)
+
+    setInnerText(text)
+    document.body.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true })
+    )
+    await waitForAsync()
+
+    expect(markdownOf()).toBe(`x ${expected} y\n`)
+    expect(tooltip().dataset.show).toBe('false')
+  })
+
   test('dispatches nothing for an unchanged value', async () => {
     const { view } = await create('One plus one is {1 + 1}.')
     await selectExpression(view)

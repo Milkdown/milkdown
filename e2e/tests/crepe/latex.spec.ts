@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { focusEditor, getMarkdown, setMarkdown, waitNextFrame } from '../misc'
 
@@ -74,6 +74,62 @@ test('latex inline', async ({ page }) => {
 
   markdown = await getMarkdown(page)
   expect(markdown.trim()).toEqual('$E=mc^4$')
+})
+
+async function editInlineMath(page: Page) {
+  await focusEditor(page)
+  await setMarkdown(page, 'one $x$\n\nsecond')
+  await page.locator('span[data-type="math_inline"]').click()
+  const tooltip = page.locator('.milkdown-latex-inline-edit')
+  await expect(tooltip).toBeVisible()
+  await tooltip.locator('.ProseMirror').click()
+  await page.keyboard.type('yy')
+  return tooltip
+}
+
+test('a click on another paragraph saves inline math and moves the caret', async ({
+  page,
+}) => {
+  const tooltip = await editInlineMath(page)
+  await page.locator('.editor p').nth(1).click()
+  await expect(tooltip).toBeHidden()
+  await waitNextFrame(page)
+  await page.keyboard.type('X')
+
+  const [first, second] = (await getMarkdown(page)).split('\n\n')
+  expect(first).toContain('yy')
+  expect(second).toContain('X')
+})
+
+test('a click on a control outside the editor saves inline math and keeps the focus there', async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const field = document.createElement('input')
+    field.id = 'outside'
+    document.body.prepend(field)
+  })
+  const tooltip = await editInlineMath(page)
+  const outside = page.locator('#outside')
+  await outside.click()
+  await expect(tooltip).toBeHidden()
+  await waitNextFrame(page)
+  await waitNextFrame(page)
+
+  await expect(outside).toBeFocused()
+  expect(await getMarkdown(page)).toContain('yy')
+})
+
+test('Escape drops the change of inline math, and a click opens it again', async ({
+  page,
+}) => {
+  const tooltip = await editInlineMath(page)
+  await page.keyboard.press('Escape')
+  await expect(tooltip).toBeHidden()
+  expect(await getMarkdown(page)).toContain('one $x$')
+
+  await page.locator('span[data-type="math_inline"]').click()
+  await expect(tooltip).toBeVisible()
 })
 
 test('latex inline followed by a digit stays math after a reload', async ({

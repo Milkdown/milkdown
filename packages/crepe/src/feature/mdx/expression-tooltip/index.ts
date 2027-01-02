@@ -1,10 +1,8 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx'
-import type { Node } from '@milkdown/kit/prose/model'
-import type { EditorView } from '@milkdown/kit/prose/view'
 
 import { tooltipFactory } from '@milkdown/kit/plugin/tooltip'
-import { NodeSelection } from '@milkdown/kit/prose/state'
 
+import { inlineEditTooltipProps } from '../../../components/inline-edit-tooltip/props'
 import { InlineEditTooltip } from '../../../components/inline-edit-tooltip/view'
 import { onCrepeLocale } from '../../../core/slice'
 import { withMeta } from '../../../utils'
@@ -31,6 +29,8 @@ const NODE_TYPE = 'mdx_text_expression'
 /// - Enter or the confirm button writes the expression, as one step of
 ///   the history. An expression that is not valid is not written: it
 ///   stays in the tooltip, with `invalidText`.
+/// - A click outside the tooltip writes a valid expression too, and
+///   closes the tooltip. One that is empty or not valid is dropped.
 /// - Escape closes the tooltip without writing. The node stays selected,
 ///   and a click on it opens the tooltip again. When the form of the
 ///   props panel is open too, Escape closes the tooltip first.
@@ -45,39 +45,6 @@ export function mdxExpressionTooltip(
   const setup: MilkdownPlugin = (ctx) => () => {
     // The tooltip of this editor, for the props of the plugin to reach.
     let current: InlineEditTooltip | null = null
-    const isSelected = (view: EditorView, nodePos: number) => {
-      const { selection } = view.state
-      return selection instanceof NodeSelection && selection.from === nodePos
-    }
-    // The selection does not change on a click on the node that is
-    // selected, so the tooltip is opened here after Escape.
-    const reopen = (
-      view: EditorView,
-      _pos: number,
-      node: Node,
-      nodePos: number
-    ) => {
-      if (node.type.name !== NODE_TYPE || !current || current.isOpen)
-        return false
-      return isSelected(view, nodePos) && current.reopen(view)
-    }
-    // A click right after another one is a double or a triple click. The
-    // editor has put the cursor next to the node by then. The node is
-    // selected again, so the tooltip stays or opens.
-    const select = (
-      view: EditorView,
-      _pos: number,
-      node: Node,
-      nodePos: number
-    ) => {
-      if (node.type.name !== NODE_TYPE || !current) return false
-      if (!isSelected(view, nodePos)) {
-        const { tr, doc } = view.state
-        view.dispatch(tr.setSelection(NodeSelection.create(doc, nodePos)))
-      }
-      if (!current.isOpen) current.reopen(view)
-      return true
-    }
     ctx.set(tooltip.key, {
       view: (view) => {
         const config = getConfig(ctx)
@@ -88,8 +55,6 @@ export function mdxExpressionTooltip(
           confirmLabel: config.confirmLabel,
           invalidText: config.invalidText,
           validate: (value) => isValidMdxExpression(ctx, value, 'text'),
-          skipUnchanged: true,
-          closeOnEscape: true,
         })
         current = created
         const offLocale = onCrepeLocale(ctx, () => {
@@ -105,16 +70,7 @@ export function mdxExpressionTooltip(
           },
         }
       },
-      props: {
-        handleKeyDown: (view, event) => {
-          if (event.key !== 'Escape' || !current?.isOpen) return false
-          current.close(view)
-          return true
-        },
-        handleClickOn: reopen,
-        handleDoubleClickOn: select,
-        handleTripleClickOn: select,
-      },
+      props: inlineEditTooltipProps(NODE_TYPE, () => current),
     })
   }
 

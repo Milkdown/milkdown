@@ -6,6 +6,7 @@ import katex from 'katex'
 import type { CrepeLocale } from '../../core/locale'
 import type { DefineFeature } from '../shared'
 
+import { inlineEditTooltipProps } from '../../components/inline-edit-tooltip/props'
 import { InlineEditTooltip } from '../../components/inline-edit-tooltip/view'
 import {
   crepeFeatureConfig,
@@ -60,6 +61,8 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
         },
       }))
 
+      // The tooltip of this editor, for the props of the plugin to reach.
+      let current: InlineEditTooltip | null = null
       ctx.set(inlineLatexTooltip.key, {
         view: (view) => {
           const confirmLabel = (locale: CrepeLocale) =>
@@ -70,6 +73,7 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
             confirmIcon: config?.inlineEditConfirm ?? confirmIcon,
             confirmLabel: confirmLabel(useCrepeLocale(ctx)),
           })
+          current = tooltip
           const offLocale = onCrepeLocale(ctx, (locale) => {
             tooltip.setTexts({ confirmLabel: confirmLabel(locale) })
           })
@@ -78,9 +82,11 @@ export const latex: DefineFeature<LatexFeatureConfig> = (editor, config) => {
             destroy: () => {
               offLocale()
               tooltip.destroy()
+              if (current === tooltip) current = null
             },
           }
         },
+        props: inlineEditTooltipProps(mathInlineId, () => current),
       })
     })
     .use(remarkMathPlugin)
