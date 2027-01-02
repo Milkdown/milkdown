@@ -149,13 +149,25 @@ function createOriginPlugin(): Plugin {
 /// The check of this function is the same as the one of the library,
 /// but it makes the range with the document of the editor. An editor in
 /// the document keeps the check of the library.
+///
+/// The root of the view is read at each check, not one time. While the
+/// host of a shadow root is not in the page, ProseMirror gives the
+/// document as the root. An editor can connect in that state and come
+/// into the page later.
 function checkSelectionInShadowRoot(
   binding: { _isDomSelectionInView?: () => boolean },
   view: EditorView
 ): void {
-  if (view.root.nodeType === view.root.DOCUMENT_NODE) return
+  // The binding lives longer than a view, so it can have the check of
+  // an older view. The check of the library is on its prototype.
+  const library = (
+    Object.getPrototypeOf(binding) as { _isDomSelectionInView: () => boolean }
+  )._isDomSelectionInView
 
   binding._isDomSelectionInView = () => {
+    if (view.root.nodeType === view.root.DOCUMENT_NODE)
+      return library.call(binding)
+
     const { ownerDocument } = view.dom
     // ProseMirror gives each root a `getSelection`. In a browser whose
     // shadow root has no selection of its own, it is the selection of
