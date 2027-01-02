@@ -13,6 +13,7 @@ import { commentPlugin } from './comment-plugin'
 export * from './types'
 export { commentConfig } from './comment-config'
 export { createMemoryCommentStore } from './store'
+export { findCommentText, getCommentText } from './anchor'
 export {
   commentPlugin,
   commentPluginKey,
