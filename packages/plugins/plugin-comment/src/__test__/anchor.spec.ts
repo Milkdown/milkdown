@@ -135,6 +135,38 @@ describe('resolveAnchor', () => {
     }
   })
 
+  it('finds the content after more than 200 other places with the same text', async () => {
+    const { view } = await createEditor(`${'x '.repeat(201)}UNIQUE x ending`)
+    const { doc } = view.state
+    const from = doc.textContent.lastIndexOf('x') + 1
+    const anchor = createAnchor(doc, { from, to: from + 1 })!
+    expect(anchor.quote.prefix.endsWith('UNIQUE ')).toBe(true)
+
+    view.dispatch(view.state.tr.insertText('lead ', 1))
+    expect(resolveAnchor(view.state.doc, anchor)).toEqual({
+      from: from + 5,
+      to: from + 6,
+    })
+  })
+
+  it('does not take a match that has a line break of the text index in it', async () => {
+    const { view } = await createEditor('```\nx\na\n```')
+    const block = view.state.doc.child(0)
+    expect(block.type.name).toBe('code_block')
+    expect(block.textContent).toBe('x\na')
+    // The range `\na` in the code block.
+    const anchor = createAnchor(view.state.doc, { from: 2, to: 4 })!
+    expect(anchor.quote.exact).toBe('\na')
+
+    const { schema } = view.state
+    const paragraph = (text: string) =>
+      schema.node('paragraph', null, [schema.text(text)])
+    view.dispatch(view.state.tr.insert(0, [paragraph('x'), paragraph('a')]))
+    // The two paragraphs have the text `x`, a line break of the index,
+    // and `a`. The range of the thread is still in the code block.
+    expect(resolveAnchor(view.state.doc, anchor)).toEqual({ from: 8, to: 10 })
+  })
+
   it('returns null when the document does not have the content', async () => {
     const { view } = await createEditor('one two three')
     const anchor = createAnchor(view.state.doc, rangeOf(view, 'two'))!

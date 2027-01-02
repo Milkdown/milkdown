@@ -8,12 +8,16 @@ import type { CommentConfig } from './types'
 import { withMeta } from './__internal__/with-meta'
 import { createMemoryCommentStore } from './store'
 
-/// A counter for the IDs of an environment with no `crypto.randomUUID`.
+/// Make the function that gives a new ID. In an environment with no
+/// `crypto.randomUUID`, an ID has the time, a random part of this
+/// editor and a counter. Thus two editors with one store do not make
+/// the same ID at the same time.
 function createIdFactory(): () => string {
+  const editor = Math.random().toString(36).slice(2, 10)
   let next = 1
   return () =>
     globalThis.crypto?.randomUUID?.() ??
-    `${Date.now().toString(36)}-${(next++).toString(36)}`
+    `${Date.now().toString(36)}-${editor}-${(next++).toString(36)}`
 }
 
 /// Make the default configuration. Each editor gets its own object and

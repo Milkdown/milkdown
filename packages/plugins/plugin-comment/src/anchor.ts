@@ -185,30 +185,68 @@ function matches(doc: Node, anchor: CommentAnchor, range: CommentRange) {
   return textIndex(doc, from, to).text === anchor.quote.exact
 }
 
+/// The offset in the text of `index` of the position `pos`.
+function offsetOf({ text, segments }: TextIndex, pos: number): number {
+  const segment = segments.find(({ pos: start, size }) => pos < start + size)
+  if (!segment) return text.length
+  return (
+    segment.offset + Math.min(Math.max(pos - segment.pos, 0), segment.length)
+  )
+}
+
+/// Keep the `maxCandidates` items that are nearest to `target`. A short
+/// text can occur many times in a long document, and the place of the
+/// thread is most likely near the old positions of its anchor.
+function nearest<T>(
+  items: T[],
+  place: (item: T) => number,
+  target: number
+): T[] {
+  if (items.length <= maxCandidates) return items
+  const distance = (item: T) => Math.abs(place(item) - target)
+  return [...items]
+    .sort((a, b) => distance(a) - distance(b))
+    .slice(0, maxCandidates)
+}
+
 /// The ranges of `doc` that have the content of `anchor`.
 function candidates(doc: Node, anchor: CommentAnchor): CommentRange[] {
   const from = 0
   const to = doc.content.size
-  const found: CommentRange[] = []
   const { exact } = anchor.quote
 
   if (anchor.type === 'node') {
+    const nodes: CommentRange[] = []
     doc.nodesBetween(from, to, (node, pos) => {
-      if (found.length >= maxCandidates) return false
-      const range = { from: pos, to: pos + node.nodeSize }
-      if (node.type.name === anchor.node && matches(doc, anchor, range))
-        found.push(range)
+      if (node.type.name === anchor.node)
+        nodes.push({ from: pos, to: pos + node.nodeSize })
       return true
     })
-    return found
+    return nearest(nodes, (range) => range.from, anchor.from).filter((range) =>
+      matches(doc, anchor, range)
+    )
   }
 
   const index = textIndex(doc, from, to)
-  let start = index.text.indexOf(exact)
-  while (start >= 0 && found.length < maxCandidates) {
-    const range = rangeOf(index, start, start + exact.length)
-    if (range) found.push(range)
+  const starts: number[] = []
+  for (
+    let start = index.text.indexOf(exact);
+    start >= 0;
     start = index.text.indexOf(exact, start + 1)
+  )
+    starts.push(start)
+
+  const found: CommentRange[] = []
+  for (const start of nearest(
+    starts,
+    (offset) => offset,
+    offsetOf(index, anchor.from)
+  )) {
+    const range = rangeOf(index, start, start + exact.length)
+    // The text of the index has a line break between two blocks, which
+    // is not content of the document. Thus a match in the text is not
+    // always a range with the text of the anchor.
+    if (range && matches(doc, anchor, range)) found.push(range)
   }
   return found
 }
