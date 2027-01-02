@@ -94,8 +94,11 @@ export const strongInputRule = $inputRule((ctx) => {
   // slash must not match. That keeps the rule out of a file path, a URL
   // and an intra-word case such as `a**b**c`. The closing delimiter
   // rejects the same characters, the same as the strike-through rule.
+  //
+  // The lookbehind before each delimiter counts the backslashes. An odd
+  // number escapes the delimiter, as in CommonMark.
   return markRule(
-    /(?<![\w:/])(\*\*|__)(?![\s*_])((?:(?!\1)[\s\S])+?)(?<![\s*_])\1(?![\w/])$/,
+    /(?<![\w:/])(?<=(?<!\\)(?:\\\\)*)(\*\*|__)(?![\s*_])((?:(?!\1)[\s\S])+?)(?<![\s*_])(?<=(?<!\\)(?:\\\\)*)\1(?![\w/])$/,
     strongSchema.type(ctx),
     {
       getAttr: (match) => {

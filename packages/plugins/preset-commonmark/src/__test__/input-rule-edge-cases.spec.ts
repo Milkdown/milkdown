@@ -119,6 +119,48 @@ describe('commonmark input rule edge cases', () => {
     })
   })
 
+  describe('backslash escapes', () => {
+    const marks = ['emphasis', 'strong', 'inlineCode']
+
+    it.each([
+      String.raw`\*a\*`,
+      String.raw`\*a*`,
+      String.raw`*a\*`,
+      String.raw`\_a\_`,
+      String.raw`\_a_`,
+      String.raw`_a\_`,
+      String.raw`\*\*a\*\*`,
+      String.raw`\**a**`,
+      String.raw`**a\**`,
+      String.raw`\__a__`,
+      String.raw`__a\__`,
+      '\\`a\\`',
+      '\\`a`',
+      String.raw`\\\*a*`,
+    ])('keeps %s as text', async (text) => {
+      const editor = await typeText(text)
+      expect(editor.ctx.get(editorViewCtx).state.doc.textContent).toBe(text)
+      for (const mark of marks) expect(textWithMark(editor, mark)).toEqual([])
+    })
+
+    it.each([
+      [String.raw`\\*a*`, 'emphasis', 'a'],
+      [String.raw`*a\\*`, 'emphasis', String.raw`a\\`],
+      [String.raw`\\_a_`, 'emphasis', 'a'],
+      [String.raw`\\**a**`, 'strong', 'a'],
+      ['\\\\`a`', 'inlineCode', 'a'],
+      // A backslash does not escape the closing backtick.
+      ['`C:\\`', 'inlineCode', 'C:\\'],
+      // An escaped delimiter does not stop a later mark.
+      [String.raw`\*a* and *b*`, 'emphasis', 'b'],
+      [String.raw`\_a_ and _b_`, 'emphasis', 'b'],
+      [String.raw`\**a** and **b**`, 'strong', 'b'],
+    ])('creates a mark from %s', async (text, mark, content) => {
+      const editor = await typeText(text)
+      expect(textWithMark(editor, mark)).toEqual([content])
+    })
+  })
+
   describe('createCodeBlockInputRule', () => {
     it.each(['c++', 'C#', 'objective-c', 'ts-node', 'f#', 'x86asm'])(
       'preserves language name %s',

@@ -77,8 +77,10 @@ withMeta(toggleEmphasisCommand, {
 
 /// Input rule for use `*` to create emphasis mark.
 export const emphasisStarInputRule = $inputRule((ctx) => {
+  // The lookbehind before each delimiter counts the backslashes. An odd
+  // number escapes the delimiter, as in CommonMark.
   return markRule(
-    /(?:^|[^*])\*(?!\s)([^*]+?)(?<!\s)\*$/,
+    /(?:^|[^*])(?<=(?<!\\)(?:\\\\)*)\*(?!\s)([^*]+?)(?<!\s)(?<=(?<!\\)(?:\\\\)*)\*$/,
     emphasisSchema.type(ctx),
     {
       getAttr: () => ({
@@ -100,15 +102,21 @@ withMeta(emphasisStarInputRule, {
 
 /// Input rule for use `_` to create emphasis mark.
 export const emphasisUnderscoreInputRule = $inputRule((ctx) => {
-  return markRule(/\b_(?![_\s])(.*?[^_\s])_$/, emphasisSchema.type(ctx), {
-    getAttr: () => ({
-      marker: '_',
-    }),
-    updateCaptured: ({ fullMatch, start }) =>
-      !fullMatch.startsWith('_')
-        ? { fullMatch: fullMatch.slice(1), start: start + 1 }
-        : {},
-  })
+  // The lookbehind before each delimiter counts the backslashes. An odd
+  // number escapes the delimiter, as in CommonMark.
+  return markRule(
+    /\b(?<=(?<!\\)(?:\\\\)*)_(?![_\s])(.*?[^_\s])(?<=(?<!\\)(?:\\\\)*)_$/,
+    emphasisSchema.type(ctx),
+    {
+      getAttr: () => ({
+        marker: '_',
+      }),
+      updateCaptured: ({ fullMatch, start }) =>
+        !fullMatch.startsWith('_')
+          ? { fullMatch: fullMatch.slice(1), start: start + 1 }
+          : {},
+    }
+  )
 })
 
 withMeta(emphasisUnderscoreInputRule, {

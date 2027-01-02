@@ -82,6 +82,11 @@ describe('strikethrough input rule delimiters', () => {
     ['~a ~~b~', '~~a \\~\\~b~~\n'],
     // The closing delimiter pairs with the nearest opening delimiter.
     ['~5 or ~6~', '\\~5 or ~~6~~\n'],
+    // An even number of backslashes does not escape the delimiter.
+    ['\\\\~a~', '\\\\\\\\~~a~~\n'],
+    // An escaped tilde does not stop a later strikethrough.
+    ['\\~a~ or ~b~', '\\\\\\~a\\~ or ~~b~~\n'],
+    ['~a \\~b~', '~~a \\\\\\~b~~\n'],
   ])('creates a strikethrough from %s', async (text, markdown) => {
     const user = userEvent.setup()
     const editor = await createEditor()
@@ -101,6 +106,12 @@ describe('strikethrough input rule delimiters', () => {
     '~~a~',
     '~~~',
     '~~~~',
+    // A backslash escapes the delimiter.
+    '\\~a~',
+    '~a\\~',
+    '\\~~a~~',
+    '~~a\\~~',
+    '\\~\\~a\\~\\~',
   ])('keeps %s as text', async (text) => {
     const user = userEvent.setup()
     const editor = await createEditor()
@@ -109,6 +120,18 @@ describe('strikethrough input rule delimiters', () => {
     await user.type(view.dom, text)
 
     expect(view.state.doc.textContent).toBe(text)
+  })
+
+  it('ignores a backslash at the end of inline code', async () => {
+    const user = userEvent.setup()
+    const editor = await createEditor()
+    const view = editor.ctx.get(editorViewCtx)
+
+    await user.type(view.dom, '~`C:\\`')
+    moveCaret(editor)
+    await user.keyboard('~')
+
+    expect(editor.action(getMarkdown())).toBe('~~`C:\\`~~\n')
   })
 
   it('ignores a tilde inside inline code when it finds the opening delimiter', async () => {
