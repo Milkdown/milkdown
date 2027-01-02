@@ -8,13 +8,7 @@ import { Mapping, ReplaceStep, StepMap } from '@milkdown/prose/transform'
 
 import type { CommentAnchor, CommentRange } from './types'
 
-import {
-  anchorNodeAt,
-  createAnchor,
-  resolveAnchor,
-  sharedEnd,
-  sharedStart,
-} from './anchor'
+import { anchorNodeAt, createAnchor, resolveAnchor } from './anchor'
 
 /// The number of positions around a range in which a change counts as a
 /// change of the text next to the range. It is the number of positions
@@ -32,6 +26,17 @@ export interface CommentItem {
   readonly anchor: CommentAnchor
   /// The range in the current document, or `null` for a detached thread.
   readonly range: CommentRange | null
+  /// `true` for a detached thread that never had a place in this editor:
+  /// the document did not have the content of its anchor when the thread
+  /// came from the store. The content can come later, for example when
+  /// the editor gets its document after the threads. Each other detached
+  /// thread had a place, and a change removed its content.
+  readonly unplaced?: boolean
+  /// The anchor from before deletes made the content of the thread
+  /// smaller. A user can delete a word one character at a time. Then the
+  /// anchor of the detached thread has only the last character, and an
+  /// undo puts the full word back. The plugin searches this anchor too.
+  readonly before?: CommentAnchor
 }
 
 /// The mapping for the change of `tr`, and whether its steps say where
@@ -98,23 +103,44 @@ function mapDetached(pos: number, span: number, mapping: Mapping) {
 }
 
 /// Find the content of `anchor` in the range `within` of the document,
-/// with the text before it or after it that the anchor has: a half of
-/// that text or more. Thus a search in much content does not give the
-/// same words at another place.
-function findWithContext(
+/// with the text around it that the anchor has. Thus a search in much
+/// content does not give the same words at another place.
+const findWithContext = (
   doc: Node,
   anchor: CommentAnchor,
   within: CommentRange
+): CommentRange | null => resolveAnchor(doc, anchor, { within, context: true })
+
+/// The ranges of the new document that have the content that the steps
+/// of `mapping` put in.
+function insertedRanges(mapping: Mapping): CommentRange[] {
+  const ranges: CommentRange[] = []
+  mapping.maps.forEach((map, index) => {
+    const rest = mapping.slice(index + 1)
+    map.forEach((_start, _end, newStart, newEnd) => {
+      if (newEnd <= newStart) return
+      const from = rest.map(newStart, -1)
+      const to = rest.map(newEnd, 1)
+      if (from < to) ranges.push({ from, to })
+    })
+  })
+  return ranges
+}
+
+/// Find the content of a thread that a change removed, when it is back
+/// at `pos` or next to it with the text that it had around it. Thus the
+/// thread does not go to the same word at another place.
+function findReturned(
+  doc: Node,
+  anchor: CommentAnchor,
+  pos: number
 ): CommentRange | null {
-  const found = resolveAnchor(doc, anchor, within)
-  if (!found) return null
-  const quote = createAnchor(doc, found)?.quote
-  if (!quote) return null
-  const { prefix, suffix } = anchor.quote
-  const same =
-    (!!prefix && sharedEnd(quote.prefix, prefix) * 2 >= prefix.length) ||
-    (!!suffix && sharedStart(quote.suffix, suffix) * 2 >= suffix.length)
-  return same ? found : null
+  const span = searchSpan(anchor)
+  return resolveAnchor(
+    doc,
+    { ...anchor, from: pos, to: pos },
+    { within: { from: pos - span, to: pos + span }, context: true }
+  )
 }
 
 /// The number of positions around the position of an anchor in which
@@ -265,7 +291,9 @@ function findInReplace(
 
   const found =
     findWithContext(doc, anchor, within) ??
-    (isUnique(oldDoc, item.anchor) ? resolveAnchor(doc, anchor, within) : null)
+    (isUnique(oldDoc, item.anchor)
+      ? resolveAnchor(doc, anchor, { within })
+      : null)
   return found && found.from < put.to && found.to > put.from ? found : null
 }
 
@@ -321,7 +349,7 @@ function findCutEdge(
       to: pos,
       quote: { exact, prefix: '', suffix: '' },
     },
-    { from: put.from, to: put.to }
+    { within: { from: put.from, to: put.to } }
   )
   if (!found) return {}
   return head ? { from: found.from } : { to: found.to }
@@ -353,38 +381,135 @@ function followAttached(
     else if (put && item.anchor.type === 'text')
       mapped = { ...mapped, ...findCutEdge(item.range, oldDoc, doc, put) }
   }
-  return itemAt(item, doc, { from: mapped.from, to: mapped.to }, mapped.touched)
+  const next = itemAt(
+    item,
+    doc,
+    { from: mapped.from, to: mapped.to },
+    mapped.touched
+  )
+  if (next.range) return withBefore(item, next)
+
+  // The steps removed the content of the range. A transaction that
+  // replaces a block, or moves it, puts the content in again at another
+  // place. Then the thread goes with its content.
+  if (exact)
+    for (const within of insertedRanges(mapping)) {
+      const found = resolveAnchor(doc, next.anchor, { within, context: true })
+      if (found) return itemAt(item, doc, found, true)
+    }
+  return item.before ? { ...next, before: item.before } : next
 }
 
-/// Move one detached thread through a change of the document. When the
-/// change puts the content of the thread back at its place, for example
-/// with an undo, the thread is attached again.
+/// Whether `text` has the characters of `part` in the same order, with
+/// or without other characters between them. It is so after a delete
+/// at the start, at the end or in the middle of `text`.
+function isPartOf(part: string, text: string): boolean {
+  let at = 0
+  for (const char of part) {
+    at = text.indexOf(char, at) + 1
+    if (at === 0) return false
+  }
+  return true
+}
+
+/// Keep the anchor from before a delete made the content of a thread
+/// smaller. See `CommentItem.before`. Each other change of the content
+/// ends the list of deletes, so the item does not keep the old anchor.
+function withBefore(item: CommentItem, next: CommentItem): CommentItem {
+  const was = item.anchor.quote.exact
+  const now = next.anchor.quote.exact
+  if (now === was)
+    return item.before && next !== item
+      ? { ...next, before: item.before }
+      : next
+  const smaller = now.length < was.length && isPartOf(now, was)
+  return smaller ? { ...next, before: item.before ?? item.anchor } : next
+}
+
+/// Move one detached thread through a change of the document.
+///
+/// - A thread whose content a change removed is attached again when a
+///   change puts that content back at its place, for example an undo.
+///   See `findReturned`.
+/// - A thread that never had a place is attached when the document gets
+///   the content of its anchor, with the text around it that the anchor
+///   has. See `CommentItem.unplaced`.
 function followDetached(
   item: CommentItem,
   doc: Node,
-  mapping: Mapping
+  mapping: Mapping,
+  exact: boolean
 ): CommentItem {
+  if (item.unplaced) {
+    const inserted = insertedRanges(mapping)
+    if (inserted.length === 0) return item
+    const span = searchSpan(item.anchor)
+    // Exact steps tell where the new content is, so the search is only
+    // there. Else the search is in the full document.
+    const places: (CommentRange | undefined)[] = exact
+      ? inserted.map(({ from, to }) => ({ from: from - span, to: to + span }))
+      : [undefined]
+    // After a change of the user, the positions of the anchor are old.
+    // An anchor with an empty range has no preference for them.
+    const anchor = exact
+      ? { ...item.anchor, to: item.anchor.from }
+      : item.anchor
+    for (const within of places) {
+      const found = resolveAnchor(doc, anchor, { within, context: true })
+      if (found) return itemAt(item, doc, found, true)
+    }
+    return item
+  }
+
   const span = searchSpan(item.anchor)
   const { pos, put } = mapDetached(item.anchor.from, span, mapping)
-  const anchor =
-    pos === item.anchor.from
-      ? item.anchor
-      : { ...item.anchor, from: pos, to: pos }
   if (put.length > 0) {
-    const near = resolveAnchor(doc, anchor, {
-      from: pos - span,
-      to: pos + span,
-    })
-    if (near) return itemAt(item, doc, near, true)
+    const anchors = item.before ? [item.before, item.anchor] : [item.anchor]
+    // The anchor from before the deletes has text that the change did
+    // not put back in full when the user types only a part of it. Then
+    // the same text at another place is not the content of the thread.
+    const isReturned = (anchor: CommentAnchor, found: CommentRange) =>
+      anchor !== item.before ||
+      found.from === pos ||
+      put.some(({ from, to }) => found.from < to && found.to > from)
+    for (const anchor of anchors) {
+      const found = findReturned(doc, anchor, pos)
+      if (found && isReturned(anchor, found))
+        return itemAt(item, doc, found, true)
+    }
     // New content can be much larger than the search above, for example
     // when an undo puts back many blocks.
     for (const { from, to } of put) {
       const within = { from: from - span, to: to + span }
-      const found = findWithContext(doc, anchor, within)
-      if (found) return itemAt(item, doc, found, true)
+      for (const anchor of anchors) {
+        const found = findWithContext(
+          doc,
+          { ...anchor, from: pos, to: pos },
+          within
+        )
+        if (found && isReturned(anchor, found))
+          return itemAt(item, doc, found, true)
+      }
     }
   }
-  return anchor === item.anchor ? item : { anchor, range: null }
+  return pos === item.anchor.from
+    ? item
+    : { ...item, anchor: { ...item.anchor, from: pos, to: pos } }
+}
+
+/// The place of a thread that comes from the store.
+///
+/// An anchor with an empty range is the anchor of a detached thread: a
+/// user removed its content. The thread is attached only when the
+/// content is back at the place of the anchor. See `findReturned`.
+///
+/// For each other anchor, the document must have its content. When it
+/// does not, the thread has no place yet. See `CommentItem.unplaced`.
+export function resolveStored(anchor: CommentAnchor, doc: Node): CommentItem {
+  if (anchor.from === anchor.to)
+    return { anchor, range: findReturned(doc, anchor, anchor.from) }
+  const range = resolveAnchor(doc, anchor, { context: true })
+  return range ? { anchor, range } : { anchor, range: null, unplaced: true }
 }
 
 /// Move a range through the change of `tr`, as the plugin moves the
@@ -423,5 +548,5 @@ export function followItem(
         mapping,
         exact
       )
-    : followDetached(item, doc, mapping)
+    : followDetached(item, doc, mapping, exact)
 }

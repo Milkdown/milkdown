@@ -79,9 +79,15 @@ To update a user interface, subscribe to the store for a change of the threads, 
 
 ## Detached Threads
 
-When a user deletes the content of a thread, the thread is detached: its range is `null`. The plugin does not write this to the store. The thread stays open, and its anchor keeps the text that it had, so a user interface can show the thread with that text.
+When a user deletes the content of a thread, the thread is detached: its range is `null`. The thread stays open, and its anchor keeps the text that it had, so a user interface can show the thread with that text.
 
-When a later change puts the content back at its place, for example an undo, the thread is attached again.
+The editor of the user who removed the content writes an anchor with an empty range (`from` equal to `to`) to the store. An editor that opens the document later then knows that the content was removed, and does not put the thread on the same text at another place. An editor that gets the change from a shared document does not write.
+
+When a later change puts the content back at its place, for example an undo, the thread is attached again. The content must have the text around it in its block that the anchor has: at least half of the characters. Thus the thread does not go to the same word at another place. A word of an anchor is also not found inside a longer word.
+
+A transaction that replaces a block, or moves it, removes the content of a thread and puts it in again. The thread then goes with its content. It is not detached, and `onDetach` does not run.
+
+A thread can also have no place because the document did not have its content when the thread came from the store, for example when the editor gets its document after the threads. Such a thread gets its place when the document gets the content of its anchor, with the text around it that the anchor has.
 
 To resolve or remove a detached thread, set `onDetach` in `commentConfig`:
 
@@ -98,7 +104,12 @@ The plugin calls it only in the editor of the user who made the change, and not 
 
 The plugin works with `@milkdown/plugin-collab`. A collaboration binding replaces the full document of the editor for each change of a peer, so the plugin compares the document before and after the change to move the ranges. The same is true for each other transaction that replaces the full document, such as `replaceAll`.
 
-The comparison cannot always tell where a change was. When a change of a peer is at an edge of a range, the range in the editor of that peer and the range in your editor can differ by the text that changed.
+The comparison cannot always tell where a change was. Thus the range of a thread in the editor of the peer who made a change and the range in your editor can differ:
+
+- When the change is at an edge of the range, the two ranges can differ by the text that changed.
+- When one update of a peer changes much of the document, for example a block that moves far, the thread can be detached in your editor and attached in the editor of the peer.
+
+The editors do not correct such a difference. Each editor writes the anchor of a thread after its own user changes the place of that thread, and an editor that opens the document later gets its ranges from these anchors.
 
 The peers must share the threads. Give each editor a store that reads and writes the same data.
 

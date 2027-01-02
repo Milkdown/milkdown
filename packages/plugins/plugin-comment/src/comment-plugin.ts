@@ -7,12 +7,17 @@ import { Decoration, DecorationSet } from '@milkdown/prose/view'
 import { $prose } from '@milkdown/utils'
 
 import type { CommentItem } from './follow'
-import type { CommentConfig, CommentThread, CommentThreadView } from './types'
+import type {
+  CommentAnchor,
+  CommentConfig,
+  CommentThread,
+  CommentThreadView,
+} from './types'
 
 import { withMeta } from './__internal__/with-meta'
-import { resolveAnchor, sameAnchor } from './anchor'
+import { sameAnchor } from './anchor'
 import { commentConfig } from './comment-config'
-import { followItem, mappingOf } from './follow'
+import { followItem, mappingOf, resolveStored } from './follow'
 
 /// The state of the comment plugin. Read it with `getCommentThreads`,
 /// `commentThreadsAt` and `getActiveCommentThread`.
@@ -43,6 +48,19 @@ export type CommentAction =
 /// The plugin key for the state of the comment plugin.
 export const commentPluginKey = new PluginKey<CommentState>('MILKDOWN_COMMENT')
 
+/// Make a check of the anchor that a thread has in the store. An anchor
+/// of another client can have values that are not valid. Then the check
+/// gives `false`, and the plugin writes a correct anchor.
+const stored =
+  (check: (anchor: CommentAnchor) => boolean) =>
+  (thread: CommentThread): boolean => {
+    try {
+      return check(thread.anchor)
+    } catch {
+      return false
+    }
+  }
+
 /// Move the place of each thread through a change of the document.
 function follow(
   state: CommentState,
@@ -61,7 +79,15 @@ function follow(
   let detached = state.detached
   const items = new Map<string, CommentItem>()
   for (const [id, item] of state.items) {
-    const next = followItem(item, oldDoc, doc, mapping, exact)
+    let next: CommentItem
+    try {
+      next = followItem(item, oldDoc, doc, mapping, exact)
+    } catch (error) {
+      // An error here would stop the transaction. For a change of a peer,
+      // the editor would then not get the change.
+      console.error('[Milkdown]: Cannot follow a thread.', error)
+      next = item.range ? { anchor: item.anchor, range: null } : item
+    }
     items.set(id, next)
     if (next === item) continue
     changed = true
@@ -69,7 +95,11 @@ function follow(
     if (!!next.range === !!item.range) continue
     const ids = new Set(detached)
     if (next.range) ids.delete(id)
-    else if (local) ids.add(id)
+    else if (local) {
+      ids.add(id)
+      // The plugin writes the anchor of a thread that the user detached.
+      moved = true
+    }
     detached = ids
   }
   if (!changed) return state
@@ -86,14 +116,26 @@ function reconcile(
 ): CommentState {
   if (threads === state.threads) return state
   const items = new Map<string, CommentItem>()
-  for (const thread of threads)
-    items.set(
-      thread.id,
-      state.items.get(thread.id) ?? {
+  for (const thread of threads) {
+    let item = state.items.get(thread.id)
+    // A thread that never had a place here takes a new anchor of the
+    // store, for example the anchor of an editor that removed its
+    // content.
+    try {
+      if (item?.unplaced && !sameAnchor(item.anchor, thread.anchor))
+        item = undefined
+      item ??= resolveStored(thread.anchor, doc)
+    } catch (error) {
+      // An anchor of another client can have values that are not valid.
+      // One bad thread must not stop the other threads.
+      console.error('[Milkdown]: Cannot read the anchor of a thread.', error)
+      item = state.items.get(thread.id) ?? {
         anchor: thread.anchor,
-        range: resolveAnchor(doc, thread.anchor),
+        range: null,
       }
-    )
+    }
+    items.set(thread.id, item)
+  }
   const active = state.active != null && items.has(state.active)
   const detached = [...state.detached].filter((id) => items.has(id))
   return {
@@ -204,10 +246,27 @@ function createCommentPlugin(config: CommentConfig) {
         if (!state) return
         for (const thread of store.list()) {
           const item = state.items.get(thread.id)
-          if (!item?.range) continue
+          if (!item) continue
+          if (!item.range) {
+            // The user removed the content of the thread. An anchor with
+            // an empty range keeps this fact, so an editor that opens
+            // the document later does not put the thread on the same
+            // text at another place. The anchor has the text from before
+            // the deletes, for the case that the content comes back.
+            const known = stored((anchor) => anchor.from === anchor.to)
+            if (state.detached.has(thread.id) && !known(thread)) {
+              const { from } = item.anchor
+              store.updateAnchor(thread.id, {
+                ...(item.before ?? item.anchor),
+                from,
+                to: from,
+              })
+            }
+            continue
+          }
           const anchor = { ...item.anchor, ...item.range }
-          if (!sameAnchor(anchor, thread.anchor))
-            store.updateAnchor(thread.id, anchor)
+          const same = stored((old) => sameAnchor(anchor, old))
+          if (!same(thread)) store.updateAnchor(thread.id, anchor)
         }
       }
 
