@@ -195,6 +195,40 @@ describe('collaboration', () => {
     expect(texts(b.view)).toEqual({ id2: 'two' })
   })
 
+  it('gives a thread its place in an editor that connects to a document with content', async () => {
+    const { a, store } = await createPeers(
+      `${'# Title\n\n'}${'filler text. '.repeat(40)}\n\none two three`
+    )
+    addThread(a, 'two')
+    const [stored] = store.list()
+    expect(stored!.anchor.from).toBeGreaterThan(400)
+
+    // The editor has the threads before it has the shared document.
+    const c = await createPeer(store)
+    expect(texts(c.view)).toEqual({ id2: null })
+    sync(a, c)
+    expect(c.view.state.doc.textContent).toContain('one two three')
+    expect(texts(c.view)).toEqual({ id2: 'two' })
+  })
+
+  it('attaches the thread again for both peers after the peer deleted its text one character at a time', async () => {
+    const { a, b } = await createPeers('one two three')
+    addThread(a, 'two')
+    for (const text of ['two', 'tw', 't']) {
+      const { to } = rangeOf(b.view, text)
+      b.view.dispatch(b.view.state.tr.delete(to - 1, to))
+    }
+    sync(a, b)
+    expect(texts(a.view)).toEqual({ id2: null })
+    expect(texts(b.view)).toEqual({ id2: null })
+
+    undo(b.view.state)
+    sync(a, b)
+    expect(a.view.state.doc.textContent).toBe('one two three')
+    expect(texts(b.view)).toEqual({ id2: 'two' })
+    expect(texts(a.view)).toEqual({ id2: 'two' })
+  })
+
   it('writes the anchor only from the editor of the peer that made the change', async () => {
     vi.useFakeTimers()
     try {

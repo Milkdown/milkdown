@@ -295,6 +295,75 @@ describe('the store', () => {
     expect(store.list()[0]!.anchor.from).toBe(10)
   })
 
+  it('writes an anchor with an empty range for a thread that the user detached', async () => {
+    vi.useFakeTimers()
+    try {
+      const { view, store } = await createEditor('one two three', {}, [
+        historyPlugin,
+      ])
+      store.createThread(stored(view, 'two'))
+      const { from, to } = rangeOf(view, 'two')
+      view.dispatch(view.state.tr.delete(from, to))
+      vi.advanceTimersByTime(500)
+      expect(store.list()[0]).toMatchObject({
+        resolved: false,
+        anchor: { from, to: from, quote: { exact: 'two', prefix: 'one ' } },
+      })
+
+      // An undo puts the content back, and the store gets the range.
+      undo(view.state, view.dispatch)
+      vi.advanceTimersByTime(500)
+      expect(store.list()[0]!.anchor).toMatchObject({ from, to })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('writes the text from before the deletes for a thread that the user deleted one character at a time', async () => {
+    vi.useFakeTimers()
+    try {
+      const { view, store } = await createEditor('one two three')
+      store.createThread(stored(view, 'two'))
+      for (const text of ['two', 'tw', 't']) {
+        const { to } = rangeOf(view, text)
+        view.dispatch(view.state.tr.delete(to - 1, to))
+      }
+      vi.advanceTimersByTime(500)
+      expect(store.list()[0]!.anchor).toMatchObject({
+        from: 5,
+        to: 5,
+        quote: { exact: 'two' },
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a thread of the store detached when the same text is at another place', async () => {
+    // The thread was on the second `two` of `two and two`, and a user
+    // deleted that word.
+    const quote = { exact: 'two', prefix: 'two and ', suffix: '' }
+    const detached = () =>
+      createMemoryCommentStore([
+        {
+          id: 't1',
+          anchor: { type: 'text', from: 9, to: 9, quote },
+          resolved: false,
+          comments: [],
+          createdAt: 1,
+        },
+      ])
+    const gone = await createEditor('two and ', { store: detached() })
+    expect(texts(gone.view)).toEqual({ t1: null })
+
+    // The content is back at the place of the anchor.
+    const back = await createEditor('two and two', { store: detached() })
+    expect(getCommentThreads(back.view.state)[0]!.range).toEqual({
+      from: 9,
+      to: 12,
+    })
+  })
+
   it('gives each editor its own default store', async () => {
     const a = await createEditor('one two three')
     const b = await createEditor('one two three')

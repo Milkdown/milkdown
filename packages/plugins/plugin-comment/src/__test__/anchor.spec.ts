@@ -38,7 +38,9 @@ describe('createAnchor', () => {
     expect(createAnchor(doc, range)).toMatchObject({
       type: 'node',
       node: 'hr',
-      quote: { exact: '\uFFFC', prefix: 'text', suffix: 'more' },
+      // A line break is between the node and the text of each block
+      // next to it.
+      quote: { exact: '\uFFFC', prefix: 'text\n', suffix: '\nmore' },
     })
   })
 
