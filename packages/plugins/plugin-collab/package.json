@@ -46,6 +46,7 @@
     "@milkdown/prose": "workspace:*"
   },
   "devDependencies": {
+    "@milkdown/plugin-comment": "workspace:*",
     "@milkdown/plugin-history": "workspace:*",
     "@milkdown/plugin-listener": "workspace:*",
     "@milkdown/plugin-trailing": "workspace:*",

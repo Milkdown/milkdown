@@ -880,6 +880,9 @@ importers:
         specifier: workspace:*
         version: link:../../prose
     devDependencies:
+      '@milkdown/plugin-comment':
+        specifier: workspace:*
+        version: link:../plugin-comment
       '@milkdown/plugin-history':
         specifier: workspace:*
         version: link:../plugin-history

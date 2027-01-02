@@ -151,4 +151,15 @@ export interface CommentConfig {
   /// the user before it writes the new anchors to the store. The default
   /// is 500. The plugin reads it when the editor starts.
   anchorUpdateDelay: number
+  /// The plugin calls it after a change of the user detached a thread:
+  /// the document does not have the content of the thread now. The host
+  /// can resolve or remove the thread there. Without it, the thread
+  /// stays open.
+  ///
+  /// The call comes in a microtask, and not when the thread is attached
+  /// again before that. It does not come for a change from a shared
+  /// document, so only the editor of the user who made the change gets
+  /// it. An undo can attach the thread again later. The plugin reads
+  /// this value when the editor starts.
+  onDetach?: (thread: CommentThread) => void
 }
