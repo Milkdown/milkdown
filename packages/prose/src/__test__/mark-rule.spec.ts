@@ -72,6 +72,15 @@ describe.each([
     )
   })
 
+  it.each([
+    ['without transformText', markRule(regexp, highlight)],
+    ['with transformText', same],
+  ])('keeps content that comes with the closing delimiter %s', (_, rule) => {
+    expect(type(rule, createPlugin, ['x =a', 'b='])).toBe(
+      'doc(paragraph("x =ab="))'
+    )
+  })
+
   it('runs the regexp on the changed text', () => {
     const rule = markRule(regexp, highlight, {
       transformText: ({ text }) => text.replace('=', '-'),

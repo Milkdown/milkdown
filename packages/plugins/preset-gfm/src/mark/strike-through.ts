@@ -137,13 +137,13 @@ export const strikethroughInputRule = $inputRule((ctx) => {
     const text = maskCodeText(state, prefix + match[0], windowStart, end)
     const found = strikethroughRegexp.exec(text)
     if (!found || found.index < prefix.length) return null
-    // A match inside the typed text has no range in the document.
-    if (found[0].length < typed.length) return null
 
     const [, delimiter = '', content = ''] = found
     const openStart = windowStart + found.index
     const textStart = openStart + delimiter.length
     const textEnd = textStart + content.length
+    // Content that is part of the typed text is not in the document yet.
+    if (textEnd > start + match[0].length - typed.length) return null
 
     const { tr } = state
     const storedMarks = tr.storedMarks ?? []
