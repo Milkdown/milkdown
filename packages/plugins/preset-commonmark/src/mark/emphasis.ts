@@ -9,7 +9,7 @@ import {
   $useKeymap,
 } from '@milkdown/utils'
 
-import { withMeta } from '../__internal__'
+import { maskCodeBackslash, withMeta } from '../__internal__'
 
 /// HTML attributes for the emphasis mark.
 export const emphasisAttr = $markAttr('emphasis')
@@ -77,10 +77,15 @@ withMeta(toggleEmphasisCommand, {
 
 /// Input rule for use `*` to create emphasis mark.
 export const emphasisStarInputRule = $inputRule((ctx) => {
+  // The lookbehind before the opening delimiter counts the backslashes. An odd
+  // number escapes the delimiter, as in CommonMark. The content reads a
+  // backslash and the next character as one unit, so an escaped delimiter is
+  // content and does not close the mark.
   return markRule(
-    /(?:^|[^*])\*(?!\s)([^*]+?)(?<!\s)\*$/,
+    /(?:^|[^*])(?<=(?<!\\)(?:\\\\)*)\*(?!\s)((?:\\[\s\S]|[^*\\])+?)(?<!\s)\*$/,
     emphasisSchema.type(ctx),
     {
+      transformText: maskCodeBackslash,
       getAttr: () => ({
         marker: '*',
       }),
@@ -100,15 +105,22 @@ withMeta(emphasisStarInputRule, {
 
 /// Input rule for use `_` to create emphasis mark.
 export const emphasisUnderscoreInputRule = $inputRule((ctx) => {
-  return markRule(/\b_(?![_\s])(.*?[^_\s])_$/, emphasisSchema.type(ctx), {
-    getAttr: () => ({
-      marker: '_',
-    }),
-    updateCaptured: ({ fullMatch, start }) =>
-      !fullMatch.startsWith('_')
-        ? { fullMatch: fullMatch.slice(1), start: start + 1 }
-        : {},
-  })
+  // An escaped underscore does not open or close the mark, and the content can
+  // end with one. See the star rule for how the regexp reads a backslash.
+  return markRule(
+    /\b(?<=(?<!\\)(?:\\\\)*)_(?![_\s])((?:\\.|[^\\\n])+?)(?<!\s|(?<=(?<!\\)(?:\\\\)*)_)_$/,
+    emphasisSchema.type(ctx),
+    {
+      transformText: maskCodeBackslash,
+      getAttr: () => ({
+        marker: '_',
+      }),
+      updateCaptured: ({ fullMatch, start }) =>
+        !fullMatch.startsWith('_')
+          ? { fullMatch: fullMatch.slice(1), start: start + 1 }
+          : {},
+    }
+  )
 })
 
 withMeta(emphasisUnderscoreInputRule, {

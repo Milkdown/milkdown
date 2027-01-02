@@ -12,6 +12,7 @@ export {
   setBlockTypeKeepAttrs,
   textblockTypeKeepAttrsInputRule,
 } from './keep-shared-attrs'
+export { maskCodeBackslash } from './mask-code-backslash'
 export { isOneLineHeading } from './one-line-heading'
 export { serializeText, trimTrailingBreaks } from './serialize-text'
 export { withMeta } from './with-meta'

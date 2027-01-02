@@ -79,8 +79,11 @@ withMeta(toggleStrikethroughCommand, {
 // between the delimiters does not start or end with a space. A run that can
 // open a strikethrough in that text is the opening delimiter instead, so the
 // closing delimiter pairs with the nearest opening delimiter.
+//
+// The lookbehind before each delimiter counts the backslashes. An odd number
+// escapes the delimiter. The text can end with an escaped tilde.
 const strikethroughRegexp =
-  /(?<![\w:/~])(~{1,2})(?![\s~])((?:(?![^\w:/~]\1[^\s~]).)+?)(?<![\s~])\1(?!\w|\/)$/
+  /(?<![\w:/~])(?<=(?<!\\)(?:\\\\)*)(~{1,2})(?![\s~])((?:(?![^\w:/~](?<=(?<!\\)(?:\\\\)*)\1[^\s~]).)+?)(?<!\s|(?<=(?<!\\)(?:\\\\)*)~)(?<=(?<!\\)(?:\\\\)*)\1(?!\w|\/)$/
 
 // The input rule gets the text of an inline code span as plain text. A
 // character in the span is literal, so it is replaced with a backtick, which is
@@ -117,7 +120,7 @@ function typedCharInCodeSpan(state: EditorState, pos: number) {
 export const strikethroughInputRule = $inputRule((ctx) => {
   // Match all the text before the caret, so that the handler can find the
   // characters that have a code mark.
-  return new InputRule(/[\s\S]*~$/, (state, match, start, end) => {
+  return new InputRule(/[\s\S]*~$/, (state, match, start, end, typed) => {
     if (typedCharInCodeSpan(state, end)) return null
 
     // The input rule gets at most 500 characters before the caret. Add the
@@ -139,6 +142,8 @@ export const strikethroughInputRule = $inputRule((ctx) => {
     const openStart = windowStart + found.index
     const textStart = openStart + delimiter.length
     const textEnd = textStart + content.length
+    // Content that is part of the typed text is not in the document yet.
+    if (textEnd > start + match[0].length - typed.length) return null
 
     const { tr } = state
     const storedMarks = tr.storedMarks ?? []

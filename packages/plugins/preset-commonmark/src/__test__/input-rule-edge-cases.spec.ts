@@ -1,7 +1,7 @@
 import { Editor, editorViewCtx } from '@milkdown/core'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { commonmark, imageSchema } from '..'
+import { commonmark, imageSchema, inlineCodeSchema } from '..'
 
 describe('commonmark input rule edge cases', () => {
   const editors: Editor[] = []
@@ -117,6 +117,87 @@ describe('commonmark input rule edge cases', () => {
       const editor = await typeText('*hello world*')
       expect(textWithMark(editor, 'emphasis')).toEqual(['hello world'])
     })
+  })
+
+  describe('backslash escapes', () => {
+    const marks = ['emphasis', 'strong', 'inlineCode']
+
+    it.each([
+      String.raw`\*a\*`,
+      String.raw`\*a*`,
+      String.raw`*a\*`,
+      String.raw`\_a\_`,
+      String.raw`\_a_`,
+      String.raw`_a\_`,
+      String.raw`\*\*a\*\*`,
+      String.raw`\**a**`,
+      String.raw`**a\**`,
+      String.raw`\__a__`,
+      String.raw`__a\__`,
+      '\\`a\\`',
+      '\\`a`',
+      String.raw`\\\*a*`,
+    ])('keeps %s as text', async (text) => {
+      const editor = await typeText(text)
+      expect(editor.ctx.get(editorViewCtx).state.doc.textContent).toBe(text)
+      for (const mark of marks) expect(textWithMark(editor, mark)).toEqual([])
+    })
+
+    it.each([
+      [String.raw`\\*a*`, 'emphasis', 'a'],
+      [String.raw`*a\\*`, 'emphasis', String.raw`a\\`],
+      [String.raw`\\_a_`, 'emphasis', 'a'],
+      [String.raw`\\**a**`, 'strong', 'a'],
+      ['\\\\`a`', 'inlineCode', 'a'],
+      // An escaped delimiter is content of the mark around it.
+      [String.raw`*a\*b*`, 'emphasis', String.raw`a\*b`],
+      [String.raw`_a\_b_`, 'emphasis', String.raw`a\_b`],
+      [String.raw`**a\**!b**`, 'strong', String.raw`a\**!b`],
+      [String.raw`__a\__!b__`, 'strong', String.raw`a\__!b`],
+      // An escaped delimiter can be the end of the content.
+      [String.raw`*a\**`, 'emphasis', String.raw`a\*`],
+      [String.raw`_a\__`, 'emphasis', String.raw`a\_`],
+      [String.raw`**a\***`, 'strong', String.raw`a\*`],
+      [String.raw`__a\___`, 'strong', String.raw`a\_`],
+      // A backslash does not escape the closing backtick.
+      ['`C:\\`', 'inlineCode', 'C:\\'],
+      // An escaped delimiter does not stop a later mark.
+      [String.raw`\*a* and *b*`, 'emphasis', 'b'],
+      [String.raw`\_a_ and _b_`, 'emphasis', 'b'],
+      [String.raw`\**a** and **b**`, 'strong', 'b'],
+    ])('creates a mark from %s', async (text, mark, content) => {
+      const editor = await typeText(text)
+      expect(textWithMark(editor, mark)).toEqual([content])
+    })
+  })
+
+  describe('backslash in inline code', () => {
+    it.each([
+      ['*`C:\\`*', 'emphasis', 'C:\\'],
+      ['_`C:\\`_', 'emphasis', 'C:\\'],
+      ['**`C:\\`**', 'strong', 'C:\\'],
+      ['__`C:\\`__', 'strong', 'C:\\'],
+      ['`C:\\`*a*', 'emphasis', 'a'],
+      // The backslash outside the code is still an escape.
+      ['*`C:\\`\\*', 'emphasis', undefined],
+    ])('does not escape the delimiter in %s', async (text, mark, content) => {
+      const editor = await typeText(text)
+      expect(textWithMark(editor, 'inlineCode')).toEqual(['C:\\'])
+      expect(textWithMark(editor, mark)).toEqual(content ? [content] : [])
+    })
+  })
+
+  it('creates inline code around a backslash that has the code mark', async () => {
+    const editor = await typeText('`a\\b')
+    const view = editor.ctx.get(editorViewCtx)
+    const code = inlineCodeSchema.type(editor.ctx).create()
+    view.dispatch(view.state.tr.addMark(3, 4, code))
+
+    const { from } = view.state.selection
+    view.someProp('handleTextInput', (f) =>
+      f(view, from, from, '`', () => view.state.tr.insertText('`'))
+    )
+    expect(textWithMark(editor, 'inlineCode')).toEqual(['a\\b'])
   })
 
   describe('createCodeBlockInputRule', () => {
