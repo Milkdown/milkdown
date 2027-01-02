@@ -2,6 +2,7 @@ import type { DefaultValue, EditorHistory } from '@milkdown/core'
 import type { Ctx } from '@milkdown/ctx'
 import type { Node } from '@milkdown/prose/model'
 import type { EditorState, Transaction } from '@milkdown/prose/state'
+import type { EditorView } from '@milkdown/prose/view'
 import type { Awareness } from 'y-protocols/awareness'
 import type { Doc, UndoManager, XmlFragment } from 'yjs'
 
@@ -135,6 +136,68 @@ function createOriginPlugin(): Plugin {
   })
 }
 
+/// Give the binding a check of the cursor that works in a shadow root.
+///
+/// For each change of a peer while the editor has the focus,
+/// `y-prosemirror` checks if the cursor of the user is in the visible
+/// part of the page. Version 1.3 calls `createRange` of the root of the
+/// view for this. A shadow root does not have this method, so the check
+/// throws, and the editor does not get the change. The next change of
+/// the user then writes the old document of the editor to the shared
+/// document, and the change of the peer is gone for all peers.
+///
+/// The check of this function is the same as the one of the library,
+/// but it makes the range with the document of the editor. An editor in
+/// the document keeps the check of the library.
+///
+/// The root of the view is read at each check, not one time. While the
+/// host of a shadow root is not in the page, ProseMirror gives the
+/// document as the root. An editor can connect in that state and come
+/// into the page later.
+function checkSelectionInShadowRoot(
+  binding: { _isDomSelectionInView?: () => boolean },
+  view: EditorView
+): void {
+  // The binding lives longer than a view, so it can have the check of
+  // an older view. The check of the library is on its prototype.
+  const library = (
+    Object.getPrototypeOf(binding) as { _isDomSelectionInView: () => boolean }
+  )._isDomSelectionInView
+
+  binding._isDomSelectionInView = () => {
+    if (view.root.nodeType === view.root.DOCUMENT_NODE)
+      return library.call(binding)
+
+    const { ownerDocument } = view.dom
+    // ProseMirror gives each root a `getSelection`. In a browser whose
+    // shadow root has no selection of its own, it is the selection of
+    // the document, which can name the host of the shadow root. The
+    // result is then less exact, and only tells if the editor scrolls.
+    const root = view.root as { getSelection?: () => Selection | null }
+    const selection = root.getSelection?.() ?? ownerDocument.getSelection()
+    if (!selection?.anchorNode || !selection.focusNode) return false
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+
+    const range = ownerDocument.createRange()
+    range.setStart(anchorNode, anchorOffset)
+    range.setEnd(focusNode, focusOffset)
+    // A collapsed range at the start of a line has no rectangle. The
+    // rectangle of its node is near enough.
+    if (range.getClientRects().length === 0 && range.collapsed)
+      range.selectNodeContents(range.startContainer)
+
+    const rect = range.getBoundingClientRect()
+    const window = ownerDocument.defaultView
+    const { clientWidth, clientHeight } = ownerDocument.documentElement
+    return (
+      rect.bottom >= 0 &&
+      rect.right >= 0 &&
+      rect.left <= (window?.innerWidth || clientWidth || 0) &&
+      rect.top <= (window?.innerHeight || clientHeight || 0)
+    )
+  }
+}
+
 /// Make the sync plugin. Its view marks the binding as destroyed when it is.
 ///
 /// `y-prosemirror` sends each awareness change to the editor in a timer. The
@@ -156,7 +219,10 @@ function createSyncPlugin(
   plugin.spec.view = (view) => {
     const pluginView = createView(view)
     const binding = ySyncPluginKey.getState(view.state)?.binding
-    if (binding) binding.isDestroyed = false
+    if (binding) {
+      binding.isDestroyed = false
+      checkSelectionInShadowRoot(binding, view)
+    }
     return {
       ...pluginView,
       destroy: () => {
