@@ -10,6 +10,7 @@ import { EditorState, NodeSelection, Plugin } from '@milkdown/kit/prose/state'
 import { EditorView } from '@milkdown/kit/prose/view'
 import { createApp, shallowRef, type App, type ShallowRef } from 'vue'
 
+import { focusIsLost } from '../../utils/focus-is-lost'
 import { InlineEditTooltipComponent } from './component'
 
 /// The options of a tooltip that edits the `value` attribute of an inline
@@ -30,12 +31,6 @@ export interface InlineEditTooltipOptions {
   validate?: (value: string) => boolean
   /// The message of a value that does not pass `validate`.
   invalidText?: string
-  /// When it is true, a value that is the same as the one of the node
-  /// writes nothing. The focus still goes back to the editor.
-  skipUnchanged?: boolean
-  /// When it is true, Escape in the tooltip closes it without writing and
-  /// gives the focus back to the editor. The node stays selected.
-  closeOnEscape?: boolean
 }
 
 /// The texts of the tooltip.
@@ -68,7 +63,14 @@ const innerSchema = new Schema({
 /// A tooltip that shows when an inline node is selected as a node. It has
 /// a one-line editor that holds the `value` attribute of the node and a
 /// confirm button. Enter or the button writes the value to the node and
-/// gives the focus back to the editor.
+/// gives the focus back to the editor. A value that did not change writes
+/// nothing.
+///
+/// A click outside the tooltip writes the value too, and closes the
+/// tooltip. An empty value, or one that does not pass `validate`, is
+/// dropped then. Escape closes the tooltip without writing, and the node
+/// stays selected. Use it with `inlineEditTooltipProps`, which opens a
+/// closed tooltip again.
 ///
 /// What is typed in the tooltip stays while the document changes around
 /// the node. A change of the value of the node from elsewhere replaces
@@ -90,8 +92,10 @@ export class InlineEditTooltip implements PluginView {
   // not open for it by itself.
   #dismissed: Node | null = null
   #editable: boolean
+  #view: EditorView
 
   constructor(view: EditorView, options: InlineEditTooltipOptions) {
+    this.#view = view
     this.#options = options
     this.#editable = view.editable
     const content = document.createElement('div')
@@ -113,6 +117,52 @@ export class InlineEditTooltip implements PluginView {
     })
     this.#provider.update(view)
     this.#dom = document.createElement('div')
+    view.dom.ownerDocument.addEventListener(
+      'pointerdown',
+      this.#onPointerDown,
+      true
+    )
+  }
+
+  // Runs before the editor handles the click, so the node is still
+  // selected.
+  #onPointerDown = (e: PointerEvent) => {
+    if (!this.isOpen) return
+    const view = this.#view
+    // The target is the host when the editor is in a shadow root, so the
+    // path decides.
+    const path = e.composedPath()
+    if (path.includes(this.#content)) return
+    // A click on the node keeps it selected, and the tooltip with it.
+    const target = this.#target(view)
+    const dom = target && view.nodeDOM(target.pos)
+    if (dom && path.includes(dom)) return
+
+    const value = this.#innerView.value?.state.doc.textContent ?? ''
+    const { validate } = this.#options
+    if (value.trim() && (!validate || validate(value))) this.#write(value)
+    this.#hide(view)
+    requestAnimationFrame(() => {
+      if (view.isDestroyed) return
+      // The click can move the focus to another control, which keeps it.
+      const { activeElement } = view.root as Document | ShadowRoot
+      if (focusIsLost(view) || this.#content.contains(activeElement))
+        view.focus()
+    })
+  }
+
+  // Writes the value to the node that the inner editor is for. The
+  // document may have changed since the tooltip was opened, so the node
+  // is found again. A value for a node that is not selected anymore is
+  // not written.
+  #write = (value: string) => {
+    const view = this.#view
+    if (!view.editable) return
+    const current = this.#target(view)
+    if (!current || !this.#isSame(current.node, this.#node, true)) return
+    if (current.node.attrs.value === value) return
+    const { tr } = view.state
+    view.dispatch(tr.setNodeAttribute(current.pos, 'value', value))
   }
 
   #mount = () => {
@@ -208,7 +258,7 @@ export class InlineEditTooltip implements PluginView {
       return true
     }
 
-    const { validate, skipUnchanged, closeOnEscape } = this.#options
+    const { validate } = this.#options
 
     const value = node.attrs.value as string
     // A text node can not be empty.
@@ -241,14 +291,10 @@ export class InlineEditTooltip implements PluginView {
               this.#updateValue.value()
               return true
             },
-            ...(closeOnEscape
-              ? {
-                  Escape: () => {
-                    this.close(view)
-                    return true
-                  },
-                }
-              : null),
+            Escape: () => {
+              this.close(view)
+              return true
+            },
           }),
           ...(validate ? [clearInvalid] : []),
         ],
@@ -265,9 +311,6 @@ export class InlineEditTooltip implements PluginView {
     this.#node = node
     this.#updateValue.value = () => {
       if (!view.editable) return
-      // The document may have changed since the tooltip was opened, so
-      // the node is found again. A value for a node that is not selected
-      // anymore is not written.
       const current = this.#target(view)
       if (!current || !this.#isSame(current.node, this.#node, true)) return
       const value = innerView.state.doc.textContent
@@ -275,11 +318,7 @@ export class InlineEditTooltip implements PluginView {
         this.#setInvalid(true)
         return
       }
-      if (!(skipUnchanged && current.node.attrs.value === value)) {
-        const { tr } = view.state
-        tr.setNodeAttribute(current.pos, 'value', value)
-        view.dispatch(tr)
-      }
+      this.#write(value)
       requestAnimationFrame(() => {
         view.focus()
       })
@@ -310,10 +349,14 @@ export class InlineEditTooltip implements PluginView {
   /// editor. The selection does not change. The tooltip does not open
   /// again by itself while the node stays selected.
   close = (view: EditorView) => {
+    this.#hide(view)
+    view.focus()
+  }
+
+  #hide = (view: EditorView) => {
     this.#dismissed = this.#target(view)?.node ?? null
     this.#provider.hide()
     this.#onHide()
-    view.focus()
   }
 
   update = (view: EditorView, prevState?: EditorState) => {
@@ -340,6 +383,11 @@ export class InlineEditTooltip implements PluginView {
   }
 
   destroy = () => {
+    this.#view.dom.ownerDocument.removeEventListener(
+      'pointerdown',
+      this.#onPointerDown,
+      true
+    )
     this.#onHide()
     this.#app.unmount()
     this.#provider.destroy()
