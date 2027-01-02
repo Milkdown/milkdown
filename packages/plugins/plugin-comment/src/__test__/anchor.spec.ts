@@ -167,6 +167,26 @@ describe('resolveAnchor', () => {
     expect(resolveAnchor(view.state.doc, anchor)).toEqual({ from: 8, to: 10 })
   })
 
+  it('finds the content when more than 200 nearer matches are not valid', async () => {
+    const { view } = await createEditor('```\nx\na\n```')
+    const anchor = createAnchor(view.state.doc, { from: 2, to: 4 })!
+    const { schema } = view.state
+    const paragraph = (text: string) =>
+      schema.node('paragraph', null, [schema.text(text)])
+    // Each pair of paragraphs gives a match in the text index that has a
+    // line break of the index in it.
+    const pairs = Array.from({ length: 210 }, () => [
+      paragraph('x'),
+      paragraph('a'),
+    ]).flat()
+    view.dispatch(view.state.tr.insert(0, pairs))
+    const size = pairs.reduce((sum, node) => sum + node.nodeSize, 0)
+    expect(resolveAnchor(view.state.doc, anchor)).toEqual({
+      from: size + 2,
+      to: size + 4,
+    })
+  })
+
   it('returns null when the document does not have the content', async () => {
     const { view } = await createEditor('one two three')
     const anchor = createAnchor(view.state.doc, rangeOf(view, 'two'))!

@@ -194,19 +194,31 @@ function offsetOf({ text, segments }: TextIndex, pos: number): number {
   )
 }
 
-/// Keep the `maxCandidates` items that are nearest to `target`. A short
-/// text can occur many times in a long document, and the place of the
-/// thread is most likely near the old positions of its anchor.
+/// Make ranges from `items` with `toRange`, from the item that is
+/// nearest to `target` to the farthest one, until `maxCandidates`
+/// ranges. An item with no range does not count.
+///
+/// A short text can occur many times in a long document, and the place
+/// of the thread is most likely near the old positions of its anchor.
 function nearest<T>(
   items: T[],
   place: (item: T) => number,
-  target: number
-): T[] {
-  if (items.length <= maxCandidates) return items
+  target: number,
+  toRange: (item: T) => CommentRange | null
+): CommentRange[] {
   const distance = (item: T) => Math.abs(place(item) - target)
-  return [...items]
-    .sort((a, b) => distance(a) - distance(b))
-    .slice(0, maxCandidates)
+  const ordered =
+    items.length > maxCandidates
+      ? [...items].sort((a, b) => distance(a) - distance(b))
+      : items
+  const ranges: CommentRange[] = []
+  for (const item of ordered) {
+    const range = toRange(item)
+    if (!range) continue
+    ranges.push(range)
+    if (ranges.length >= maxCandidates) break
+  }
+  return ranges
 }
 
 /// The ranges of `doc` that have the content of `anchor`.
@@ -214,6 +226,8 @@ function candidates(doc: Node, anchor: CommentAnchor): CommentRange[] {
   const from = 0
   const to = doc.content.size
   const { exact } = anchor.quote
+  const valid = (range: CommentRange | null) =>
+    range && matches(doc, anchor, range) ? range : null
 
   if (anchor.type === 'node') {
     const nodes: CommentRange[] = []
@@ -222,9 +236,7 @@ function candidates(doc: Node, anchor: CommentAnchor): CommentRange[] {
         nodes.push({ from: pos, to: pos + node.nodeSize })
       return true
     })
-    return nearest(nodes, (range) => range.from, anchor.from).filter((range) =>
-      matches(doc, anchor, range)
-    )
+    return nearest(nodes, (range) => range.from, anchor.from, valid)
   }
 
   const index = textIndex(doc, from, to)
@@ -236,19 +248,15 @@ function candidates(doc: Node, anchor: CommentAnchor): CommentRange[] {
   )
     starts.push(start)
 
-  const found: CommentRange[] = []
-  for (const start of nearest(
+  // The text of the index has a line break between two blocks, which is
+  // not content of the document. Thus a match in the text is not always
+  // a range with the text of the anchor.
+  return nearest(
     starts,
     (offset) => offset,
-    offsetOf(index, anchor.from)
-  )) {
-    const range = rangeOf(index, start, start + exact.length)
-    // The text of the index has a line break between two blocks, which
-    // is not content of the document. Thus a match in the text is not
-    // always a range with the text of the anchor.
-    if (range && matches(doc, anchor, range)) found.push(range)
-  }
-  return found
+    offsetOf(index, anchor.from),
+    (start) => valid(rangeOf(index, start, start + exact.length))
+  )
 }
 
 /// Find the range of `anchor` in `doc`. Returns `null` when `doc` does
