@@ -20,28 +20,6 @@ export function rangeHasCodeMark(state: EditorState, from: number, to: number) {
   return found
 }
 
-// Replace each backslash in inline code with a backtick, which has the same
-// length and is not an escape. `text` starts at `from` in the document. It can
-// end with typed text that is not in the document yet, so the character is
-// checked before it is replaced.
-export function maskCodeBackslash(
-  state: EditorState,
-  text: string,
-  from: number,
-  to: number
-) {
-  if (from >= to || !text.includes('\\')) return text
-
-  const chars = text.split('')
-  state.doc.nodesBetween(from, to, (node, pos) => {
-    if (!node.isText || !hasCodeMark(node.marks)) return
-    const end = Math.min(pos + node.nodeSize, to)
-    for (let i = Math.max(pos, from); i < end; i++)
-      if (chars[i - from] === '\\') chars[i - from] = '`'
-  })
-  return chars.join('')
-}
-
 // The text being typed carries no marks of its own yet, so they have to be
 // inferred, exactly like the editor does when it inserts the text: from the
 // stored marks, or else from the insertion point, or from the replaced range

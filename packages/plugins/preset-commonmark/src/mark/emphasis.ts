@@ -9,7 +9,7 @@ import {
   $useKeymap,
 } from '@milkdown/utils'
 
-import { withMeta } from '../__internal__'
+import { maskCodeBackslash, withMeta } from '../__internal__'
 
 /// HTML attributes for the emphasis mark.
 export const emphasisAttr = $markAttr('emphasis')
@@ -85,7 +85,7 @@ export const emphasisStarInputRule = $inputRule((ctx) => {
     /(?:^|[^*])(?<=(?<!\\)(?:\\\\)*)\*(?!\s)((?:\\[\s\S]|[^*\\])+?)(?<!\s)\*$/,
     emphasisSchema.type(ctx),
     {
-      literalCodeBackslash: true,
+      transformText: maskCodeBackslash,
       getAttr: () => ({
         marker: '*',
       }),
@@ -111,7 +111,7 @@ export const emphasisUnderscoreInputRule = $inputRule((ctx) => {
     /\b(?<=(?<!\\)(?:\\\\)*)_(?![_\s])(.*?[^_\s])(?<=(?<!\\)(?:\\\\)*)_$/,
     emphasisSchema.type(ctx),
     {
-      literalCodeBackslash: true,
+      transformText: maskCodeBackslash,
       getAttr: () => ({
         marker: '_',
       }),

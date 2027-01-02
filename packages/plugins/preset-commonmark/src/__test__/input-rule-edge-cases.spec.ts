@@ -1,7 +1,7 @@
 import { Editor, editorViewCtx } from '@milkdown/core'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { commonmark, imageSchema } from '..'
+import { commonmark, imageSchema, inlineCodeSchema } from '..'
 
 describe('commonmark input rule edge cases', () => {
   const editors: Editor[] = []
@@ -180,6 +180,19 @@ describe('commonmark input rule edge cases', () => {
       expect(textWithMark(editor, 'inlineCode')).toEqual(['C:\\'])
       expect(textWithMark(editor, mark)).toEqual(content ? [content] : [])
     })
+  })
+
+  it('creates inline code around a backslash that has the code mark', async () => {
+    const editor = await typeText('`a\\b')
+    const view = editor.ctx.get(editorViewCtx)
+    const code = inlineCodeSchema.type(editor.ctx).create()
+    view.dispatch(view.state.tr.addMark(3, 4, code))
+
+    const { from } = view.state.selection
+    view.someProp('handleTextInput', (f) =>
+      f(view, from, from, '`', () => view.state.tr.insertText('`'))
+    )
+    expect(textWithMark(editor, 'inlineCode')).toEqual(['a\\b'])
   })
 
   describe('createCodeBlockInputRule', () => {

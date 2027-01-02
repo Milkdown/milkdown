@@ -10,7 +10,7 @@ import {
   $useKeymap,
 } from '@milkdown/utils'
 
-import { withMeta } from '../__internal__'
+import { maskCodeBackslash, withMeta } from '../__internal__'
 
 /// HTML attributes for the inlineCode mark.
 export const inlineCodeAttr = $markAttr('inlineCode')
@@ -116,7 +116,7 @@ export const inlineCodeInputRule = $inputRule((ctx) => {
   return markRule(
     /(?<=(?<!\\)(?:\\\\)*)(?:`)([^`]+)(?:`)$/,
     inlineCodeSchema.type(ctx),
-    { literalCodeBackslash: true }
+    { transformText: maskCodeBackslash }
   )
 })
 

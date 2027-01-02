@@ -9,7 +9,7 @@ import {
   $useKeymap,
 } from '@milkdown/utils'
 
-import { withMeta } from '../__internal__'
+import { maskCodeBackslash, withMeta } from '../__internal__'
 
 /// HTML attributes for the strong mark.
 export const strongAttr = $markAttr('strong')
@@ -103,7 +103,7 @@ export const strongInputRule = $inputRule((ctx) => {
     /(?<![\w:/])(?<=(?<!\\)(?:\\\\)*)(\*\*|__)(?![\s*_])((?:\\[\s\S]|(?!\1)[^\\])+?)(?<![\s*_])\1(?![\w/])$/,
     strongSchema.type(ctx),
     {
-      literalCodeBackslash: true,
+      transformText: maskCodeBackslash,
       getAttr: (match) => {
         return {
           marker: match[0].startsWith('*') ? '*' : '_',

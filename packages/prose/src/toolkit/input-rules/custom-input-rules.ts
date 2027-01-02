@@ -32,7 +32,8 @@ function run(
         state: EditorState,
         match: string[],
         from: number,
-        to: number
+        to: number,
+        text: string
       ) => Transaction
       undoable?: boolean
       inCode?: boolean | 'only'
@@ -47,11 +48,14 @@ function run(
 
     const match = matcher.match.exec(textBefore)
     if (!match || !match[0]) continue
+    // A match inside the typed text starts after `from`, so its range is not
+    // in the document. `prosemirror-inputrules` has the same check.
+    if (match[0].length < text.length) continue
 
     const start = from - (match[0].length - text.length)
     if (skipCodeMark && rangeHasCodeMark(state, start, $from.pos)) continue
 
-    const tr = matcher.handler(state, match, start, to)
+    const tr = matcher.handler(state, match, start, to, text)
     if (!tr) continue
     if (matcher.undoable !== false)
       tr.setMeta(plugin, { transform: tr, from, to, text })
