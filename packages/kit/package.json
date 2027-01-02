@@ -60,6 +60,7 @@
     "./plugin/upload": "./src/plugin/upload.ts",
     "./plugin/agent": "./src/plugin/agent.ts",
     "./plugin/collab": "./src/plugin/collab.ts",
+    "./plugin/comment": "./src/plugin/comment.ts",
     "./plugin/diff": "./src/plugin/diff.ts",
     "./plugin/streaming": "./src/plugin/streaming.ts",
     "./plugin/mdx": "./src/plugin/mdx.ts",
@@ -203,6 +204,9 @@
         ],
         "plugin/collab": [
           "lib/plugin/collab.d.ts"
+        ],
+        "plugin/comment": [
+          "lib/plugin/comment.d.ts"
         ],
         "plugin/diff": [
           "lib/plugin/diff.d.ts"
@@ -365,6 +369,10 @@
         "types": "./lib/plugin/collab.d.ts",
         "import": "./lib/plugin/collab.js"
       },
+      "./plugin/comment": {
+        "types": "./lib/plugin/comment.d.ts",
+        "import": "./lib/plugin/comment.js"
+      },
       "./plugin/diff": {
         "types": "./lib/plugin/diff.d.ts",
         "import": "./lib/plugin/diff.js"
@@ -427,6 +435,7 @@
     "@milkdown/plugin-block": "workspace:*",
     "@milkdown/plugin-clipboard": "workspace:*",
     "@milkdown/plugin-collab": "workspace:*",
+    "@milkdown/plugin-comment": "workspace:*",
     "@milkdown/plugin-cursor": "workspace:*",
     "@milkdown/plugin-diff": "workspace:*",
     "@milkdown/plugin-emoji": "workspace:*",

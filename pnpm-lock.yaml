@@ -692,6 +692,9 @@ importers:
       '@milkdown/plugin-collab':
         specifier: workspace:*
         version: link:../plugins/plugin-collab
+      '@milkdown/plugin-comment':
+        specifier: workspace:*
+        version: link:../plugins/plugin-comment
       '@milkdown/plugin-cursor':
         specifier: workspace:*
         version: link:../plugins/plugin-cursor
@@ -904,6 +907,25 @@ importers:
       yjs:
         specifier: ^13.6.33
         version: 13.6.33
+
+  packages/plugins/plugin-comment:
+    dependencies:
+      '@milkdown/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@milkdown/ctx':
+        specifier: workspace:*
+        version: link:../../ctx
+      '@milkdown/prose':
+        specifier: workspace:*
+        version: link:../../prose
+      '@milkdown/utils':
+        specifier: workspace:*
+        version: link:../../utils
+    devDependencies:
+      '@milkdown/preset-commonmark':
+        specifier: workspace:*
+        version: link:../preset-commonmark
 
   packages/plugins/plugin-cursor:
     dependencies:
