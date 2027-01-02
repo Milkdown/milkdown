@@ -1,5 +1,11 @@
 import { editorHistoryCtx, editorViewCtx } from '@milkdown/kit/core'
 import { collabServiceCtx } from '@milkdown/kit/plugin/collab'
+import { createYjsCommentStore } from '@milkdown/kit/plugin/collab-comment'
+import {
+  addCommentThread,
+  commentConfig,
+  getCommentThreads,
+} from '@milkdown/kit/plugin/comment'
 import { diffPluginKey, acceptAllDiffsCmd } from '@milkdown/kit/plugin/diff'
 import { undoCommand } from '@milkdown/kit/plugin/history'
 import {
@@ -334,4 +340,40 @@ test('runAICmd shows nothing to the peer before the user accepts', async () => {
     ctx.get(editorHistoryCtx)!.undo(view.state, view.dispatch)
   )
   expect(b.crepe.getMarkdown()).toBe('Bob one\n\ntwo\n')
+})
+
+test('with the comment feature, both peers have the same range for a thread', async () => {
+  const peer = (name: string) => {
+    const made = makePeer(name, {
+      features: { [CrepeFeature.Comment]: true },
+    })
+    // The threads are in the shared document.
+    const store = createYjsCommentStore(made.doc.getMap('comments'))
+    onTestFinished(() => store.destroy())
+    made.crepe.editor.config((ctx) => {
+      ctx.update(commentConfig.key, (prev) => ({ ...prev, store }))
+    })
+    return made
+  }
+  const a = peer('Alice')
+  const b = peer('Bob')
+  await a.crepe.create()
+  await b.crepe.create()
+  serviceOf(a).applyTemplate('one two three')
+  link(a, b)
+  link(b, a)
+
+  const thread = a.crepe.editor.action((ctx) =>
+    addCommentThread(ctx, { body: 'note', range: { from: 5, to: 8 } })
+  )
+  expect(thread?.anchor.stable).toBeDefined()
+
+  // The store calls its listeners in a microtask for a change of a peer.
+  await Promise.resolve()
+  type(b, 'zero ')
+  type(b, '!', 13)
+  const rangeOf = (of: Peer) => getCommentThreads(viewOf(of).state)[0]?.range
+  expect(viewOf(a).state.doc.textContent).toBe('zero one two! three')
+  expect(rangeOf(a)).toEqual({ from: 10, to: 13 })
+  expect(rangeOf(b)).toEqual({ from: 10, to: 13 })
 })

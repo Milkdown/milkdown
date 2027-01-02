@@ -61,6 +61,7 @@
     "./plugin/agent": "./src/plugin/agent.ts",
     "./plugin/agent-comment": "./src/plugin/agent-comment.ts",
     "./plugin/collab": "./src/plugin/collab.ts",
+    "./plugin/collab-comment": "./src/plugin/collab-comment.ts",
     "./plugin/comment": "./src/plugin/comment.ts",
     "./plugin/diff": "./src/plugin/diff.ts",
     "./plugin/streaming": "./src/plugin/streaming.ts",
@@ -208,6 +209,9 @@
         ],
         "plugin/collab": [
           "lib/plugin/collab.d.ts"
+        ],
+        "plugin/collab-comment": [
+          "lib/plugin/collab-comment.d.ts"
         ],
         "plugin/comment": [
           "lib/plugin/comment.d.ts"
@@ -377,6 +381,10 @@
         "types": "./lib/plugin/collab.d.ts",
         "import": "./lib/plugin/collab.js"
       },
+      "./plugin/collab-comment": {
+        "types": "./lib/plugin/collab-comment.d.ts",
+        "import": "./lib/plugin/collab-comment.js"
+      },
       "./plugin/comment": {
         "types": "./lib/plugin/comment.d.ts",
         "import": "./lib/plugin/comment.js"
@@ -471,7 +479,7 @@
   "peerDependencies": {
     "y-prosemirror": "^1.2.12",
     "y-protocols": "^1.0.5",
-    "yjs": "^13.5.50"
+    "yjs": "^13.6.21"
   },
   "peerDependenciesMeta": {
     "y-prosemirror": {

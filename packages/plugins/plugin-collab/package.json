@@ -24,15 +24,29 @@
   "exports": {
     ".": {
       "import": "./src/index.ts"
+    },
+    "./comment": {
+      "import": "./src/comment.ts"
     }
   },
   "publishConfig": {
     "main": "./lib/index.js",
     "types": "./lib/index.d.ts",
+    "typesVersions": {
+      "*": {
+        "comment": [
+          "./lib/comment.d.ts"
+        ]
+      }
+    },
     "exports": {
       ".": {
         "types": "./lib/index.d.ts",
         "import": "./lib/index.js"
+      },
+      "./comment": {
+        "types": "./lib/comment.d.ts",
+        "import": "./lib/comment.js"
       }
     }
   },
@@ -43,10 +57,10 @@
     "@milkdown/core": "workspace:*",
     "@milkdown/ctx": "workspace:*",
     "@milkdown/exception": "workspace:*",
+    "@milkdown/plugin-comment": "workspace:*",
     "@milkdown/prose": "workspace:*"
   },
   "devDependencies": {
-    "@milkdown/plugin-comment": "workspace:*",
     "@milkdown/plugin-history": "workspace:*",
     "@milkdown/plugin-listener": "workspace:*",
     "@milkdown/plugin-trailing": "workspace:*",
@@ -60,7 +74,7 @@
   "peerDependencies": {
     "y-prosemirror": "^1.2.12",
     "y-protocols": "^1.0.5",
-    "yjs": "^13.5.50"
+    "yjs": "^13.6.21"
   },
   "peerDependenciesMeta": {
     "y-prosemirror": {

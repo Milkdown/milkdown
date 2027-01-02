@@ -81,7 +81,7 @@ To update a user interface, subscribe to the store for a change of the threads, 
 
 When a user deletes the content of a thread, the thread is detached: its range is `null`. The thread stays open, and its anchor keeps the text that it had, so a user interface can show the thread with that text.
 
-The editor of the user who removed the content writes an anchor with an empty range (`from` equal to `to`) to the store. An editor that opens the document later then knows that the content was removed, and does not put the thread on the same text at another place. An editor that gets the change from a shared document does not write.
+The editor of the user who removed the content writes an anchor with an empty range (`from` equal to `to`) to the store. An editor that opens the document later then knows that the content was removed, and does not put the thread on the same text at another place. An editor that gets the change from a shared document does not write. With a range codec, each other editor that uses the store then detaches the thread too. See [With Yjs](#with-yjs).
 
 When a later change puts the content back at its place, for example an undo, the thread is attached again. The content must have the text around it in its block that the anchor has: at least half of the characters. Thus the thread does not go to the same word at another place. A word of an anchor is also not found inside a longer word.
 
@@ -109,9 +109,39 @@ The comparison cannot always tell where a change was. Thus the range of a thread
 - When the change is at an edge of the range, the two ranges can differ by the text that changed.
 - When one update of a peer changes much of the document, for example a block that moves far, the thread can be detached in your editor and attached in the editor of the peer.
 
-The editors do not correct such a difference. Each editor writes the anchor of a thread after its own user changes the place of that thread, and an editor that opens the document later gets its ranges from these anchors.
+Without a range codec, the editors do not correct such a difference. Each editor writes the anchor of a thread after its own user changes the place of that thread, and an editor that opens the document later gets its ranges from these anchors.
 
 The peers must share the threads. Give each editor a store that reads and writes the same data.
+
+### With Yjs
+
+`@milkdown/plugin-collab` has a range codec and a store for a Yjs document, in the entry `@milkdown/kit/plugin/collab-comment`. With them, the threads are in the shared document, and the editors agree on the range of each thread:
+
+```typescript
+import {
+  createYjsCommentStore,
+  yjsRangeCodec,
+} from '@milkdown/kit/plugin/collab-comment'
+import { commentConfig } from '@milkdown/kit/plugin/comment'
+
+const store = createYjsCommentStore(doc.getMap('comments'))
+
+ctx.update(commentConfig.key, (prev) => ({
+  ...prev,
+  store,
+  rangeCodec: yjsRangeCodec(),
+}))
+```
+
+A range codec writes a range as a value that stays correct when a peer changes the document. The plugin keeps the value in the `stable` field of the anchor. With a codec, the anchor of the store is the only source of the place of a thread:
+
+- After a change of a peer, and after a change of an anchor in the store, each editor reads the range from the anchor. Two editors with the same document and the same anchor thus have the same range.
+- After a change of its own user, an editor knows the new range from the steps of the change. When the anchor gives another range, the editor writes a new anchor after `anchorUpdateDelay`, and each editor takes it. For a thread that the change detached, it writes an anchor with an empty range. An editor does not write when a range only moves.
+- A value of the codec can stop to give a range, for example when a user splits a paragraph: the collaboration binding then makes the content again with new identities. Each editor keeps the thread on its text until the new anchor comes. When no anchor comes, an editor writes the place that it has, after four times `anchorUpdateDelay`.
+
+Thus the ranges of two editors can differ for a short time after a change, until the anchor of the editor that made the change comes. When two users change the content of one thread at the same time, the two editors write an anchor, the store keeps one of them, and each editor takes that one.
+
+You can write a codec for another collaboration binding. See `CommentRangeCodec`.
 
 ## The Store
 
@@ -125,6 +155,8 @@ store.subscribe(() => save(store.list()))
 
 ctx.update(commentConfig.key, (prev) => ({ ...prev, store }))
 ```
+
+The plugin dispatches a transaction in a listener of the store. Thus a store in a shared document must not call its listeners while the editor takes a change of the content of that document. `createYjsCommentStore` calls them in a microtask for such a change.
 
 Each method of a store is synchronous. A store with a server applies a change to its own data at once, calls its listeners, and sends the change later.
 
@@ -184,6 +216,7 @@ By default the range of a resolved thread has no mark. Set `showResolved` in `co
 @CommentAnchor
 @CommentQuote
 @CommentRange
+@CommentRangeCodec
 @CommentThreadView
 @CommentState
 @CommentAction

@@ -1,3 +1,5 @@
+import type { EditorState } from '@milkdown/prose/state'
+
 /// The person or the agent that wrote a comment.
 export interface CommentAuthor {
   /// The ID of the author in the app of the host.
@@ -57,6 +59,9 @@ export interface CommentAnchor {
   to: number
   /// The text of the anchor. See `CommentQuote`.
   quote: CommentQuote
+  /// The range of the anchor as `commentConfig.rangeCodec` wrote it, when
+  /// the editor has a codec. See `CommentRangeCodec`.
+  stable?: Record<string, unknown>
 }
 
 /// A thread of comments on one place of the document.
@@ -90,6 +95,12 @@ export interface CommentStore {
   list: () => readonly CommentThread[]
   /// Call `listener` after each change of the threads. Returns a function
   /// that removes the listener.
+  ///
+  /// The plugin dispatches a transaction in the listener. Thus a store
+  /// in a shared document must not call the listeners while the editor
+  /// takes a change of the content of that document: a collaboration
+  /// binding can then write the old content of the editor back. Call
+  /// them after it, for example in a microtask.
   subscribe: (listener: () => void) => () => void
   /// Add a thread.
   createThread: (thread: CommentThread) => void
@@ -122,6 +133,50 @@ export interface CommentRange {
   to: number
 }
 
+/// Writes a range of the document as a value that stays correct when
+/// other people change the document, and reads it back. Give one in
+/// `commentConfig.rangeCodec` for an editor that is connected to a
+/// shared document.
+///
+/// With a codec, the anchor of the store is the only source of the place
+/// of a thread for each peer:
+///
+/// - After a change of a peer, and after a change of the anchor in the
+///   store, an editor reads the range from the value of the anchor. Two
+///   editors with the same document and the same anchor thus have the
+///   same range.
+/// - After a change of its own user, an editor knows the new range from
+///   the steps of the change. When the value of the anchor gives another
+///   range, the editor writes a new anchor, and each editor takes it.
+///   An editor does not write when a range only moves.
+///
+/// Without a codec, each editor follows the changes of the peers with a
+/// comparison of documents, and two editors can have different ranges.
+export interface CommentRangeCodec {
+  /// Write `range` of the document of `state`. The value must be a JSON
+  /// object. Return `undefined` when the editor cannot write it now, for
+  /// example because it is not connected to a shared document.
+  encode: (
+    state: EditorState,
+    range: CommentRange
+  ) => Record<string, unknown> | undefined
+  /// Read a value of `encode`, also one of another client, as a range
+  /// of the shared document that `state` is connected to. A range with
+  /// `from` equal to `to` means that the document does not have the
+  /// content now. Return `null` when the editor cannot read the value.
+  /// The result must depend only on the shared document and the value.
+  decode: (
+    state: EditorState,
+    value: Record<string, unknown>
+  ) => CommentRange | null
+  /// Whether the editor of `state` is connected to the shared document
+  /// now. While it is `false`, the changes of the user do not go to the
+  /// shared document, so the plugin does not use the codec and does not
+  /// write the anchors of the threads that these changes move or
+  /// detach. Without this function, the codec is always ready.
+  isReady?: (state: EditorState) => boolean
+}
+
 /// A thread with its place in the current document.
 export interface CommentThreadView {
   /// The thread, as the store has it.
@@ -151,6 +206,9 @@ export interface CommentConfig {
   /// the user before it writes the new anchors to the store. The default
   /// is 500. The plugin reads it when the editor starts.
   anchorUpdateDelay: number
+  /// A codec for the ranges of a shared document. See
+  /// `CommentRangeCodec`. The plugin reads it when the editor starts.
+  rangeCodec?: CommentRangeCodec
   /// The plugin calls it after a change of the user detached a thread:
   /// the document does not have the content of the thread now. The host
   /// can resolve or remove the thread there. Without it, the thread
