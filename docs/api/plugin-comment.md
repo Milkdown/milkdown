@@ -161,6 +161,7 @@ By default the range of a resolved thread has no mark. Set `showResolved` in `co
 @createMemoryCommentStore
 @getCommentText
 @findCommentText
+@followCommentRange
 
 ## Types
 

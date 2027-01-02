@@ -14,6 +14,7 @@ export * from './types'
 export { commentConfig } from './comment-config'
 export { createMemoryCommentStore } from './store'
 export { findCommentText, getCommentText } from './anchor'
+export { followCommentRange } from './follow'
 export {
   commentPlugin,
   commentPluginKey,

@@ -387,6 +387,24 @@ function followDetached(
   return anchor === item.anchor ? item : { anchor, range: null }
 }
 
+/// Move a range through the change of `tr`, as the plugin moves the
+/// range of a thread. `oldDoc` is the document before `tr`. Returns
+/// `null` when the content of the range is not in the new document.
+///
+/// Use it for a range that is not a thread yet, such as the range of a
+/// comment that the user writes. A position mapping of the transaction
+/// is not sufficient for it: see `mappingOf`.
+export function followCommentRange(
+  tr: Transaction,
+  oldDoc: Node,
+  range: CommentRange
+): CommentRange | null {
+  const anchor = createAnchor(oldDoc, range)
+  if (!anchor) return null
+  const { mapping, exact } = mappingOf(tr, oldDoc, tr.doc)
+  return followItem({ anchor, range }, oldDoc, tr.doc, mapping, exact).range
+}
+
 /// Move the place of one thread through a change of the document from
 /// `oldDoc` to `doc`. Returns `item` when nothing changed for it. See
 /// `mappingOf` for `mapping` and `exact`.

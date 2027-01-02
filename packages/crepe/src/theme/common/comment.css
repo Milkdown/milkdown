@@ -1,0 +1,144 @@
+.milkdown {
+  /* The popover is at the selection, as the toolbar is. */
+  &:has(.milkdown-comment-popover[data-show='true']) .milkdown-toolbar {
+    display: none;
+  }
+
+  .milkdown-comment {
+    background: color-mix(
+      in srgb,
+      var(--crepe-color-secondary),
+      transparent 40%
+    );
+    border-bottom: 2px solid
+      color-mix(in srgb, var(--crepe-color-primary), transparent 50%);
+    cursor: pointer;
+  }
+
+  .milkdown-comment-active {
+    background: var(--crepe-color-secondary);
+    border-bottom-color: var(--crepe-color-primary);
+  }
+
+  .milkdown-comment-resolved {
+    background: transparent;
+    border-bottom-style: dashed;
+  }
+
+  .milkdown-comment-popover {
+    &[data-show='false'] {
+      display: none;
+    }
+    z-index: var(--crepe-z-index-floating, 10);
+    position: absolute;
+    width: 320px;
+    max-width: calc(100vw - 16px);
+    background: var(--crepe-color-surface);
+    box-shadow: var(--crepe-shadow-1);
+    border-radius: 8px;
+    font-family: var(--crepe-font-default);
+    font-size: calc(var(--crepe-base-font-size, 16px) * 0.875);
+    color: var(--crepe-color-on-surface);
+
+    .comment-popover {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+    }
+
+    .comment-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 280px;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      list-style: none;
+    }
+
+    .comment-author {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .comment-author-icon svg {
+      display: block;
+      width: 16px;
+      height: 16px;
+      fill: var(--crepe-color-primary);
+    }
+
+    .comment-body {
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .comment-input {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 36px;
+      padding: 8px;
+      border: 1px solid
+        color-mix(in srgb, var(--crepe-color-outline), transparent 60%);
+      border-radius: 4px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      line-height: 1.4;
+      resize: vertical;
+
+      &:focus {
+        outline: none;
+        border-color: var(--crepe-color-primary);
+      }
+    }
+
+    .comment-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .comment-actions-space {
+      flex: 1;
+    }
+
+    .comment-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font: inherit;
+      font-weight: 500;
+      line-height: 1.4;
+      cursor: pointer;
+
+      &:hover {
+        background: var(--crepe-color-hover);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+
+      &.primary {
+        background: var(--crepe-color-primary);
+        color: var(--crepe-color-on-inverse);
+      }
+
+      svg {
+        width: 16px;
+        height: 16px;
+        fill: currentColor;
+      }
+    }
+  }
+}

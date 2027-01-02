@@ -16,6 +16,8 @@ export interface Args {
   enableCodemirror: boolean
   enableTopBar: boolean
   enableAI: boolean
+  /// Turns the comment feature on, with a store in memory.
+  enableComments?: boolean
   language: 'EN' | 'JA'
   /// AI demo only. It selects the built-in provider to construct when
   /// the user enters a key in the BYOK banner.
@@ -100,6 +102,7 @@ async function createCrepeInstance(
       // A diagram is a code block, so it needs CodeMirror.
       [Crepe.Feature.Mermaid]: args.enableCodemirror,
       [Crepe.Feature.Emoji]: true,
+      [Crepe.Feature.Comment]: !!args.enableComments,
     },
     locale: language === 'JA' ? ja : undefined,
     featureConfigs: {
@@ -110,6 +113,7 @@ async function createCrepeInstance(
             : 'Type / to use slash command',
       },
       [Crepe.Feature.CodeMirror]: { theme },
+      [Crepe.Feature.Comment]: { author: { id: 'demo', name: 'Demo User' } },
       ...(aiConfig ? { [Crepe.Feature.AI]: aiConfig } : {}),
       ...(mdxConfig ? { [Crepe.Feature.Mdx]: mdxConfig } : {}),
     },

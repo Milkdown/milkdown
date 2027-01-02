@@ -86,6 +86,17 @@ export const WikiValue: Story = {
   },
 }
 
+/// Select text and use the comment button of the toolbar. A click on
+/// a marked range opens its thread.
+export const Comments: Story = {
+  ...Empty,
+  args: {
+    ...defaultArgs,
+    enableComments: true,
+    defaultValue: wikiContent,
+  },
+}
+
 export const AIDemo: Story = {
   render: (args) => {
     return setupAIDemo({ args, style: crepe, theme: basicLight })

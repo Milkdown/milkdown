@@ -149,6 +149,18 @@ export const defaultLocale = Object.freeze({
   'ai.language.french': 'French',
   'ai.language.german': 'German',
 
+  // The comments. `comment.add` is the name of the toolbar button and of
+  // the button that adds the first comment of a thread.
+  'comment.add': 'Comment',
+  'comment.placeholder': 'Add a comment…',
+  'comment.replyPlaceholder': 'Reply…',
+  'comment.reply': 'Reply',
+  'comment.resolve': 'Resolve',
+  'comment.reopen': 'Reopen',
+  'comment.cancel': 'Cancel',
+  // The name of the popover, for a screen reader.
+  'comment.thread': 'Comment thread',
+
   'mdx.editProps': 'Edit props',
   'mdx.invalidExpression': 'This expression is not valid.',
   'mdx.misplacedValue': 'This value does not fit where the element is.',

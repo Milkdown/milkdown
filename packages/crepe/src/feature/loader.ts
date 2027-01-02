@@ -5,6 +5,7 @@ import type { DefineFeature } from './shared'
 import { ai } from './ai'
 import { blockEdit } from './block-edit'
 import { codeMirror } from './code-mirror'
+import { comment } from './comment'
 import { cursor } from './cursor'
 import { emoji } from './emoji'
 import { frontmatter } from './frontmatter'
@@ -55,6 +56,8 @@ export function featureOf(feature: CrepeFeature): DefineFeature<never> {
       return mermaid
     case CrepeFeature.Emoji:
       return emoji
+    case CrepeFeature.Comment:
+      return comment
   }
 }
 

@@ -4,7 +4,7 @@ The crepe editor, built on top of milkdown.
 
 ## Features
 
-Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled, also `Frontmatter`. `TopBar`, `AI`, `Mdx`, `Mermaid` and `Emoji` are disabled:
+Crepe provides a rich set of features that can be enabled or disabled through configuration. By default, most features are enabled, also `Frontmatter`. `TopBar`, `AI`, `Mdx`, `Mermaid`, `Emoji` and `Comment` are disabled:
 
 ```typescript
 const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -24,6 +24,7 @@ const defaultFeatures: Record<CrepeFeature, boolean> = {
   [Crepe.Feature.Frontmatter]: true,
   [Crepe.Feature.Mermaid]: false,
   [Crepe.Feature.Emoji]: false,
+  [Crepe.Feature.Comment]: false,
 }
 ```
 
@@ -236,6 +237,18 @@ const defaultLocale = {
 
   // The name of the list of emoji suggestions, for a screen reader.
   'emoji.menu': 'Emoji',
+
+  // The comments. `comment.add` is the name of the toolbar button and of
+  // the button that adds the first comment of a thread.
+  'comment.add': 'Comment',
+  'comment.placeholder': 'Add a comment…',
+  'comment.replyPlaceholder': 'Reply…',
+  'comment.reply': 'Reply',
+  'comment.resolve': 'Resolve',
+  'comment.reopen': 'Reopen',
+  'comment.cancel': 'Cancel',
+  // The name of the popover, for a screen reader.
+  'comment.thread': 'Comment thread',
 
   'image.upload': 'Upload',
   'image.uploadFile': 'Upload file',
@@ -891,6 +904,7 @@ interface ToolbarFeatureConfig {
   latexIcon?: string
   footnoteIcon?: string
   aiIcon?: string // Override only the toolbar's AI button (only renders when AI is enabled and a provider is configured)
+  commentIcon?: string // The comment button (only renders when the Comment feature is enabled)
   // Accessible names, for localization. Each defaults to its English label.
   boldLabel?: string
   codeLabel?: string
@@ -900,6 +914,7 @@ interface ToolbarFeatureConfig {
   latexLabel?: string
   footnoteLabel?: string
   aiLabel?: string
+  commentLabel?: string
   buildToolbar?: (builder: GroupBuilder<ToolbarItem>) => void
 }
 
@@ -2232,6 +2247,90 @@ two entries' slice _objects_ are not the same instance.
 ⚠️ `useAIProviderConfig(ctx)` returns the live config, whose `provider` is
 a closure over your API key in BYOK deployments. Read the field you need; don't
 log or serialize the whole object.
+
+#### Comment Feature
+
+Comment threads on a range of text or on one node. It is opt-in. The comments are not in the document or its markdown: the feature keeps them in a store, and marks the range of each thread in the editor.
+
+```typescript
+import type {
+  CommentAuthor,
+  CommentStore,
+  CommentThread,
+} from '@milkdown/kit/plugin/comment'
+
+interface CommentFeatureConfig {
+  // The store of the threads. Default: a store in memory, for this
+  // editor only
+  store?: CommentStore
+  // The author of the comments that the user of this editor writes
+  author?: CommentAuthor
+  // The author of the comments that an agent session writes.
+  // Default: { id: 'agent', name: 'AI', kind: 'agent' }
+  agentAuthor?: CommentAuthor
+  // Mark the range of a resolved thread. Default: false
+  showResolved?: boolean
+  // Called after a change of the user removed the content of a thread
+  onDetach?: (thread: CommentThread) => void
+  // Give the comment tools to an agent session. Default: true
+  agentTools?: boolean
+  // The icon of a comment of an agent and of the "Ask AI" button
+  aiIcon?: string
+}
+
+const config: CrepeConfig = {
+  features: {
+    [Crepe.Feature.Comment]: true,
+  },
+  featureConfigs: {
+    [Crepe.Feature.Comment]: {
+      author: { id: 'u1', name: 'Mirone' },
+    },
+  },
+}
+```
+
+The toolbar gets a button that opens a popover to write the first comment of a thread on the selection. A click on the mark of a thread opens the popover of that thread and keeps the focus in the editor, with its comments, a field for a reply and a button that resolves the thread. With `showResolved`, the popover of a resolved thread has a button that opens it again. Enter sends the comment, Shift+Enter adds a line, and Escape closes the popover.
+
+The feature uses [`@milkdown/plugin-comment`](./plugin-comment.md). See that page for the anchor of a thread, for detached threads and for collaboration.
+
+##### Keeping the threads
+
+The default store is in memory, so the threads are gone when the page closes. Give a store that implements `CommentStore` to keep them on a server or to share them between users:
+
+```typescript
+import { createMemoryCommentStore } from '@milkdown/kit/plugin/comment'
+
+const store = createMemoryCommentStore(await loadThreads())
+store.subscribe(() => saveThreads(store.list()))
+
+const config: CrepeConfig = {
+  features: { [Crepe.Feature.Comment]: true },
+  featureConfigs: { [Crepe.Feature.Comment]: { store, author } },
+}
+```
+
+##### With the AI feature
+
+When the AI feature is enabled and has a provider, the popover of a thread has an "Ask AI" button. It selects the range of the thread and runs the AI with the comments of the thread as the instruction. The result comes as a stream or a diff review, by the `mode` of the AI feature. The thread stays open for the user to resolve.
+
+An agent session of the AI feature gets four more tools: `list_comments`, `add_comment`, `reply_comment` and `resolve_comment`. See [Comment Tools](./plugin-agent.md#comment-tools). A `buildTools` of your `agent` config stays, and runs first. Set `agentTools: false` to leave the comment tools out.
+
+##### Opening the popover from your own UI
+
+```typescript
+import { useCommentPopoverAPI } from '@milkdown/crepe/feature/comment'
+import { editorViewCtx } from '@milkdown/kit/core'
+
+crepe.editor.action((ctx) => {
+  const { from, to } = ctx.get(editorViewCtx).state.selection
+  useCommentPopoverAPI(ctx).compose(from, to)
+})
+```
+
+`open(threadId)` opens the popover of a thread, for example from a list of threads beside the editor. `close()` closes it. The toolbar does not show in a read-only editor, but a comment does not change the document, so these calls also work there.
+
+The range of a thread has the class `milkdown-comment`. The popover has the class `milkdown-comment-popover`. The styles are in `@milkdown/crepe/theme/common/comment.css`, which the common style sheet imports.
 
 #### Collab Feature
 

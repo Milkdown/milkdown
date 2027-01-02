@@ -32,6 +32,7 @@ interface ToolbarConfig {
   latexIcon: string
   footnoteIcon: string
   aiIcon: string
+  commentIcon: string
   /// Accessible names for the built-in items, for localization. Each
   /// name defaults to its English label.
   boldLabel: string
@@ -42,6 +43,7 @@ interface ToolbarConfig {
   latexLabel: string
   footnoteLabel: string
   aiLabel: string
+  commentLabel: string
   buildToolbar: (builder: GroupBuilder<ToolbarItem>) => void
 }
 
