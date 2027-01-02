@@ -19,6 +19,7 @@ import type { RenderType, TableBlockConfig } from '../config'
 import type { CellIndex, DragInfo, Refs, TableBlockTools } from './types'
 
 import { Icon } from '../../__internal__/components/icon'
+import { focusIsLost } from '../../__internal__/focus-is-lost'
 import { keepAlive } from '../../__internal__/keep-alive'
 import { defaultTableBlockLabel } from '../config'
 import { useDragHandlers } from './drag'
@@ -27,7 +28,6 @@ import { usePointerHandlers } from './pointer'
 import {
   computeColHandlePositionByIndex,
   computeRowHandlePositionByIndex,
-  focusIsLost,
   recoveryStateBetweenUpdate,
   showLineHandle,
 } from './utils'

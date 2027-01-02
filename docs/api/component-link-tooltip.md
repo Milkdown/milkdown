@@ -92,6 +92,12 @@ ctx.update(linkTooltipConfig.key, (defaultConfig) => ({
 
 # API
 
+The input of `insertLink` and `editLink` closes in these ways:
+
+- Enter or the confirm button saves the link.
+- A click outside the input saves the link too. An address that is empty, unsafe or not changed writes nothing.
+- Escape discards the change.
+
 The `linkTooltip` component provides the following API:
 
 ### `insertLink`

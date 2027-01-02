@@ -18,7 +18,7 @@ import { CellSelection, TableMap } from '@milkdown/prose/tables'
 
 import type { Refs } from './types'
 
-import { focusIsLost } from './utils'
+import { focusIsLost } from '../../__internal__/focus-is-lost'
 
 export function useOperation(
   refs: Refs,
