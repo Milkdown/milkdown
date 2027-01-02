@@ -124,6 +124,23 @@ describe('strikethrough input rule delimiters', () => {
     expect(view.state.doc.textContent).toBe(text)
   })
 
+  it.each(['hello ~a~', 'hello ~a\\~~'])(
+    'does not change the document for one text input %s',
+    async (text) => {
+      const user = userEvent.setup()
+      const editor = await createEditor()
+      const view = editor.ctx.get(editorViewCtx)
+      await user.type(view.dom, '0123456789abcdef')
+
+      const handled = view.someProp('handleTextInput', (f) =>
+        f(view, 1, 1, text, () => view.state.tr.insertText(text, 1))
+      )
+
+      expect(handled).toBeFalsy()
+      expect(view.state.doc.textContent).toBe('0123456789abcdef')
+    }
+  )
+
   it('ignores a backslash at the end of inline code', async () => {
     const user = userEvent.setup()
     const editor = await createEditor()

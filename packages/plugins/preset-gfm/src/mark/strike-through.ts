@@ -120,7 +120,7 @@ function typedCharInCodeSpan(state: EditorState, pos: number) {
 export const strikethroughInputRule = $inputRule((ctx) => {
   // Match all the text before the caret, so that the handler can find the
   // characters that have a code mark.
-  return new InputRule(/[\s\S]*~$/, (state, match, start, end) => {
+  return new InputRule(/[\s\S]*~$/, (state, match, start, end, typed) => {
     if (typedCharInCodeSpan(state, end)) return null
 
     // The input rule gets at most 500 characters before the caret. Add the
@@ -137,6 +137,8 @@ export const strikethroughInputRule = $inputRule((ctx) => {
     const text = maskCodeText(state, prefix + match[0], windowStart, end)
     const found = strikethroughRegexp.exec(text)
     if (!found || found.index < prefix.length) return null
+    // A match inside the typed text has no range in the document.
+    if (found[0].length < typed.length) return null
 
     const [, delimiter = '', content = ''] = found
     const openStart = windowStart + found.index
