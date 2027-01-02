@@ -621,6 +621,43 @@ The rules:
 
 To give the agent only the read tools, use `builder.filter((tool) => tool.readOnly)`.
 
+## Comment Tools
+
+`commentAgentTools` makes four tools that let the agent read and write the comments of [`@milkdown/plugin-comment`](./plugin-comment.md). Add them in `agentConfig.buildTools`. The editor needs the comment plugin.
+
+```typescript
+import { agentConfig } from '@milkdown/kit/plugin/agent'
+import { commentAgentTools } from '@milkdown/kit/plugin/agent-comment'
+
+ctx.update(agentConfig.key, (prev) => ({
+  ...prev,
+  buildTools: (builder) => {
+    for (const tool of commentAgentTools()) builder.add(tool)
+  },
+}))
+```
+
+The function is also available as `@milkdown/plugin-agent/comment`. It is a separate entry, so an app that does not use it does not load the comment plugin. Give `author` in its options to set the author of the comments of the agent. The default is `{ id: 'agent', name: 'AI', kind: 'agent' }`.
+
+| Tool              | Input                         | What it does                                 |
+| ----------------- | ----------------------------- | -------------------------------------------- |
+| `list_comments`   | `include_resolved?`, `after?` | Lists the threads with their blocks and text |
+| `add_comment`     | `block`, `text?`, `body`      | Adds a thread on a text of a block           |
+| `reply_comment`   | `thread`, `body`              | Adds a comment at the end of a thread        |
+| `resolve_comment` | `thread`                      | Marks a thread as resolved                   |
+
+`add_comment` names its target as `edit_block` does: the ref of a block, and a `text` that occurs one time in the block. It compares `text` with the plain text of the block, not with its Markdown. It returns a `no_match` or an `ambiguous_match` error as `edit_block` does. Without `text`, the thread is on the full block.
+
+One result of `list_comments` has at most `agentConfig.maxReadChars` characters. When the threads do not fit, the result tells the model to call the tool again with `after`, the ID of the last thread of the result.
+
+`list_comments` gives the current text of the range of each thread. It gives the name of each author and the text of each comment as JSON strings. Thus a comment with line breaks stays on one line, and cannot look like another comment or another thread.
+
+The three tools that write do not change the document. They never call `dispatch`, and they also work in a read-only editor. They have `readOnly: false`, because they add content that other people see. Thus `agentConfig.canUse` can handle them as writes.
+
+In the `'review'` mode of a session, `add_comment` returns a `refused` error for a block that has a pending change of the agent. Thus a thread of the agent is never on content that the user and the peers do not have.
+
+`add_comment` returns a `stale` error when its block changed while the call waited for `canUse`, as the write tools do. When the first thread of a result of `list_comments` is longer than `maxReadChars`, the result has only the start of that thread, and its first line says so.
+
 ## Permission Hook
 
 `canUse` runs before each tool call, with the tool and the raw input of the model. When it returns `false`, the call does not run, and the result is a `denied` error. It can return a promise, for example to ask the user:

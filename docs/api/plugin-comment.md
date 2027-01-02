@@ -119,6 +119,10 @@ Each method of a store is synchronous. A store with a server applies a change to
 
 After a change of the user moves an anchor or changes its text, the plugin writes the new anchor to the store with `updateAnchor`. It waits `anchorUpdateDelay` milliseconds, so fast typing makes one write. A change that comes from a shared document does not cause a write.
 
+## Agent Tools
+
+`@milkdown/plugin-agent` has four tools that let an agent read and write comments: `list_comments`, `add_comment`, `reply_comment` and `resolve_comment`. See [Comment Tools](./plugin-agent.md#comment-tools).
+
 ## Styling
 
 The plugin adds these classes and one attribute to the range of a thread. It has no styles.
@@ -155,6 +159,8 @@ By default the range of a resolved thread has no mark. Set `showResolved` in `co
 @commentThreadsAt
 @getActiveCommentThread
 @createMemoryCommentStore
+@getCommentText
+@findCommentText
 
 ## Types
 

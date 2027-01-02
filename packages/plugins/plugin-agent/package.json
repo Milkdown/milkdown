@@ -23,15 +23,29 @@
   "exports": {
     ".": {
       "import": "./src/index.ts"
+    },
+    "./comment": {
+      "import": "./src/comment.ts"
     }
   },
   "publishConfig": {
     "main": "./lib/index.js",
     "types": "./lib/index.d.ts",
+    "typesVersions": {
+      "*": {
+        "comment": [
+          "./lib/comment.d.ts"
+        ]
+      }
+    },
     "exports": {
       ".": {
         "types": "./lib/index.d.ts",
         "import": "./lib/index.js"
+      },
+      "./comment": {
+        "types": "./lib/comment.d.ts",
+        "import": "./lib/comment.js"
       }
     }
   },
@@ -42,6 +56,7 @@
     "@milkdown/core": "workspace:*",
     "@milkdown/ctx": "workspace:*",
     "@milkdown/exception": "workspace:*",
+    "@milkdown/plugin-comment": "workspace:*",
     "@milkdown/plugin-diff": "workspace:*",
     "@milkdown/prose": "workspace:*",
     "@milkdown/utils": "workspace:*"

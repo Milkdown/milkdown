@@ -317,3 +317,35 @@ export function sameAnchor(a: CommentAnchor, b: CommentAnchor): boolean {
     a.quote.suffix === b.quote.suffix
   )
 }
+
+/// Get the text of `doc` from `from` to `to`, as the quote of an anchor
+/// has it: a line break is between two blocks, and the character U+FFFC
+/// is in the place of each node with no text. See `CommentQuote`.
+export function getCommentText(doc: Node, from: number, to: number): string {
+  return textIndex(doc, from, to).text
+}
+
+/// Find the ranges of `doc` between `from` and `to` that have the text
+/// `text`, in document order. `text` is text as `getCommentText` gives
+/// it. Use it to make the range of a thread from a text that a user or
+/// a model gives. It returns at most 200 ranges.
+export function findCommentText(
+  doc: Node,
+  from: number,
+  to: number,
+  text: string
+): CommentRange[] {
+  if (!text) return []
+  const index = textIndex(doc, from, to)
+  const found: CommentRange[] = []
+  let start = index.text.indexOf(text)
+  while (start >= 0 && found.length < maxCandidates) {
+    const range = rangeOf(index, start, start + text.length)
+    // A match can have a line break between two blocks in it, which is
+    // not content of the document.
+    if (range && textIndex(doc, range.from, range.to).text === text)
+      found.push(range)
+    start = index.text.indexOf(text, start + 1)
+  }
+  return found
+}

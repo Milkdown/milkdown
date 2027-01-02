@@ -11,6 +11,7 @@
     { "path": "../../core" },
     { "path": "../../ctx" },
     { "path": "../../exception" },
+    { "path": "../plugin-comment" },
     { "path": "../plugin-diff" },
     { "path": "../../prose" },
     { "path": "../../utils" },
