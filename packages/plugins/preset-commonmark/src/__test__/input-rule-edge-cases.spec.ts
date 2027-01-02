@@ -166,6 +166,22 @@ describe('commonmark input rule edge cases', () => {
     })
   })
 
+  describe('backslash in inline code', () => {
+    it.each([
+      ['*`C:\\`*', 'emphasis', 'C:\\'],
+      ['_`C:\\`_', 'emphasis', 'C:\\'],
+      ['**`C:\\`**', 'strong', 'C:\\'],
+      ['__`C:\\`__', 'strong', 'C:\\'],
+      ['`C:\\`*a*', 'emphasis', 'a'],
+      // The backslash outside the code is still an escape.
+      ['*`C:\\`\\*', 'emphasis', undefined],
+    ])('does not escape the delimiter in %s', async (text, mark, content) => {
+      const editor = await typeText(text)
+      expect(textWithMark(editor, 'inlineCode')).toEqual(['C:\\'])
+      expect(textWithMark(editor, mark)).toEqual(content ? [content] : [])
+    })
+  })
+
   describe('createCodeBlockInputRule', () => {
     it.each(['c++', 'C#', 'objective-c', 'ts-node', 'f#', 'x86asm'])(
       'preserves language name %s',

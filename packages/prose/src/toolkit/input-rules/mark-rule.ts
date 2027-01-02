@@ -1,8 +1,13 @@
 import type { Mark, MarkType } from '../../model'
+import type { EditorState } from '../../state'
 import type { Captured, Options } from './common'
 
 import { InputRule } from '../../inputrules'
-import { rangeHasCodeMark, typedCharInCodeSpan } from './code-mark'
+import {
+  maskCodeBackslash,
+  rangeHasCodeMark,
+  typedCharInCodeSpan,
+} from './code-mark'
 
 /// Create an input rule for a mark.
 export function markRule(
@@ -10,7 +15,12 @@ export function markRule(
   markType: MarkType,
   options: Options = {}
 ): InputRule {
-  return new InputRule(regexp, (state, match, start, end) => {
+  const handler = (
+    state: EditorState,
+    match: RegExpMatchArray,
+    start: number,
+    end: number
+  ) => {
     const { tr } = state
     const matchLength = match.length
 
@@ -75,5 +85,16 @@ export function markRule(
     }
 
     return tr
+  }
+
+  if (!options.literalCodeBackslash) return new InputRule(regexp, handler)
+
+  // A regexp cannot see the marks. Match all the text before the caret, then
+  // run the regexp on the masked text.
+  return new InputRule(/[\s\S]+$/, (state, match, start, end) => {
+    const text = maskCodeBackslash(state, match[0], start, end)
+    const found = regexp.exec(text)
+    if (!found) return null
+    return handler(state, found, start + found.index, end)
   })
 }

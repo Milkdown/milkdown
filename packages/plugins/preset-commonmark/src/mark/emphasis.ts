@@ -85,6 +85,7 @@ export const emphasisStarInputRule = $inputRule((ctx) => {
     /(?:^|[^*])(?<=(?<!\\)(?:\\\\)*)\*(?!\s)((?:\\[\s\S]|[^*\\])+?)(?<!\s)\*$/,
     emphasisSchema.type(ctx),
     {
+      literalCodeBackslash: true,
       getAttr: () => ({
         marker: '*',
       }),
@@ -110,6 +111,7 @@ export const emphasisUnderscoreInputRule = $inputRule((ctx) => {
     /\b(?<=(?<!\\)(?:\\\\)*)_(?![_\s])(.*?[^_\s])(?<=(?<!\\)(?:\\\\)*)_$/,
     emphasisSchema.type(ctx),
     {
+      literalCodeBackslash: true,
       getAttr: () => ({
         marker: '_',
       }),

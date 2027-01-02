@@ -115,7 +115,8 @@ export const inlineCodeInputRule = $inputRule((ctx) => {
   // before the closing backtick is literal, as in CommonMark.
   return markRule(
     /(?<=(?<!\\)(?:\\\\)*)(?:`)([^`]+)(?:`)$/,
-    inlineCodeSchema.type(ctx)
+    inlineCodeSchema.type(ctx),
+    { literalCodeBackslash: true }
   )
 })
 

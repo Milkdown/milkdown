@@ -103,6 +103,7 @@ export const strongInputRule = $inputRule((ctx) => {
     /(?<![\w:/])(?<=(?<!\\)(?:\\\\)*)(\*\*|__)(?![\s*_])((?:\\[\s\S]|(?!\1)[^\\])+?)(?<![\s*_])\1(?![\w/])$/,
     strongSchema.type(ctx),
     {
+      literalCodeBackslash: true,
       getAttr: (match) => {
         return {
           marker: match[0].startsWith('*') ? '*' : '_',
