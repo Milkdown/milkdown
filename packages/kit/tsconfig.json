@@ -16,6 +16,7 @@
     { "path": "../plugins/plugin-block" },
     { "path": "../plugins/plugin-clipboard" },
     { "path": "../plugins/plugin-collab" },
+    { "path": "../plugins/plugin-comment" },
     { "path": "../plugins/plugin-cursor" },
     { "path": "../plugins/plugin-diff" },
     { "path": "../plugins/plugin-emoji" },
