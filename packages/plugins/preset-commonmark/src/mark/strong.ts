@@ -98,9 +98,9 @@ export const strongInputRule = $inputRule((ctx) => {
   // The lookbehind before the opening delimiter counts the backslashes. An odd
   // number escapes the delimiter, as in CommonMark. The content reads a
   // backslash and the next character as one unit, so an escaped delimiter is
-  // content and does not close the mark.
+  // content and does not close the mark. The content can end with one.
   return markRule(
-    /(?<![\w:/])(?<=(?<!\\)(?:\\\\)*)(\*\*|__)(?![\s*_])((?:\\[\s\S]|(?!\1)[^\\])+?)(?<![\s*_])\1(?![\w/])$/,
+    /(?<![\w:/])(?<=(?<!\\)(?:\\\\)*)(\*\*|__)(?![\s*_])((?:\\[\s\S]|(?!\1)[^\\])+?)(?<!\s|(?<=(?<!\\)(?:\\\\)*)[*_])\1(?![\w/])$/,
     strongSchema.type(ctx),
     {
       transformText: maskCodeBackslash,

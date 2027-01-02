@@ -87,6 +87,8 @@ describe('strikethrough input rule delimiters', () => {
     // An escaped tilde does not stop a later strikethrough.
     ['\\~a~ or ~b~', '\\\\\\~a\\~ or ~~b~~\n'],
     ['~a \\~b~', '~~a \\\\\\~b~~\n'],
+    ['~a\\~~', '~~a\\\\\\~~~\n'],
+    ['~~a\\~~~', '~~a\\\\\\~~~\n'],
   ])('creates a strikethrough from %s', async (text, markdown) => {
     const user = userEvent.setup()
     const editor = await createEditor()

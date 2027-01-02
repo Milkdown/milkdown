@@ -81,9 +81,9 @@ withMeta(toggleStrikethroughCommand, {
 // closing delimiter pairs with the nearest opening delimiter.
 //
 // The lookbehind before each delimiter counts the backslashes. An odd number
-// escapes the delimiter.
+// escapes the delimiter. The text can end with an escaped tilde.
 const strikethroughRegexp =
-  /(?<![\w:/~])(?<=(?<!\\)(?:\\\\)*)(~{1,2})(?![\s~])((?:(?![^\w:/~](?<=(?<!\\)(?:\\\\)*)\1[^\s~]).)+?)(?<![\s~])(?<=(?<!\\)(?:\\\\)*)\1(?!\w|\/)$/
+  /(?<![\w:/~])(?<=(?<!\\)(?:\\\\)*)(~{1,2})(?![\s~])((?:(?![^\w:/~](?<=(?<!\\)(?:\\\\)*)\1[^\s~]).)+?)(?<!\s|(?<=(?<!\\)(?:\\\\)*)~)(?<=(?<!\\)(?:\\\\)*)\1(?!\w|\/)$/
 
 // The input rule gets the text of an inline code span as plain text. A
 // character in the span is literal, so it is replaced with a backtick, which is

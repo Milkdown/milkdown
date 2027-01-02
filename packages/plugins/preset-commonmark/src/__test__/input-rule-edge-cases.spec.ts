@@ -154,6 +154,11 @@ describe('commonmark input rule edge cases', () => {
       [String.raw`_a\_b_`, 'emphasis', String.raw`a\_b`],
       [String.raw`**a\**!b**`, 'strong', String.raw`a\**!b`],
       [String.raw`__a\__!b__`, 'strong', String.raw`a\__!b`],
+      // An escaped delimiter can be the end of the content.
+      [String.raw`*a\**`, 'emphasis', String.raw`a\*`],
+      [String.raw`_a\__`, 'emphasis', String.raw`a\_`],
+      [String.raw`**a\***`, 'strong', String.raw`a\*`],
+      [String.raw`__a\___`, 'strong', String.raw`a\_`],
       // A backslash does not escape the closing backtick.
       ['`C:\\`', 'inlineCode', 'C:\\'],
       // An escaped delimiter does not stop a later mark.

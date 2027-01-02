@@ -105,10 +105,10 @@ withMeta(emphasisStarInputRule, {
 
 /// Input rule for use `_` to create emphasis mark.
 export const emphasisUnderscoreInputRule = $inputRule((ctx) => {
-  // The lookbehind before each delimiter counts the backslashes. An odd
-  // number escapes the delimiter, as in CommonMark.
+  // An escaped underscore does not open or close the mark, and the content can
+  // end with one. See the star rule for how the regexp reads a backslash.
   return markRule(
-    /\b(?<=(?<!\\)(?:\\\\)*)_(?![_\s])(.*?[^_\s])(?<=(?<!\\)(?:\\\\)*)_$/,
+    /\b(?<=(?<!\\)(?:\\\\)*)_(?![_\s])((?:\\.|[^\\\n])+?)(?<!\s|(?<=(?<!\\)(?:\\\\)*)_)_$/,
     emphasisSchema.type(ctx),
     {
       transformText: maskCodeBackslash,
