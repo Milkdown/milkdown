@@ -1,6 +1,6 @@
 import type { Ctx, Slice } from '@milkdown/ctx'
 import type { Mark } from '@milkdown/prose/model'
-import type { PluginView } from '@milkdown/prose/state'
+import type { PluginView, Transaction } from '@milkdown/prose/state'
 import type { EditorView } from '@milkdown/prose/view'
 
 import { commandsCtx, editorViewCtx } from '@milkdown/core'
@@ -14,6 +14,7 @@ import { posToDOMRect } from '@milkdown/prose'
 import { TextSelection } from '@milkdown/prose/state'
 import { createApp, ref, type App, type Ref } from 'vue'
 
+import { focusIsLost } from '../../__internal__/focus-is-lost'
 import {
   linkTooltipConfig,
   linkTooltipState,
@@ -42,6 +43,7 @@ export class LinkEditTooltip implements PluginView {
   // Kept, because the context has no slice any more when an editor that
   // is destroyed destroys its views.
   #configSlice: Slice<LinkTooltipConfig>
+  // The component writes what the user types in the input to it.
   #src = ref('')
 
   constructor(
@@ -70,6 +72,10 @@ export class LinkEditTooltip implements PluginView {
     })
     this.#provider.onHide = () => {
       requestAnimationFrame(() => {
+        // A click outside can move the focus to another control, which
+        // keeps it.
+        const { activeElement } = view.root as Document | ShadowRoot
+        if (!focusIsLost(view) && !content.contains(activeElement)) return
         view.dom.focus({ preventScroll: true })
       })
     }
@@ -95,10 +101,16 @@ export class LinkEditTooltip implements PluginView {
   }
 
   #onOutsidePointerDown = (e: PointerEvent) => {
-    const target = e.target as Node | null
-    if (!target) return
-    if (this.#content.contains(target)) return
-    this.#reset()
+    // The target is the host when the editor is in a shadow root, so the
+    // path decides.
+    if (e.composedPath().includes(this.#content)) return
+    // The editor can become read-only while the tooltip is open.
+    if (!this.ctx.get(editorViewCtx).editable) {
+      this.#reset()
+      return
+    }
+    // The page must not scroll between the press and the click.
+    this.#save(this.#src.value, false)
   }
 
   #startOutsideClickListener = () => {
@@ -114,29 +126,43 @@ export class LinkEditTooltip implements PluginView {
   }
 
   #confirmEdit = (href: string) => {
+    this.#save(href, true)
+  }
+
+  #save = (href: string, scrollIntoView: boolean) => {
     // `DOMPurify.sanitize` is for HTML markup and passes bare URL strings
     // through untouched; use a scheme allowlist to block `javascript:` etc.
     const link = sanitizeLinkHref(href)
     const { from, to, mark } = this.#data
     // An empty or unsafe target changes nothing.
     if (link && mark?.attrs.href !== link && this.#selectRange()) {
-      const commands = this.ctx.get(commandsCtx)
+      const view = this.ctx.get(editorViewCtx)
+      const setLink = this.ctx.get(commandsCtx).get(setLinkCommand.key)
+      const dispatch = (tr: Transaction) => {
+        if (scrollIntoView) {
+          view.dispatch(tr.scrollIntoView())
+          return
+        }
+        // The command asks for a scroll, and a transaction can not take
+        // that back. So only its steps are used.
+        const still = view.state.tr
+        tr.steps.forEach((step) => still.step(step))
+        view.dispatch(still)
+      }
       if (mark) {
-        commands.call(setLinkCommand.key, { href: link })
+        setLink({ href: link })(view.state, dispatch, view)
       } else if (from !== to) {
         // A new link is a link of its own: it does not take the title of
         // a link that the range touches.
-        commands.call(setLinkCommand.key, { href: link, title: null })
+        setLink({ href: link, title: null })(view.state, dispatch, view)
       } else {
         // The command changes the link that a caret is in or next to.
         // A new link at such a caret must not do that, so insert it here.
-        const view = this.ctx.get(editorViewCtx)
         const type = linkSchema.type(this.ctx)
-        view.dispatch(
+        dispatch(
           view.state.tr
             .insertText(link, from)
             .addMark(from, from + link.length, type.create({ href: link }))
-            .scrollIntoView()
         )
       }
     }

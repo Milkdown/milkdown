@@ -208,6 +208,31 @@ describe('link tooltip edit', () => {
 
     expect(getEditTooltip()).toHaveAttribute('data-show', 'true')
   })
+
+  test('keeps the edit tooltip open when clicking inside it in a shadow root', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const root = document.createElement('div')
+    shadow.appendChild(root)
+    const crepe = createCrepe({ root, defaultValue: 'hello world' })
+
+    await crepe.create()
+    await waitForAsync()
+
+    crepe.editor.ctx.get(linkTooltipAPI.key).addLink(1, 6)
+    await waitForAsync()
+
+    const tooltip = shadow.querySelector('.milkdown-link-edit')!
+    tooltip
+      .querySelector('input')!
+      .dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, composed: true })
+      )
+    await waitForAsync()
+
+    expect(tooltip).toHaveAttribute('data-show', 'true')
+  })
 })
 
 describe('link tooltip edit of a link', () => {
@@ -241,6 +266,93 @@ describe('link tooltip edit of a link', () => {
     await waitForAsync()
 
     expect(crepe.getMarkdown()).toBe('[docs](https://b.dev "A")\n')
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+
+  const open = async (markdown = '[docs](https://a.dev "A")') => {
+    const crepe = createCrepe({ defaultValue: markdown })
+    await crepe.create()
+    await waitForAsync()
+
+    const ctx = crepe.editor.ctx
+    const linkType = linkSchema.type(ctx)
+    const view = ctx.get(editorViewCtx)
+    const mark = view.state.doc
+      .nodeAt(1)!
+      .marks.find((m) => m.type === linkType)!
+    ctx.get(linkTooltipAPI.key).editLink(mark, 1, 5)
+    await waitForAsync()
+    return { crepe, view }
+  }
+
+  const type = (value: string) => {
+    const input = getEditTooltip()!.querySelector('input') as HTMLInputElement
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    return input
+  }
+
+  const clickOutside = async () => {
+    document.body.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true })
+    )
+    await waitForAsync()
+  }
+
+  test('saves the target on a click outside, without a scroll', async () => {
+    const { crepe, view } = await open()
+    const scrolled: boolean[] = []
+    view.setProps({
+      dispatchTransaction: (tr) => {
+        if (tr.docChanged) scrolled.push(tr.scrolledIntoView)
+        view.updateState(view.state.apply(tr))
+      },
+    })
+
+    type('https://b.dev')
+    await clickOutside()
+
+    expect(crepe.getMarkdown()).toBe('[docs](https://b.dev "A")\n')
+    expect(scrolled).toEqual([false])
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+
+  test.each(['', '  ', 'https://a.dev', 'javascript:alert(1)'])(
+    'writes nothing on a click outside with %j',
+    async (value) => {
+      const { view } = await open()
+      const before = view.state.doc
+
+      type(value)
+      await clickOutside()
+
+      expect(view.state.doc).toBe(before)
+      expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+    }
+  )
+
+  test('discards the target on Escape, also with a click after it', async () => {
+    const { view } = await open()
+    const before = view.state.doc
+
+    type('https://b.dev').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    )
+    await clickOutside()
+
+    expect(view.state.doc).toBe(before)
+    expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
+  })
+
+  test('writes nothing on a click outside in a read-only editor', async () => {
+    const { crepe, view } = await open()
+    const before = view.state.doc
+
+    type('https://b.dev')
+    crepe.setReadonly(true)
+    await clickOutside()
+
+    expect(view.state.doc).toBe(before)
     expect(getEditTooltip()).toHaveAttribute('data-show', 'false')
   })
 })
