@@ -1,6 +1,7 @@
 import type { AIFeatureConfig } from './ai'
 import type { BlockEditFeatureConfig } from './block-edit'
 import type { CodeMirrorFeatureConfig } from './code-mirror'
+import type { CommentFeatureConfig } from './comment'
 import type { CursorFeatureConfig } from './cursor'
 import type { EmojiFeatureConfig } from './emoji'
 import type { FrontmatterFeatureConfig } from './frontmatter'
@@ -17,7 +18,7 @@ import type { TopBarFeatureConfig } from './top-bar'
 
 /// The crepe editor feature flags.
 /// Most features are enabled by default, also `Frontmatter`; `TopBar`,
-/// `AI`, `Mdx`, `Mermaid` and `Emoji` are opt-in.
+/// `AI`, `Mdx`, `Mermaid`, `Emoji` and `Comment` are opt-in.
 /// See `defaultFeatures` for the per-flag default.
 export enum CrepeFeature {
   /// Syntax highlighting and editing for a code block, with language
@@ -87,6 +88,11 @@ export enum CrepeFeature {
   /// suggestions opens after a `:`. It is opt-in, because it also changes
   /// text such as `a:b:c`.
   Emoji = 'emoji',
+
+  /// Comment threads on a range of text or on a node: a toolbar button,
+  /// a mark on each range, and a popover with the comments of a thread.
+  /// It is opt-in. The comments are not in the document or its markdown.
+  Comment = 'comment',
 }
 
 export interface CrepeFeatureConfig {
@@ -106,6 +112,7 @@ export interface CrepeFeatureConfig {
   [CrepeFeature.Frontmatter]?: FrontmatterFeatureConfig
   [CrepeFeature.Mermaid]?: MermaidFeatureConfig
   [CrepeFeature.Emoji]?: EmojiFeatureConfig
+  [CrepeFeature.Comment]?: CommentFeatureConfig
 }
 
 export const defaultFeatures: Record<CrepeFeature, boolean> = {
@@ -125,4 +132,5 @@ export const defaultFeatures: Record<CrepeFeature, boolean> = {
   [CrepeFeature.Frontmatter]: true,
   [CrepeFeature.Mermaid]: false,
   [CrepeFeature.Emoji]: false,
+  [CrepeFeature.Comment]: false,
 }

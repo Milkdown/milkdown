@@ -34,6 +34,7 @@ import {
   aiIcon,
   boldIcon,
   codeIcon,
+  commentIcon,
   footnoteIcon,
   functionsIcon,
   italicIcon,
@@ -45,6 +46,7 @@ import { GroupBuilder } from '../../utils/group-builder'
 import { keymapRef, resolveKeymapShortcut } from '../../utils/keyboard-shortcut'
 import { aiProviderConfig } from '../ai/commands'
 import { aiInstructionTooltipAPI } from '../ai/instruction-tooltip'
+import { useCommentPopoverAPI } from '../comment/api'
 import { mathInlineId, toggleLatexCommandName } from '../latex/constants'
 
 export type ToolbarItem = {
@@ -199,6 +201,22 @@ export function getGroups(config: ToolbarFeatureConfig | undefined, ctx: Ctx) {
         },
       })
     }
+  }
+
+  // Only an active comment feature injects the `commentPopoverAPI`
+  // slice, so the flag check has to guard the lookup. The lookup is by
+  // the name of the slice: the toolbar and the comment feature can be in
+  // two bundle entries, and each entry has its own slice object.
+  if (flags.includes(CrepeFeature.Comment)) {
+    functionGroup.addItem('comment', {
+      icon: config?.commentIcon ?? commentIcon,
+      label: config?.commentLabel ?? locale['comment.add'],
+      active: () => false,
+      onRun: (ctx) => {
+        const { from, to } = ctx.get(editorViewCtx).state.selection
+        useCommentPopoverAPI(ctx).compose(from, to)
+      },
+    })
   }
 
   const dropEmpty = dropEmptyGroups(groupBuilder.build())

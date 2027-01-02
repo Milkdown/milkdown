@@ -39,6 +39,9 @@
     "./feature/collab": {
       "import": "./src/feature/collab/index.ts"
     },
+    "./feature/comment": {
+      "import": "./src/feature/comment/index.ts"
+    },
     "./feature/cursor": {
       "import": "./src/feature/cursor/index.ts"
     },
@@ -119,6 +122,10 @@
       "./feature/collab": {
         "types": "./lib/types/feature/collab/index.d.ts",
         "import": "./lib/esm/feature/collab/index.js"
+      },
+      "./feature/comment": {
+        "types": "./lib/types/feature/comment/index.d.ts",
+        "import": "./lib/esm/feature/comment/index.js"
       },
       "./feature/cursor": {
         "types": "./lib/types/feature/cursor/index.d.ts",

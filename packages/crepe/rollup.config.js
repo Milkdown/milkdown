@@ -18,6 +18,7 @@ const featureEntry = [
   'block-edit',
   'code-mirror',
   'collab',
+  'comment',
   'cursor',
   'emoji',
   'frontmatter',
