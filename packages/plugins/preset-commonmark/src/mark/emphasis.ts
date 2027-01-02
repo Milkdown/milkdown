@@ -77,10 +77,12 @@ withMeta(toggleEmphasisCommand, {
 
 /// Input rule for use `*` to create emphasis mark.
 export const emphasisStarInputRule = $inputRule((ctx) => {
-  // The lookbehind before each delimiter counts the backslashes. An odd
-  // number escapes the delimiter, as in CommonMark.
+  // The lookbehind before the opening delimiter counts the backslashes. An odd
+  // number escapes the delimiter, as in CommonMark. The content reads a
+  // backslash and the next character as one unit, so an escaped delimiter is
+  // content and does not close the mark.
   return markRule(
-    /(?:^|[^*])(?<=(?<!\\)(?:\\\\)*)\*(?!\s)([^*]+?)(?<!\s)(?<=(?<!\\)(?:\\\\)*)\*$/,
+    /(?:^|[^*])(?<=(?<!\\)(?:\\\\)*)\*(?!\s)((?:\\[\s\S]|[^*\\])+?)(?<!\s)\*$/,
     emphasisSchema.type(ctx),
     {
       getAttr: () => ({

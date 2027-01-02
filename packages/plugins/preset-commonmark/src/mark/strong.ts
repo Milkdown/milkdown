@@ -95,10 +95,12 @@ export const strongInputRule = $inputRule((ctx) => {
   // and an intra-word case such as `a**b**c`. The closing delimiter
   // rejects the same characters, the same as the strike-through rule.
   //
-  // The lookbehind before each delimiter counts the backslashes. An odd
-  // number escapes the delimiter, as in CommonMark.
+  // The lookbehind before the opening delimiter counts the backslashes. An odd
+  // number escapes the delimiter, as in CommonMark. The content reads a
+  // backslash and the next character as one unit, so an escaped delimiter is
+  // content and does not close the mark.
   return markRule(
-    /(?<![\w:/])(?<=(?<!\\)(?:\\\\)*)(\*\*|__)(?![\s*_])((?:(?!\1)[\s\S])+?)(?<![\s*_])(?<=(?<!\\)(?:\\\\)*)\1(?![\w/])$/,
+    /(?<![\w:/])(?<=(?<!\\)(?:\\\\)*)(\*\*|__)(?![\s*_])((?:\\[\s\S]|(?!\1)[^\\])+?)(?<![\s*_])\1(?![\w/])$/,
     strongSchema.type(ctx),
     {
       getAttr: (match) => {
